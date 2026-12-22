@@ -1,0 +1,175 @@
+noira 1
+# Writes a library that an engine can load: a DLL for Windows, and the same thing for Linux and Android. It needs no other
+# files, and gives the engine `rules_open`, `rules_start`, `rules_tick` and `rules_late`.
+use x64
+use pe
+use elf
+
+fn exported() -> [text]
+  # In the order of the alphabet, because Windows searches them like that.
+  return ["rules_late", "rules_open", "rules_start", "rules_tick"]
+
+fn library(program: Program, system: text) -> [int]
+  let a = compile(program, system)
+  if system == "library-windows"
+    return dll(a)
+  return shared(a)
+
+# https://refspecs.linuxfoundation.org/elf/gabi4+/ch5.dynamic.html
+fn shared(a: Code) -> [int]
+  let names = exported()
+  # This is far enough apart for every phone with ARM and every x64 one.
+  let pages = 65536
+  while length(a.fixed) % 8 != 0
+    push(a.fixed, 0)
+  let code_at = pages
+  let fixed_at = code_at + round_up(length(a.code), pages)
+  # The functions: nothing first, then where its name is, that everybody can use it, in which part it is, and where.
+  let symbols = length(a.fixed)
+  add_zeros(a.fixed, 24)
+  let words = [0]
+  for i in 0..length(names)
+    add(a.fixed, length(words), 4)
+    add(a.fixed, 18, 1)
+    add(a.fixed, 0, 1)
+    add(a.fixed, 1, 2)
+    add(a.fixed, code_at + a.labels[a.exports[i]], 8)
+    add(a.fixed, 16, 8)
+    for j in 0..length(names[i])
+      push(words, names[i][j])
+    push(words, 0)
+  # One group for all names, which goes from each one to the next.
+  let hash = length(a.fixed)
+  add(a.fixed, 1, 4)
+  add(a.fixed, length(names) + 1, 4)
+  add(a.fixed, 1, 4)
+  add(a.fixed, 0, 4)
+  for i in 1..length(names)
+    add(a.fixed, i + 1, 4)
+  add(a.fixed, 0, 4)
+  let strings = length(a.fixed)
+  add_all_bytes(a.fixed, words, length(words))
+  let globals_at = fixed_at + round_up(length(a.fixed), pages)
+  place_labels(a, code_at, fixed_at, 0, globals_at)
+  let list: [int] = []
+  let facts = [4, fixed_at + hash, 5, fixed_at + strings, 6, fixed_at + symbols, 10, length(words), 11, 24, 0, 0]
+  for n in facts
+    add(list, n, 8)
+  let out: [int] = []
+  add(out, 1179403647, 4)
+  add(out, 65794, 3)
+  add_zeros(out, 9)
+  add(out, 3, 2)
+  add(out, 62, 2)
+  add(out, 1, 4)
+  add(out, 0, 8)
+  add(out, 64, 8)
+  add_zeros(out, 12)
+  add(out, 64, 2)
+  add(out, 56, 2)
+  add(out, 5, 2)
+  add(out, 64, 2)
+  add_zeros(out, 4)
+  add_segment(out, 1, 5, code_at, length(a.code), pages)
+  add_segment(out, 1, 4, fixed_at, length(a.fixed), pages)
+  add_segment(out, 1, 6, globals_at, globals_size() + length(list), pages)
+  add_segment(out, 2, 6, globals_at + globals_size(), length(list), 8)
+  add_segment(out, 1685382481, 6, 0, 0, 16)
+  add_zeros(out, code_at - length(out))
+  add_all_bytes(out, a.code, fixed_at - code_at)
+  add_all_bytes(out, a.fixed, globals_at - fixed_at)
+  add_zeros(out, globals_size())
+  add_all_bytes(out, list, length(list))
+  return out
+
+# https://learn.microsoft.com/windows/win32/debug/pe-format#the-edata-section-image-only
+fn dll(a: Code) -> [int]
+  let names = exported()
+  let code_at = page()
+  let fixed_at = code_at + round_up(length(a.code), page())
+  while length(a.fixed) % 8 != 0
+    push(a.fixed, 0)
+  let table = length(a.fixed)
+  let count = length(names)
+  # Where the functions are, where their names are, the number of each, and the names.
+  let places = table + 40
+  let words_at = places + count * 10
+  let words: [int] = []
+  let starts: [int] = []
+  for name in names
+    push(starts, words_at + length(words))
+    for i in 0..length(name)
+      push(words, name[i])
+    push(words, 0)
+  let own = words_at + length(words)
+  let file = "rules.dll"
+  for i in 0..length(file)
+    push(words, file[i])
+  push(words, 0)
+  add_zeros(a.fixed, 12)
+  add(a.fixed, fixed_at + own, 4)
+  add(a.fixed, 1, 4)
+  add(a.fixed, count, 4)
+  add(a.fixed, count, 4)
+  add(a.fixed, fixed_at + places, 4)
+  add(a.fixed, fixed_at + places + count * 4, 4)
+  add(a.fixed, fixed_at + places + count * 8, 4)
+  for i in 0..count
+    add(a.fixed, code_at + a.labels[a.exports[i]], 4)
+  for start in starts
+    add(a.fixed, fixed_at + start, 4)
+  for i in 0..count
+    add(a.fixed, i, 2)
+  add_all_bytes(a.fixed, words, length(words))
+  let table_size = length(a.fixed) - table
+  let globals_at = fixed_at + round_up(length(a.fixed), page())
+  place_labels(a, code_at, fixed_at, 0, globals_at)
+  let code_size = round_up(length(a.code), block())
+  let fixed_size = round_up(length(a.fixed), block())
+  let out: [int] = []
+  add(out, 23117, 2)
+  add_zeros(out, 58)
+  add(out, 64, 4)
+  add(out, 17744, 4)
+  add(out, 34404, 2)
+  add(out, 3, 2)
+  add_zeros(out, 12)
+  add(out, 240, 2)
+  # As a program, but a library.
+  add(out, 34 + 8192, 2)
+  add(out, 523, 2)
+  add_zeros(out, 2)
+  add(out, code_size, 4)
+  add(out, fixed_size, 4)
+  add(out, page(), 4)
+  # Nothing to run when it is loaded.
+  add(out, 0, 4)
+  add(out, code_at, 4)
+  add(out, 6442450944, 8)
+  add(out, page(), 4)
+  add(out, block(), 4)
+  add(out, 6, 2)
+  add_zeros(out, 6)
+  add(out, 6, 2)
+  add_zeros(out, 6)
+  add(out, globals_at + page(), 4)
+  add(out, block() * 2, 4)
+  add_zeros(out, 4)
+  add(out, 3, 2)
+  add(out, 33120 - 32768, 2)
+  add(out, 1048576, 8)
+  add(out, page(), 8)
+  add(out, 1048576, 8)
+  add(out, page(), 8)
+  add_zeros(out, 4)
+  add(out, 16, 4)
+  add(out, fixed_at + table, 4)
+  add(out, table_size, 4)
+  add_zeros(out, 120)
+  add_part(out, ".text", length(a.code), code_at, code_size, block() * 2, 1610612768)
+  add_part(out, ".rdata", length(a.fixed), fixed_at, fixed_size, block() * 2 + code_size, 1073741888)
+  add_part(out, ".data", globals_size(), globals_at, 0, 0, 3221225600)
+  add_zeros(out, block() * 2 - length(out))
+  add_all_bytes(out, a.code, code_size)
+  add_all_bytes(out, a.fixed, fixed_size)
+  return out

@@ -55,7 +55,11 @@ fn compile(program: Program, system: text) -> Code
   add_runtime(program, runtime, "runtime.noira", embed("runtime.noira"))
   let more = machine()
   let a = Code(arm=system == "linux-arm" or system == "mac")
-  if system != "windows"
+  let inside = system == "library" or system == "library-windows"
+  if inside
+    add_runtime(program, runtime, "inside.noira", embed("inside.noira"))
+    push(more, "leave:i:-")
+  else if system != "windows"
     add_runtime(program, runtime, "linux.noira", embed("linux.noira"))
     push(more, "system:iiiiiii:i")
     if system == "mac"
@@ -82,11 +86,13 @@ fn compile(program: Program, system: text) -> Code
     add_mac_start(a)
   else if a.arm
     add_arm_start(a)
+  else if inside
+    add_library_start(a, system == "library-windows")
   else if system == "linux"
     add_linux_start(a)
     # push rax, so that the stack is as if this had been called
     put(a, "50")
-  if not a.arm
+  if not a.arm and not inside
     add_question(a)
   let stops: [int] = []
   for name in ["stop", "bad_item", "bad_byte", "bad_shift"]
@@ -102,7 +108,7 @@ fn compile(program: Program, system: text) -> Code
     push(own, new_label(a))
     push(own, new_label(a))
   let first = Fast(words=whole.words, ends=whole.ends, stops=stops, lanes=own, takes_ints=r.takes_ints, takes_numbers=r.takes_numbers)
-  write_code(next_function(first), a, lower_start(whole, program.files), r)
+  write_code(next_function(first), a, lower_start(whole, program.files, inside), r)
   for i in 0..length(whole.functions)
     set_label(a, i)
     write_code(next_function(first), a, lower_function(whole, i), r)
@@ -143,6 +149,74 @@ fn add_linux_start(a: Code)
   put(a, "41 ba 22 40 00 00 49 c7 c0 ff ff ff ff 45 31 c9 0f 05")
   # lea rcx, [rax + 1 GB]; test rax, rax; cmovns rsp, rcx
   put(a, "48 8d 88 00 00 00 40 48 85 c0 48 0f 49 e1")
+
+# The functions that an engine calls, as C calls them on this system: the first value is the address of the table. Each
+# keeps every register that belongs to the engine, says which event it is, and goes on in the code of the program.
+fn add_library_start(a: Code, windows: bool)
+  let start = new_label(a)
+  a.leave = new_label(a)
+  # In the order of `exported` in `library.noira`: late, open, start, tick.
+  for event in [2, 3, 0, 1]
+    let label = new_label(a)
+    push(a.exports, label)
+    set_label(a, label)
+    # mov eax, event; jmp start
+    put_int(a, "b8", event)
+    jump(a, "e9", start)
+  set_label(a, start)
+  # push rbx, rbp, r12, r13, r14, r15, rdi, rsi
+  put(a, "53 55 41 54 41 55 41 56 41 57 57 56")
+  if windows
+    # sub rsp, 168; movups [rsp + i * 16], xmm6 to xmm15
+    put(a, "48 81 ec a8 00 00 00")
+    for i in 0..10
+      op_spot(a, 0, false, 3857, 6 + i, Spot(base=4, more=i * 16), 0)
+    # mov rdi, rcx
+    put(a, "48 89 cf")
+  else
+    # sub rsp, 8
+    put(a, "48 83 ec 08")
+  # mov [globals + 24], rdi; mov [globals + 32], rax; xor ecx, ecx; mov [globals + 64], rcx
+  put(a, "48 89 3d")
+  fix(a, "global", 24)
+  put(a, "48 89 05")
+  fix(a, "global", 32)
+  put(a, "31 c9 48 89 0d")
+  fix(a, "global", 64)
+  # mov rcx, [globals + 40]; test rcx, rcx; mov [globals + 40], rsp; jne known
+  put(a, "48 8b 0d")
+  fix(a, "global", 40)
+  put(a, "48 85 c9 48 89 25")
+  fix(a, "global", 40)
+  let known = new_label(a)
+  put(a, "0f 85")
+  fix(a, "label", known)
+  # Asking a processor what it can do takes long, so this is only for the first time. It needs neither rsp nor rdi.
+  add_question(a)
+  set_label(a, known)
+  # mov rcx, [rdi + 16]; test rcx, rcx; cmovne rsp, rcx; push rax
+  put(a, "48 8b 4f 10 48 85 c9 48 0f 45 e1 50")
+  let go = new_label(a)
+  jump(a, "e9", go)
+  # Everything ends here, also after a mistake, with what the engine gets in rax.
+  set_label(a, a.leave)
+  # mov rsp, [globals + 40]
+  put(a, "48 8b 25")
+  fix(a, "global", 40)
+  if windows
+    for i in 0..10
+      op_spot(a, 0, false, 3856, 6 + i, Spot(base=4, more=i * 16), 0)
+    put(a, "48 81 c4 a8 00 00 00")
+  else
+    put(a, "48 83 c4 08")
+  # pop rsi, rdi, r15, r14, r13, r12, rbp, rbx; ret
+  put(a, "5e 5f 41 5f 41 5e 41 5d 41 5c 5d 5b c3")
+  set_label(a, go)
+
+# Back to the engine, however many calls are around this.
+fn write_leave(f: Fast, a: Code, o: Op)
+  bring(f, a, 0, o.args[0])
+  jump(a, "e9", a.leave)
 
 # Instructions. `pre` is a byte in front or 0, and `op` one byte, or two when it is above 255. `wide` ones work with 8
 # bytes. https://www.felixcloutier.com/x86/
@@ -722,6 +796,8 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     jump(a, "e8", f.lanes[which])
     write_saves(f, a, o, false)
     move(f, a, o.place, 0)
+  else if kind == "leave"
+    write_leave(f, a, o)
   else if kind == "system"
     write_system(f, a, o)
   else if kind == "windows"

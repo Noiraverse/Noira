@@ -11,6 +11,8 @@ use game_parse
 use game_scene
 use game_check
 use game_write
+use game_library
+use library
 use game_plan
 use elf
 use macho
@@ -30,8 +32,11 @@ fn do_command(words: [text])
   if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--for" and has(systems(), words[5])
     build(words[1], words[3], words[5])
     return
+  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(library_systems(), words[5])
+    build_library(words[1], words[3], words[5])
+    return
   # These are for the tests, which compare what they print with the Rust compiler.
-  let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source", "game-plan"], words[0])
+  let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source", "game-plan", "library-source"], words[0])
   if not known
     print_error("usage: noira check FILE\n       noira run [FILE] [--frames N] [--replay FILE] [--hashes]\n       noira build FILE --out PROGRAM [--for windows|linux|linux-arm|mac|web]")
     exit(2)
@@ -41,6 +46,10 @@ fn do_command(words: [text])
       print(shown_game(words[i]))
     else if words[0] == "game-typed"
       print(typed_game(words[i]))
+    else if words[0] == "library-source"
+      let game = read_game(words[i])
+      stop_with(game)
+      print(library_source(game))
     else if words[0] == "game-source" or words[0] == "game-plan"
       let game = read_game(words[i])
       stop_with(game)
@@ -145,6 +154,23 @@ fn build(path: text, out: text, system: text)
     write_program(out, checked(path), system)
   print(out)
 
+# Which systems it can make libraries for.
+fn library_systems() -> [text]
+  return ["windows", "linux"]
+
+fn build_library(path: text, out: text, system: text)
+  if not is_game(path)
+    print_error(path + " is a program, and only the rules of a game can be a library.")
+    exit(1)
+  let game = read_game(path)
+  stop_with(game)
+  say_skipped(game)
+  let kind = "library"
+  if system == "windows"
+    kind = "library-windows"
+  write_bytes(out, library(library_program(game), kind))
+  print(out)
+
 fn write_program(out: text, program: Program, system: text)
   if system == "web"
     write_bytes(out, wasm(program))
@@ -170,9 +196,22 @@ fn source_of(game: ReadGame) -> text
 
 # The program that plays a game, together with the runtime for games.
 fn game_program(game: ReadGame) -> Program
-  let program = Program(made=true)
   let sources = [source_of(game), embed("game_runtime.noira"), embed("game_live.noira")]
-  let names = ["game.noira", "game_runtime.noira", "game_live.noira"]
+  return made_program(sources, ["game.noira", "game_runtime.noira", "game_live.noira"])
+
+# The same for an engine that plays it.
+fn library_program(game: ReadGame) -> Program
+  return made_program([library_source(game), embed("game_runtime.noira")], ["game.noira", "game_runtime.noira"])
+
+fn library_source(game: ReadGame) -> text
+  # Players get the library too, and don't need to know in which folder it was made.
+  let name = slice(game.file, length(folder_of(game.file)), length(game.file))
+  if game.game
+    return write_library(game.game, game.components, game.starts, name)
+  return ""
+
+fn made_program(sources: [text], names: [text]) -> Program
+  let program = Program(made=true)
   for i in 0..length(names)
     push(program.files, names[i])
     let lexed = lex(sources[i])

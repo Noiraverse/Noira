@@ -234,14 +234,16 @@ fn gives_number(e: Expr) -> bool
   return is_number(e.type) or e.kind == "number" or e.kind == "neg" and e.args[0].kind == "number"
 
 # The program starts here: it keeps the names of its files, plays `main` and ends.
-fn lower_start(w: Whole, files: [text]) -> Maker
+# A library runs this for every event, and has no list of files, because only mistakes in programs need one.
+fn lower_start(w: Whole, files: [text], inside: bool) -> Maker
   let m = new_maker(w.tags)
   let p = Place(function=length(w.functions) - 1)
-  let names: [int] = []
-  for name in files
-    push(names, words(w, m, name))
-  let list = make_list(w, m, p, names, w.lists_at, 8)
-  add_op(m, Op(kind="store", args=[both(m, "add", false, pure(m, Op(kind="globals")), whole_number(m, 16)), list]))
+  if not inside
+    let names: [int] = []
+    for name in files
+      push(names, words(w, m, name))
+    let list = make_list(w, m, p, names, w.lists_at, 8)
+    add_op(m, Op(kind="store", args=[both(m, "add", false, pure(m, Op(kind="globals")), whole_number(m, 16)), list]))
   call_function(w, m, p, function_named(w, false, "main"), [], 0)
   call_function(w, m, p, function_named(w, true, "quit"), [whole_number(m, 0)], 0)
   end_function(m, -1)
@@ -1018,7 +1020,7 @@ fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
     return add_op(m, Op(kind="same_bytes", args=args))
   let kind = ""
   let n = 0
-  if name == "store" or name == "store_byte" or name == "copy" or name == "system" or name == "more_pages"
+  if name == "store" or name == "store_byte" or name == "copy" or name == "system" or name == "leave" or name == "more_pages"
     kind = name
   else if starts_with(name, "win_") or starts_with(name, "mac_")
     kind = "windows"

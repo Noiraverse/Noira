@@ -19,8 +19,8 @@ use game_wide
 # names in reach. `loops` has the list that each loop around the line at hand has to give back, or an empty text.
 # `known` are things whose rows have been looked up already. `tallies` are the loops that `count_all` did already, and
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
-# type of list.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally]
+# type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text]
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -1169,6 +1169,13 @@ fn truth(w: GameWriter, e: Expr) -> Piece
     return Piece(code="is_here(w, " + thing + ")")
   return piece(w, e)
 
+fn keep_action(w: GameWriter, e: Expr)
+  let action = ""
+  if e.kind == "text" and not is_in(letters(e.name), "\n")
+    action = e.name
+  if not is_in(w.actions, action)
+    push(w.actions, action)
+
 fn piece(w: GameWriter, e: Expr) -> Piece
   let kind = e.kind
   if kind == "number" or kind == "bool" or kind == "text" or kind == "color"
@@ -1257,6 +1264,7 @@ fn call_code(w: GameWriter, e: Expr) -> text
   if name == "destroy"
     return "destroy_thing(w" + rest
   if name == "held" or name == "pressed"
+    keep_action(w, e.args[0])
     return "is_" + name + "(w" + rest
   if name == "sin"
     return "sine(w" + rest

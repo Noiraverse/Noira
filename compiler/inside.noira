@@ -1,0 +1,79 @@
+noira 1
+# What a library needs, instead of `linux.noira` or `windows.noira`. It never talks to the system. The engine gives it
+# the address of a table with 8 bytes for each of these:
+#   0, 8    memory that is 0, and where it ends. The library keeps things there between events
+#   16      the end of a stack to use, or 0 for the one that is there
+#   24      the frame
+#   32      the state of the random numbers, which also comes back
+#   40      after a mistake: the text that says what is wrong
+#   48      the library puts a list of addresses here, and at 56 a text that says what they are
+#
+# Each of those addresses is a list: how many items there are, how many there is room for, and where they are. The
+# engine fills them in before every event and reads them after it. A list that grew past its room is somewhere else then.
+# First come the ids of all things, the free rows, the things that the scene has names for, the actions that are held and
+# those that were just pressed, and the sounds to play with how loud they are. Then a list for each component that says
+# which rows have it, and one for each column.
+#
+# Two more numbers are in `globals`: the table is at 24, and which event it is at 32.
+
+fn more_memory(size: int) -> int
+  let table = load(globals() + 24)
+  let at = load(table)
+  if at + size > load(table + 8)
+    print_error_text("the rules need more memory than the engine gave them.")
+    quit(1)
+  store(table, at + size)
+  return at
+
+fn print_text(what: text)
+  return
+
+fn print_error_text(what: text)
+  store(load(globals() + 24) + 40, address(what))
+
+# Goes back to the engine.
+fn quit(code: int)
+  leave(code)
+
+# A library has no files, programs or time.
+
+fn never(at: int)
+  stop(at, "the rules of a game can't do this.")
+
+fn is_there(path: text) -> bool
+  return false
+
+fn is_readable(path: text) -> bool
+  return false
+
+fn read_text(path: text, at: int) -> text
+  never(at)
+  return ""
+
+fn write_text(path: text, what: text, at: int)
+  never(at)
+
+fn words() -> [text]
+  return []
+
+fn path_of_this() -> text
+  return ""
+
+fn launch(program: text, given: [text], folder: text, output: text, tied: bool, at: int) -> int
+  never(at)
+  return 0
+
+fn look_for_end(started: int, wait_for_it: bool)
+  return
+
+fn end_now(started: int)
+  return
+
+fn time_of_change(path: text) -> int
+  return -1
+
+fn microseconds() -> int
+  return 0
+
+fn rest_for(time: int)
+  return

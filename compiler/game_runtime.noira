@@ -15,7 +15,7 @@ noira 1
 # things at once, and `both_bits` gives a bit for each place in a list where something is true. `lowest_bit` says which place comes first.
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 
-record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text]
+record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -591,9 +591,11 @@ fn push_of(w: World, more: text, less: text) -> number
     out -= 1.0
   return out
 
-# There is no sound without a window.
+# There is no sound without a window. An engine plays those of its rules after each event.
 fn play_sound(w: World, name: text, volume: number)
-  return
+  if w.inside
+    push(w.sounds, name)
+    push(w.volumes, volume)
 
 # Searching for what is nearby.
 
@@ -984,8 +986,9 @@ fn counter_text(w: World, label: text) -> text
   let at = bit_and(w.count * 7 + shift_right(w.count, 52) + shift_right(w.count, 40) + shift_right(w.count, 46), 63)
   if w.shown[at] == "" or w.counts[at] != w.count or w.labels[at] != label
     w.counts[at] = w.count
-    w.labels[at] = label
     w.shown[at] = label + count_text(w)
+    # Not `label` itself, because an engine takes that back after the event.
+    w.labels[at] = slice(w.shown[at], 0, length(label))
   return w.shown[at]
 
 fn count_text(w: World) -> text

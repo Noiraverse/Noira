@@ -151,7 +151,7 @@ fn wasm(program: Program) -> [int]
     add_leb(kinds, web_function_type(types, takes, gives), false)
     add_sized(codes, web_function(whole, a, all_give, stops, lower_function(whole, i), length(takes)))
   add_leb(kinds, web_function_type(types, [], []), false)
-  add_sized(codes, web_function(whole, a, all_give, stops, lower_start(whole, program.files), 0))
+  add_sized(codes, web_function(whole, a, all_give, stops, lower_start(whole, program.files, false), 0))
   # Zero, `asm` and version 1.
   let out: [int] = []
   add(out, 1836278016, 4)
