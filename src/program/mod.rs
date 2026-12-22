@@ -6,6 +6,7 @@
 mod check;
 mod emit;
 mod parse;
+mod tree;
 
 use std::path::{Path, PathBuf};
 
@@ -190,9 +191,7 @@ pub fn program_tokens(source: &str) -> std::result::Result<String, Error> {
                 Token::Word(w) => format!("word {w}"),
                 Token::Int(n) => format!("int {n}"),
                 Token::Number(n) => format!("number {}", n.to_bits()),
-                Token::Text(t) => {
-                    format!("text {}", t.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
-                }
+                Token::Text(t) => format!("text {}", tree::escaped(t)),
                 Token::Color(c) => format!("color {}", u32::from_be_bytes(*c)),
                 Token::Sign(s) => format!("sign {s}"),
             };
@@ -201,6 +200,14 @@ pub fn program_tokens(source: &str) -> std::result::Result<String, Error> {
         out += &format!("{}:{} end {}\n", line.end.line, line.end.col, line.indent);
     }
     Ok(out)
+}
+
+/// The syntax tree of one file, to compare with that of `compiler/parse.noira`.
+pub fn program_tree(source: &str) -> std::result::Result<String, Error> {
+    let mut program = Program::default();
+    let parsed = parse::parse(&lex_program(source)?, 0, &mut program);
+    parsed.map_err(|m| Error { pos: Pos { line: m.at.line, col: m.at.col }, message: m.message })?;
+    Ok(tree::tree(&program))
 }
 
 /// `FEATURES.md` has to name every word and function, and say what is new in this version.

@@ -1,45 +1,46 @@
 noira 1
-# Noira's compiler, written in Noira. So far it only splits files into tokens.
+# Noira's compiler, written in Noira. So far it splits files into tokens and parses them.
 use lex
+use parse
+use tree
 
 fn main()
   let words = args()
-  if length(words) < 2 or words[0] != "tokens"
-    print_error("usage: noira tokens FILE...")
+  if length(words) < 2 or words[0] != "tokens" and words[0] != "tree"
+    print_error("usage: noira tokens FILE...\n       noira tree FILE...")
     exit(2)
   for i in 1..length(words)
-    show_tokens(words[i])
+    print("== " + words[i])
+    print(shown(words[i], words[0] == "tree"))
 
-# One token on each line, to compare them with those of the Rust compiler.
-fn show_tokens(path: text)
+# What the compiler makes of one file, or the first mistake in it.
+fn shown(path: text, whole: bool) -> text
   if not exists(path)
     print_error("can't read " + path)
     exit(2)
   let lexed = lex(read_file(path))
-  let out = ["== " + path]
   if lexed.mistake
-    let m = lexed.mistake
-    push(out, text(m.line) + ":" + text(m.col) + ": " + m.message)
-  else
-    for line in lexed.lines
-      for token in line.tokens
-        push(out, text(token.line) + ":" + text(token.col) + " " + token.kind + " " + shown(token))
-      push(out, text(line.line) + ":" + text(line.col) + " end " + text(line.indent))
-  print(join(out, "\n"))
+    return said(lexed.mistake)
+  if not whole
+    return tokens_of(lexed.lines)
+  let program = Program()
+  let mistake = parse(lexed.lines, 0, program)
+  if mistake
+    return said(mistake)
+  return tree(program)
 
-fn shown(token: Token) -> text
-  if token.kind == "word" or token.kind == "sign"
-    return token.text
-  if token.kind != "text"
-    return text(token.value)
-  let out: [int] = []
-  for i in 0..length(token.text)
-    let c = token.text[i]
-    if c == 10
-      push(out, 92)
-      push(out, 110)
-    else
-      if c == 34 or c == 92
-        push(out, 92)
-      push(out, c)
-  return from_bytes(out)
+fn said(m: Mistake) -> text
+  return place(m.line, m.col) + ": " + m.message
+
+fn tokens_of(lines: [Line]) -> text
+  let out: [text] = []
+  for line in lines
+    for token in line.tokens
+      let what = text(token.value)
+      if token.kind == "word" or token.kind == "sign"
+        what = token.text
+      else if token.kind == "text"
+        what = escaped(token.text)
+      push(out, place(token.line, token.col) + " " + token.kind + " " + what)
+    push(out, place(line.line, line.col) + " end " + text(line.indent))
+  return join(out, "\n")

@@ -25,9 +25,9 @@ pub use compile::compile;
 pub use compile::with_avx2;
 pub use game::Game;
 pub use module::compile_module;
-#[doc(hidden)]
-pub use program::program_tokens;
 pub use program::{Trouble, check_program, compile_program, is_program};
+#[doc(hidden)]
+pub use program::{program_tokens, program_tree};
 pub use rules::{Rules, Value};
 pub use run::Host;
 pub use scene::{SceneComponent, SceneEntity, read_scene};

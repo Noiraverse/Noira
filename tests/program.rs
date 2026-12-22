@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use noira::{Trouble, check_program, program_tokens};
+use noira::{Error, Trouble, check_program, program_tokens, program_tree};
 
 fn folder(name: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -41,9 +41,9 @@ fn programs_do_what_they_should() {
     });
 }
 
-/// The lexer written in Noira must give the same tokens and the same mistakes as the one in Rust.
+/// The compiler written in Noira must give the same tokens, the same tree and the same mistakes as the one in Rust.
 #[test]
-fn both_lexers_agree() {
+fn both_compilers_agree() {
     let compiler = build("compiler/main.noira", "noira1");
     let mut sources = vec![];
     let mut folders = vec![PathBuf::from("compiler"), "tests/programs".into(), "examples".into(), "benchmarks".into()];
@@ -77,6 +77,74 @@ fn both_lexers_agree() {
         let (before, after): (String, String) = (source[..at].iter().collect(), source[at..].iter().collect());
         sources.push(if i % 2 == 0 { before + piece + &after } else { near + piece });
     }
+    // Programs with a word missing, or another one in its place.
+    let programs: Vec<&String> = sources.iter().filter(|s| noira::is_program(s) || s.contains("\nrecord ")).collect();
+    let mut broken = vec![];
+    for i in 0..1500 {
+        let words: Vec<&str> =
+            programs[i % programs.len()].split_inclusive([' ', '\n', '(', ')', '.', ',', ':']).collect();
+        // Not a space or a part of a text, which are the lexer's.
+        let mut word = || loop {
+            let at = random(words.len());
+            if words[at].trim() != "" && !words[at].contains('"') {
+                return at;
+            }
+        };
+        let (at, other) = (word(), words[word()]);
+        // The first mistake hides the others, so only a part around it is kept.
+        let from = words[..at].iter().rposition(|w| *w == "fn " || *w == "record ").unwrap_or(0);
+        let end = words[at + 1..].iter().skip(40).position(|w| w.ends_with('\n'));
+        let to = end.map_or(words.len(), |end| at + 42 + end);
+        let with = if i % 3 == 0 { "" } else { other };
+        broken.push(format!("noira 1\n{}{with}{}", words[from..at].concat(), words[at + 1..to].concat()));
+    }
+    for deep in [
+        format!("  let a = {}1", "(".repeat(70)),
+        format!("  let a = {}1", "-".repeat(70)),
+        format!("  let a = {}true", "not ".repeat(70)),
+        format!("  let a = 1{}", " + 1".repeat(255)),
+        format!("  let a = 1{}", " + 1".repeat(256)),
+        format!("  let a = b{}", ".c".repeat(256)),
+        format!("  let a: {}int = 1", "[".repeat(70)),
+        (1..70).map(|i| format!("{}if true\n", "  ".repeat(i))).collect(),
+    ] {
+        broken.push(format!("noira 1\nfn main()\n{deep}"));
+    }
+    // Mistakes that chance doesn't make.
+    for lines in [
+        "  print(1)",
+        "fn main()\n    print(1)",
+        "fn main()\n  print(1)\n      print(1)",
+        "record A b=c",
+        "record A b=-true",
+        "record A b=--1",
+        "record A b=-1.5 c=\"x\" d:A e:[A?] f:A?\nfn main()\n  return",
+        "record A b:int",
+        "record A b",
+        "fn main()\n  else",
+        "fn main()\n  if true\n    f()\n  else\n    f()\n  else\n    f()",
+        "fn main()\n  if true\n    f()\n  else if false\n    g()\n  else\n    h()\n  f()",
+        "fn main()\n  f() = 1",
+        "fn main()\n  1 = 1",
+        "fn main()\n  f() 1.50",
+        "fn main()\n  f() 7",
+        "fn main()\n  f() \"a\\n\\\"b\"",
+        "fn main()\n  f(1,)",
+        "fn main(a: int,)",
+        "fn main()\n  a.b[1].c /= [1, [2, none]][0] - A(b=1, c=not true)",
+        "fn main()\n  A(1)",
+        "fn main()\n  let a? = 1",
+        "fn main() -> [\n  f()",
+        "fn main()",
+        "use lex\nuse if",
+        "use lex parse",
+        "on tick",
+        "1",
+    ] {
+        broken.push(format!("noira 1\n{lines}\n"));
+        broken.push(format!("noira 1\n{lines}"));
+    }
+    sources.extend(broken);
     // Every number has to become exactly the same bits.
     let mut numbers =
         String::from("0.0 1.0 0.1 16777217.0 16777219.0 0.00000000000000001 99999999999999999.9 5.960464477539063\n");
@@ -96,23 +164,42 @@ fn both_lexers_agree() {
     let folder = folder("lexers");
     let files: Vec<PathBuf> = (0..sources.len()).map(|i| folder.join(format!("{i}.noira"))).collect();
     files.iter().zip(&sources).for_each(|(file, source)| fs::write(file, source).unwrap());
-    let mut mistakes = 0;
-    for (files, sources) in files.chunks(100).zip(sources.chunks(100)) {
-        let out = Command::new(&compiler).arg("tokens").args(files).output().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-        let mut expected = String::new();
-        for (file, source) in files.iter().zip(sources) {
-            expected += &format!("== {}\n", file.display());
-            expected += &program_tokens(source).unwrap_or_else(|e| {
-                mistakes += 1;
-                format!("{e}\n")
+    // The words between ` are different every time.
+    let plain = |e: Error| e.message.split('`').step_by(2).collect::<Vec<_>>().join("`");
+    let parsed = sources.iter().filter(|s| program_tokens(s).is_ok());
+    let kinds: std::collections::BTreeSet<String> = parsed.filter_map(|s| program_tree(s).err()).map(plain).collect();
+    println!("{} kinds of mistakes in the parser: {kinds:#?}", kinds.len());
+    assert!(kinds.len() >= 25);
+    // The commands and pieces don't depend on each other, so they run side by side.
+    type Twin = fn(&str) -> Result<String, Error>;
+    let twins: [(&str, Twin); 2] = [("tokens", program_tokens), ("tree", program_tree)];
+    let (files, sources, compiler) = (&files, &sources, &compiler);
+    std::thread::scope(|s| {
+        for (command, twin) in twins {
+            let parts = files.chunks(200).zip(sources.chunks(200)).map(|(files, sources)| {
+                s.spawn(move || {
+                    let out = Command::new(compiler).arg(command).args(files).output().unwrap();
+                    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+                    let (mut expected, mut mistakes) = (String::new(), 0);
+                    for (file, source) in files.iter().zip(sources) {
+                        let result = twin(source).unwrap_or_else(|e| {
+                            mistakes += 1;
+                            e.to_string()
+                        });
+                        expected += &format!("== {}\n{}\n", file.display(), result.trim_end_matches('\n'));
+                    }
+                    let got = String::from_utf8(out.stdout).unwrap();
+                    let first = got.lines().zip(expected.lines()).enumerate().find(|(_, (a, b))| a != b);
+                    assert!(got == expected, "{command}: {first:?}");
+                    mistakes
+                })
             });
+            let parts: Vec<_> = parts.collect();
+            let mistakes: usize = parts.into_iter().map(|p| p.join().unwrap()).sum();
+            println!("{command}: {} files, {mistakes} with a mistake", files.len());
+            assert!(mistakes > 50 && mistakes < files.len() - 50);
         }
-        let got = String::from_utf8(out.stdout).unwrap();
-        let first = got.lines().zip(expected.lines()).enumerate().find(|(_, (a, b))| a != b);
-        assert!(got == expected, "{first:?}");
-    }
-    assert!(mistakes > 50, "only {mistakes} files had mistakes");
+    });
 }
 
 fn mistakes(source: &str) -> Vec<String> {

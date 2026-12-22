@@ -101,7 +101,7 @@ fn main()
     print("Hello " + name)
 ```
 
-`noira build hello.noira --out hello.exe` builds it. We are using this to write Noira's own compiler in Noira, in [compiler/](https://github.com/kynthesis/Noira/tree/main/compiler). So far that has the first part, which splits a file into tokens. [FEATURES.md](https://github.com/kynthesis/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
+`noira build hello.noira --out hello.exe` builds it. We are using this to write Noira's own compiler in Noira, in [compiler/](https://github.com/kynthesis/Noira/tree/main/compiler). So far that has the first two parts, which split a file into tokens and parse them. [FEATURES.md](https://github.com/kynthesis/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
 
 ## How it compares
 

@@ -29,7 +29,7 @@ cargo run -- build compiler/main.noira --out target/noira1.exe   # Noira's compi
 
 The goal is that Noira builds itself, and that Rust goes away. A file with `fn main()` is a *program*, not a game. Programs have their own small parser, checker and code writer in `src/program/` and share only `lex.rs` with games. `runtime.rs` there is a template, like the ones below.
 
-- `compiler/` is the new compiler, written in Noira. Each part must do exactly what its Rust twin does, with the same error messages: change both. `tests/program.rs` compares them.
+- `compiler/` is the new compiler, written in Noira. Each part must do exactly what its Rust twin does, with the same error messages: change both. `tests/program.rs` compares what `noira1 tokens FILE` and `noira1 tree FILE` print with `program_tokens` and `program_tree`.
 - `tests/programs/NAME.out` has a `$ words` line for each run, then the output and the exit code.
 - The compiler's source spells out bytes as numbers, such as 10 for a new line, so that nothing is known only by a compiled compiler.
 - `FEATURES.md` needs a section for every version and every keyword and built-in function; a test checks it.

@@ -1,0 +1,82 @@
+noira 1
+# Shows what the parser made of a file, to compare it with `src/program/tree.rs`.
+use parse
+
+fn tree(program: Program) -> text
+  let out: [text] = []
+  for u in program.uses
+    push(out, "use " + place(u.line, u.col) + " " + u.name)
+  for r in program.records
+    push(out, "record " + place(r.line, r.col) + " " + r.name)
+    for f in r.fields
+      push(out, "  field " + place(f.line, f.col) + " " + f.name + " " + written(f.type) + " " + tree_of(f.default))
+  for f in program.functions
+    push(out, "fn " + place(f.line, f.col) + " " + f.name + " " + written(f.gives))
+    for p in f.params
+      push(out, "  param " + place(p.line, p.col) + " " + p.name + " " + written(p.type))
+    add_block(out, "  ", f.body)
+  return join(out, "\n")
+
+fn place(line: int, col: int) -> text
+  return text(line) + ":" + text(col)
+
+# A type as it is written in a file.
+fn written(type: Type?) -> text
+  if not type
+    return "none"
+  if type.kind == "list"
+    return "[" + written(type.item) + "]"
+  if type.kind == "maybe"
+    return type.name + "?"
+  if type.kind == "record"
+    return type.name
+  if type.kind == "nothing"
+    return "none"
+  return type.kind
+
+fn add_block(out: [text], before: text, body: [Stmt])
+  for s in body
+    let parts = [before + s.kind + " " + place(s.line, s.col)]
+    if s.name != ""
+      push(parts, s.name)
+    if s.kind == "let"
+      push(parts, written(s.type))
+    if s.op != ""
+      push(parts, s.op)
+    for e in s.args
+      push(parts, tree_of(e))
+    push(out, join(parts, " "))
+    for arm in s.arms
+      push(out, before + "  arm " + tree_of(arm.condition))
+      add_block(out, before + "    ", arm.body)
+    add_block(out, before + "  ", s.body)
+
+fn tree_of(e: Expr?) -> text
+  if not e
+    return "-"
+  let parts = [e.kind + "@" + place(e.line, e.col)]
+  if e.kind == "int" or e.kind == "number" or e.kind == "bool"
+    push(parts, text(e.value))
+  else if e.kind == "text"
+    push(parts, escaped(e.name))
+  else if e.name != ""
+    push(parts, e.name)
+  for arg in e.args
+    push(parts, tree_of(arg))
+  for g in e.given
+    push(parts, g.name + "@" + place(g.line, g.col) + "=" + tree_of(g.value))
+  return "(" + join(parts, " ") + ")"
+
+# A text as it is written between quotes.
+fn escaped(what: text) -> text
+  let out: [int] = []
+  for i in 0..length(what)
+    let c = what[i]
+    if c == 10
+      push(out, 92)
+      push(out, 110)
+    else
+      if c == 34 or c == 92
+        push(out, 92)
+      push(out, c)
+  return from_bytes(out)

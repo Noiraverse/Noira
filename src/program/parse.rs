@@ -95,7 +95,11 @@ impl Parser<'_> {
         At { file: self.file, line: pos.line, col: pos.col }
     }
     fn found(&self) -> String {
-        self.peek().map_or(", but the line ends here".into(), |t| format!(", not {t}"))
+        match self.peek() {
+            None => ", but the line ends here".into(),
+            Some(Token::Number(_)) => ", not a number".into(),
+            Some(t) => format!(", not {t}"),
+        }
     }
     fn is(&self, text: &str) -> bool {
         match self.peek() {

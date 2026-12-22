@@ -43,6 +43,13 @@ Recursion works, up to 10,000 calls inside each other. Lists and records are sha
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.21
+
+- **New:** nothing in the language. `compiler/parse.noira` turns the tokens of a program into its syntax tree, exactly like the Rust compiler.
+- **Changed:** a mistake about a number in a program says "a number" instead of repeating it.
+- **Removed:** nothing.
+- **Used by the compiler:** nothing new.
+
 ### 0.0.20
 
 - **New:** programs, with everything in the table above. `noira build` and `noira check` take them, and `--out FILE` says where the built program goes. `compiler/lex.noira` splits a program into tokens, exactly like the Rust compiler.

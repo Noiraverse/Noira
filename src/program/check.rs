@@ -197,7 +197,7 @@ fn describe(ty: &Type) -> String {
         Empty => "`none`".into(),
     }
 }
-fn written(ty: &Type) -> String {
+pub fn written(ty: &Type) -> String {
     match ty {
         Int => "int".into(),
         Number => "number".into(),
