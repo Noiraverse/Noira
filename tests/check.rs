@@ -1,0 +1,195 @@
+use std::fs;
+
+use noiralang::{SceneEntity, check, read_scene};
+
+const SCENE: &str =
+    "noir-scene 1\n[player]\nPosition x=1 y=1\nVelocity\n\n[score]\nCounter value=0\n\n[orc]\nPosition\nEnemy\n";
+const COMPONENTS: &str = "noira 1
+component Enemy speed=30 hp=100 name=\"orc\" target:Enemy
+component Boss hp=900 every:whole=90 tint=#ff8800
+component Shot damage=1
+";
+
+fn examples() -> Vec<(String, String, Vec<SceneEntity>)> {
+    let dirs = fs::read_dir("examples").unwrap().map(|d| d.unwrap().path());
+    let read = |p: std::path::PathBuf| fs::read_to_string(p).unwrap();
+    dirs.map(|d| (d.display().to_string(), read(d.join("main.noira")), read_scene(&read(d.join("main.scene")))))
+        .collect()
+}
+
+/// Checks `body` under the components above, and gives back what was reported.
+fn errors(body: &str) -> Vec<String> {
+    let found = check(&format!("{COMPONENTS}{body}"), &read_scene(SCENE));
+    found.err().unwrap_or_default().iter().map(|e| e.to_string()).collect()
+}
+
+#[test]
+fn examples_pass() {
+    let examples = examples();
+    assert_eq!(examples.len(), 5);
+    for (name, source, scene) in examples {
+        if let Err(e) = check(&source, &scene) {
+            panic!("{name}: {e:?}");
+        }
+    }
+}
+
+#[test]
+fn good_code_passes() {
+    for body in [
+        "on start\n  spawn\n    Position x=1 y=-2\n    Enemy target=orc\n    Boss tint=#112233\n",
+        "on tick # a comment\n  let t = player # another\n  t = orc\n  if t == player and not t.x > 2\n    return\n",
+        "on late\n  for e in all Enemy near player within 4 + 4\n    player.x += 1\n    e.hp -= 1\n    if e.hp <= 0\n      destroy(e)\n",
+        "fn far(a, b)\n  if a.x > b.x\n    return true\n  else\n    return false\non tick\n  if far(player, orc)\n    orc.name = \"far\"\n",
+        "on tick\n  let grid = [[1, 2], [3, 4]]\n  for row in grid\n    for i in 0..2\n      player.x = row[i] + grid[0][1]\n",
+        "on tick\n  let e = pick(all Enemy)\n  e.target = pick(all Enemy)\n  e.Enemy.hp = 3\n  e.target.x = e.Position.x\n",
+        "on tick\n  let n = 1\n  if true\n    let m = 2\n    n = m\n  let m = 3\n  n = m\n",
+    ] {
+        assert_eq!(errors(body), [""; 0], "{body}");
+    }
+}
+
+#[test]
+fn each_mistake_says_how_to_fix_it() {
+    // Lines count from the four lines of COMPONENTS, so `on tick` is line 5.
+    for (body, expected) in [
+        // Names.
+        (
+            "on tick\n  orc.sped = 1\n",
+            "6:7: `orc` has no field `sped`. Did you mean `speed`? Its fields are hp, name, speed, target, x, y.",
+        ),
+        (
+            "on tick\n  for e in all Enemy\n    e.sped = 1\n",
+            "7:7: a thing with `Enemy` has no field `sped`. Did you mean `speed`? Its fields are hp, name, speed, target, x, y.",
+        ),
+        ("on tick\n  for e in all Enmy\n    destroy(e)\n", "6:12: there is no component `Enmy`. Did you mean `Enemy`?"),
+        ("on tick\n  destroy(playr)\n", "6:11: there is no `playr` here or in the scene. Did you mean `player`?"),
+        ("on tick\n  destory(player)\n", "6:3: there is no function `destory`. Did you mean `destroy`?"),
+        ("on tick\n  total = 1\n", "6:3: there is no `total` yet. Write `let total = ...` to make it."),
+        (
+            "on tick\n  let a = 1\n  if true\n    let a = 2\n",
+            "8:5: there is already a `a` here. Leave out `let` to change it, or pick another name.",
+        ),
+        ("on tick\n  let player = 1\n", "6:3: `player` is the id of an entity in the scene; pick another name."),
+        ("fn hurt(a)\n  a.hp -= 1\n", "6:5: `.hp` could be `.Boss.hp` or `.Enemy.hp`. Write the one you mean."),
+        ("on tick\n  player.Enemy.hp = 1\n", "6:10: `player` never has a `Enemy`."),
+        (
+            "on tick\n  player.Position = 1\n",
+            "6:10: `Position` is a component; add the field you want, as in `.Position.field`.",
+        ),
+        ("fn sin(a)\n  destroy(a)\n", "5:1: `sin` is a built-in function; pick another name."),
+        ("component Bad target:Enmy\n", "5:15: there is no component `Enmy`. Did you mean `Enemy`?"),
+        ("component Enemy\n", "5:1: there is already a component `Enemy`."),
+        // Types and numbers of values.
+        ("on tick\n  player.x = \"1\"\n", "6:14: expected a number, but this is text."),
+        ("on tick\n  if player.x\n    return\n", "6:13: expected true or false, but this is a number."),
+        (
+            "on tick\n  let e = pick(all Enemy)\n  e = pick(all Boss)\n",
+            "7:7: expected a thing with `Enemy`, but this is a thing with `Boss`.",
+        ),
+        ("on tick\n  orc.target = player\n", "6:16: expected a thing with `Enemy`, but this is `player`."),
+        ("on tick\n  let l = [1, true]\n", "6:15: expected a number, but this is true or false."),
+        ("on tick\n  let l = []\n  l = [l]\n", "7:7: expected a list, but this is a list."),
+        ("on tick\n  if player == 1\n    return\n", "6:16: can't compare `player` with a number."),
+        ("on tick\n  random(1)\n", "6:3: `random` takes 2 values, but this gives it 1."),
+        ("fn go(n)\n  player.x = n\non tick\n  go(true)\n", "8:6: expected a number, but this is true or false."),
+        ("on tick\n  let a = destroy(player)\n", "6:11: this function gives no value back."),
+        ("fn f(a)\n  if a > 1\n    return 2\n", "5:1: `f` returns a value on some paths but can also end without one."),
+        ("on tick\n  return 1\n", "6:3: only a function can return a value; write `return` alone."),
+        ("on tick\n  break\n", "6:3: this only works inside a `for` loop."),
+        // Loops that can't be allowed.
+        (
+            "fn a()\n  b()\nfn b()\n  a()\n",
+            "8:3: `a` ends up calling itself here. Noira has no recursion; use a `for` loop.",
+        ),
+        (
+            "on tick\n  for e in all Enemy near player within 8\n    e.x += 1\n",
+            "7:5: this could move a thing the `near` loop is searching. Move it in a loop of its own.",
+        ),
+        (
+            "fn push(e)\n  e.x += 1\non tick\n  for e in all Enemy near player within 8\n    push(e)\n",
+            "9:5: this could move a thing the `near` loop is searching. Move it in a loop of its own.",
+        ),
+        (
+            "on tick\n  for e in all Enemy near score within 8\n    destroy(e)\n",
+            "6:27: `score` has no field `x`. It has none.",
+        ),
+        (
+            "on tick\n  while true\n",
+            "6:3: Noira has no `while`, so that every tick finishes. Use `for i in 0..10` and `break`.",
+        ),
+        // Layout and spelling.
+        ("on tick\n", "5:1: this line needs an indented block under it."),
+        ("on tick\n\treturn\n", "6:1: use spaces, not tabs. Indent with two spaces per level."),
+        ("on tick\n   return\n", "6:4: indent with two spaces per level; this line has 3."),
+        ("on tick\n    return\n", "6:5: this line is indented further than the block it is in."),
+        ("  let a = 1\n", "5:3: this line is indented, but nothing above it takes a block."),
+        ("on tik\n  return\n", "5:4: write `on start`, `on tick` or `on late`, not `tik`."),
+        (
+            "on tick\n  let a = 1 #note\n",
+            "6:13: put a space after `#` to write a comment. A color has 6 or 8 digits, such as `#ff8800`.",
+        ),
+        ("on tick\n  play(\"hit, 1)\n", "6:8: this text has no closing `\"` on its line."),
+        ("on tick\n  let a = (1\n", "6:13: expected `)`, but the line ends here."),
+        ("on tick\n  let for = 1\n", "6:7: `for` is a word Noira uses itself; pick another name."),
+        ("on tick\n  player.x\n", "6:3: this line works out a value and then does nothing with it."),
+        ("component A n:whole=1.5\n", "5:21: a `whole` field holds 0, 1, 2 and so on, up to 16777216."),
+    ] {
+        assert_eq!(errors(body), [expected], "{body}");
+    }
+    let header = |source: &str| check(source, &[]).unwrap_err()[0].to_string();
+    assert_eq!(header(""), "1:1: this file is empty. Its first line must be `noira 1`.");
+    assert_eq!(header("on tick\n"), "1:1: the first line must be `noira 1`.");
+    assert_eq!(header("noira 2\n"), "1:1: this file is for Noira 2, but this version only reads `noira 1`.");
+}
+
+#[test]
+fn all_mistakes_are_reported_at_once_in_order() {
+    let found = errors("on tick\n  let a = nope\n  a += 1\n  player.x = true\nfn f()\n  oops()\n");
+    let lines: Vec<&str> = found.iter().map(|e| e.split(':').next().unwrap()).collect();
+    assert_eq!(lines, ["6", "8", "10"]);
+}
+
+#[test]
+fn huge_input_is_an_error_and_not_a_crash() {
+    let n = 100_000;
+    let line = |expr: String| format!("on tick\n  let a = {expr}\n");
+    let mut blocks = String::from("on tick\n");
+    for i in 1..500 {
+        blocks += &format!("{}if true\n", "  ".repeat(i));
+    }
+    let mut calls = String::new();
+    for i in 0..5_000 {
+        calls += &format!("fn f{i}()\n  f{}()\n", i + 1);
+    }
+    for body in [
+        line("(".repeat(n)),
+        line("-".repeat(n)),
+        line("not ".repeat(n)),
+        line("[".repeat(n)),
+        line(format!("1{}", " + 1".repeat(n))),
+        line(format!("player{}", ".x".repeat(n))),
+        line("9".repeat(n)),
+        blocks,
+        calls,
+    ] {
+        assert!(!errors(&body).is_empty());
+    }
+    // Deep but allowed: each level must be checked once, or this never ends.
+    assert_eq!(errors(&line(format!("player{}", ".target".repeat(60)))).len(), 1);
+}
+
+/// Breaks the examples in many small ways. The checker may say anything about them, but must not crash.
+#[test]
+fn broken_files_never_crash() {
+    for (_, source, scene) in examples() {
+        let words: Vec<&str> = source.split_inclusive([' ', '\n', '(', '.', ',']).collect();
+        for i in 0..words.len() {
+            let without = [&words[..i], &words[i + 1..]].concat().concat();
+            let swapped = [&words[..i], &[words[(i * 7 + 3) % words.len()]], &words[i + 1..]].concat().concat();
+            let _ = check(&without, &scene);
+            let _ = check(&swapped, &scene);
+            let _ = check(&words[..i].concat(), &scene);
+        }
+    }
+}
