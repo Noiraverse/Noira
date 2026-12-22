@@ -1,5 +1,5 @@
 // The four rules and the game in C. Usage: bench <rule> <plain|tuned>. See ../README.md for what every version must do.
-#include <emmintrin.h>
+#include <immintrin.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -245,46 +245,25 @@ static double follow_tuned(void) {
     return t;
 }
 
-// The enemies' places in the order of their cells, so that a search reads them from one stretch of memory.
 #define W 96
 #define H 49
 #define SIDE (1.0f / 32)
-// Three more, so that four can be read at the end.
-static float gx[ENEMIES + 3], gy[ENEMIES + 3];
 static int start[W * H + 1], items[ENEMIES], cell[ENEMIES];
 
 static int most(int a, int b) { return a > b ? a : b; }
 static int least(int a, int b) { return a < b ? a : b; }
-static inline void build(bool places) {
+static void build(void) {
     memset(start, 0, sizeof start);
     for (int i = 0; i < ENEMIES; i++) start[cell[i] = (int)(e.y.at[i] * SIDE) * W + (int)(e.x.at[i] * SIDE)]++;
     for (int i = 0, n = 0; i <= W * H; i++) start[i] = n += start[i];
     for (int i = ENEMIES; i-- > 0;) {
         int at = --start[cell[i]];
         items[at] = i;
-        if (!places) continue;
-        gx[at] = e.x.at[i];
-        gy[at] = e.y.at[i];
     }
 }
-// Runs its last argument with `at`, a place in items, and `bits`, one for each of the four things there within reach.
-#define FIND(px, py, within, ...) do { \
-    float px_ = px, py_ = py; \
-    int left = most(0, (int)((px_ - within) * SIDE)), right = least(W, (int)((px_ + within) * SIDE) + 1); \
-    int top = most(0, (int)((py_ - within) * SIDE)), bottom = least(H, (int)((py_ + within) * SIDE) + 1); \
-    __m128 x4 = _mm_set1_ps(px_), y4 = _mm_set1_ps(py_), reach = _mm_set1_ps((float)(within * within)); \
-    for (int row = top; left < right && row < bottom; row++) \
-        for (int at = start[row * W + left], to = start[row * W + right]; at < to; at += 4) { \
-            __m128 dx = _mm_sub_ps(_mm_loadu_ps(&gx[at]), x4), dy = _mm_sub_ps(_mm_loadu_ps(&gy[at]), y4); \
-            unsigned bits = _mm_movemask_ps(_mm_cmplt_ps(_mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy)), reach)); \
-            if (to - at < 4) bits &= (1u << (to - at)) - 1; \
-            __VA_ARGS__ \
-        } \
-} while (0)
-
 static void hits_frame4(void) {
-    build(false);
-    // One at a time here, because so few enemies are around a shot that four at once are slower.
+    build();
+    // One at a time, because so few enemies are around a shot that four at once are slower.
     for (int k = 0; k < SHOTS; k++) {
         float x = s.x.at[k], y = s.y.at[k];
         int left = most(0, (int)((x - 8) * SIDE)), right = least(W, (int)((x + 8) * SIDE) + 1);
@@ -417,65 +396,137 @@ static double game_plain(void) {
     return t;
 }
 
-static float pace[ENEMIES];
+#ifdef __AVX2__
+#define WIDE 8
+typedef __m256 V;
+#define V_(name) _mm256_##name##_ps
+#define LESS(a, b) _mm256_cmp_ps(a, b, _CMP_LT_OQ)
+#define LESS_OR_SAME(a, b) _mm256_cmp_ps(a, b, _CMP_LE_OQ)
+#else
+#define WIDE 4
+typedef __m128 V;
+#define V_(name) _mm_##name##_ps
+#define LESS _mm_cmplt_ps
+#define LESS_OR_SAME _mm_cmple_ps
+#endif
+
+// Squares a little larger than the farthest search, with empty ones around them. So the enemies within 16 are always
+// in 3 by 3 squares, and those within 8 in 2 by 2.
+#define PER (1 / 16.016f)
+#define ACROSS (3072 / 16 + 5)
+#define DOWN (1536 / 16 + 5)
+// Where each square's enemies start, one further along: square s starts at first[s - 1].
+static int first[ACROSS * DOWN + 1];
+// The enemies are kept in the order of the squares. These are the lists they are sorted into, with room to read past the end.
+static struct { float x[ENEMIES + 16], y[ENEMIES + 16], hp[ENEMIES + 16], speed[ENEMIES + 16]; } sorted[2], *en = &sorted[0], *to = &sorted[1];
+static float evx[ENEMIES + 16], evy[ENEMIES + 16], crowd_of[ENEMIES + 16];
 static Numbers dead, spark_life;
 static Columns sp;
 
-static void game_frame4(void) {
-    // How many of four bits are set.
-    static const int COUNT[16] = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4};
-    // There are ENEMIES again after this, a multiple of four.
-    for (int i = 0; i < missing; i++) { roll(); push4(&e, sx * 0.75f, sy * 0.75f, 0, 0); push(&hp, 3); push(&speed, 60); }
-    turn();
-    build(true);
-    // In the order of the grid, where one search needs the same cells as the last.
-    for (int k = 0; k < ENEMIES; k++) {
-        int crowd = 0;
-        FIND(gx[k], gy[k], 16, crowd += COUNT[bits];);
-        pace[items[k]] = speed.at[items[k]] / crowd;
+static void sort(void) {
+    memset(first, 0, sizeof first);
+    for (int i = 0; i < ENEMIES; i++) first[cell[i] = (int)(en->y[i] * PER + 2) * ACROSS + (int)(en->x[i] * PER + 2)]++;
+    for (int i = 0, n = 0; i < ACROSS * DOWN; i++) { int k = first[i]; first[i] = n; n += k; }
+    for (int i = 0; i < ENEMIES; i++) {
+        int at = first[cell[i]]++;
+        to->x[at] = en->x[i];
+        to->y[at] = en->y[i];
+        to->hp[at] = en->hp[i];
+        to->speed[at] = en->speed[i];
     }
-    __m128 px = _mm_set1_ps(hero.x), py = _mm_set1_ps(hero.y);
-    for (int i = 0; i < ENEMIES; i += 4) walk4(pace, i, px, py);
+    void* other = en;
+    en = to;
+    to = other;
+}
+static inline V near_mask(int at, int left, V x, V y, V reach) {
+    // Leaves out those after the last one of a line.
+    static const int LEFT[16] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    V dx = V_(sub)(V_(loadu)(&en->x[at]), x), dy = V_(sub)(V_(loadu)(&en->y[at]), y);
+    V close = LESS(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)), reach);
+    return V_(and)(close, V_(loadu)((const float*)&LEFT[8 - least(most(left, 0), 8)]));
+}
+// Eight are looked at in every line without asking how many there are, because a wrong guess of the processor costs more.
+#define EACH_NEAR(px, py, within, span, ...) do { \
+    int column = least(most((int)((px - within * 1.0001f) * PER + 2), 1), ACROSS - span); \
+    int row = least(most((int)((py - within * 1.0001f) * PER + 2), 1), DOWN - span); \
+    V x4 = V_(set1)(px), y4 = V_(set1)(py), reach = V_(set1)(within * within); \
+    for (int s = row * ACROSS + column, end_ = s + span * ACROSS; s < end_; s += ACROSS) { \
+        int at = first[s - 1], to_ = first[s + span - 1]; \
+        { V close = near_mask(at, to_ - at, x4, y4, reach); __VA_ARGS__ } \
+        at += WIDE; \
+        if (WIDE == 4) { V close = near_mask(at, to_ - at, x4, y4, reach); __VA_ARGS__ at += WIDE; } \
+        for (; at < to_; at += WIDE) { V close = near_mask(at, to_ - at, x4, y4, reach); __VA_ARGS__ } \
+    } \
+} while (0)
+
+static void game_frame4(void) {
+    for (int i = ENEMIES - missing; i < ENEMIES; i++) { roll(); en->x[i] = sx * 0.75f; en->y[i] = sy * 0.75f; en->hp[i] = 3; en->speed[i] = 60; }
+    turn();
+    sort();
+    for (int i = 0; i < ENEMIES; i++) {
+#ifdef __AVX2__
+        __m256i n = _mm256_setzero_si256();
+        EACH_NEAR(en->x[i], en->y[i], 16.0f, 3, n = _mm256_sub_epi32(n, _mm256_castps_si256(close)););
+        __m128i half = _mm_add_epi32(_mm256_castsi256_si128(n), _mm256_extracti128_si256(n, 1));
+#else
+        __m128i half = _mm_setzero_si128();
+        EACH_NEAR(en->x[i], en->y[i], 16.0f, 3, half = _mm_sub_epi32(half, _mm_castps_si128(close)););
+#endif
+        half = _mm_add_epi32(half, _mm_shuffle_epi32(half, 14));
+        crowd_of[i] = _mm_cvtsi128_si32(_mm_add_epi32(half, _mm_shuffle_epi32(half, 1)));
+    }
+    V px = V_(set1)(hero.x), py = V_(set1)(hero.y);
+    for (int i = 0; i < ENEMIES; i += WIDE) {
+        V dx = V_(sub)(px, V_(loadu)(&en->x[i])), dy = V_(sub)(py, V_(loadu)(&en->y[i]));
+        V far_ = V_(sqrt)(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)));
+        V pace = V_(div)(V_(loadu)(&en->speed[i]), V_(loadu)(&crowd_of[i])), moves = LESS(V_(set1)(4), far_);
+        V_(storeu)(&evx[i], V_(and)(moves, V_(mul)(V_(div)(dx, far_), pace)));
+        V_(storeu)(&evy[i], V_(and)(moves, V_(mul)(V_(div)(dy, far_), pace)));
+    }
     fire4(hero.x, hero.y);
     for (int i = 0; i < life.n;) {
-        unsigned hit = 0;
-        FIND(s.x.at[i], s.y.at[i], 8, hit |= bits; for (; bits; bits &= bits - 1) hp.at[items[at + __builtin_ctz(bits)]] -= 1;);
+        int hit = 0;
+        float x = s.x.at[i], y = s.y.at[i];
+        EACH_NEAR(x, y, 8.0f, 2, for (unsigned bits = V_(movemask)(close); bits; bits &= bits - 1) { en->hp[at + __builtin_ctz(bits)] -= 1; hit = 1; });
         if (--life.at[i] > 0 && !hit) { i++; continue; }
         drop4(&s, i);
         drop(&life, i);
     }
-    for (int i = 0; i < ENEMIES; i += 4) {
-        __m128 dx = _mm_sub_ps(px, _mm_loadu_ps(&e.x.at[i])), dy = _mm_sub_ps(py, _mm_loadu_ps(&e.y.at[i]));
-        __m128 near4 = _mm_cmplt_ps(_mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy)), _mm_set1_ps(144));
-        unsigned bits = _mm_movemask_ps(_mm_or_ps(near4, _mm_cmple_ps(_mm_loadu_ps(&hp.at[i]), _mm_setzero_ps())));
+    for (int i = 0; i < ENEMIES; i += WIDE) {
+        V dx = V_(sub)(px, V_(loadu)(&en->x[i])), dy = V_(sub)(py, V_(loadu)(&en->y[i]));
+        V close = LESS(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)), V_(set1)(144));
+        unsigned bits = V_(movemask)(V_(or)(close, LESS_OR_SAME(V_(loadu)(&en->hp[i]), V_(setzero)())));
         for (; bits; bits &= bits - 1) push(&dead, i + __builtin_ctz(bits));
     }
     missing = dead.n;
     // From the end, so that the enemy that takes the place of a dead one is alive.
-    while (dead.n) {
+    for (int last = ENEMIES - 1; dead.n; last--) {
         int i = dead.at[--dead.n];
-        if (hp.at[i] <= 0) {
+        if (en->hp[i] <= 0) {
             score++;
             for (int k = 0; k < 8; k++) {
-                push4(&sp, e.x.at[i], e.y.at[i], k / 2 * 40.0f - 60, k % 2 * 100.0f - 50);
+                push4(&sp, en->x[i], en->y[i], k / 2 * 40.0f - 60, k % 2 * 100.0f - 50);
                 push(&spark_life, 30);
             }
         } else {
             hurt++;
         }
-        drop4(&e, i);
-        drop(&hp, i);
-        drop(&speed, i);
+        en->x[i] = en->x[last];
+        en->y[i] = en->y[last];
+        en->hp[i] = en->hp[last];
+        en->speed[i] = en->speed[last];
+        evx[i] = evx[last];
+        evy[i] = evy[last];
     }
     age4(&sp, &spark_life);
     go();
-    move4(&e);
+    for (int i = 0; i < ENEMIES - missing; i++) { en->x[i] += evx[i] * DT; en->y[i] += evy[i] * DT; }
     move4(&s);
     move4(&sp);
 }
 static double game_tuned(void) {
     double t = median(600, game_frame4);
-    for (int i = 0; i < hp.n; i++) ADD(e.x.at[i], e.y.at[i], e.vx.at[i], e.vy.at[i], hp.at[i]);
+    for (int i = 0; i < ENEMIES - missing; i++) ADD(en->x[i], en->y[i], evx[i], evy[i], en->hp[i]);
     add4(&s);
     add4(&sp);
     ADD(score, hurt);

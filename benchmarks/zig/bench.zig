@@ -542,77 +542,104 @@ const GamePlain = struct {
     }
 };
 
-/// The enemies' places in the order of their cells, so that a search reads them from one stretch of memory.
-const Grid = struct {
-    start: []u32,
-    cell: []u32,
-    items: []u32,
-    x: []f32,
-    y: []f32,
-    fn init() !Grid {
-        return .{
-            .start = try gpa.alloc(u32, ACROSS * DOWN + 1),
-            .cell = try gpa.alloc(u32, ENEMIES),
-            .items = try gpa.alloc(u32, ENEMIES),
-            // Three more, so that four can be read at the end.
-            .x = try filled(ENEMIES + 3, 0),
-            .y = try filled(ENEMIES + 3, 0),
-        };
-    }
-    fn build(g: *Grid, xs: []const f32, ys: []const f32) void {
-        @memset(g.start, 0);
-        for (xs, ys, g.cell) |x, y, *cell| {
-            cell.* = @intCast(cellAt(x, y));
-            g.start[cell.*] += 1;
+// Squares a little larger than the farthest search, with empty ones around them. So the enemies within 16 are always in
+// 3 by 3 squares, and those within 8 in 2 by 2.
+const PER = 1.0 / 16.016;
+const WIDE = 3072 / 16 + 5;
+const HIGH = 1536 / 16 + 5;
+
+/// The enemies, kept in the order of the squares they are in, so that a search reads them from one stretch of memory.
+const Sorted = struct {
+    /// With room to read past the end.
+    const Room = [ENEMIES + 16]f32;
+    /// Where each square's enemies start, one further along: square s starts at first[s - 1].
+    var first: [WIDE * HIGH]u32 = undefined;
+    var square: [ENEMIES]u32 = undefined;
+    const Lists = struct { x: Room, y: Room, hp: Room, speed: Room };
+    var lists: [2]Lists = std.mem.zeroes([2]Lists);
+    var vx: Room = undefined;
+    var vy: Room = undefined;
+    var crowd: Room = undefined;
+    var now: usize = 0;
+
+    fn sort() void {
+        const old = &lists[now];
+        now = 1 - now;
+        const e = &lists[now];
+        @memset(&first, 0);
+        for (old.x[0..ENEMIES], old.y[0..ENEMIES], &square) |x, y, *at| {
+            const row: i32 = @intFromFloat(y * PER + 2);
+            const column: i32 = @intFromFloat(x * PER + 2);
+            at.* = @intCast(row * WIDE + column);
+            first[at.*] += 1;
         }
         var n: u32 = 0;
-        for (g.start) |*first| {
-            n += first.*;
-            first.* = n;
+        for (&first) |*f| {
+            const here = f.*;
+            f.* = n;
+            n += here;
         }
-        var i: u32 = ENEMIES;
-        while (i > 0) {
-            i -= 1;
-            const first = &g.start[g.cell[i]];
-            first.* -= 1;
-            g.items[first.*] = i;
-            g.x[first.*] = xs[i];
-            g.y[first.*] = ys[i];
+        for (square, 0..) |s, i| {
+            const at = first[s];
+            first[s] += 1;
+            e.x[at] = old.x[i];
+            e.y[at] = old.y[i];
+            e.hp[at] = old.hp[i];
+            e.speed[at] = old.speed[i];
         }
     }
-    /// Gives a place in `items` and four bits, one for each of the four things there that are within reach.
-    const Near = struct {
-        g: *const Grid,
-        x: F4,
-        y: F4,
-        reach: F4,
-        columns: Cells,
-        row: usize,
-        last: usize,
-        i: usize = 0,
-        to: usize = 0,
-        inline fn next(n: *Near) ?struct { usize, u4 } {
-            while (n.i >= n.to) {
-                if (n.row >= n.last) return null;
-                n.i = n.g.start[n.row * ACROSS + n.columns.from];
-                n.to = n.g.start[n.row * ACROSS + n.columns.to];
-                n.row += 1;
-            }
-            const i = n.i;
-            const dx = @as(F4, n.g.x[i..][0..4].*) - n.x;
-            const dy = @as(F4, n.g.y[i..][0..4].*) - n.y;
-            const bits: u4 = @bitCast(dx * dx + dy * dy < n.reach);
-            const left = n.to - i;
-            const real: u4 = if (left < 4) (@as(u4, 1) << @intCast(left)) - 1 else 15;
-            n.i += 4;
-            return .{ i, bits & real };
+    inline fn corner(v: f32, within: f32, end: i32) usize {
+        return @intCast(@min(@max(@as(i32, @intFromFloat((v - within * 1.0001) * PER + 2)), 1), end));
+    }
+    const Masks = @Vector(4, u32);
+    /// All ones for each of the four from `at` on that are within reach.
+    inline fn look(e: anytype, at: usize, left: usize, x: F4, y: F4, reach: F4) Masks {
+        // Leaves out those after the last one of a line.
+        const LEFT = [8]u32{ ~@as(u32, 0), ~@as(u32, 0), ~@as(u32, 0), ~@as(u32, 0), 0, 0, 0, 0 };
+        const dx = @as(F4, e.x[at..][0..4].*) - x;
+        const dy = @as(F4, e.y[at..][0..4].*) - y;
+        const close = @select(u32, dx * dx + dy * dy < reach, @as(Masks, @splat(~@as(u32, 0))), @as(Masks, @splat(0)));
+        return close & @as(Masks, LEFT[4 - @min(left, 4) ..][0..4].*);
+    }
+    /// Calls found.at with a place and a mask, for those from there on that are within reach.
+    inline fn near(comptime span: usize, x: f32, y: f32, within: f32, found: anytype) void {
+        const e = &lists[now];
+        const column = corner(x, within, WIDE - span);
+        const row = corner(y, within, HIGH - span);
+        inline for (0..span) |line| {
+            const s = (row + line) * WIDE + column;
+            const from = first[s - 1];
+            const to = first[s + span - 1];
+            // Always eight, without asking how many there are, because a wrong guess of the processor costs more.
+            found.at(from, look(e, from, to - from, all(x), all(y), all(within * within)));
+            found.at(from + 4, look(e, from + 4, (to - from) -| 4, all(x), all(y), all(within * within)));
+            var i = from + 8;
+            while (i < to) : (i += 4) found.at(i, look(e, i, to - i, all(x), all(y), all(within * within)));
+        }
+    }
+    const Count = struct {
+        n: Masks = @splat(0),
+        inline fn at(c: *Count, _: usize, close: Masks) void {
+            c.n -%= close;
         }
     };
-    inline fn near(g: *const Grid, x: f32, y: f32, within: f32) Near {
-        const rows: Cells = .of(y, within, DOWN);
-        const columns: Cells = .of(x, within, ACROSS);
-        const last = if (columns.from < columns.to) rows.to else rows.from;
-        return .{ .g = g, .x = all(x), .y = all(y), .reach = all(within * within), .columns = columns, .row = rows.from, .last = last };
+    const Hit = struct {
+        hit: bool = false,
+        inline fn at(h: *Hit, place: usize, close: Masks) void {
+            var bits: u4 = @bitCast(close != @as(Masks, @splat(0)));
+            while (bits != 0) : (bits &= bits - 1) {
+                lists[now].hp[place + @ctz(bits)] -= 1;
+                h.hit = true;
+            }
+        }
+    };
+    fn countCrowds() void {
+        const e = &lists[now];
+        for (0..ENEMIES) |i| {
+            var c: Count = .{};
+            near(3, e.x[i], e.y[i], 16, &c);
+            crowd[i] = @floatFromInt(@as(i32, @intCast(@reduce(.Add, c.n))));
+        }
     }
 };
 /// Things that fly in a line until their time is up.
@@ -644,46 +671,39 @@ const GameTuned = struct {
     missing: usize = ENEMIES,
     score: u32 = 0,
     hurt: u32 = 0,
-    enemies: Columns = .{},
-    hp: std.ArrayList(f32) = .empty,
-    speed: std.ArrayList(f32) = .empty,
     dead: std.ArrayList(usize) = .empty,
     shots: Flying = .{},
     sparks: Flying = .{},
-    pace: []f32,
-    grid: Grid,
     fn init() !GameTuned {
-        return .{ .pace = try filled(ENEMIES, 0), .grid = try .init() };
+        return .{};
     }
-    fn hits(g: *GameTuned, x: f32, y: f32) bool {
-        var hit = false;
-        var near = g.grid.near(x, y, 8);
-        while (near.next()) |found| {
-            var bits = found[1];
-            hit = hit or bits != 0;
-            while (bits != 0) : (bits &= bits - 1) g.hp.items[g.grid.items[found[0] + @ctz(bits)]] -= 1;
-        }
-        return hit;
+    fn hits(_: *GameTuned, x: f32, y: f32) bool {
+        var h: Sorted.Hit = .{};
+        Sorted.near(2, x, y, 8, &h);
+        return h.hit;
     }
     fn frame(g: *GameTuned) !void {
-        // There are ENEMIES again after this, a multiple of four.
-        for (0..g.missing) |_| {
+        for (ENEMIES - g.missing..ENEMIES) |i| {
             g.dice.roll();
-            try g.enemies.push(g.dice.x(), g.dice.y(), 0, 0);
-            try g.hp.append(gpa, 3);
-            try g.speed.append(gpa, 60);
+            const e = &Sorted.lists[Sorted.now];
+            e.x[i] = g.dice.x();
+            e.y[i] = g.dice.y();
+            e.hp[i] = 3;
+            e.speed[i] = 60;
         }
         g.hero.turn();
-        g.grid.build(g.enemies.x.items, g.enemies.y.items);
-        // In the order of the grid, where one search needs the same cells as the last.
-        for (g.grid.items, g.grid.x[0..ENEMIES], g.grid.y[0..ENEMIES]) |i, x, y| {
-            var crowd: u32 = 0;
-            var near = g.grid.near(x, y, 16);
-            while (near.next()) |found| crowd += ([16]u8{ 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 })[found[1]];
-            g.pace[i] = g.speed.items[i] / count(crowd);
-        }
+        Sorted.sort();
+        Sorted.countCrowds();
+        const e = &Sorted.lists[Sorted.now];
         var i: usize = 0;
-        while (i < ENEMIES) : (i += 4) g.enemies.walk4(g.pace, i, all(g.hero.x), all(g.hero.y));
+        while (i < ENEMIES) : (i += 4) {
+            const dx = all(g.hero.x) - @as(F4, e.x[i..][0..4].*);
+            const dy = all(g.hero.y) - @as(F4, e.y[i..][0..4].*);
+            const far = @sqrt(dx * dx + dy * dy);
+            const pace = @as(F4, e.speed[i..][0..4].*) / @as(F4, Sorted.crowd[i..][0..4].*);
+            Sorted.vx[i..][0..4].* = @select(f32, far > all(4), dx / far * pace, all(0));
+            Sorted.vy[i..][0..4].* = @select(f32, far > all(4), dy / far * pace, all(0));
+        }
         for (0..100) |_| {
             g.dice.roll();
             try g.shots.push(g.hero.x, g.hero.y, g.dice.vx(), g.dice.vy(), 64 + @divFloor(g.dice.sx, 64));
@@ -691,33 +711,34 @@ const GameTuned = struct {
         g.shots.age(g);
         i = 0;
         while (i < ENEMIES) : (i += 4) {
-            const dx = all(g.hero.x) - @as(F4, g.enemies.x.items[i..][0..4].*);
-            const dy = all(g.hero.y) - @as(F4, g.enemies.y.items[i..][0..4].*);
+            const dx = all(g.hero.x) - @as(F4, e.x[i..][0..4].*);
+            const dy = all(g.hero.y) - @as(F4, e.y[i..][0..4].*);
             const near: u4 = @bitCast(dx * dx + dy * dy < all(144));
-            const shot: u4 = @bitCast(@as(F4, g.hp.items[i..][0..4].*) <= all(0));
+            const shot: u4 = @bitCast(@as(F4, e.hp[i..][0..4].*) <= all(0));
             var bits = near | shot;
             while (bits != 0) : (bits &= bits - 1) try g.dead.append(gpa, i + @ctz(bits));
         }
         g.missing = g.dead.items.len;
         // From the end, so that the enemy that takes the place of a dead one is alive.
+        var last: usize = ENEMIES;
         while (g.dead.pop()) |at| {
-            if (g.hp.items[at] <= 0) {
+            if (e.hp[at] <= 0) {
                 g.score += 1;
-                for (0..8) |k| try g.sparks.push(g.enemies.x.items[at], g.enemies.y.items[at], Spark.vx(k), Spark.vy(k), 30);
+                for (0..8) |k| try g.sparks.push(e.x[at], e.y[at], Spark.vx(k), Spark.vy(k), 30);
             } else g.hurt += 1;
-            g.enemies.remove(at);
-            _ = g.hp.swapRemove(at);
-            _ = g.speed.swapRemove(at);
+            last -= 1;
+            for ([_]*Sorted.Room{ &e.x, &e.y, &e.hp, &e.speed, &Sorted.vx, &Sorted.vy }) |column| column[at] = column[last];
         }
         g.sparks.age(null);
         g.hero.go();
-        g.enemies.moveAll();
+        for (e.x[0..last], Sorted.vx[0..last]) |*x, v| x.* += v * DT;
+        for (e.y[0..last], Sorted.vy[0..last]) |*y, v| y.* += v * DT;
         g.shots.c.moveAll();
         g.sparks.c.moveAll();
     }
     fn sum(g: *GameTuned) void {
-        const e = &g.enemies;
-        for (e.x.items, e.y.items, e.vx.items, e.vy.items, g.hp.items) |x, y, vx, vy, hp| add(&.{ x, y, vx, vy, hp });
+        const e = &Sorted.lists[Sorted.now];
+        for (0..ENEMIES - g.missing) |i| add(&.{ e.x[i], e.y[i], Sorted.vx[i], Sorted.vy[i], e.hp[i] });
         g.shots.c.addAllOf();
         g.sparks.c.addAllOf();
         add(&.{ count(g.score), count(g.hurt) });

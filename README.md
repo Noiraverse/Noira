@@ -90,6 +90,33 @@ This turns the game into Rust code in a `build` folder next to it, has Cargo com
 
 The tests play every example both ways, along with 40 randomly changed programs, and compare each frame.
 
+## How it compares
+
+One small game with 10,000 enemies, written in six languages and timed on one PC. Noira is the orange bar and the best result is on top with a gold band.
+
+![Whole game, plain code: Noira is first with 0.538 ms](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/game_plain.svg)
+
+![Whole game, tuned by hand: C++ with AVX2 is first with 0.133 ms, and Noira last with 0.538](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/game_tuned.svg)
+
+![1,000 shots look for enemies, plain code: Noira is first with 0.097 ms](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/hits_plain.svg)
+
+**★** marks the best in each row. The four rules below the game are in more languages.
+
+| ms per frame, ↓ lower is better | Noira | C | C++ (AVX2) | Rust | Zig | Odin | C# | TypeScript | GDScript |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Whole game, tuned by hand | 0.538 | 0.189 | **0.133 ★** | 0.199 | 0.187 | 0.192 |  |  |  |
+| Whole game, plain code | **0.538 ★** | 0.581 | 0.572 | 0.656 | 0.582 | 0.607 |  |  |  |
+| 10,000 enemies walk to the player, tuned by hand | 0.0063 | **0.0057 ★** | 0.0061 | 0.0059 | 0.0058 | 0.006 | 0.027 | 0.04 | 0.907 |
+| 10,000 enemies walk to the player, plain code | **0.0063 ★** | 0.017 | 0.01 | 0.017 | 0.015 | 0.017 | 0.041 | 0.041 | 3.47 |
+| 10,000 enemies walk to each other, tuned by hand | 0.014 | **0.0067 ★** | 0.0075 | 0.0072 | 0.0068 | 0.0074 | 0.039 | 0.04 | 1.07 |
+| 10,000 enemies walk to each other, plain code | **0.014 ★** | 0.015 | 0.015 | 0.015 | 0.015 | 0.015 | 0.042 | 0.041 | 4.74 |
+| 1,000 shots look for enemies, tuned by hand | 0.097 | 0.043 | **0.041 ★** | 0.057 | 0.043 | 0.042 | 0.069 | 0.068 | 1.35 |
+| 1,000 shots look for enemies, plain code | **0.097 ★** | 3.3 | 5.63 | 3.2 | 3.62 | 3.32 | 7.22 | 8.31 | 742 |
+| 100 new shots a frame, tuned by hand | 0.0084 | **0.0049 ★** | 0.0063 | 0.0073 | 0.0055 | 0.0071 | 0.019 | 0.021 | 0.561 |
+| 100 new shots a frame, plain code | 0.0084 | 0.01 | 0.037 | 0.036 | **0.0073 ★** | 0.011 | 0.065 | 0.078 | 2.54 |
+
+Written the way most people would, the game is fastest in Noira, a little ahead of C++. An expert who tunes it by hand still gets it four times as fast in C++. Noira has the same number in both rows, because its compiler does the tuning. [The benchmarks](https://github.com/kynthesis/Noira/tree/main/benchmarks) have ten charts, all the languages and how everything was measured.
+
 ## Speed
 
 The first three are examples with 10,000 enemies. The numbers are milliseconds per frame, so lower is better.
@@ -109,7 +136,7 @@ These numbers come from one PC with a Ryzen 7 5700X3D, and they cover only the r
 
 A program can keep the game's state itself and let Noira run only the rules. Implement `noira::Host` for your state, list its components for `check_with`, and call `rules.run(Event::Tick, &mut host)` every frame. NoirEngine will run Noira games this way. The calls can still change between versions.
 
-[The benchmarks](https://github.com/kynthesis/Noira/tree/main/benchmarks) time a small game and four rules in Noira and other languages, and [the comparison](https://github.com/kynthesis/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/kynthesis/Noira/tree/main/exam) scores each version of Noira on 42 checks.
+[The comparison](https://github.com/kynthesis/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/kynthesis/Noira/tree/main/exam) scores each version of Noira on 42 checks.
 
 ## The language so far
 

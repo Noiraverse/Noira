@@ -7,8 +7,9 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
-#include <emmintrin.h>
+#include <immintrin.h>
 
 const float DT = 1.0f / 60.0f;
 const float PX = 1536, PY = 764;
@@ -348,40 +349,84 @@ void drop(Columns& c, size_t i) {
 }
 int first_bit(unsigned bits) { return std::countr_zero(bits); }
 
-// The enemies' places in the order of their cells, so that a search reads them from one stretch of memory.
-struct Grid {
-    std::vector<int> start = std::vector<int>(W * H + 1), cell, items;
-    Column x, y;
-    void build(const Columns& c) {
-        size_t n = c.x.size();
-        cell.resize(n);
-        items.resize(n);
-        // Three more, so that four can be read at the end.
-        x.resize(n + 3);
-        y.resize(n + 3);
-        std::fill(start.begin(), start.end(), 0);
-        for (size_t i = 0; i < n; i++) start[cell[i] = int(c.y[i] * SIDE) * W + int(c.x[i] * SIDE)]++;
-        for (int i = 0, sum = 0; i <= W * H; i++) start[i] = sum += start[i];
-        for (size_t i = n; i-- > 0;) {
-            int at = --start[cell[i]];
-            items[at] = int(i);
-            x[at] = c.x[i];
-            y[at] = c.y[i];
+#ifdef __AVX2__
+constexpr int WIDE = 8;
+using V = __m256;
+#define V_(name) _mm256_##name##_ps
+#define LESS(a, b) _mm256_cmp_ps(a, b, _CMP_LT_OQ)
+#define LESS_OR_SAME(a, b) _mm256_cmp_ps(a, b, _CMP_LE_OQ)
+#else
+constexpr int WIDE = 4;
+using V = __m128;
+#define V_(name) _mm_##name##_ps
+#define LESS _mm_cmplt_ps
+#define LESS_OR_SAME _mm_cmple_ps
+#endif
+
+// The enemies, kept in the order of the squares they are in, so that a search reads them from one stretch of memory.
+struct Sorted {
+    // Squares a little larger than the farthest search, with empty ones around them. So the enemies within 16 are
+    // always in 3 by 3 squares, and those within 8 in 2 by 2.
+    static constexpr float PER = 1 / 16.016f;
+    static constexpr int ACROSS = 3072 / 16 + 5, DOWN = 1536 / 16 + 5;
+    // Where each square's enemies start, one further along: square s starts at first[s - 1].
+    std::vector<int> first = std::vector<int>(ACROSS * DOWN), square = std::vector<int>(ENEMIES);
+    // With room to read past the end. Speeds have no old values, because they are new in every frame.
+    static Column room() { return Column(ENEMIES + 16); }
+    Column x = room(), y = room(), hp = room(), speed = room(), vx = room(), vy = room(), crowd = room();
+    Column old_x = room(), old_y = room(), old_hp = room(), old_speed = room();
+
+    void sort() {
+        x.swap(old_x), y.swap(old_y), hp.swap(old_hp), speed.swap(old_speed);
+        std::fill(first.begin(), first.end(), 0);
+        int *f = first.data(), *sq = square.data();
+        const float *fx = old_x.data(), *fy = old_y.data(), *fhp = old_hp.data(), *fs = old_speed.data();
+        float *tx = x.data(), *ty = y.data(), *thp = hp.data(), *ts = speed.data();
+        for (int i = 0; i < ENEMIES; i++) f[sq[i] = int(fy[i] * PER + 2) * ACROSS + int(fx[i] * PER + 2)]++;
+        int sum = 0;
+        for (int& start : first) sum += std::exchange(start, sum);
+        for (int i = 0; i < ENEMIES; i++) {
+            int at = f[sq[i]]++;
+            tx[at] = fx[i], ty[at] = fy[i], thp[at] = fhp[i], ts[at] = fs[i];
         }
     }
-    // Calls found with a place in items and four bits, one for each of the four things there that are within reach.
-    template <class Found> void near_(float px, float py, float within, Found found) const {
-        Cells rows = cells(py, within, H), columns = cells(px, within, W);
-        if (columns.from >= columns.to) return;
-        __m128 x4 = _mm_set1_ps(px), y4 = _mm_set1_ps(py), reach = _mm_set1_ps(within * within);
-        for (int row = rows.from; row < rows.to; row++) {
-            int to = start[row * W + columns.to];
-            for (int i = start[row * W + columns.from]; i < to; i += 4) {
-                __m128 dx = _mm_sub_ps(_mm_loadu_ps(&x[i]), x4), dy = _mm_sub_ps(_mm_loadu_ps(&y[i]), y4);
-                __m128 far_ = _mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy));
-                unsigned real = to - i < 4 ? (1u << (to - i)) - 1 : 15;
-                found(i, unsigned(_mm_movemask_ps(_mm_cmplt_ps(far_, reach))) & real);
-            }
+    // Calls found with a place and a mask, for those from there on that are within reach.
+    // Static, with plain pointers, so that the compiler knows that what found writes doesn't move the columns.
+    template <int SPAN, class Found>
+    static void near_(const int* first, const float* x, const float* y, float px, float py, float within, Found found) {
+        int column = std::min(std::max(int((px - within * 1.0001f) * PER + 2), 1), ACROSS - SPAN);
+        int row = std::min(std::max(int((py - within * 1.0001f) * PER + 2), 1), DOWN - SPAN);
+        V x4 = V_(set1)(px), y4 = V_(set1)(py), reach = V_(set1)(within * within);
+        auto look = [&](int at, int left) {
+            // Leaves out those after the last one of a line.
+            static constexpr int LEFT[16] = {-1, -1, -1, -1, -1, -1, -1, -1};
+            V dx = V_(sub)(V_(loadu)(&x[at]), x4), dy = V_(sub)(V_(loadu)(&y[at]), y4);
+            V close = LESS(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)), reach);
+            found(at, V_(and)(close, V_(loadu)((const float*)&LEFT[8 - std::min(std::max(left, 0), 8)])));
+        };
+        for (int s = row * ACROSS + column, end = s + SPAN * ACROSS; s < end; s += ACROSS) {
+            int at = first[s - 1], to = first[s + SPAN - 1];
+            // Always eight, without asking how many there are, because a wrong guess of the processor costs more.
+            look(at, to - at);
+            if (WIDE == 4) look(at + 4, to - at - 4);
+            for (at += 8; at < to; at += WIDE) look(at, to - at);
+        }
+    }
+    void count_crowds() {
+        const int* first = this->first.data();
+        const float *x = this->x.data(), *y = this->y.data();
+        float* crowd = this->crowd.data();
+        for (int i = 0; i < ENEMIES; i++) {
+#ifdef __AVX2__
+            __m256i n = _mm256_setzero_si256();
+            near_<3>(first, x, y, x[i], y[i], 16, [&](int, V close) { n = _mm256_sub_epi32(n, _mm256_castps_si256(close)); });
+            __m128i four = _mm_add_epi32(_mm256_castsi256_si128(n), _mm256_extracti128_si256(n, 1));
+#else
+            __m128i four = _mm_setzero_si128();
+            near_<3>(first, x, y, x[i], y[i], 16, [&](int, V close) { four = _mm_sub_epi32(four, _mm_castps_si128(close)); });
+#endif
+            four = _mm_add_epi32(four, _mm_shuffle_epi32(four, 14));
+            crowd[i] = float(_mm_cvtsi128_si32(_mm_add_epi32(four, _mm_shuffle_epi32(four, 1))));
         }
     }
 };
@@ -395,8 +440,8 @@ struct Flying {
     }
     template <class Keep> void age(Keep keep) {
         for (size_t i = 0; i < life.size();) {
-            life[i]--;
-            if (keep(c.x[i], c.y[i]) && life[i] > 0) { i++; continue; }
+            int left = --life[i];
+            if (keep(c.x[i], c.y[i]) && left > 0) { i++; continue; }
             drop(c, i);
             life[i] = life.back();
             life.pop_back();
@@ -405,73 +450,67 @@ struct Flying {
 };
 
 double game_tuned(int frames, Sum& sum) {
-    // How many of four bits are set.
-    const int COUNT[16] = {0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4};
     Dice dice;
     Hero hero;
     int missing = ENEMIES, score = 0, hurt = 0;
-    Columns enemies;
-    Column hp, speed, pace(ENEMIES);
+    Sorted e;
     std::vector<int> dead;
     Flying shots, sparks;
-    Grid grid;
     double t = median(frames, [&] {
-        // There are ENEMIES again after this, a multiple of four.
-        for (int i = 0; i < missing; i++) {
+        for (int i = ENEMIES - missing; i < ENEMIES; i++) {
             dice.roll();
-            enemies.push(dice.sx * 0.75f, dice.sy * 0.75f, 0, 0);
-            hp.push_back(3);
-            speed.push_back(60);
+            e.x[i] = dice.sx * 0.75f, e.y[i] = dice.sy * 0.75f, e.hp[i] = 3, e.speed[i] = 60;
         }
         hero.turn();
-        grid.build(enemies);
-        // In the order of the grid, where one search needs the same cells as the last.
-        for (int at = 0; at < ENEMIES; at++) {
-            int crowd = 0, i = grid.items[at];
-            grid.near_(grid.x[at], grid.y[at], 16, [&](int, unsigned bits) { crowd += COUNT[bits]; });
-            pace[i] = speed[i] / crowd;
+        e.sort();
+        e.count_crowds();
+        V px = V_(set1)(hero.x), py = V_(set1)(hero.y);
+        for (int i = 0; i < ENEMIES; i += WIDE) {
+            V dx = V_(sub)(px, V_(loadu)(&e.x[i])), dy = V_(sub)(py, V_(loadu)(&e.y[i]));
+            V far_ = V_(sqrt)(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)));
+            V pace = V_(div)(V_(loadu)(&e.speed[i]), V_(loadu)(&e.crowd[i])), moves = LESS(V_(set1)(4), far_);
+            V_(storeu)(&e.vx[i], V_(and)(moves, V_(mul)(V_(div)(dx, far_), pace)));
+            V_(storeu)(&e.vy[i], V_(and)(moves, V_(mul)(V_(div)(dy, far_), pace)));
         }
-        __m128 px = _mm_set1_ps(hero.x), py = _mm_set1_ps(hero.y);
-        for (int i = 0; i < ENEMIES; i += 4) walk4(enemies, pace, i, px, py);
         for (int i = 0; i < 100; i++) {
             dice.roll();
             shots.push(hero.x, hero.y, (dice.sx - 2048) * 0.125f, (dice.sy - 1019) * 0.25f, 64 + dice.sx / 64);
         }
-        shots.age([&](float x, float y) {
+        const int* first = e.first.data();
+        float *x = e.x.data(), *y = e.y.data(), *vx = e.vx.data(), *vy = e.vy.data(), *hp = e.hp.data();
+        shots.age([=](float sx, float sy) {
             bool hit = false;
-            grid.near_(x, y, 8, [&](int at, unsigned bits) {
-                hit |= bits != 0;
-                for (; bits; bits &= bits - 1) hp[grid.items[at + first_bit(bits)]] -= 1;
+            Sorted::near_<2>(first, x, y, sx, sy, 8, [&](int at, V close) {
+                for (unsigned bits = V_(movemask)(close); bits; bits &= bits - 1) hp[at + first_bit(bits)] -= 1, hit = true;
             });
             return !hit;
         });
-        for (int i = 0; i < ENEMIES; i += 4) {
-            __m128 dx = _mm_sub_ps(px, _mm_loadu_ps(&enemies.x[i])), dy = _mm_sub_ps(py, _mm_loadu_ps(&enemies.y[i]));
-            __m128 near4 = _mm_cmplt_ps(_mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy)), _mm_set1_ps(144));
-            __m128 shot = _mm_cmple_ps(_mm_loadu_ps(&hp[i]), _mm_setzero_ps());
-            for (unsigned bits = _mm_movemask_ps(_mm_or_ps(near4, shot)); bits; bits &= bits - 1) dead.push_back(i + first_bit(bits));
+        for (int i = 0; i < ENEMIES; i += WIDE) {
+            V dx = V_(sub)(px, V_(loadu)(&e.x[i])), dy = V_(sub)(py, V_(loadu)(&e.y[i]));
+            V close = LESS(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)), V_(set1)(144));
+            V shot = LESS_OR_SAME(V_(loadu)(&e.hp[i]), V_(setzero)());
+            for (unsigned bits = V_(movemask)(V_(or)(close, shot)); bits; bits &= bits - 1) dead.push_back(i + first_bit(bits));
         }
         missing = int(dead.size());
         // From the end, so that the enemy that takes the place of a dead one is alive.
-        for (; !dead.empty(); dead.pop_back()) {
+        for (int last = ENEMIES - 1; !dead.empty(); dead.pop_back(), last--) {
             int i = dead.back();
-            if (hp[i] <= 0) {
+            if (e.hp[i] <= 0) {
                 score++;
-                for (int k = 0; k < 8; k++) sparks.push(enemies.x[i], enemies.y[i], k / 2 * 40.0f - 60, k % 2 * 100.0f - 50, 30);
+                for (int k = 0; k < 8; k++) sparks.push(e.x[i], e.y[i], k / 2 * 40.0f - 60, k % 2 * 100.0f - 50, 30);
             } else {
                 hurt++;
             }
-            drop(enemies, i);
-            drop(hp, i);
-            drop(speed, i);
+            for (Column* column : {&e.x, &e.y, &e.hp, &e.speed, &e.vx, &e.vy}) (*column)[i] = (*column)[last];
         }
         sparks.age([](float, float) { return true; });
         hero.move();
-        enemies.move();
+        for (int i = 0; i < ENEMIES - missing; i++) x[i] += vx[i] * DT;
+        for (int i = 0; i < ENEMIES - missing; i++) y[i] += vy[i] * DT;
         shots.c.move();
         sparks.c.move();
     });
-    for (size_t i = 0; i < hp.size(); i++) sum.add({enemies.x[i], enemies.y[i], enemies.vx[i], enemies.vy[i], hp[i]});
+    for (int i = 0; i < ENEMIES - missing; i++) sum.add({e.x[i], e.y[i], e.vx[i], e.vy[i], e.hp[i]});
     for (auto* f : {&shots, &sparks})
         for (size_t i = 0; i < f->life.size(); i++) sum.add({f->c.x[i], f->c.y[i], f->c.vx[i], f->c.vy[i]});
     sum.add({float(score), float(hurt)});

@@ -475,43 +475,104 @@ game_plain :: proc(frames: int) -> f64 {
 	return t
 }
 
-Game_Tuned :: struct {
-	using rules:          Tuned,
-	hero:                 Hero,
-	missing, score, hurt: int,
-	health, top_speed:    [dynamic]f32,
-	pace:                 []f32,
-	dead:                 [dynamic]int,
-	sparks:               Columns,
-	spark_life:           [dynamic]i32,
-	// The enemies' places in the order of their cells, so that a search reads them from one stretch of memory.
-	xs, ys:               []f32,
+// Squares a little larger than the farthest search, with empty ones around them. So the enemies within 16 are always in
+// 3 by 3 squares, and those within 8 in 2 by 2.
+PER :: 1.0 / 16.016
+WIDE :: 3072 / 16 + 5
+HIGH :: 1536 / 16 + 5
+M4 :: #simd[4]u32
+Room :: [ENEMIES + 16]f32 // to read past the end
+
+// The enemies, kept in the order of the squares they are in, so that a search reads them from one stretch of memory.
+Sorted :: struct {
+	// Where each square's enemies start, one further along: square s starts at first[s - 1].
+	first:         [WIDE * HIGH]i32,
+	square:        [ENEMIES]i32,
+	lists:         [2]struct {
+		x, y, hp, speed: Room,
+	},
+	vx, vy, crowd: Room,
+	now:           int,
 }
-build :: proc(g: ^Game_Tuned) {
-	x, y := g.enemies.x[:], g.enemies.y[:]
-	slice.zero(g.start)
-	for &cell, i in g.cell {
-		cell = i32(y[i] * SIDE) * ACROSS + i32(x[i] * SIDE)
-		g.start[cell] += 1
+sort_enemies :: proc(e: ^Sorted) {
+	old := &e.lists[e.now]
+	e.now = 1 - e.now
+	to := &e.lists[e.now]
+	e.first = {}
+	for &square, i in e.square {
+		square = i32(old.y[i] * PER + 2) * WIDE + i32(old.x[i] * PER + 2)
+		e.first[square] += 1
 	}
 	n: i32
-	for &first in g.start {
-		n += first
-		first = n
+	for &f in e.first {
+		here := f
+		f = n
+		n += here
 	}
-	#reverse for cell, i in g.cell {
-		g.start[cell] -= 1
-		at := g.start[cell]
-		g.items[at] = i32(i)
-		g.xs[at] = x[i]
-		g.ys[at] = y[i]
+	for square, i in e.square {
+		at := e.first[square]
+		e.first[square] += 1
+		to.x[at] = old.x[i]
+		to.y[at] = old.y[i]
+		to.hp[at] = old.hp[i]
+		to.speed[at] = old.speed[i]
 	}
 }
-// One bit for each of the four things from `at` on that are within reach.
-reach4 :: #force_inline proc(g: ^Game_Tuned, at, to: int, x, y, reach: F4) -> u8 {
-	dx, dy := load(g.xs, at) - x, load(g.ys, at) - y
-	bits := transmute(u8)simd.extract_lsbs(simd.lanes_lt(dx * dx + dy * dy, reach))
-	return bits & (1 << uint(to - at) - 1) if to - at < 4 else bits
+// The first line and column of squares for a search.
+corner :: #force_inline proc(v, within: f32, end: i32) -> i32 {
+	return min(max(i32((v - within * 1.0001) * PER + 2), 1), end)
+}
+// All ones for each of the four from `at` on that are within reach.
+@(rodata) LEFT := [8]u32{max(u32), max(u32), max(u32), max(u32), 0, 0, 0, 0}
+look :: #force_inline proc(xs, ys: ^Room, at, left: i32, x, y, reach: F4) -> M4 {
+	dx := intrinsics.unaligned_load((^F4)(&xs[at])) - x
+	dy := intrinsics.unaligned_load((^F4)(&ys[at])) - y
+	// Leaves out those after the last one of a line.
+	real := intrinsics.unaligned_load((^M4)(&LEFT[4 - min(max(left, 0), 4)]))
+	return simd.lanes_lt(dx * dx + dy * dy, reach) & real
+}
+count_crowds :: proc(e: ^Sorted) {
+	now := &e.lists[e.now]
+	for i in 0 ..< ENEMIES {
+		n: M4
+		x, y, reach := F4(now.x[i]), F4(now.y[i]), F4(256)
+		s := corner(now.y[i], 16, HIGH - 3) * WIDE + corner(now.x[i], 16, WIDE - 3)
+		#unroll for line in 0 ..< i32(3) {
+			at, to := e.first[s + line * WIDE - 1], e.first[s + line * WIDE + 2]
+			// Always eight, without asking how many there are, because a wrong guess of the processor costs more.
+			n -= look(&now.x, &now.y, at, to - at, x, y, reach)
+			n -= look(&now.x, &now.y, at + 4, to - at - 4, x, y, reach)
+			for at += 8; at < to; at += 4 do n -= look(&now.x, &now.y, at, to - at, x, y, reach)
+		}
+		e.crowd[i] = f32(i32(simd.reduce_add_ordered(n)))
+	}
+}
+hit_near :: #force_inline proc(e: ^Sorted, px, py: f32) -> (hit: bool) {
+	strike :: #force_inline proc(hp: ^Room, at: i32, close: M4) -> bool {
+		bits := transmute(u8)simd.extract_msbs(close)
+		hit := bits != 0
+		for ; bits != 0; bits &= bits - 1 do hp[at + i32(intrinsics.count_trailing_zeros(bits))] -= 1
+		return hit
+	}
+	now := &e.lists[e.now]
+	x, y, reach := F4(px), F4(py), F4(64)
+	s := corner(py, 8, HIGH - 2) * WIDE + corner(px, 8, WIDE - 2)
+	#unroll for line in 0 ..< i32(2) {
+		at, to := e.first[s + line * WIDE - 1], e.first[s + line * WIDE + 1]
+		hit |= strike(&now.hp, at, look(&now.x, &now.y, at, to - at, x, y, reach))
+		hit |= strike(&now.hp, at + 4, look(&now.x, &now.y, at + 4, to - at - 4, x, y, reach))
+		for at += 8; at < to; at += 4 do hit |= strike(&now.hp, at, look(&now.x, &now.y, at, to - at, x, y, reach))
+	}
+	return
+}
+Game_Tuned :: struct {
+	dice:                 Dice,
+	hero:                 Hero,
+	missing, score, hurt: int,
+	enemies:              ^Sorted,
+	dead:                 [dynamic]int,
+	shots, sparks:        Columns,
+	life, spark_life:     [dynamic]i32,
 }
 age_columns :: proc(c: ^Columns, life: ^[dynamic]i32) {
 	for i := 0; i < len(life); {
@@ -526,67 +587,37 @@ age_columns :: proc(c: ^Columns, life: ^[dynamic]i32) {
 }
 game_tuned :: proc(frames: int) -> f64 {
 	g := Game_Tuned {
+		dice    = {1, 1},
 		hero    = HERO,
 		missing = ENEMIES,
-		pace    = make([]f32, ENEMIES),
-		// Three more, so that four can be read at the end.
-		xs      = make([]f32, ENEMIES + 3),
-		ys      = make([]f32, ENEMIES + 3),
+		enemies = new(Sorted),
 	}
-	g.dice = {1, 1}
-	g.start = make([]i32, ACROSS * DOWN + 1)
-	g.items = make([]i32, ENEMIES)
-	g.cell = make([]i32, ENEMIES)
 	t := median(frames, &g, proc(g: ^Game_Tuned) {
-		// How many of four bits are set.
-		@(static, rodata) COUNT := [16]i32{0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4}
-		e, s := &g.enemies, &g.shots
-		// There are ENEMIES again after this, a multiple of four.
-		for _ in 0 ..< g.missing {
+		e, s := g.enemies, &g.shots
+		for i in ENEMIES - g.missing ..< ENEMIES {
 			roll(&g.dice)
-			push(e, f32(g.dice.sx) * 0.75, f32(g.dice.sy) * 0.75, 0, 0)
-			append(&g.health, 3)
-			append(&g.top_speed, 60)
+			list := &e.lists[e.now]
+			list.x[i], list.y[i] = f32(g.dice.sx) * 0.75, f32(g.dice.sy) * 0.75
+			list.hp[i], list.speed[i] = 3, 60
 		}
 		turn(&g.hero)
-		build(g)
-		// In the order of the grid, where one search needs the same cells as the last.
-		for i, k in g.items {
-			crowd: i32
-			x, y := g.xs[k], g.ys[k]
-			top, bottom := cells(y, 16, DOWN)
-			left, right := cells(x, 16, ACROSS)
-			for row in top ..< bottom {
-				to := int(g.start[row * ACROSS + right])
-				for at := int(g.start[row * ACROSS + left]); at < to; at += 4 {
-					crowd += COUNT[reach4(g, at, to, F4(x), F4(y), F4(256))]
-				}
-			}
-			g.pace[i] = g.top_speed[i] / f32(crowd)
+		sort_enemies(e)
+		count_crowds(e)
+		now := &e.lists[e.now]
+		for i := 0; i < ENEMIES; i += 4 {
+			dx, dy := F4(g.hero.x) - load(now.x[:], i), F4(g.hero.y) - load(now.y[:], i)
+			far := simd.sqrt(dx * dx + dy * dy)
+			pace, moves := load(now.speed[:], i) / load(e.crowd[:], i), simd.lanes_gt(far, F4(4))
+			store(e.vx[:], i, simd.select(moves, dx / far * pace, F4(0)))
+			store(e.vy[:], i, simd.select(moves, dy / far * pace, F4(0)))
 		}
-		g.speed = g.pace
-		for i := 0; i < ENEMIES; i += 4 do walk4(g, i, F4(g.hero.x), F4(g.hero.y))
 		for _ in 0 ..< 100 {
 			roll(&g.dice)
 			push(s, g.hero.x, g.hero.y, f32(g.dice.sx - 2048) * 0.125, f32(g.dice.sy - 1019) * 0.25)
 			append(&g.life, 64 + g.dice.sx / 64)
 		}
 		for i := 0; i < len(g.life); {
-			hit := false
-			x, y := s.x[i], s.y[i]
-			top, bottom := cells(y, 8, DOWN)
-			left, right := cells(x, 8, ACROSS)
-			for row in top ..< bottom {
-				if left >= right do break
-				to := int(g.start[row * ACROSS + right])
-				for at := int(g.start[row * ACROSS + left]); at < to; at += 4 {
-					bits := reach4(g, at, to, F4(x), F4(y), F4(64))
-					for ; bits != 0; bits &= bits - 1 {
-						g.health[g.items[at + int(intrinsics.count_trailing_zeros(bits))]] -= 1
-						hit = true
-					}
-				}
-			}
+			hit := hit_near(e, s.x[i], s.y[i])
 			g.life[i] -= 1
 			if g.life[i] > 0 && !hit {
 				i += 1
@@ -596,37 +627,39 @@ game_tuned :: proc(frames: int) -> f64 {
 			unordered_remove(&g.life, i)
 		}
 		for i := 0; i < ENEMIES; i += 4 {
-			dx, dy := F4(g.hero.x) - load(e.x[:], i), F4(g.hero.y) - load(e.y[:], i)
+			dx, dy := F4(g.hero.x) - load(now.x[:], i), F4(g.hero.y) - load(now.y[:], i)
 			near := simd.lanes_lt(dx * dx + dy * dy, F4(144))
-			shot := simd.lanes_le(load(g.health[:], i), F4(0))
+			shot := simd.lanes_le(load(now.hp[:], i), F4(0))
 			bits := transmute(u8)simd.extract_lsbs(near | shot)
 			for ; bits != 0; bits &= bits - 1 do append(&g.dead, i + int(intrinsics.count_trailing_zeros(bits)))
 		}
 		g.missing = len(g.dead)
 		// From the end, so that the enemy that takes the place of a dead one is alive.
+		last := ENEMIES
 		#reverse for i in g.dead {
-			if g.health[i] <= 0 {
+			if now.hp[i] <= 0 {
 				g.score += 1
 				for k in 0 ..< 8 {
-					push(&g.sparks, e.x[i], e.y[i], spark(k))
+					push(&g.sparks, now.x[i], now.y[i], spark(k))
 					append(&g.spark_life, 30)
 				}
 			} else {
 				g.hurt += 1
 			}
-			remove(e, i)
-			unordered_remove(&g.health, i)
-			unordered_remove(&g.top_speed, i)
+			last -= 1
+			for column in ([?]^Room{&now.x, &now.y, &now.hp, &now.speed, &e.vx, &e.vy}) do column[i] = column[last]
 		}
 		clear(&g.dead)
 		age_columns(&g.sparks, &g.spark_life)
 		step(&g.hero)
-		move_columns(e)
+		go(now.x[:last], e.vx[:last])
+		go(now.y[:last], e.vy[:last])
 		move_columns(s)
 		move_columns(&g.sparks)
 	})
-	e := &g.enemies
-	for hp, i in g.health do add(e.x[i], e.y[i], e.vx[i], e.vy[i], hp)
+	e := g.enemies
+	now := &e.lists[e.now]
+	for i in 0 ..< ENEMIES - g.missing do add(now.x[i], now.y[i], e.vx[i], e.vy[i], now.hp[i])
 	add_columns(g.shots)
 	add_columns(g.sparks)
 	add(f32(g.score), f32(g.hurt))
