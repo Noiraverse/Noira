@@ -1,6 +1,7 @@
 noira 1
 # Shows what the parser made of a file, to compare it with `src/program/tree.rs`.
 use parse
+use check
 
 fn tree(program: Program) -> text
   let out: [text] = []
@@ -19,20 +20,6 @@ fn tree(program: Program) -> text
 
 fn place(line: int, col: int) -> text
   return text(line) + ":" + text(col)
-
-# A type as it is written in a file.
-fn written(type: Type?) -> text
-  if not type
-    return "none"
-  if type.kind == "list"
-    return "[" + written(type.item) + "]"
-  if type.kind == "maybe"
-    return type.name + "?"
-  if type.kind == "record"
-    return type.name
-  if type.kind == "nothing"
-    return "none"
-  return type.kind
 
 fn add_block(out: [text], before: text, body: [Stmt])
   for s in body
@@ -54,7 +41,11 @@ fn add_block(out: [text], before: text, body: [Stmt])
 fn tree_of(e: Expr?) -> text
   if not e
     return "-"
-  let parts = [e.kind + "@" + place(e.line, e.col)]
+  let head = e.kind + "@" + place(e.line, e.col)
+  # Only after the checker.
+  if e.type and not is_kind(e.type, "nothing")
+    head += ":" + written(e.type)
+  let parts = [head]
   if e.kind == "int" or e.kind == "number" or e.kind == "bool"
     push(parts, text(e.value))
   else if e.kind == "text"

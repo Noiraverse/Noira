@@ -27,7 +27,7 @@ pub use game::Game;
 pub use module::compile_module;
 pub use program::{Trouble, check_program, compile_program, is_program};
 #[doc(hidden)]
-pub use program::{program_tokens, program_tree};
+pub use program::{program_tokens, program_tree, program_typed};
 pub use rules::{Rules, Value};
 pub use run::Host;
 pub use scene::{SceneComponent, SceneEntity, read_scene};

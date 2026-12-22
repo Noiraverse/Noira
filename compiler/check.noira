@@ -1,0 +1,873 @@
+noira 1
+# Finds mistakes in a program, and works out the type of every expression. `src/program/check.rs` does the same in
+# Rust, and a test compares them.
+#
+# A function here that gives back `Type?` gives `none` after a mistake. The mistake is in the list by then.
+use lex
+use parse
+
+# `takes` has a letter for each value, and `gives` one for what comes back:
+#   i int, n number, b bool, t text, I list of ints, T list of texts, - nothing
+#   l any list, s text or a list, v int, number or bool, c int or number
+#   e an item of the first value, = the type of the first value
+record Builtin name="" takes="" gives=""
+
+record Local name="" type:Type
+
+# `checked` has the records that are known to be there, as written: `node.left`. `unsettled` counts the calls that
+# could have undone that.
+record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives:Type mistakes:[Mistake]
+
+# The records that are there when a condition holds, and when it doesn't.
+record Branch yes:[text] no:[text]
+
+fn builtins() -> [Builtin]
+  let out: [Builtin] = []
+  for f in ["args::T", "bit_and:ii:i", "bit_or:ii:i", "exists:t:b", "exit:i:-", "from_bytes:I:t", "int:c:i", "join:Tt:t"]
+    push(out, builtin(f))
+  for f in ["length:s:i", "number:c:n", "pop:l:e", "print:t:-", "print_error:t:-", "push:le:-", "read_file:t:t"]
+    push(out, builtin(f))
+  for f in ["run:tT:i", "shift_left:ii:i", "shift_right:ii:i", "slice:sii:=", "text:v:t", "write_bytes:tI:-", "write_file:tt:-"]
+    push(out, builtin(f))
+  return out
+
+fn builtin(line: text) -> Builtin
+  let name = 0
+  while line[name] != 58
+    name += 1
+  let last = length(line) - 1
+  return Builtin(name=slice(line, 0, name), takes=slice(line, name + 1, last - 1), gives=slice(line, last, last + 1))
+
+# Every mistake in the program, in the order they are written.
+fn check(program: Program) -> [Mistake]
+  let c = Checker(program=program, builtins=builtins())
+  check_records(c, program)
+  check_signatures(c, program)
+  for f in program.functions
+    c.gives = f.gives
+    for p in f.params
+      if p.type
+        add_local(c, p.file, p.line, p.col, p.name, p.type)
+    check_body(c, f.body)
+    if not is_kind(f.gives, "nothing") and not never_goes_on(f.body, false)
+      mistake(c, f.file, f.line, f.col, "`" + f.name + "` has to return a value, and can end without one.")
+    c.locals = []
+    c.checked = []
+  return sorted(c.mistakes)
+
+fn check_records(c: Checker, program: Program)
+  let names: [text] = []
+  for r in program.records
+    if not is_capital(r.name)
+      mistake(c, r.file, r.line, r.col, "record names start with a capital letter, and `" + r.name + "` doesn't.")
+    let fields: [text] = []
+    for f in r.fields
+      check_small(c, f.file, f.line, f.col, "field", f.name)
+      if is_in(fields, f.name)
+        mistake(c, f.file, f.line, f.col, "`" + r.name + "` already has a field `" + f.name + "`.")
+      push(fields, f.name)
+    if is_in(names, r.name)
+      mistake(c, r.file, r.line, r.col, "there is already a record `" + r.name + "`.")
+    push(names, r.name)
+  for r in program.records
+    for f in r.fields
+      check_type(c, f.file, f.line, f.col, f.type)
+      if f.default
+        value_of(c, f.default, none)
+
+fn check_signatures(c: Checker, program: Program)
+  let names: [text] = []
+  for f in program.functions
+    check_small(c, f.file, f.line, f.col, "function", f.name)
+    if find_builtin(c, f.name)
+      mistake(c, f.file, f.line, f.col, "`" + f.name + "` is a built-in function; pick another name.")
+    for p in f.params
+      check_type(c, p.file, p.line, p.col, p.type)
+    check_type(c, f.file, f.line, f.col, f.gives)
+    if f.name == "main" and (length(f.params) > 0 or not is_kind(f.gives, "nothing"))
+      mistake(c, f.file, f.line, f.col, "`main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.")
+    if is_in(names, f.name)
+      mistake(c, f.file, f.line, f.col, "there is already a function `" + f.name + "`.")
+    push(names, f.name)
+  if not is_in(names, "main")
+    mistake(c, 0, 1, 1, "a program starts at `fn main()`, and this one has none.")
+
+# Finding things by name. When there are two, the last one counts.
+
+fn is_in(items: [text], item: text) -> bool
+  for other in items
+    if other == item
+      return true
+  return false
+
+fn find_builtin(c: Checker, name: text) -> Builtin?
+  for b in c.builtins
+    if b.name == name
+      return b
+  return none
+
+fn find_record(program: Program?, name: text) -> Record?
+  let out: Record? = none
+  if program
+    for r in program.records
+      if r.name == name
+        out = r
+  return out
+
+fn find_function(program: Program?, name: text) -> Function?
+  let out: Function? = none
+  if program
+    for f in program.functions
+      if f.name == name
+        out = f
+  return out
+
+fn find_local(c: Checker, name: text) -> Local?
+  for l in c.locals
+    if l.name == name
+      return l
+  return none
+
+fn local_names(c: Checker) -> [text]
+  let out: [text] = []
+  for l in c.locals
+    push(out, l.name)
+  return out
+
+fn record_names(program: Program?) -> [text]
+  let out: [text] = []
+  if program
+    for r in program.records
+      push(out, r.name)
+  return out
+
+# Mistakes.
+
+fn mistake(c: Checker, file: int, line: int, col: int, message: text)
+  push(c.mistakes, Mistake(file=file, line=line, col=col, message=message))
+
+# For a mistake in an expression. It has no type then.
+fn wrong_value(c: Checker, e: Expr, message: text) -> Type?
+  mistake(c, e.file, e.line, e.col, message)
+  return none
+
+fn is_before(a: Mistake, b: Mistake) -> bool
+  if a.file != b.file
+    return a.file < b.file
+  if a.line != b.line
+    return a.line < b.line
+  return a.col < b.col
+
+# Two mistakes at the same place stay in the order they were found.
+fn sorted(mistakes: [Mistake]) -> [Mistake]
+  for i in 1..length(mistakes)
+    let m = mistakes[i]
+    let at = i
+    while at > 0 and is_before(m, mistakes[at - 1])
+      mistakes[at] = mistakes[at - 1]
+      at -= 1
+    mistakes[at] = m
+  return mistakes
+
+fn is_capital(name: text) -> bool
+  return name[0] >= 65 and name[0] <= 90
+
+fn check_small(c: Checker, file: int, line: int, col: int, what: text, name: text)
+  if is_capital(name)
+    let better = from_bytes([name[0] + 32]) + slice(name, 1, length(name))
+    mistake(c, file, line, col, what + " names start with a small letter: write `" + better + "`, not `" + name + "`.")
+
+# " Did you mean `x`?" for the closest option, if one is close.
+fn did_you_mean(word: text, options: [text]) -> text
+  # Any two short names are a couple of changes apart, so they need a closer match.
+  let limit = 2
+  if length(word) < 4
+    limit = 1
+  let best = ""
+  let least = limit + 1
+  for option in options
+    let far = distance(word, option)
+    if far <= limit and far < length(option) and (far < least or far == least and comes_before(option, best))
+      best = option
+      least = far
+  if best == ""
+    return ""
+  return " Did you mean `" + best + "`?"
+
+# How many letters have to be changed, added or left out to turn one word into the other.
+fn distance(word: text, option: text) -> int
+  let row: [int] = []
+  for i in 0..length(option) + 1
+    push(row, i)
+  for i in 0..length(word)
+    let diagonal = row[0]
+    row[0] = i + 1
+    for j in 0..length(option)
+      let above = row[j + 1]
+      let least = diagonal
+      if word[i] != option[j]
+        least += 1
+      if above + 1 < least
+        least = above + 1
+      if row[j] + 1 < least
+        least = row[j] + 1
+      row[j + 1] = least
+      diagonal = above
+  return row[length(option)]
+
+fn comes_before(a: text, b: text) -> bool
+  for i in 0..length(a)
+    if i == length(b)
+      return false
+    if a[i] != b[i]
+      return a[i] < b[i]
+  return length(a) < length(b)
+
+# Types. `none` in a program has the kind `empty`, where nothing says yet which record it stands for.
+
+fn plain(kind: text) -> Type
+  return Type(kind=kind)
+
+fn list_of(item: Type) -> Type
+  return Type(kind="list", item=item)
+
+fn is_kind(type: Type?, kind: text) -> bool
+  return type and type.kind == kind
+
+fn same_type(a: Type?, b: Type?) -> bool
+  if not a or not b
+    return not a and not b
+  return a.kind == b.kind and a.name == b.name and same_type(a.item, b.item)
+
+fn check_type(c: Checker, file: int, line: int, col: int, type: Type?)
+  if not type
+    return
+  if type.kind == "list"
+    check_type(c, file, line, col, type.item)
+  else if (type.kind == "record" or type.kind == "maybe") and not find_record(c.program, type.name)
+    let options = record_names(c.program)
+    for name in ["int", "number", "bool", "text"]
+      push(options, name)
+    mistake(c, file, line, col, "there is no type `" + type.name + "`." + did_you_mean(type.name, options))
+
+# A type as it is written in a file.
+fn written(type: Type?) -> text
+  if not type
+    return "none"
+  if type.kind == "list"
+    return "[" + written(type.item) + "]"
+  if type.kind == "maybe"
+    return type.name + "?"
+  if type.kind == "record"
+    return type.name
+  if type.kind == "nothing" or type.kind == "empty"
+    return "none"
+  return type.kind
+
+fn described(type: Type) -> text
+  if type.kind == "int"
+    return "an int"
+  if type.kind == "number"
+    return "a number"
+  if type.kind == "bool"
+    return "true or false"
+  if type.kind == "list"
+    return "a list `" + written(type) + "`"
+  if type.kind == "record"
+    return "a `" + type.name + "`"
+  if type.kind == "maybe"
+    return "a `" + type.name + "` that may be empty"
+  if type.kind == "empty"
+    return "`none`"
+  return type.kind
+
+# Whether a value of type `got` can go where `want` is expected. Reports it if not.
+fn must_fit(c: Checker, e: Expr, want: Type, got: Type) -> bool
+  if want.kind == "maybe" and (got.kind == "empty" or got.kind == "record" and got.name == want.name)
+    return true
+  if same_type(want, got)
+    return true
+  let hint = ""
+  if want.kind == "number" and got.kind == "int"
+    hint = " `number(...)` turns it into one, and `1.0` is a number."
+  else if want.kind == "int" and got.kind == "number"
+    hint = " `int(...)` drops the part after the dot."
+  else if want.kind == "text" and (got.kind == "int" or got.kind == "number" or got.kind == "bool")
+    hint = " `text(...)` turns it into text."
+  else if want.kind == "record" and got.kind == "maybe"
+    hint = " Check it first with `if`."
+  wrong_value(c, e, "expected " + described(want) + ", but this is " + described(got) + "." + hint)
+  return false
+
+# What is known to be there.
+
+# A record as it is written, such as `node.left`. Only a name and its fields can be checked for being there, and
+# everything else gives an empty text.
+fn path_of(e: Expr) -> text
+  if e.kind == "name"
+    return e.name
+  if e.kind == "field"
+    let inner = path_of(e.args[0])
+    if inner != ""
+      return inner + "." + e.name
+  return ""
+
+# Adds the records that are there if `e` turns out as `outcome`.
+fn add_found(e: Expr, outcome: bool, out: [text])
+  if e.kind == "not"
+    add_found(e.args[0], not outcome, out)
+  else if e.kind == "and" and outcome or e.kind == "or" and not outcome
+    add_found(e.args[0], outcome, out)
+    add_found(e.args[1], outcome, out)
+  else if outcome and path_of(e) != ""
+    push(out, path_of(e))
+
+fn found_in(e: Expr, outcome: bool) -> [text]
+  let out: [text] = []
+  add_found(e, outcome, out)
+  return out
+
+fn has_dot(path: text) -> bool
+  for i in 0..length(path)
+    if path[i] == 46
+      return true
+  return false
+
+# Another function can change a field, but not a name of this one.
+fn only_names(paths: [text]) -> [text]
+  let out: [text] = []
+  for path in paths
+    if not has_dot(path)
+      push(out, path)
+  return out
+
+fn copy(items: [text]) -> [text]
+  return slice(items, 0, length(items))
+
+fn add_all(items: [text], more: [text])
+  for item in more
+    push(items, item)
+
+fn starts_with(what: text, start: text) -> bool
+  return length(what) >= length(start) and slice(what, 0, length(start)) == start
+
+# Forgets what was checked about a name and its fields.
+fn forget_name(c: Checker, name: text)
+  let out: [text] = []
+  for path in c.checked
+    if path != name and not starts_with(path, name + ".")
+      push(out, path)
+  c.checked = out
+
+# Forgets everything that goes through a field. Two names can stand for the same record, so it doesn't matter whose.
+fn forget_field(c: Checker, name: text)
+  let out: [text] = []
+  for path in c.checked
+    if not goes_through(path, name)
+      push(out, path)
+  c.checked = out
+
+fn goes_through(path: text, field: text) -> bool
+  for i in 0..length(path)
+    if path[i] == 46
+      let rest = slice(path, i + 1, length(path))
+      if rest == field or starts_with(rest, field + ".")
+        return true
+  return false
+
+# Expressions.
+
+# The type of an expression that has to have a value. `want` tells what `[]` is a list of.
+fn value_of(c: Checker, e: Expr, want: Type?) -> Type?
+  let type = type_of(c, e, want)
+  if is_kind(type, "nothing")
+    return wrong_value(c, e, "this function gives no value back.")
+  return type
+
+fn wanted(c: Checker, e: Expr, want: Type) -> Type?
+  let got = value_of(c, e, want)
+  if not got or not must_fit(c, e, want, got)
+    return none
+  return got
+
+# A condition is true or false, or a record, which counts as true when it is there. Gives back whether it is one.
+fn check_condition(c: Checker, e: Expr) -> bool
+  let got = value_of(c, e, none)
+  if not got
+    return false
+  return got.kind == "record" or got.kind == "maybe" or must_fit(c, e, plain("bool"), got)
+
+fn branch(c: Checker, e: Expr) -> Branch
+  let before = c.unsettled
+  check_condition(c, e)
+  let yes = found_in(e, true)
+  let no = found_in(e, false)
+  if c.unsettled > before
+    yes = only_names(yes)
+    no = only_names(no)
+  return Branch(yes=yes, no=no)
+
+fn type_of(c: Checker, e: Expr, want: Type?) -> Type?
+  let type = unchecked_type(c, e, want)
+  if type and type.kind == "maybe" and is_in(c.checked, path_of(e))
+    type = Type(kind="record", name=type.name)
+  e.type = type
+  return type
+
+# The same, but a record that was checked still counts as one that may be empty.
+fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
+  let kind = e.kind
+  if kind == "int" or kind == "number" or kind == "bool" or kind == "text"
+    return plain(kind)
+  if kind == "none"
+    if want and want.kind == "maybe"
+      return want
+    return plain("empty")
+  if kind == "name"
+    let local = find_local(c, e.name)
+    if local
+      return local.type
+    return wrong_value(c, e, "there is no `" + e.name + "` here." + did_you_mean(e.name, local_names(c)))
+  if kind == "list"
+    return type_of_list(c, e, want)
+  if kind == "new"
+    return type_of_new(c, e)
+  if kind == "call"
+    return type_of_call(c, e)
+  if kind == "field"
+    return type_of_field(c, e)
+  if kind == "index"
+    let got = value_of(c, e.args[0], none)
+    if not got or not wanted(c, e.args[1], plain("int"))
+      return none
+    if got.kind == "list"
+      return got.item
+    if got.kind == "text"
+      return plain("int")
+    return wrong_value(c, e, "only a list or text has items, and this is " + described(got) + ".")
+  if kind == "neg"
+    let inner = e.args[0]
+    let got = value_of(c, inner, none)
+    if got and got.kind != "int" and not must_fit(c, inner, plain("number"), got)
+      return none
+    return got
+  if kind == "not"
+    if check_condition(c, e.args[0])
+      return plain("bool")
+    return none
+  if kind == "==" or kind == "!="
+    return type_of_equal(c, e)
+  if kind == "and" or kind == "or"
+    return type_of_logic(c, e)
+  return type_of_operation(c, e)
+
+fn type_of_list(c: Checker, e: Expr, want: Type?) -> Type?
+  let item: Type? = none
+  if want and want.kind == "list"
+    item = want.item
+  for i in e.args
+    if item
+      if not wanted(c, i, item)
+        return none
+    else
+      item = value_of(c, i, none)
+      if not item
+        return none
+  if not item or item.kind == "empty"
+    return wrong_value(c, e, "nothing says what is in this list. Write `let items: [int] = []`.")
+  return list_of(item)
+
+fn type_of_new(c: Checker, e: Expr) -> Type?
+  let r = find_record(c.program, e.name)
+  if not r
+    let hint = did_you_mean(e.name, record_names(c.program))
+    return wrong_value(c, e, "there is no record `" + e.name + "`." + hint)
+  let seen: [text] = []
+  for g in e.given
+    let place = Expr(file=g.file, line=g.line, col=g.col)
+    if is_in(seen, g.name)
+      return wrong_value(c, place, "`" + g.name + "` is already set here.")
+    let type = field_type(c, place, r, g.name)
+    if not type or not g.value or not wanted(c, g.value, type)
+      return none
+    push(seen, g.name)
+  return Type(kind="record", name=e.name)
+
+fn field_type(c: Checker, place: Expr, r: Record, name: text) -> Type?
+  let names: [text] = []
+  for f in r.fields
+    if f.name == name
+      return f.type
+    push(names, f.name)
+  let every = " It has none."
+  if length(names) > 0
+    every = " Its fields are " + join(names, ", ") + "."
+  let message = "`" + r.name + "` has no field `" + name + "`." + did_you_mean(name, names) + every
+  return wrong_value(c, place, message)
+
+fn type_of_field(c: Checker, e: Expr) -> Type?
+  let inner = e.args[0]
+  let got = value_of(c, inner, none)
+  if not got
+    return none
+  if got.kind == "record"
+    let r = find_record(c.program, got.name)
+    if r
+      return field_type(c, e, r, e.name)
+    return wrong_value(c, inner, "there is no record `" + got.name + "`.")
+  if got.kind != "maybe"
+    return wrong_value(c, e, "only a record has fields, and this is " + described(got) + ".")
+  let path = path_of(inner)
+  if path == ""
+    return wrong_value(c, inner, "this may be empty. Give it a name with `let` and check that with `if`.")
+  return wrong_value(c, inner, "this may be empty. Check it first with `if " + path + "`.")
+
+fn type_of_equal(c: Checker, e: Expr) -> Type?
+  let left = value_of(c, e.args[0], none)
+  if not left
+    return none
+  let right = value_of(c, e.args[1], none)
+  if not right
+    return none
+  let a = left.kind == "record" or left.kind == "maybe"
+  let b = right.kind == "record" or right.kind == "maybe"
+  let same = left.kind == right.kind and left.kind != "list" and left.kind != "empty"
+  if a and b
+    same = left.name == right.name
+  else if a
+    same = right.kind == "empty"
+  else if b
+    same = left.kind == "empty"
+  if not same
+    return wrong_value(c, e.args[1], "can't compare " + described(left) + " with " + described(right) + ".")
+  return plain("bool")
+
+fn type_of_logic(c: Checker, e: Expr) -> Type?
+  let unsettled = c.unsettled
+  let before = copy(c.checked)
+  if not check_condition(c, e.args[0])
+    return none
+  # The right side only counts when the left side didn't settle it.
+  let more = found_in(e.args[0], e.kind == "and")
+  if c.unsettled > unsettled
+    more = only_names(more)
+  add_all(c.checked, more)
+  if not check_condition(c, e.args[1])
+    return none
+  if c.unsettled > unsettled
+    before = only_names(before)
+  c.checked = before
+  return plain("bool")
+
+fn type_of_operation(c: Checker, e: Expr) -> Type?
+  let left = value_of(c, e.args[0], none)
+  if not left
+    return none
+  if left.kind != "int" and left.kind != "number" and (left.kind != "text" or e.kind != "+")
+    return wrong_value(c, e.args[0], "`" + e.kind + "` doesn't work on " + described(left) + ".")
+  if not wanted(c, e.args[1], left)
+    return none
+  if e.kind == "<" or e.kind == "<=" or e.kind == ">" or e.kind == ">="
+    return plain("bool")
+  return left
+
+# Calls.
+
+fn has_count(c: Checker, e: Expr, takes: int) -> bool
+  let gives = length(e.args)
+  if takes == gives
+    return true
+  let s = "s"
+  if takes == 1
+    s = ""
+  wrong_value(c, e, "`" + e.name + "` takes " + text(takes) + " value" + s + ", but this gives it " + text(gives) + ".")
+  return false
+
+fn type_of_call(c: Checker, e: Expr) -> Type?
+  let b = find_builtin(c, e.name)
+  if b
+    return type_of_builtin(c, e, b)
+  let f = find_function(c.program, e.name)
+  if not f
+    let options: [text] = []
+    for known in c.builtins
+      push(options, known.name)
+    let program = c.program
+    if program
+      for known in program.functions
+        push(options, known.name)
+    return wrong_value(c, e, "there is no function `" + e.name + "`." + did_you_mean(e.name, options))
+  if not has_count(c, e, length(f.params))
+    return none
+  let gives = f.gives
+  for i in 0..length(e.args)
+    let want = f.params[i].type
+    if want and not wanted(c, e.args[i], want)
+      return none
+  # The function may have changed any field.
+  c.checked = only_names(c.checked)
+  c.unsettled += 1
+  return gives
+
+fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
+  if not has_count(c, e, length(b.takes))
+    return none
+  let first = plain("nothing")
+  for i in 0..length(b.takes)
+    let letter = slice(b.takes, i, i + 1)
+    let arg = e.args[i]
+    let what = many_types(letter)
+    if what == ""
+      if not wanted(c, arg, type_of_letter(letter, first))
+        return none
+    else
+      let got = value_of(c, arg, none)
+      if not got
+        return none
+      first = got
+      if not is_one_of(letter, got.kind)
+        return wrong_value(c, arg, "expected " + what + ", but this is " + described(got) + ".")
+  return type_of_letter(b.gives, first)
+
+# What the letters stand for that take values of more than one type.
+fn many_types(letter: text) -> text
+  if letter == "l"
+    return "a list"
+  if letter == "s"
+    return "a list or text"
+  if letter == "v"
+    return "an int, a number, true or false"
+  if letter == "c"
+    return "an int or a number"
+  return ""
+
+fn is_one_of(letter: text, kind: text) -> bool
+  if kind == "list"
+    return letter == "l" or letter == "s"
+  if kind == "text"
+    return letter == "s"
+  if kind == "bool"
+    return letter == "v"
+  return (kind == "int" or kind == "number") and (letter == "v" or letter == "c")
+
+fn type_of_letter(letter: text, first: Type) -> Type
+  if letter == "i"
+    return plain("int")
+  if letter == "n"
+    return plain("number")
+  if letter == "b"
+    return plain("bool")
+  if letter == "t"
+    return plain("text")
+  if letter == "I"
+    return list_of(plain("int"))
+  if letter == "T"
+    return list_of(plain("text"))
+  if letter == "="
+    return first
+  if letter == "e" and first.item
+    return first.item
+  return plain("nothing")
+
+# Statements.
+
+fn add_local(c: Checker, file: int, line: int, col: int, name: text, type: Type)
+  if find_local(c, name)
+    let fix = "Leave out `let` to change it, or pick another name."
+    mistake(c, file, line, col, "there is already a `" + name + "` here. " + fix)
+  check_small(c, file, line, col, "variable", name)
+  forget_name(c, name)
+  push(c.locals, Local(name=name, type=type))
+
+fn drop_locals(c: Checker, count: int)
+  while length(c.locals) > count
+    pop(c.locals)
+
+fn check_body(c: Checker, body: [Stmt])
+  let outer = length(c.locals)
+  for s in body
+    check_stmt(c, s)
+  drop_locals(c, outer)
+
+# Forgets the checks that some round of a loop undoes, because the next round comes back to its start.
+fn enter_loop(c: Checker, body: [Stmt])
+  c.checked = only_names(c.checked)
+  let names: [text] = []
+  add_set_names(body, names)
+  for name in names
+    forget_name(c, name)
+
+fn add_set_names(body: [Stmt], names: [text])
+  for s in body
+    if s.kind == "set" and s.args[0].kind == "name"
+      push(names, s.args[0].name)
+    for arm in s.arms
+      add_set_names(arm.body, names)
+    add_set_names(s.body, names)
+
+# `more` is there at the start of each round. `item` is the type of the loop's own name, if it has one.
+fn check_loop(c: Checker, s: Stmt, more: [text], item: Type?)
+  let checked = copy(c.checked)
+  let outer = length(c.locals)
+  add_all(c.checked, more)
+  if item
+    add_local(c, s.file, s.line, s.col, s.name, item)
+  c.loops += 1
+  check_body(c, s.body)
+  c.loops -= 1
+  drop_locals(c, outer)
+  c.checked = checked
+
+fn check_stmt(c: Checker, s: Stmt)
+  let kind = s.kind
+  if kind == "let"
+    check_let(c, s)
+  else if kind == "set"
+    check_set(c, s)
+  else if kind == "if"
+    check_if(c, s)
+  else if kind == "while"
+    enter_loop(c, s.body)
+    let there = branch(c, s.args[0])
+    check_loop(c, s, there.yes, none)
+  else if kind == "each"
+    let list = s.args[0]
+    let got = value_of(c, list, none)
+    if got and got.kind != "list"
+      wrong_value(c, list, "expected a list, but this is " + described(got) + ".")
+    else if got
+      let item = got.item
+      enter_loop(c, s.body)
+      check_loop(c, s, [], item)
+  else if kind == "range"
+    let whole = plain("int")
+    if wanted(c, s.args[0], whole) and wanted(c, s.args[1], whole)
+      enter_loop(c, s.body)
+      check_loop(c, s, [], whole)
+  else if kind == "call"
+    type_of(c, s.args[0], none)
+  else if kind == "return"
+    check_return(c, s)
+  else if c.loops == 0
+    mistake(c, s.file, s.line, s.col, "this only works inside a loop.")
+
+fn check_let(c: Checker, s: Stmt)
+  let value = s.args[0]
+  let type = s.type
+  if not type or type.kind == "nothing"
+    let got = value_of(c, value, none)
+    if not got
+      # Later lines would report the missing name again, so the name exists all the same.
+      push(c.locals, Local(name=s.name, type=plain("empty")))
+      return
+    if got.kind == "empty"
+      wrong_value(c, value, "nothing says what this is. Write `let node: Node? = none`.")
+      return
+    s.type = got
+    add_local(c, s.file, s.line, s.col, s.name, got)
+    return
+  check_type(c, s.file, s.line, s.col, type)
+  let got = wanted(c, value, type)
+  add_local(c, s.file, s.line, s.col, s.name, type)
+  if type.kind == "maybe" and is_kind(got, "record")
+    push(c.checked, s.name)
+
+fn check_set(c: Checker, s: Stmt)
+  let target = s.args[0]
+  let value = s.args[1]
+  if target.kind == "name" and not find_local(c, target.name)
+    let hint = did_you_mean(target.name, local_names(c))
+    let message = "there is no `" + target.name + "` yet. Write `let " + target.name + " = ...` to make it." + hint
+    mistake(c, s.file, s.line, s.col, message)
+    return
+  let type = unchecked_type(c, target, none)
+  if not type
+    return
+  target.type = type
+  if target.kind == "index" and is_kind(target.args[0].type, "text")
+    wrong_value(c, target, "text can't be changed. Make a new one with `slice` and `+`.")
+    return
+  if s.op != "=" and type.kind != "int" and type.kind != "number" and (type.kind != "text" or s.op != "+=")
+    wrong_value(c, target, "`" + s.op + "` doesn't work on " + described(type) + ".")
+    return
+  let got = wanted(c, value, type)
+  if not got
+    return
+  if target.kind == "name"
+    forget_name(c, target.name)
+  else if target.kind == "field"
+    forget_field(c, target.name)
+  let path = path_of(target)
+  if type.kind == "maybe" and got.kind == "record" and path != ""
+    push(c.checked, path)
+
+fn check_if(c: Checker, s: Stmt)
+  # What is checked at the end of each arm that goes on below the `if`. The last one is for when no arm runs.
+  let ends: [[text]] = []
+  let otherwise = false
+  for arm in s.arms
+    if arm.condition
+      let there = branch(c, arm.condition)
+      let before = copy(c.checked)
+      add_all(c.checked, there.yes)
+      check_body(c, arm.body)
+      if not never_goes_on(arm.body, true)
+        push(ends, c.checked)
+      c.checked = before
+      add_all(c.checked, there.no)
+    else
+      otherwise = true
+      check_body(c, arm.body)
+      if not never_goes_on(arm.body, true)
+        push(ends, c.checked)
+  if not otherwise
+    push(ends, c.checked)
+  c.checked = []
+  if length(ends) == 0
+    return
+  for path in ends[0]
+    let everywhere = true
+    for end in ends
+      if not is_in(end, path)
+        everywhere = false
+    if everywhere
+      push(c.checked, path)
+
+fn check_return(c: Checker, s: Stmt)
+  let gives = c.gives
+  if not gives
+    return
+  if length(s.args) == 0
+    if gives.kind != "nothing"
+      mistake(c, s.file, s.line, s.col, "this function has to return " + described(gives) + ".")
+  else if gives.kind == "nothing"
+    let message = "this function gives nothing back. Write `-> int` or another type after its `)`."
+    mistake(c, s.file, s.line, s.col, message)
+  else
+    wanted(c, s.args[0], gives)
+
+# Whether every path through a block returns, or with `leaves` also ends in `break` or `continue`.
+fn never_goes_on(body: [Stmt], leaves: bool) -> bool
+  for s in body
+    if s.kind == "return" or leaves and (s.kind == "break" or s.kind == "continue")
+      return true
+    if s.kind == "while" and s.args[0].kind == "bool" and s.args[0].value == 1 and not has_break(s.body)
+      return true
+    if s.kind == "if"
+      let every = not s.arms[length(s.arms) - 1].condition
+      for arm in s.arms
+        if not never_goes_on(arm.body, leaves)
+          every = false
+      if every
+        return true
+  return false
+
+# Whether a block has a `break` for the loop it is in.
+fn has_break(body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "break"
+      return true
+    for arm in s.arms
+      if has_break(arm.body)
+        return true
+  return false

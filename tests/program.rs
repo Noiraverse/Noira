@@ -3,8 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
-use noira::{Error, Trouble, check_program, program_tokens, program_tree};
+use noira::{Error, Trouble, check_program, program_tokens, program_tree, program_typed};
 
 fn folder(name: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -17,6 +18,12 @@ fn build(file: &str, name: &str) -> PathBuf {
     let out = Command::new(env!("CARGO_BIN_EXE_noira")).args(["build", file, "--out"]).arg(&program).output().unwrap();
     assert!(out.status.success(), "{file}: {}", String::from_utf8_lossy(&out.stderr));
     program
+}
+
+/// The compiler written in Noira. The tests that need it share one.
+fn compiler() -> &'static Path {
+    static COMPILER: OnceLock<PathBuf> = OnceLock::new();
+    COMPILER.get_or_init(|| build("compiler/main.noira", "noira1"))
 }
 
 /// `NAME.out` has a `$ words` line for each run, and under it what the program prints and its exit code.
@@ -44,7 +51,7 @@ fn programs_do_what_they_should() {
 /// The compiler written in Noira must give the same tokens, the same tree and the same mistakes as the one in Rust.
 #[test]
 fn both_compilers_agree() {
-    let compiler = build("compiler/main.noira", "noira1");
+    let compiler = compiler();
     let mut sources = vec![];
     let mut folders = vec![PathBuf::from("compiler"), "tests/programs".into(), "examples".into(), "benchmarks".into()];
     // The published package doesn't have all of them.
@@ -168,12 +175,12 @@ fn both_compilers_agree() {
     let plain = |e: Error| e.message.split('`').step_by(2).collect::<Vec<_>>().join("`");
     let parsed = sources.iter().filter(|s| program_tokens(s).is_ok());
     let kinds: std::collections::BTreeSet<String> = parsed.filter_map(|s| program_tree(s).err()).map(plain).collect();
-    println!("{} kinds of mistakes in the parser: {kinds:#?}", kinds.len());
+    println!("{} kinds of mistakes in the parser", kinds.len());
     assert!(kinds.len() >= 25);
     // The commands and pieces don't depend on each other, so they run side by side.
     type Twin = fn(&str) -> Result<String, Error>;
     let twins: [(&str, Twin); 2] = [("tokens", program_tokens), ("tree", program_tree)];
-    let (files, sources, compiler) = (&files, &sources, &compiler);
+    let (files, sources) = (&files, &sources);
     std::thread::scope(|s| {
         for (command, twin) in twins {
             let parts = files.chunks(200).zip(sources.chunks(200)).map(|(files, sources)| {
@@ -217,12 +224,12 @@ fn mistakes(source: &str) -> Vec<String> {
     }
 }
 
-#[test]
-fn each_mistake_says_how_to_fix_it() {
+/// Programs with a mistake, and what has to be said about it first.
+fn wrong_programs() -> Vec<(String, &'static str)> {
     // Under `fn main()`, so the first line is line 5.
     let start =
         "noira 1\nrecord Node value=0 next:Node items:[int]\nfn give(n: Node) -> int\n  return n.value\nfn main()\n";
-    for (lines, expected) in [
+    let lines = [
         ("print(5)", "6:9: expected text, but this is an int. `text(...)` turns it into text."),
         ("let a = 1 + 1.5", "6:15: expected an int, but this is a number. `int(...)` drops the part after the dot."),
         (
@@ -274,11 +281,12 @@ fn each_mistake_says_how_to_fix_it() {
         ("if 1\n    break", "6:6: expected true or false, but this is an int."),
         ("spawn", "6:3: `spawn` is a word Noira uses itself; pick another name."),
         ("let a = #ff8800", "6:11: expected a value, not a color."),
-    ] {
-        let found = mistakes(&format!("{start}  {lines}\n"));
-        assert_eq!(found.first().map(String::as_str), Some(expected), "{lines}: {found:?}");
-    }
-    for (source, expected) in [
+    ];
+    let whole = [
+        ("noira 1\nfn main()\n  main()\nfn f(n: Nod) -> int\n  return n.value\n", "4:6: there is no type `Nod`."),
+        ("noira 1\nrecord A b=1 b=2\nfn main()\n  main()\n", "2:14: `A` already has a field `b`."),
+        ("noira 1\nrecord A b=1\nrecord A c=1\nfn main()\n  let a = A(b=1)\n", "3:1: there is already a record `A`."),
+        ("noira 1\nfn main()\n  main()\nfn f() -> int\n  return\n", "5:3: this function has to return an int."),
         (
             "noira 1\nfn main()\n  f()\nfn f() -> int\n  if 1 < 2\n    return 1\n",
             "4:1: `f` has to return a value, and can end without one.",
@@ -299,14 +307,134 @@ fn each_mistake_says_how_to_fix_it() {
             "noira 1\nfn main(a: int)\n  main(1)\n",
             "2:1: `main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.",
         ),
-    ] {
-        assert_eq!(mistakes(source).first().map(String::as_str), Some(expected));
+    ];
+    let lines = lines.into_iter().map(|(lines, expected)| (format!("{start}  {lines}\n"), expected));
+    lines.chain(whole.into_iter().map(|(source, expected)| (source.to_string(), expected))).collect()
+}
+
+#[test]
+fn each_mistake_says_how_to_fix_it() {
+    for (source, expected) in wrong_programs() {
+        let found = mistakes(&source);
+        assert_eq!(found.first().map(String::as_str), Some(expected), "{source}: {found:?}");
     }
+    let start =
+        "noira 1\nrecord Node value=0 next:Node items:[int]\nfn give(n: Node) -> int\n  return n.value\nfn main()\n";
     let found = mistakes("noira 1\nuse nowhere\nfn main()\n  print(\"\")\n");
     assert!(found[0].contains(":2:5: can't use this file. ") && found[0].contains("nowhere.noira"), "{found:?}");
     // Records that are checked in every way that counts.
     let good = "if a and a.next\n    give(a.next)\n  if not a or not a.next\n    return\n  give(a.next)\n  a.next = Node()\n  let b = a.next\n  give(a.next)\n  give(a)\n  give(b)";
     assert_eq!(mistakes(&format!("{start}  let a: Node? = Node()\n  {good}\n")), [""; 0]);
+}
+
+/// Both checkers must find the same mistakes, and give every expression the same type.
+#[test]
+fn both_checkers_agree() {
+    let read = |path: &str| fs::read_to_string(path).unwrap();
+    // All in one file, so that a changed copy needs no others.
+    let joined = |paths: &[&str]| {
+        let parts = paths.iter().map(|p| read(p).replace("noira 1\n", ""));
+        let lines: Vec<String> = parts.flat_map(|p| p.lines().map(String::from).collect::<Vec<_>>()).collect();
+        let lines: Vec<&str> = lines.iter().filter(|l| !l.starts_with("use ")).map(String::as_str).collect();
+        format!("noira 1\n{}\n", lines.join("\n"))
+    };
+    let small = joined(&["tests/programs/language.noira", "tests/programs/shapes.noira"]);
+    let lexer = joined(&["compiler/lex.noira"]) + "fn main()\n  lex(\"\")\n";
+    let whole = ["lex", "parse", "load", "check", "tree", "main"].map(|name| format!("compiler/{name}.noira"));
+    let whole = joined(&whole.each_ref().map(String::as_str));
+    let mut sources: Vec<String> =
+        vec![small.clone(), lexer.clone(), whole.clone(), read("tests/programs/stops.noira")];
+    sources.extend(wrong_programs().into_iter().map(|w| w.0));
+    let mut state = 7u64;
+    let mut random = |below: usize| {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (state >> 33) as usize % below
+    };
+    for (source, copies) in [(&small, 1200), (&lexer, 300), (&whole, 60)] {
+        // Every name and number. One takes the place of another, so that most copies can still be parsed.
+        let mut words: Vec<(usize, &str)> = vec![];
+        for (at, _) in source.match_indices(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+            let fresh = words.last().is_none_or(|(from, word)| at >= from + word.len());
+            let rest = &source[at..];
+            let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len());
+            if fresh && !["fn", "let", "if", "else", "for", "in", "while", "return", "noira"].contains(&&rest[..end]) {
+                words.push((at, &rest[..end]));
+            }
+        }
+        for _ in 0..copies {
+            let mut copy = source.clone();
+            let mut places: Vec<usize> = (0..1 + random(2)).map(|_| random(words.len())).collect();
+            places.sort();
+            for place in places.into_iter().rev() {
+                let (at, word) = words[place];
+                copy.replace_range(at..at + word.len(), words[random(words.len())].1);
+            }
+            sources.push(copy);
+        }
+    }
+    // A line that is missing often leaves out the check for something that may be empty.
+    for (source, copies) in [(&small, 300), (&whole, 60)] {
+        let lines: Vec<&str> = source.lines().collect();
+        for _ in 0..copies {
+            let at = 1 + random(lines.len() - 1);
+            sources.push([&lines[..at], &lines[at + 1..]].concat().join("\n"));
+        }
+    }
+    let folder = folder("checkers");
+    // Several files, with the mistake in one that is used.
+    let used = [
+        "\"",
+        "fn",
+        "fn a() -> int\n  return \"\"",
+        "use nowhere",
+        "use good\nuse main0\nfn a()\n  b()",
+        "fn main()\n  b()",
+    ];
+    for (i, used) in used.iter().enumerate() {
+        fs::write(folder.join(format!("used{i}.noira")), format!("noira 1\n{used}\n")).unwrap();
+        let main = format!("noira 1\nuse good\nuse used{i}\nfn main()\n  b()\n  print(1)\n");
+        fs::write(folder.join(format!("main{i}.noira")), main).unwrap();
+    }
+    fs::write(folder.join("good.noira"), "noira 1\nfn b()\n  print(\"\")\n").unwrap();
+    let mut files: Vec<(PathBuf, Option<&String>)> =
+        sources.iter().enumerate().map(|(i, source)| (folder.join(format!("{i}.noira")), Some(source))).collect();
+    files.extend((0..used.len()).map(|i| (folder.join(format!("main{i}.noira")), None)));
+    files.extend(["compiler/main.noira", "tests/programs/language.noira"].map(|f| (f.into(), None)));
+    let kinds = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let right = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for files in files.chunks(files.len().div_ceil(16)) {
+            let (kinds, right) = (&kinds, &right);
+            s.spawn(move || {
+                for (file, source) in files {
+                    source.iter().for_each(|source| fs::write(file, source).unwrap());
+                }
+                let names = files.iter().map(|f| &f.0);
+                let out = Command::new(compiler()).arg("typed").args(names).output().unwrap();
+                assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+                let mut expected = String::new();
+                for (file, _) in files {
+                    let result = program_typed(file);
+                    let plain = |l: &str| {
+                        let message = l.split_once(": ")?.1.split(" Its fields are").next()?;
+                        Some(message.split('`').step_by(2).collect::<Vec<_>>().join("`"))
+                    };
+                    if result.starts_with(|c: char| c.is_ascii_digit()) {
+                        kinds.lock().unwrap().extend(result.lines().filter_map(plain));
+                    } else {
+                        right.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    expected += &format!("== {}\n{}\n", file.display(), result.trim_end_matches('\n'));
+                }
+                let got = String::from_utf8(out.stdout).unwrap();
+                let first = got.lines().zip(expected.lines()).enumerate().find(|(_, (a, b))| a != b);
+                assert!(got == expected, "{first:?}");
+            });
+        }
+    });
+    let (kinds, right) = (kinds.into_inner().unwrap(), right.into_inner());
+    println!("{} files, {right} without a mistake, {} kinds of mistakes", files.len(), kinds.len());
+    assert!(right > 20 && kinds.len() > 100);
 }
 
 /// Breaks real programs in many small ways. Noira may say anything about them, but must not crash.

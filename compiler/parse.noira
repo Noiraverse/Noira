@@ -3,7 +3,8 @@ noira 1
 # and a test compares them.
 use lex
 
-record Program uses:[Use] records:[Record] functions:[Function]
+# `files` has the names of the files, without their folders. Everything says which of them it is in.
+record Program files:[text] uses:[Use] records:[Record] functions:[Function]
 
 record Use file=0 line=0 col=0 name=""
 
@@ -42,7 +43,8 @@ record Arm condition:Expr body:[Stmt]
 # index                args: the list and the index
 # neg, not             args: one
 # Everything else is an operator, such as `+` or `and`, with two args.
-record Expr file=0 line=0 col=0 kind="" name="" value=0 args:[Expr] given:[Given]
+# The checker fills in the type.
+record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given]
 
 record Given file=0 line=0 col=0 name="" value:Expr
 
@@ -59,11 +61,11 @@ fn max_chain() -> int
 # Adds what is in a file to the program. Gives back the mistake, if there is one.
 fn parse(lines: [Line], file: int, program: Program) -> Mistake?
   if length(lines) == 0
-    return Mistake(line=1, col=1, message="this file is empty. Its first line must be `noira 1`.")
+    return Mistake(file=file, line=1, col=1, message="this file is empty. Its first line must be `noira 1`.")
   let first = lines[0]
   let words = first.tokens
   if length(words) != 2 or words[0].kind != "word" or words[0].text != "noira" or words[1].kind != "int" or words[1].value != 1
-    return Mistake(line=first.line, col=1, message="the first line must be `noira 1`.")
+    return Mistake(file=file, line=first.line, col=1, message="the first line must be `noira 1`.")
   let p = Parser(lines=lines, file=file)
   while p.line < length(lines) and not p.mistake
     p.at = 0
@@ -88,7 +90,7 @@ fn parse(lines: [Line], file: int, program: Program) -> Mistake?
 
 fn fail(p: Parser, at: Token, message: text)
   if not p.mistake
-    p.mistake = Mistake(line=at.line, col=at.col, message=message)
+    p.mistake = Mistake(file=p.file, line=at.line, col=at.col, message=message)
 
 # The next token. At the end of a line it has the kind `end` and the place where the line ends.
 fn peek(p: Parser) -> Token

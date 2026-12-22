@@ -43,6 +43,13 @@ Recursion works, up to 10,000 calls inside each other. Lists and records are sha
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.22
+
+- **New:** nothing in the language. `compiler/check.noira` finds the mistakes in a program and works out its types, exactly like the Rust compiler, and `compiler/load.noira` reads the files after `use`. The compiler in Noira now has a real command, `check FILE`.
+- **Changed:** using a field of a record that doesn't exist is reported. It crashed the Rust compiler before.
+- **Removed:** nothing.
+- **Used by the compiler:** nothing new.
+
 ### 0.0.21
 
 - **New:** nothing in the language. `compiler/parse.noira` turns the tokens of a program into its syntax tree, exactly like the Rust compiler.

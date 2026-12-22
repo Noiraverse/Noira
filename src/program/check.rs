@@ -355,7 +355,11 @@ impl Checker {
             }
             ExprKind::Call(name, args) => return self.call(at, name, args),
             ExprKind::Field(inner, field) => match self.value(inner, None)? {
-                Record(name) => field_type(at, &name, &self.records[&name], field)?,
+                Record(name) => match self.records.get(&name) {
+                    Some(fields) => field_type(at, &name, fields, field)?,
+                    // The place that says this type was already reported.
+                    None => return fail(inner.at, format!("there is no record `{name}`.")),
+                },
                 Maybe(_) => {
                     let fix = match path(inner) {
                         Some(path) => format!("Check it first with `if {path}`."),

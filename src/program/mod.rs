@@ -148,13 +148,29 @@ pub fn compile_program(path: &Path, name: &str) -> std::result::Result<Vec<(&'st
     Ok(emit::project(&load(path)?, name))
 }
 
+enum Failed {
+    Mistakes(Vec<Mistake>),
+    Unreadable(String),
+}
+
 fn load(path: &Path) -> std::result::Result<Program, Trouble> {
+    let mut paths = vec![path.to_path_buf()];
+    let checked = read_all(path, &mut paths).and_then(|mut program| {
+        check::check(&mut program).map_err(Failed::Mistakes)?;
+        Ok(program)
+    });
+    checked.map_err(|failed| match failed {
+        Failed::Unreadable(line) => Trouble::Unreadable(line),
+        Failed::Mistakes(mistakes) => {
+            let line = |m: Mistake| format!("{}:{}:{}: {}", paths[m.at.file].display(), m.at.line, m.at.col, m.message);
+            Trouble::Mistakes(mistakes.into_iter().map(line).collect())
+        }
+    })
+}
+
+/// Reads the first of `paths` and every file it uses, which are added to `paths`.
+fn read_all(path: &Path, paths: &mut Vec<PathBuf>) -> std::result::Result<Program, Failed> {
     let mut program = Program::default();
-    let mut paths: Vec<PathBuf> = vec![path.to_path_buf()];
-    let show = |paths: &[PathBuf], mistakes: Vec<Mistake>| {
-        let line = |m: Mistake| format!("{}:{}:{}: {}", paths[m.at.file].display(), m.at.line, m.at.col, m.message);
-        Trouble::Mistakes(mistakes.into_iter().map(line).collect())
-    };
     let mut next = 0;
     while next < paths.len() {
         let file = paths[next].clone();
@@ -164,12 +180,12 @@ fn load(path: &Path) -> std::result::Result<Program, Trouble> {
             let from = from.map_or(String::new(), |(at, _)| {
                 format!("{}:{}:{}: can't use this file. ", paths[at.file].display(), at.line, at.col)
             });
-            Trouble::Unreadable(format!("{from}{}: {e}", file.display()))
+            Failed::Unreadable(format!("{from}{}: {e}", file.display()))
         })?;
         program.files.push(file.file_name().unwrap_or_default().to_string_lossy().into_owned());
         let parsed = lex_program(&source)
             .map_err(|e| Mistake { at: At { file: next, line: e.pos.line, col: e.pos.col }, message: e.message });
-        parsed.and_then(|lines| parse::parse(&lines, next, &mut program)).map_err(|m| show(&paths, vec![m]))?;
+        parsed.and_then(|lines| parse::parse(&lines, next, &mut program)).map_err(|m| Failed::Mistakes(vec![m]))?;
         for (_, name) in &program.uses {
             let used = path.with_file_name(format!("{name}.noira"));
             if !paths.contains(&used) {
@@ -178,7 +194,6 @@ fn load(path: &Path) -> std::result::Result<Program, Trouble> {
         }
         next += 1;
     }
-    check::check(&mut program).map_err(|mistakes| show(&paths, mistakes))?;
     Ok(program)
 }
 
@@ -208,6 +223,21 @@ pub fn program_tree(source: &str) -> std::result::Result<String, Error> {
     let parsed = parse::parse(&lex_program(source)?, 0, &mut program);
     parsed.map_err(|m| Error { pos: Pos { line: m.at.line, col: m.at.col }, message: m.message })?;
     Ok(tree::tree(&program))
+}
+
+/// A whole program with its types, or every mistake with the number of its file. To compare with `compiler/check.noira`.
+pub fn program_typed(path: &Path) -> String {
+    match read_all(path, &mut vec![path.to_path_buf()]).and_then(|mut program| {
+        check::check(&mut program).map_err(Failed::Mistakes)?;
+        Ok(tree::tree(&program))
+    }) {
+        Ok(tree) => tree,
+        Err(Failed::Mistakes(mistakes)) => {
+            let line = |m: &Mistake| format!("{}:{}:{}: {}\n", m.at.file, m.at.line, m.at.col, m.message);
+            mistakes.iter().map(line).collect()
+        }
+        Err(Failed::Unreadable(_)) => "unreadable".into(),
+    }
 }
 
 /// `FEATURES.md` has to name every word and function, and say what is new in this version.

@@ -95,7 +95,9 @@ fn show(e: &Expr) -> String {
             (sign, format!(" {} {}", show(a), show(b)))
         }
     };
-    format!("({kind}@{}{rest})", place(e.at))
+    // Only after the checker.
+    let ty = if e.ty == Type::Nothing { String::new() } else { format!(":{}", written(&e.ty)) };
+    format!("({kind}@{}{ty}{rest})", place(e.at))
 }
 
 /// A text as it is written between quotes.

@@ -1,0 +1,55 @@
+noira 1
+# Reads a program and every file it uses.
+use lex
+use parse
+
+# `paths` says where each file is, and `program.files` how it is called. `unreadable` says which file can't be read.
+record Loaded program:Program paths:[text] mistake:Mistake unreadable=""
+
+fn load(path: text) -> Loaded
+  let program = Program()
+  let out = Loaded(program=program, paths=[path])
+  let folder = folder_of(path)
+  # Files that are found on the way are added to the end.
+  for i in 0..1000000
+    if i == length(out.paths)
+      return out
+    let file = out.paths[i]
+    if not exists(file)
+      out.unreadable = asked_by(program, out.paths, file) + "can't read " + file
+      return out
+    push(program.files, slice(file, length(folder_of(file)), length(file)))
+    let lexed = lex(read_file(file))
+    let mistake = lexed.mistake
+    if not mistake
+      mistake = parse(lexed.lines, i, program)
+    if mistake
+      mistake.file = i
+      out.mistake = mistake
+      return out
+    for u in program.uses
+      let used = folder + u.name + ".noira"
+      if not has(out.paths, used)
+        push(out.paths, used)
+  return out
+
+fn has(items: [text], item: text) -> bool
+  for other in items
+    if other == item
+      return true
+  return false
+
+# The part of a path up to its last `/` or `\`.
+fn folder_of(path: text) -> text
+  let end = length(path)
+  while end > 0 and path[end - 1] != 47 and path[end - 1] != 92
+    end -= 1
+  return slice(path, 0, end)
+
+# Says which line asked for a file.
+fn asked_by(program: Program, paths: [text], file: text) -> text
+  let folder = folder_of(paths[0])
+  for u in program.uses
+    if folder + u.name + ".noira" == file
+      return paths[u.file] + ":" + text(u.line) + ":" + text(u.col) + ": can't use this file. "
+  return ""

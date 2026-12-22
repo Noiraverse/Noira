@@ -1,17 +1,62 @@
 noira 1
-# Noira's compiler, written in Noira. So far it splits files into tokens and parses them.
+# Noira's compiler, written in Noira. So far it checks programs.
 use lex
 use parse
+use load
+use check
 use tree
 
 fn main()
   let words = args()
-  if length(words) < 2 or words[0] != "tokens" and words[0] != "tree"
-    print_error("usage: noira tokens FILE...\n       noira tree FILE...")
+  if length(words) == 2 and words[0] == "check"
+    check_file(words[1])
+    return
+  # These are for the tests, which compare what they print with the Rust compiler.
+  let known = length(words) > 1 and has(["tokens", "tree", "typed"], words[0])
+  if not known
+    print_error("usage: noira check FILE")
     exit(2)
   for i in 1..length(words)
     print("== " + words[i])
-    print(shown(words[i], words[0] == "tree"))
+    if words[0] == "typed"
+      print(typed(words[i]))
+    else
+      print(shown(words[i], words[0] == "tree"))
+
+fn check_file(path: text)
+  let loaded = load(path)
+  let mistakes = all_mistakes(loaded)
+  if loaded.unreadable != ""
+    print_error(loaded.unreadable)
+    exit(2)
+  for m in mistakes
+    print_error(loaded.paths[m.file] + ":" + said(m))
+  if length(mistakes) > 0
+    exit(1)
+  print(path + ": ok")
+
+# The checker only looks at a program that could be read and parsed.
+fn all_mistakes(loaded: Loaded) -> [Mistake]
+  if loaded.mistake
+    return [loaded.mistake]
+  let program = loaded.program
+  if loaded.unreadable != "" or not program
+    return []
+  return check(program)
+
+# A program with its types, or everything that is wrong with it.
+fn typed(path: text) -> text
+  let loaded = load(path)
+  let mistakes = all_mistakes(loaded)
+  if loaded.unreadable != ""
+    return "unreadable"
+  let out: [text] = []
+  for m in mistakes
+    push(out, text(m.file) + ":" + said(m))
+  let program = loaded.program
+  if length(out) > 0 or not program
+    return join(out, "\n")
+  return tree(program)
 
 # What the compiler makes of one file, or the first mistake in it.
 fn shown(path: text, whole: bool) -> text
