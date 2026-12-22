@@ -238,15 +238,21 @@ fn a_failed_frame_or_reload_changes_nothing() {
 }
 
 #[test]
-fn the_command_prints_a_hash_for_each_frame() {
+fn the_command_prints_the_last_hash_or_all() {
     let run = |args: &[&str]| {
         let out = Command::new(env!("CARGO_BIN_EXE_noira")).args(args).output().unwrap();
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
     };
     let flappy = "examples/flappy/main.na";
     let (code, out, _) = run(&["run", flappy, "--replay", "examples/flappy/exam.replay"]);
-    assert_eq!((code, out.lines().count()), (0, 1125 + 3));
-    assert!(out.contains("\nscore: SCORE 10\n"));
+    let short: Vec<&str> = out.lines().collect();
+    assert_eq!((code, short.len()), (0, 1 + 3));
+    assert!(short.contains(&"score: SCORE 10"));
+    let (code, all, _) = run(&["run", flappy, "--hashes", "--replay", "examples/flappy/exam.replay"]);
+    let all: Vec<&str> = all.lines().collect();
+    assert_eq!((code, all.len()), (0, 1125 + 3));
+    assert_eq!(short[0], all[1124].replace("1124 ", "1125 frames, hash "));
+    assert_eq!(short[1..], all[1125..]);
     // Passes the checker, but would need more stack than there is.
     let mut deep = String::from("noira 1\non tick\n  f0()\nfn f60()\n  return 1\n");
     for i in 0..60 {
@@ -260,7 +266,9 @@ fn the_command_prints_a_hash_for_each_frame() {
     fs::remove_file(&file).unwrap();
     assert!(code == 1 && errors.contains("too many calls are inside each other"), "{code} {errors}");
     let (code, out, _) = run(&["run", flappy, "--frames", "2"]);
-    assert_eq!((code, out.lines().count()), (0, 2 + 3));
+    assert_eq!((code, out.lines().count()), (0, 1 + 3));
+    // Without an end there is no last frame.
+    assert_eq!(run(&["run", flappy, "--hashes"]).0, 2);
     assert_eq!(run(&["check", flappy]).0, 0);
     assert_eq!(run(&["run", "examples/nothing.na"]).0, 2);
     assert_eq!(run(&["run", flappy, "--frames"]).0, 2);

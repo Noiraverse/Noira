@@ -33,7 +33,7 @@ pub use program::{program_tokens, program_tree, program_typed};
 pub use rules::{Rules, Value};
 pub use run::Host;
 pub use scene::{SceneComponent, SceneEntity, read_scene};
-pub use shared::{Error, Play, Pos, Replay, SEED, load_replay, play, read_options, read_replay};
+pub use shared::{Error, Options, Play, Pos, Replay, SEED, load_replay, play, read_options, read_replay};
 
 use shared::fail;
 

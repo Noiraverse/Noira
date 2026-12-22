@@ -67,7 +67,7 @@ fn compiled_games_play_the_same() {
         assert!(*length > 0, "game {i} plays no frames, so nothing would be compared");
         let own = folder.join(i.to_string());
         let play = |command: &mut Command| {
-            let options = ["--replay", "exam.replay", "--frames", &length.to_string()];
+            let options = ["--replay", "exam.replay", "--frames", &length.to_string(), "--hashes"];
             let out = command.args(options).current_dir(&own).output().unwrap();
             let text = |bytes| String::from_utf8(bytes).unwrap();
             // Only `noira run` reads the scene, so only it can say what it skipped there.

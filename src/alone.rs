@@ -125,8 +125,8 @@ impl Play for World {
 pub fn main_of_game(file: &str) -> u8 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let options = read_options(&args).filter(|o| o.0.is_none() && (o.1.is_some() || o.2.is_some()));
-    let Some((_, frames, replay)) = options else {
+    let options = read_options(&args).filter(|o| o.file.is_none() && (o.frames.is_some() || o.replay.is_some()));
+    let Some(Options { frames, replay, hashes, .. }) = options else {
         eprintln!("This game has no window yet. Play it with `--frames N` or `--replay FILE`.");
         return 2;
     };
@@ -136,5 +136,5 @@ pub fn main_of_game(file: &str) -> u8 {
     };
     let mut game = World::new(replay.as_ref().map_or(SEED, |r| r.seed));
     let frames = frames.or(replay.as_ref().map(|r| r.frames)).unwrap_or(0);
-    play(&mut game, file, frames, replay.as_ref())
+    play(&mut game, file, frames, replay.as_ref(), hashes)
 }

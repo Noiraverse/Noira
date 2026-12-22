@@ -2,21 +2,22 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use noira::{Game, Rules, SEED, SceneEntity, Trouble};
+use noira::{Game, Options, Rules, SEED, SceneEntity, Trouble};
 
 const USAGE: &str = "usage: noira check [main.na]
-       noira run [main.na] [--frames N] [--replay FILE]
+       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
        noira build [main.na] [--out FILE]
 
 check  Looks for mistakes in a Noira file and the `main.scene` next to it.
 run    Plays the game without a window, 60 frames a second, until you press Ctrl+C.
        When you save one of the two files, it picks up the change and plays on.
 
-  --frames N     play N frames as fast as possible, and print a hash of the game after each one
+  --frames N     play N frames as fast as possible, then print a hash of the game and what its texts say
   --replay FILE  the same, with the input and the number of frames in a NoirEngine replay
+  --hashes       with one of those, print the hash after every frame, to find where two runs start to differ
 
 build  Makes a program of the game with Cargo, and prints where it is. The Rust code is in `build` next to
-       the game. The program has no window yet. It takes the same two options and gives the same results.
+       the game. The program has no window yet. It takes the same options and gives the same results.
        A file with `fn main()` isn't a game but a program that runs once. `build` and `check` take those too.
 
   --out FILE     also copy the program to FILE
@@ -40,8 +41,10 @@ fn command(args: &[String]) -> u8 {
         ["check"] => main_file().and_then(|file| check(&file)),
         ["check", file] if !file.starts_with('-') => check(file),
         ["run", ref options @ ..] => match noira::read_options(options) {
-            Some((Some(file), frames, replay)) => run(file, frames, replay),
-            Some((None, frames, replay)) => main_file().and_then(|file| run(&file, frames, replay)),
+            Some(options) => match options.file {
+                Some(file) => run(file, &options),
+                None => main_file().and_then(|file| run(&file, &options)),
+            },
             None => usage(),
         },
         ["build"] => main_file().and_then(|file| build(&file, None)),
@@ -145,13 +148,13 @@ fn check(file: &str) -> Result<(), u8> {
     Ok(())
 }
 
-fn run(file: &str, frames: Option<u32>, replay: Option<&str>) -> Result<(), u8> {
+fn run(file: &str, options: &Options) -> Result<(), u8> {
     let files = Files::read(file)?;
-    let replay = noira::load_replay(replay)?;
+    let replay = noira::load_replay(options.replay)?;
     let mut game = files.start(replay.as_ref().map_or(SEED, |r| r.seed))?;
     note_skipped(&game);
-    match frames.or(replay.as_ref().map(|r| r.frames)) {
-        Some(frames) => match noira::play(&mut game, file, frames, replay.as_ref()) {
+    match options.frames.or(replay.as_ref().map(|r| r.frames)) {
+        Some(frames) => match noira::play(&mut game, file, frames, replay.as_ref(), options.hashes) {
             0 => Ok(()),
             code => Err(code),
         },

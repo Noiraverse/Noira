@@ -70,13 +70,14 @@ To test a game, play recorded input as fast as possible:
 noira run examples/flappy/main.na --replay examples/flappy/exam.replay
 ```
 
-It prints a hash after every frame, and at the end what each text in the scene says:
+At the end it prints a hash of the game's state and what each text in the scene says:
 
 ```
-1123 6af91da79d9517cc
-1124 ff058efabd128894
+1125 frames, hash ff058efabd128894
 score: SCORE 10
 ```
+
+When two runs end with different hashes, add `--hashes` to both. That prints the hash after every frame, so you can see where they start to differ.
 
 The same file and input always give the same hashes on the same version of Noira. This replay and the one for Swarm were recorded with the Rust versions of these games in NoirEngine, and both match every checkpoint in the recordings here. `--frames 600` plays 600 frames without input.
 
@@ -88,7 +89,7 @@ A mistake that only shows while the game runs, such as an index past the end of 
 noira build examples/swarm/main.na
 ```
 
-This turns the game into Rust code in a `build` folder next to it, has Cargo compile that, and prints where the program is. The scene is built in. The program has no window yet, so it takes the same `--frames` and `--replay` options as `noira run` and prints the same hashes.
+This turns the game into Rust code in a `build` folder next to it, has Cargo compile that, and prints where the program is. The scene is built in. The program has no window yet, so it takes the same `--frames`, `--replay` and `--hashes` options as `noira run` and prints the same.
 
 The tests play every example both ways, along with 40 randomly changed programs, and compare each frame.
 

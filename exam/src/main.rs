@@ -387,6 +387,7 @@ fn build_same() -> Outcome {
         // Uncompiled, a frame of the benchmark rule with the most work takes a third of a second.
         let count = if folder.starts_with("benchmarks") { 10 } else { 300 };
         let mut command = Command::new(program);
+        command.arg("--hashes");
         let expected = if replay.exists() {
             command.arg("--replay").arg(replay);
             play_recording(folder, |_| ())?.0

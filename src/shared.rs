@@ -283,20 +283,31 @@ pub trait Play {
     fn texts(&self) -> Vec<(&str, &str)>;
 }
 
-/// Reads `[file] [--frames N] [--replay FILE]`.
-#[allow(clippy::type_complexity)]
-pub fn read_options<'a>(options: &[&'a str]) -> Option<(Option<&'a str>, Option<u32>, Option<&'a str>)> {
-    let (mut file, mut frames, mut replay) = (None, None, None);
-    let mut options = options.iter();
-    while let Some(option) = options.next() {
-        match *option {
-            "--frames" if frames.is_none() => frames = Some(options.next()?.parse().ok()?),
-            "--replay" if replay.is_none() => replay = Some(*options.next()?),
-            name if file.is_none() && !name.starts_with('-') => file = Some(name),
+/// How a game is asked to play.
+#[derive(Default)]
+pub struct Options<'a> {
+    pub file: Option<&'a str>,
+    pub frames: Option<u32>,
+    pub replay: Option<&'a str>,
+    /// Whether to print a hash after each frame, instead of only the last one.
+    pub hashes: bool,
+}
+
+/// Reads `[file] [--frames N] [--replay FILE] [--hashes]`.
+pub fn read_options<'a>(words: &[&'a str]) -> Option<Options<'a>> {
+    let mut options = Options::default();
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        match *word {
+            "--frames" if options.frames.is_none() => options.frames = Some(words.next()?.parse().ok()?),
+            "--replay" if options.replay.is_none() => options.replay = Some(*words.next()?),
+            "--hashes" if !options.hashes => options.hashes = true,
+            name if options.file.is_none() && !name.starts_with('-') => options.file = Some(name),
             _ => return None,
         }
     }
-    Some((file, frames, replay))
+    // A game that plays on until it is stopped has no frames to print one for.
+    (!options.hashes || options.frames.is_some() || options.replay.is_some()).then_some(options)
 }
 
 /// Reads a replay file. Prints what is wrong with it.
@@ -309,9 +320,9 @@ pub fn load_replay(path: Option<&str>) -> Result<Option<Replay>, u8> {
     })
 }
 
-/// Plays as fast as possible. Prints a hash after each frame, and at the end what the scene's texts say.
-/// Gives back the exit code.
-pub fn play(game: &mut impl Play, file: &str, frames: u32, replay: Option<&Replay>) -> u8 {
+/// Plays as fast as possible. At the end it prints a hash and what the scene's texts say. With `hashes`, it prints a
+/// hash after each frame instead. Gives back the exit code.
+pub fn play(game: &mut impl Play, file: &str, frames: u32, replay: Option<&Replay>, hashes: bool) -> u8 {
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     let mut print = || -> std::io::Result<Result<(), (u32, Error)>> {
         for frame in 0..frames {
@@ -320,7 +331,13 @@ pub fn play(game: &mut impl Play, file: &str, frames: u32, replay: Option<&Repla
                 out.flush()?;
                 return Ok(Err((frame, e)));
             }
-            writeln!(out, "{frame} {:016x}", game.hash())?;
+            if hashes {
+                writeln!(out, "{frame} {:016x}", game.hash())?;
+            }
+        }
+        if !hashes {
+            let s = if frames == 1 { "" } else { "s" };
+            writeln!(out, "{frames} frame{s}, hash {:016x}", game.hash())?;
         }
         for (id, text) in game.texts() {
             writeln!(out, "{id}: {text}")?;
