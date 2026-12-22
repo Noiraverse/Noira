@@ -19,10 +19,46 @@ fn wide() -> bool {
     false
 }
 
+/// Two loops in one that find different things at different distances. Before 0.0.85, the first one searched where the
+/// second one had to.
+const TWO_SEARCHES: &str = "noira 1
+component Rock hits=0
+component Tree hits=0
+component Ball
+on start
+  for i in 0..400
+    spawn
+      Position x=i % 20 * 8 y=floor(i / 20) * 8
+      Rock
+    spawn
+      Position x=i % 20 * 8 + 300 y=floor(i / 20) * 8 + 100
+      Tree
+    spawn
+      Position x=i % 20 * 23 y=floor(i / 20) * 13
+      Ball
+on tick
+  for ball in all Ball
+    for rock in all Rock near ball within 30
+      rock.hits += 1
+    for tree in all Tree near ball within 2
+      tree.hits += 1
+  for ball in all Ball
+    for rock in all Rock near ball within 1
+      rock.hits += 0.5
+    for rock in all Rock near ball within 40
+      rock.hits += 0.25
+";
+
 #[test]
 fn compiled_games_play_the_same() {
     let (changed, seed) = games::asked();
-    let (twins, lengths) = games::games(changed, &mut games::dice(seed));
+    let (mut twins, mut lengths) = games::games(changed, &mut games::dice(seed));
+    twins.push(games::Twin {
+        source: TWO_SEARCHES.into(),
+        scene: "noir-scene 1\nview 320 180\n".into(),
+        replay: "noir-replay 1\nseed 1\nframes 4\n".into(),
+    });
+    lengths.push(4);
 
     // One program with every game in it builds much faster than one for each.
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("twins");

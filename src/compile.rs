@@ -128,8 +128,9 @@ pub struct Compile<'a> {
     pub kinds: Vec<Kind>,
     /// What `break` leaves in each loop around the line at hand. A fast loop is two loops in Rust.
     breaks: Vec<String>,
-    /// The `near` loops that start from a batch: the name of what each finds, and of what it searches around.
-    batched: HashMap<usize, usize>,
+    /// The `near` loops that start from a batch: where each is in the file, which also names its batch, because loops
+    /// after each other can have the same name for what they find. And the name of what it searches around.
+    batched: HashMap<Pos, usize>,
     /// The names of things that are in the game for certain at the line at hand, with components they have. The row of
     /// name 3 is called `r3`.
     sure: HashMap<usize, Vec<usize>>,
@@ -282,6 +283,11 @@ fn sets(body: &[Stmt], slot: usize) -> bool {
         _ => false,
     })
 }
+/// The name of the batch for the `near` loop here.
+fn batch(pos: Pos) -> String {
+    format!("batch{}_{}", pos.line, pos.col)
+}
+
 fn at(pos: Pos) -> String {
     format!("pos({}, {})", pos.line, pos.col)
 }
@@ -622,11 +628,12 @@ impl World {{
                         _ => format!("w.at({}, thing, POSITION)?", at(near.pos)),
                     };
                     let place = format!("{{ let row = {row}; w.place(row) }}");
-                    let place = match self.batched.get(slot) {
+                    let place = match self.batched.get(&near.pos) {
                         // What is still here is where it was.
                         Some(own) if self.sure.contains_key(own) => {
+                            let batch = batch(near.pos);
                             format!(
-                                "if batch{slot}.stirs == w.stirs {{ (batch{slot}.xs[i{own}], batch{slot}.ys[i{own}]) }} else {place}"
+                                "if {batch}.stirs == w.stirs {{ ({batch}.xs[i{own}], {batch}.ys[i{own}]) }} else {place}"
                             )
                         }
                         _ => place,
@@ -645,8 +652,8 @@ impl World {{
                 if let (Some(component), true) = (all, search && !spawns)
                     && crate::order::any_order(self, *slot, component, body)
                 {
-                    let head = match self.batched.get(slot) {
-                        Some(own) => format!("w.each_from(&batch{slot}, i{own}, "),
+                    let head = match near.as_ref().and_then(|near| Some((near.pos, self.batched.get(&near.pos)?))) {
+                        Some((pos, own)) => format!("w.each_from(&{}, i{own}, ", batch(pos)),
                         None => "w.each_near(".into(),
                     };
                     self.line(indent + 1, &format!("{head}{component}, x, y, within, |w, r{slot}| {{"));
@@ -695,15 +702,15 @@ impl World {{
                         } else if !ahead.is_empty() {
                             self.line(indent + 1, &format!("let list = w.list({component});"));
                             for (inner, ..) in &ahead {
-                                self.line(indent + 1, &format!("let mut batch{inner} = Batch::default();"));
+                                self.line(indent + 1, &format!("let mut {} = Batch::default();", batch(*inner)));
                                 self.batched.insert(*inner, *slot);
                             }
                             self.line(indent + 1, "for i in 0..list.len() {");
                             self.line(indent + 2, &format!("let (row, i{slot}) = (list[i] as usize, i % LANES);"));
                             self.line(indent + 2, &format!("if i{slot} == 0 {{"));
                             for (inner, component, within) in &ahead {
-                                let batch = format!("batch{inner} = w.batch({component}, {within}, &list[i..]);");
-                                self.line(indent + 3, &batch);
+                                let name = batch(*inner);
+                                self.line(indent + 3, &format!("{name} = w.batch({component}, {within}, &list[i..]);"));
                             }
                             self.line(indent + 2, "}");
                         } else {
@@ -820,9 +827,9 @@ impl World {{
         }
     }
 
-    /// The loops in here that do something with each thing near `own`, no matter in which order: the name of what they
-    /// find, its component, and how near.
-    fn searches(&self, own: usize, body: &[Stmt]) -> Vec<(usize, usize, String)> {
+    /// The loops in here that do something with each thing near `own`, no matter in which order: where they are in the
+    /// file, the component of what they find, and how near.
+    fn searches(&self, own: usize, body: &[Stmt]) -> Vec<(Pos, usize, String)> {
         let mut found = vec![];
         for s in body {
             match s {
@@ -836,13 +843,13 @@ impl World {{
                 Stmt::ForEach {
                     slot,
                     list: Expr::All(component),
-                    near: Some(Near { thing: Expr::Slot(of), within: Expr::Value(within), .. }),
+                    near: Some(Near { pos, thing: Expr::Slot(of), within: Expr::Value(within), .. }),
                     body,
                 } if *of == own
                     && only_counts(body).is_none()
                     && crate::order::any_order(self, *slot, *component, body) =>
                 {
-                    found.push((*slot, *component, literal(within)));
+                    found.push((*pos, *component, literal(within)));
                 }
                 _ => {}
             }
