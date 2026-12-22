@@ -329,10 +329,10 @@ fn find_targets(ids: [int], things: [int], has: [bool], rows: [number], count: i
   for i in 0..count
     let row = bit_and(things[i], 4294967295) - 1
     if row < 0 or row >= size
-      rows[i] = number_of_bits(4294967295)
+      rows[i] = number_at(4294967295)
     else if ids[row] != things[i]
-      rows[i] = number_of_bits(4294967295)
+      rows[i] = number_at(4294967295)
     else
-      rows[i] = number_of_bits(row)
+      rows[i] = number_at(row)
       whole = whole and has[row]
   return whole
