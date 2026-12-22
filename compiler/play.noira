@@ -4,6 +4,10 @@ noira 1
 use commands
 use reload
 
+# One `noira run`. `place` is where its programs are, and `id` tells it from others. `said` is when it last said that the
+# place is its own.
+record Run file="" compiler="" id="" place="" said=0
+
 record Files source="" scene="" has_scene=false
 
 # A game that plays in the background. `live` is where it and noira leave each other files.
@@ -44,12 +48,15 @@ fn play_game(words: [text]) -> int
     print_error(file + ":1:1: this is a program and not a game, because it has `fn main()`. `noira build` turns it into one.")
     return 1
   make_folder(beside(file, "build"))
-  let place = built_somewhere(file, true)
+  let r = Run(file=file, compiler=own_path(), id=text(clock()))
+  let place = first_place(r)
   if place == ""
     return 1
   if timed
-    return exit_code(start(place + ".exe", given, "", ""))
-  return play_on(file, place)
+    let code = exit_code(start(place + ".exe", given, "", ""))
+    write_file(r.place + ".owner", "")
+    return code
+  return play_on(r, place)
 
 fn is_count(what: text) -> bool
   for i in 0..length(what)
@@ -79,29 +86,73 @@ fn beside(file: text, name: text) -> text
     end -= 1
   return slice(file, 0, end) + name
 
-# Builds the game as `build/play-NAME-1.exe` next to it. A program that runs can't be replaced, so when somebody plays
-# that one right now, it is `play-NAME-2.exe` and so on. Gives back the path without `.exe`, or "" after saying what is
-# wrong. `note` is whether to print the notes when nothing is.
-#
-# Another noira builds it, because the memory for that is only free again once a program has ended.
-fn built_somewhere(file: text, note: bool) -> text
-  let name = slice(file, length(folder_of(file)), length(file))
-  for i in 1..100
-    let place = beside(file, "build") + "/play-" + name + "-" + text(i)
-    let program = place + ".exe"
-    let code = exit_code(start(own_path(), ["build", file, "--out", program], "", place + ".said"))
-    let said = split_lines_of(read_file(place + ".said"))
-    let taken = code != 0 and length(said) > 0 and ends_with(said[length(said) - 1], "can't write `" + program + "`.")
+# Builds the game into `build` next to it for the first time, in a place that no other noira uses. The same game can be
+# played several times at once, so the places have numbers: `play-NAME-1`, `play-NAME-2` and so on. A program can't be
+# replaced while it runs, so each place has two that take turns, `play-NAME-1a.exe` and `play-NAME-1b.exe`. Gives back
+# the path of the first without `.exe`, or "" after saying what is wrong.
+fn first_place(r: Run) -> text
+  let name = slice(r.file, length(folder_of(r.file)), length(r.file))
+  let i = 0
+  while true
+    i += 1
+    r.place = beside(r.file, "build") + "/play-" + name + "-" + text(i)
+    if not is_mine(r)
+      continue
+    let code = build_at(r, r.place + "a")
+    let said = split_lines_of(read_file(r.place + "a.said"))
+    # A game that somebody still plays, although its noira said nothing for a while.
+    let taken = code != 0 and length(said) > 0 and ends_with(said[length(said) - 1], "can't write `" + r.place + "a.exe`.")
     if taken and i < 99
       continue
-    if code != 0 or note
-      for line in said
-        if line != program
-          print_error(line)
+    for line in said
+      if line != r.place + "a.exe"
+        print_error(line)
     if code == 0
-      return place
+      return r.place + "a"
+    write_file(r.place + ".owner", "")
     return ""
   return ""
+
+# `PLACE.owner` says which noira uses a place, and when it last said so. It does that every second, and after three
+# seconds of nothing somebody else can have it. This takes the place if nobody has it.
+fn is_mine(r: Run) -> bool
+  let owner = r.place + ".owner"
+  if exists(owner)
+    let words = split_words_of(read_file(owner))
+    if length(words) == 0
+      # It could be written right now.
+      sleep(5000)
+      words = split_words_of(read_file(owner))
+    if length(words) == 2 and clock() - state_int(words[1]) < 3000000 and clock() >= state_int(words[1])
+      return false
+  say_mine(r)
+  # When two take it at the same moment, the last one has it.
+  sleep(20000)
+  let now = split_words_of(read_file(owner))
+  return length(now) == 2 and now[0] == r.id
+
+fn say_mine(r: Run)
+  r.said = clock()
+  write_file(r.place + ".owner", r.id + " " + text(r.said))
+
+fn split_words_of(what: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(what) + 1
+    if i == length(what) or what[i] == 32
+      if i > from
+        push(out, slice(what, from, i))
+      from = i + 1
+  return out
+
+# Another noira builds the game, because the memory for that is only free again once a program has ended.
+fn build_at(r: Run, place: text) -> int
+  let building = start(r.compiler, ["build", r.file, "--out", place + ".exe"], "", place + ".said")
+  while not finished(building)
+    if clock() - r.said > 1000000
+      say_mine(r)
+    sleep(2000)
+  return exit_code(building)
 
 fn ends_with(what: text, end: text) -> bool
   return length(what) >= length(end) and slice(what, length(what) - length(end), length(what)) == end
@@ -115,36 +166,51 @@ fn split_lines_of(what: text) -> [text]
       from = i + 1
   return out
 
-fn play_on(file: text, place: text) -> int
+fn play_on(r: Run, place: text) -> int
+  let file = r.file
   let scene = beside(file, "main.scene")
   let files = read_files(file, scene)
   let changed = changed_at(file)
   let scene_changed = changed_at(scene)
   print(file + ": running. Save it to change the game while it plays; press Ctrl+C to stop.")
-  let playing = started(place, "")
-  let scene_gone = false
+  save_start(place)
+  let playing = started(place, false)
+  # How often the scene wasn't there.
+  let gone = 0
   while true
-    sleep(250000)
+    sleep(20000)
     if finished(playing.handle) and not exists_text(playing.live + ".stopped")
       # It didn't stop by a mistake in its rules, so there is nothing to wait for.
+      write_file(r.place + ".owner", "")
       return exit_code(playing.handle)
+    if clock() - r.said > 1000000
+      say_mine(r)
     if changed_at(file) == changed and changed_at(scene) == scene_changed
       continue
-    # A file that is being saved can be missing or locked for a moment, so wait for it.
+    # A file that is being saved can be missing, locked or half there for a moment, so wait until nothing happens to it.
+    let now_changed = changed_at(file)
+    let now_scene_changed = changed_at(scene)
+    sleep(20000)
+    if changed_at(file) != now_changed or changed_at(scene) != now_scene_changed
+      continue
     if not can_read(file) or exists(scene) and not can_read(scene)
       continue
-    if files.has_scene and not exists(scene) and not scene_gone
-      scene_gone = true
+    if files.has_scene and not exists(scene) and gone < 8
+      gone += 1
       continue
     changed = changed_at(file)
     scene_changed = changed_at(scene)
-    scene_gone = false
+    gone = 0
     let now = read_files(file, scene)
     if now.source == files.source and now.scene == files.scene and now.has_scene == files.has_scene
       continue
     files = now
-    let next = built_somewhere(file, false)
-    if next == ""
+    let next = r.place + "a"
+    if playing.live == next
+      next = r.place + "b"
+    if build_at(r, next) != 0
+      for line in split_lines_of(read_file(next + ".said"))
+        print_error(line)
       print("Not reloaded. The game goes by the last version that worked.")
       continue
     playing = handed_over(playing, next)
@@ -158,21 +224,28 @@ fn read_files(file: text, scene: text) -> Files
 fn exists_text(path: text) -> bool
   return exists(path) and length(read_file(path)) > 0
 
-# Starts a game that plays on until it is asked for its state. `state` is the file that it goes on from, or "".
-fn started(live: text, state: text) -> Playing
+# Starts a game that plays on until it is asked for its state. With `waits`, it first waits for the state to go on from,
+# which `LIVE.go` says is in `LIVE.load`.
+fn started(live: text, waits: bool) -> Playing
   let program = live + ".exe"
   # What an earlier game left here.
   write_file(live + ".ask", "")
   write_file(live + ".stopped", "")
-  # How the game starts is needed when it is changed.
-  exit_code(start(program, ["--frames", "0", "--save", live + ".start"], "", live + ".said"))
+  write_file(live + ".go", "")
   let given = ["--live", live]
-  if state != ""
-    given = ["--live", live, "--load", state]
+  if waits
+    given = ["--live", live, "--load", live + ".load"]
   return Playing(handle=start(program, given, "", ""), program=program, live=live)
+
+# How a game starts, which is needed when it is changed.
+fn save_start(live: text)
+  exit_code(start(live + ".exe", ["--frames", "0", "--save", live + ".start"], "", live + ".said"))
 
 # Stops a game and starts a new version of it in the same state.
 fn handed_over(old: Playing, next: text) -> Playing
+  # Before the old one stops, so that the picture stands still for as short as possible.
+  save_start(next)
+  let out = started(next, true)
   write_file(old.live + ".ask", "state")
   exit_code(old.handle)
   if exists_text(old.live + ".stopped")
@@ -181,13 +254,13 @@ fn handed_over(old: Playing, next: text) -> Playing
     let frames = state_int(read_file(old.live + ".stopped")) - state.frame
     let given = ["--load", old.live + ".saved", "--frames", text(frames), "--save", old.live + ".state"]
     exit_code(start(old.program, given, "", old.live + ".said"))
-  exit_code(start(next + ".exe", ["--frames", "0", "--save", next + ".start"], "", next + ".said"))
   let old_start = read_state(read_file(old.live + ".start"))
   let now = read_state(read_file(old.live + ".state"))
   let state = merged(old_start, now, read_state(read_file(next + ".start")))
   write_file(next + ".load", state_text(state))
   print("Reloaded in frame " + text(state.frame) + ".")
-  return started(next, next + ".load")
+  write_file(next + ".go", "go")
+  return out
 
 # The game in this folder, or "" when there is none.
 fn main_file() -> text

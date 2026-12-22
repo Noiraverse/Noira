@@ -252,6 +252,11 @@ fn full_path(path: text) -> text
 
 # With `tied`, the program ends when this one does.
 fn launch(program: text, given: [text], folder: text, output: text, tied: bool, at: int) -> int
+  # The group stays, so it is made before the rest.
+  if tied
+    group()
+  let from = load(globals())
+  let end = load(globals() + 8)
   let line: [int] = []
   let path = find_program(program)
   let bad = path == "" or is_script(path) or has_zero(program) or has_zero(folder)
@@ -301,7 +306,9 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
   if file != 0
     win_CloseHandle(file)
   win_CloseHandle(load(made + 8))
-  return load(made)
+  let out = load(made)
+  give_back(from, end)
+  return out
 
 # Windows ends all programs in this group when this program ends, however that happens. What they start themselves
 # isn't in it.
@@ -337,13 +344,20 @@ fn end_now(started: int)
 
 # In steps of 100 nanoseconds.
 fn time_of_change(path: text) -> int
+  let from = load(globals())
+  let end = load(globals() + 8)
   let about = alloc(40)
-  if has_zero(path) or not win_GetFileAttributesExW(wide(path), 0, about)
-    return -1
-  return load(about + 20)
+  let time = -1
+  if not has_zero(path) and win_GetFileAttributesExW(wide(path), 0, about)
+    time = load(about + 20)
+  give_back(from, end)
+  return time
 
 fn is_readable(path: text) -> bool
+  let from = load(globals())
+  let end = load(globals() + 8)
   let file = open(path, 2147483648, 3)
+  give_back(from, end)
   if file == -1
     return false
   win_CloseHandle(file)

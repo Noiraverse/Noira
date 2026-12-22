@@ -158,6 +158,8 @@ fn can_run(path: text) -> bool
 
 # With `tied`, the program ends when this one does.
 fn launch(program: text, given: [text], folder: text, output: text, tied: bool, at: int) -> int
+  let from = load(globals())
+  let end = load(globals() + 8)
   let bad = program == "" or has_zero(program) or has_zero(folder)
   let list = alloc(length(given) * 8 + 16)
   store(list, ended(program))
@@ -207,6 +209,7 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
     system(3, into, 0, 0, 0, 0, 0)
   if child < 0 or load(result) != 0
     stop(at, "can't run `" + program + "`.")
+  give_back(from, end)
   return child
 
 fn look_for_end(started: int, wait_for_it: bool)
@@ -233,13 +236,20 @@ fn end_now(started: int)
 
 # In nanoseconds.
 fn time_of_change(path: text) -> int
+  let from = load(globals())
+  let end = load(globals() + 8)
   let about = alloc(144)
-  if has_zero(path) or ask(4, ended(path), about, 0, 0) != 0
-    return -1
-  return load(about + 88) * 1000000000 + load(about + 96)
+  let time = -1
+  if not has_zero(path) and ask(4, ended(path), about, 0, 0) == 0
+    time = load(about + 88) * 1000000000 + load(about + 96)
+  give_back(from, end)
+  return time
 
 fn is_readable(path: text) -> bool
+  let from = load(globals())
+  let end = load(globals() + 8)
   let file = open(path, 0)
+  give_back(from, end)
   if file < 0
     return false
   # Linux opens a folder, and only says no when it is read.
@@ -251,7 +261,7 @@ fn is_readable(path: text) -> bool
 
 fn microseconds() -> int
   # Seconds and nanoseconds.
-  let now = alloc(16)
+  let now = globals() + 24
   system(228, 1, now, 0, 0, 0, 0)
   return load(now) * 1000000 + load(now + 8) / 1000
 

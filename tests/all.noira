@@ -431,7 +431,7 @@ fn test_itself(t: Tests)
   check_that(t, "the compiler builds itself", twice != "" and read_file(once) == read_file(twice), "other bytes")
   # Windows looks for programs in the folder of the one that starts them first. This one isn't the game.
   write_file(t.folder + "/elsewhere/other.na", "noira 1\nfn main()\n  print(\"this isn't the game\")\n")
-  built(t, t.folder + "/elsewhere/other.na", "itself/build/play-main.na-1")
+  built(t, t.folder + "/elsewhere/other.na", "itself/build/play-main.na-1a")
   save(t.folder + "/elsewhere", "", "on tick\n  let a = 1\n")
   let said = t.folder + "/elsewhere/said.txt"
   exit_code(start(once, ["run", "main.na", "--frames", "1"], t.folder + "/elsewhere", said))
@@ -524,8 +524,10 @@ fn test_two(t: Tests)
   check_that(t, "two games at once", right, read_file(folder + "/one.txt") + read_file(folder + "/two.txt"))
   let code = exit_code(start(t.compiler, ["run", "main.na", "--frames", "1"], folder, folder + "/three.txt"))
   check_that(t, "a short run while they play", code == 0, read_file(folder + "/three.txt"))
-  save(folder, "", "on tick\n  let a = 2\n")
-  right = comes(folder + "/one.txt", "Reloaded in ", 1) and comes(folder + "/two.txt", "Reloaded in ", 1)
+  for i in 1..11
+    save(folder, "", "on tick\n  let a = " + text(i + 1) + "\n")
+    right = right and comes(folder + "/one.txt", "Reloaded in ", i) and comes(folder + "/two.txt", "Reloaded in ", i)
+  right = right and not finished(games[0]) and not finished(games[1])
   check_that(t, "two games that change", right, read_file(folder + "/one.txt") + read_file(folder + "/two.txt"))
   for game in games
     kill(game)
@@ -543,12 +545,16 @@ fn test_nothing_left(t: Tests)
       push(left, "it didn't start")
     save(folder, "", "on tick\n  let a = 2\n")
     # From just before the change is seen to just after it is there.
-    sleep(200000 + i * 25000)
+    sleep(i * 20000)
     kill(game)
-    sleep(200000)
-    for place in ["1", "2"]
-      let program = "build/play-main.na-" + place + ".exe"
+  sleep(300000)
+  # Each round that starts within three seconds of the last one has another number.
+  for i in 1..20
+    for part in ["a", "b"]
+      let program = "build/play-main.na-" + text(i) + part + ".exe"
+      if not exists(folder + "/" + program)
+        continue
       let code = exit_code(start(t.compiler, ["build", "main.na", "--out", program], folder, folder + "/built.txt"))
       if code != 0
-        push(left, "round " + text(i) + ": " + read_file(folder + "/built.txt"))
+        push(left, program + ": " + read_file(folder + "/built.txt"))
   check_that(t, "no game is left when noira is stopped", length(left) == 0, join(left, "\n"))
