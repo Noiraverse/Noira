@@ -40,12 +40,14 @@ const about = textAt(get(table + 56)).toString().split("\n");
 const all = (word) => about.filter((line) => line.startsWith(word + " ")).map((line) => line.slice(word.length + 1));
 const [names, events, actions] = [all("component"), all("event"), all("action")];
 const fields = all("column").map((line) => line.split(" "));
+// The numbers of a counter once more, with 64 bits.
+all("exact").forEach((line) => fields.push([...line.split(" ").slice(0, 2), "exact", line.split(" ")[2]]));
 
 const float = { size: 4, get: (at) => view.getFloat32(at, true), set: (at, n) => view.setFloat32(at, n, true), junk: 7e7 };
 const bool = { size: 1, get: (at) => bytes[at], set: (at, n) => (bytes[at] = n), junk: 1 };
 const long = { size: 8, get, set, junk: 12345 };
 const id = { size: 8, get: (at) => view.getBigInt64(at, true), set, junk: 0n };
-const kinds = { number: float, whole: float, bool, color: long, text: long };
+const kinds = { number: float, whole: float, bool, color: long, text: long, exact: id };
 const items = [id, long, id, long, long, long, float, ...names.map(() => bool), ...fields.map((f) => kinds[f[2]])];
 const places = items.map((_, i) => get(get(table + 48) + i * 8));
 
@@ -98,7 +100,7 @@ function event(name, frame, held, pressed) {
   columns = fields.map(([part, , kind, use], i) =>
     taken[7 + names.length + i].map((item, row) => {
       // Nobody may look at what a thing doesn't have.
-      if (!has[names.indexOf(part)][row]) return kind === "text" ? Buffer.alloc(0) : 0;
+      if (!has[names.indexOf(part)][row]) return { text: Buffer.alloc(0), exact: 0n }[kind] ?? 0;
       // Only a column with a w can change for a thing that was there.
       if (!use.includes("w") && old[row] === ids[row]) return columns[i][row];
       return kind === "text" ? textAt(item) : item;
@@ -132,7 +134,7 @@ function hash(frame) {
       four(i);
       fields.forEach(([part, , kind], j) => {
         const item = columns[j][row];
-        if (part !== name) return;
+        if (part !== name || kind === "exact") return;
         if (kind === "text") {
           four(item.length);
           item.forEach(byte);

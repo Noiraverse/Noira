@@ -197,7 +197,7 @@ fn wide_stmt(w: GameWriter, l: WideLoop, s: Stmt, mask: text, ifs: int) -> bool
   if kind == "set"
     let at = field_at(w, s.args[0])
     let of = thing_of(w, s.args[0])
-    if not is_at(l, of) or at.index == 0 or is_noted(w, at.index) or at.whole or not is_kind(at.type, "number")
+    if not is_at(l, of) or at.index == 0 or is_noted(w, at.index) or is_exact(w, at.index, at.name) or at.whole or not is_kind(at.type, "number")
       return false
     let v = wide_value(w, l, s.args[1])
     if v.code == ""

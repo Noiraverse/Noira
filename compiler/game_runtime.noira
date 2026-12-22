@@ -972,21 +972,28 @@ fn sort_rows(rows: [int])
 # is a number with 64 bits, so its text can have more digits than the field.
 
 fn count_more(w: World, now: number, n: number)
-  count_from(w, now + n)
-  if is_whole(now) and is_whole(n)
-    w.count = f64_add(f64_of_number(now), f64_of_number(n))
+  count_on(w, f64_of_number(now), n)
+
+# The same for an engine, which keeps a counter with 64 bits.
+fn count_on(w: World, now: int, n: number)
+  if is_whole_count(now) and is_whole(n)
+    w.count = f64_add(now, f64_of_number(n))
+  else
+    count_from(w, f64_to_number(now) + n)
 
 fn count_from(w: World, to: number)
   w.count = f64_of_number(to)
 
 # One that would pass its end stops there. An end below 0 is none.
 fn count_ended(w: World, now: number, end: number) -> bool
-  if not (end >= 0.0)
+  return count_stopped(w, f64_of_number(now), f64_of_number(end))
+
+fn count_stopped(w: World, now: int, end: int) -> bool
+  if not (f64_to_number(end) >= 0.0)
     return false
-  let to = f64_of_number(end)
-  if now < end and f64_less(to, w.count) or now > end and f64_less(w.count, to)
-    w.count = to
-  return f64_same(w.count, to)
+  if f64_less(now, end) and f64_less(end, w.count) or f64_less(end, now) and f64_less(w.count, end)
+    w.count = end
+  return f64_same(w.count, end)
 
 fn count_value(w: World) -> number
   return f64_to_number(w.count)
@@ -1006,6 +1013,13 @@ fn counter_text(w: World, label: text) -> text
     # Not `label` itself, because an engine takes that back after the event.
     w.labels[at] = slice(w.shown[at], 0, length(label))
   return w.shown[at]
+
+fn is_whole_count(size: int) -> bool
+  if size < 0
+    return is_whole_count(opposite(size))
+  if size < shift_left(1076, 52)
+    return f64_same(f64_of_int(f64_to_int(size)), size)
+  return size < shift_left(2047, 52)
 
 fn count_text(w: World) -> text
   let sign = ""

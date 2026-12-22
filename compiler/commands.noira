@@ -32,11 +32,8 @@ fn do_command(words: [text])
   if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--for" and has(systems(), words[5])
     build(words[1], words[3], words[5])
     return
-  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])
-    build_library(words[1], words[3], words[5], "")
-    return
-  if length(words) == 8 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and words[6] == "--engine"
-    build_library(words[1], words[3], words[5], words[7])
+  if length(words) >= 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])
+    build_library(words[1], words[3], words[5], after(words, "--engine"), after(words, "--scenes"))
     return
   # These are for the tests, which compare what they print with the Rust compiler.
   let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source", "game-plan", "library-source"], words[0])
@@ -82,17 +79,19 @@ fn is_game(path: text) -> bool
 
 # Reads a game and the scene next to it.
 fn read_game(path: text) -> ReadGame
-  return read_game_for(path, "")
+  return read_game_for(path, "", "")
 
-# The same for an engine with components of its own. The file `engine` has them, declared as in a game.
-fn read_game_for(path: text, engine: text) -> ReadGame
+# The same for an engine with components of its own. The file `engine` has them, declared as in a game. `scenes` is a
+# file with all things of the game's other scenes. Both can be empty.
+fn read_game_for(path: text, engine: text, scenes: text) -> ReadGame
   let place = folder_of(path) + "main.scene"
   let out = ReadGame(file=path, components=engine_components())
   let usual = length(out.components)
-  if engine != ""
-    if not exists(engine)
-      print_error("can't read " + engine)
+  for file in [engine, scenes]
+    if file != "" and not exists(file)
+      print_error("can't read " + file)
       exit(2)
+  if engine != ""
     let more = game_parse(read_file(engine))
     add_mistakes(out, engine, more.mistakes)
     if length(out.mistakes) > 0
@@ -111,13 +110,20 @@ fn read_game_for(path: text, engine: text) -> ReadGame
     entities = scene.entities
   else
     out.note = "note: no " + place + " here, so no scene ids are known."
+  let others: [Entity] = []
+  if scenes != ""
+    let more = read_scene(read_file(scenes))
+    if more.mistake
+      add_mistakes(out, scenes, [more.mistake])
+      return out
+    others = more.entities
   let parsed = game_parse(source)
   add_mistakes(out, path, parsed.mistakes)
   let game = parsed.game
   if not game or length(out.mistakes) > 0
     return out
   out.game = game
-  add_mistakes(out, path, check_game(game, out.components, entities))
+  add_mistakes(out, path, check_game(game, out.components, entities, others))
   if length(out.mistakes) > 0
     return out
   # The game only needs those that its rules use.
@@ -190,12 +196,19 @@ fn build(path: text, out: text, system: text)
     write_program(out, checked(path), system)
   print(out)
 
-# `engine` is the file with the engine's own components, or empty.
-fn build_library(path: text, out: text, system: text, engine: text)
+# What stands after this word, or nothing.
+fn after(words: [text], option: text) -> text
+  for i in 6..length(words) - 1
+    if words[i] == option
+      return words[i + 1]
+  return ""
+
+# `engine` and `scenes` are as in `read_game_for`.
+fn build_library(path: text, out: text, system: text, engine: text, scenes: text)
   if not is_game(path)
     print_error(path + " is a program, and only the rules of a game can be a library.")
     exit(1)
-  let game = read_game_for(path, engine)
+  let game = read_game_for(path, engine, scenes)
   stop_with(game)
   if engine == ""
     say_skipped(game)
@@ -343,7 +356,7 @@ fn typed_game(path: text) -> text
   if length(parsed.mistakes) > 0 or not game
     return join(said_all(parsed.mistakes), "\n")
   let engine = engine_components()
-  let mistakes = check_game(game, engine, scene.entities)
+  let mistakes = check_game(game, engine, scene.entities, [])
   if length(mistakes) > 0
     return join(said_all(mistakes), "\n")
   for c in game.components

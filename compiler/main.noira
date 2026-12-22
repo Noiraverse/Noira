@@ -46,13 +46,14 @@ fn named_file(words: [text]) -> text
       exit(2)
   return file
 
-# `words` are what comes after `noira build`: `[file] [--out FILE] [--for SYSTEM] [--library] [--engine FILE]`.
+# `words` are what comes after `noira build`: `[file] [--out FILE] [--for SYSTEM] [--library] [--engine FILE] [--scenes FILE]`.
 fn build_file(words: [text])
   let named: [text] = []
   let out = ""
   let system = ""
   let library = false
   let engine = ""
+  let scenes = ""
   let i = 0
   while i < length(words)
     let word = words[i]
@@ -71,12 +72,15 @@ fn build_file(words: [text])
     else if word == "--engine" and engine == "" and next != ""
       engine = next
       i += 2
+    else if word == "--scenes" and scenes == "" and next != ""
+      scenes = next
+      i += 2
     else if i == 0
       push(named, word)
       i += 1
     else
       wrong_words()
-  if engine != "" and not library
+  if (engine != "" or scenes != "") and not library
     wrong_words()
   let file = named_file(named)
   if system == ""
@@ -95,6 +99,9 @@ fn build_file(words: [text])
   if engine != ""
     push(command, "--engine")
     push(command, engine)
+  if scenes != ""
+    push(command, "--scenes")
+    push(command, scenes)
   do_command(command)
 
 # Where a program goes when nobody says so: into `build` next to the file. A program is named after its file, because

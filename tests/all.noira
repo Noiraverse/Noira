@@ -305,6 +305,7 @@ fn test_library(t: Tests)
   let wrong = output_of(t, t.compiler, ["build", "compiler/first.noira", "--library", "--for", "web", "--out", out], "", false)
   let said = "compiler/first.noira is a program, and only the rules of a game can be a library.\nexit 1"
   check_that(t, "a program as a library", join(wrong, "\n") == said, join(wrong, "\n"))
+  other_scenes(t)
   let python = "python3"
   if on_windows()
     python = "python"
@@ -326,6 +327,19 @@ fn own_components(t: Tests, python: text)
     push(got, line)
   let expected = lines_of(read_file("tests/library/doors.out"))
   check_that(t, "a component that only the engine has", join(got, "\n") == join(expected, "\n"), join(got, "\n"))
+
+# Levels have things too, and a rule may use what only those have.
+fn other_scenes(t: Tests)
+  let file = "tests/library/coins.na"
+  let library = t.folder + "/coins.dll"
+  let note = "note: no tests/library/main.scene here, so no scene ids are known.\n"
+  let words = ["build", file, "--out", library, "--library"]
+  let without = join(output_of(t, t.compiler, words, "", false), "\n")
+  check_that(t, "a component that only a level has, without the level", without == note + file + ":12:12: a thing with `Coin` has no field `w`. Its fields are worth.\nexit 1", without)
+  push(words, "--scenes")
+  push(words, "tests/library/levels.scene")
+  let with_it = join(output_of(t, t.compiler, words, "", false), "\n")
+  check_that(t, "a component that only a level has", with_it == note + library + "\nexit 0", with_it)
 
 fn play_library(t: Tests, program: text, engine: text, more: [text])
   for name in ["main", "stops"]

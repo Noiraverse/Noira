@@ -11,7 +11,7 @@ import struct
 import sys
 
 WORD = (1 << 64) - 1
-ONE = {"number": "f", "whole": "f", "bool": "B", "color": "q", "text": "q"}
+ONE = {"number": "f", "whole": "f", "bool": "B", "color": "q", "text": "q", "exact": "q"}
 
 
 def text_at(address):
@@ -56,6 +56,8 @@ class Library:
         self.events = [rest for word, rest in about if word == "event"]
         self.actions = [rest for word, rest in about if word == "action"]
         self.fields = [rest.split(" ") for word, rest in about if word == "column"]
+        # The numbers of a counter once more, with 64 bits.
+        self.fields += [[*rest.split(" ")[:2], "exact", rest.split(" ")[2]] for word, rest in about if word == "exact"]
         kinds = ["q"] * 6 + ["f"] + ["B"] * len(self.names) + [ONE[f[2]] for f in self.fields]
         # The last list has the changes to components that only this engine has.
         kinds.append("q")
@@ -126,7 +128,7 @@ class Library:
 
     def check(self, changes):
         """Prints every change to a component that only this engine has, and stops at the first one it doesn't allow."""
-        kinds = {f"{part} {name}": kind for part, name, kind, _ in self.fields}
+        kinds = {f"{part} {name}": kind for part, name, kind, _ in self.fields if kind != "exact"}
         for at in range(0, len(changes), 5):
             what, thing, value, line, col = changes[at : at + 5]
             what = text_at(what).decode()
@@ -171,7 +173,7 @@ class Library:
                 if self.has[i][row]:
                     out.append(struct.pack("<I", i))
                     for (part, _, kind, _), column in zip(self.fields, self.columns):
-                        if part == name:
+                        if part == name and kind != "exact":
                             out.append(packed(kind, column[row]))
         value = 14695981039346656037
         for byte in b"".join(out):

@@ -15,6 +15,7 @@ fn write_library(game: Game, components: [Component], starts: [Start], file: tex
   let w = GameWriter(game=game, components=components)
   w.usual = length(engine_components())
   w.noted = length(components) - length(game.components)
+  w.exact = true
   for start in starts
     if start.entity
       push(w.entities, start.entity)
@@ -44,7 +45,7 @@ fn write_library(game: Game, components: [Component], starts: [Start], file: tex
   write_inside(w, uses, file)
   let out: [text] = []
   for l in before
-    if not grows_unused(uses, l)
+    if not grows_unused(uses, l) and (where_is(l, "push(g.exact_") < 0 or are_counted(uses))
       push(out, l)
   for part in [known, rules, w.lines]
     for l in part
@@ -60,6 +61,23 @@ fn grows_unused(uses: [ColumnUse], l: text) -> bool
     if length(l) > length(whole) and slice(l, 0, length(whole)) == whole
       return not u.reads and not u.writes and not u.makes
   return false
+
+# Whether rules change a counter. Then they need its numbers with 64 bits.
+fn are_counted(uses: [ColumnUse]) -> bool
+  for u in uses
+    if (u.name == "c4_value" or u.name == "c4_end_at") and (u.writes or u.makes)
+      return true
+  return false
+
+fn how_used(u: ColumnUse) -> text
+  let how = ""
+  if u.reads
+    how += "r"
+  if u.writes
+    how += "w"
+  if u.makes
+    how += "m"
+  return how
 
 fn uses_in(w: GameWriter, rules: [text]) -> [ColumnUse]
   let uses: [ColumnUse] = []
@@ -177,14 +195,13 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
       next += 1
       if u.reads or u.writes or u.makes
         line(w, "push(lists, address(g." + u.name + "))")
-        let how = ""
-        if u.reads
-          how += "r"
-        if u.writes
-          how += "w"
-        if u.makes
-          how += "m"
-        push(about, "column " + w.components[i].name + " " + field.name + " " + type_word(field) + " " + how)
+        push(about, "column " + w.components[i].name + " " + field.name + " " + type_word(field) + " " + how_used(u))
+  if are_counted(uses)
+    for name in ["value", "end_at"]
+      let u = use_named(uses, "c4_" + name)
+      if u
+        line(w, "push(lists, address(g.exact_" + name + "))")
+        push(about, "exact Counter " + name + " " + how_used(u))
   # Last, so that an engine without components of its own can leave it alone.
   line(w, "push(lists, address(w.changes))")
   line(w, "store(table + 48, load(address(lists) + 16))")

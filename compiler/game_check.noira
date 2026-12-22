@@ -74,14 +74,16 @@ fn find_game_builtin(name: text) -> Builtin?
   return none
 
 # Every mistake in the game, in the order they are written. Without one, everything in the game says what it means
-# afterwards. `engine` are NoirEngine's components.
-fn check_game(game: Game, engine: [Component], entities: [Entity]) -> [Mistake]
+# afterwards. `engine` are NoirEngine's components. `others` are things from other scenes, such as levels. They tell which
+# components a thing can have, but rules can't use their ids.
+fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Entity]) -> [Mistake]
   let c = GameChecker(game=game, entities=entities, gives=plain("nothing"))
-  for entity in entities
-    let parts: [text] = []
-    for part in entity.parts
-      push(parts, part.name)
-    add_shape(c, parts)
+  for list in [entities, others]
+    for entity in list
+      let parts: [text] = []
+      for part in entity.parts
+        push(parts, part.name)
+      add_shape(c, parts)
   declare(c, engine, true)
   declare(c, game.components, false)
   for e in game.events

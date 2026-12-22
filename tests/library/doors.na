@@ -1,5 +1,6 @@
 noira 1
 # Rules for a component that only the engine has, for `library.py`. A door can't be 0 wide, which only the engine knows.
+# A counter goes on where the usual numbers would lose the last digit, and one door shows it.
 component Clock turns=0
 
 on start
@@ -11,7 +12,18 @@ on start
   spawn
     Door kind="iron" steps=2 color=#ff8000
 
+  spawn
+    Text
+    Counter value=16777214 end_at=1 label="visit "
+
 on tick
+  for visits in all Counter
+    if frame() == 4
+      visits.end_at = 16777220
+    add(visits, 1)
+    for door in all Door
+      if door.steps > 2
+        door.kind = visits.text
   for clock in all Clock
     clock.turns += 1
     if clock.turns == 2

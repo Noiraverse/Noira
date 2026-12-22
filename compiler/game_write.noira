@@ -20,7 +20,7 @@ use game_wide
 # `known` are things whose rows have been looked up already. `tallies` are the loops that `count_all` did already, and
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -179,6 +179,8 @@ fn write_columns(w: GameWriter)
   for i in 0..length(w.components)
     for field in w.components[i].fields
       push(fields, column_code(w, i, field.name) + ":[" + code_type(type_in_field(field)) + "]")
+      if is_exact(w, i, field.name)
+        push(fields, "exact_" + field.name + ":[int]")
   line(w, "")
   line(w, "record Game " + join(fields, " "))
   # Makes a row for a new thing, when it isn't one that was used before.
@@ -191,6 +193,8 @@ fn write_columns(w: GameWriter)
   for i in 0..length(w.components)
     for field in w.components[i].fields
       line(w, "push(g." + column_code(w, i, field.name) + ", " + constant_code(default_of(field)) + ")")
+      if is_exact(w, i, field.name)
+        line(w, "push(g.exact_" + field.name + ", 0)")
   write_states(w)
 
 # For `game_live.noira`, which saves and loads states: what each column is, and its value in a row as text.
@@ -361,14 +365,21 @@ fn write_known(w: GameWriter)
   line(w, "g.c1_x[row] = 0.0")
   line(w, "g.c1_y[row] = 0.0")
   open_function(w, "add_to(w: World, g: Game, l: int, c: int, thing: int, n: number) -> number")
-  line(w, "count_more(w, g.c4_value[row_of(w, l, c, thing, 4)], n)")
+  if w.exact
+    line(w, "count_on(w, g.exact_value[row_of(w, l, c, thing, 4)], n)")
+  else
+    line(w, "count_more(w, g.c4_value[row_of(w, l, c, thing, 4)], n)")
   line(w, "return show_count(w, g, row_in(thing))")
   open_function(w, "set_to(w: World, g: Game, l: int, c: int, thing: int, n: number) -> number")
   line(w, "let row = row_of(w, l, c, thing, 4)")
   line(w, "count_from(w, n)")
   line(w, "return show_count(w, g, row)")
   open_function(w, "show_count(w: World, g: Game, row: int) -> number")
-  line(w, "let ended = count_ended(w, g.c4_value[row], g.c4_end_at[row])")
+  if w.exact
+    line(w, "let ended = count_stopped(w, g.exact_value[row], g.exact_end_at[row])")
+    line(w, "g.exact_value[row] = w.count")
+  else
+    line(w, "let ended = count_ended(w, g.c4_value[row], g.c4_end_at[row])")
   open_block(w, "if w.has[3][row] and ended")
   line(w, "g.c3_text[row] = g.c4_end_text[row]")
   w.indent -= 1
@@ -573,6 +584,8 @@ fn write_set(w: GameWriter, s: Stmt)
   line(w, list + "[trusted(" + row + ")] = " + value)
   if is_noted(w, at.index)
     note_set(w, at.index, at.name, at.type, row, value, place)
+  if is_exact(w, at.index, at.name)
+    exact_set(w, at.name, row, value)
   if at.index == 0
     line(w, "moved(w, " + row + ")")
 
@@ -1062,6 +1075,8 @@ fn write_spawn(w: GameWriter, s: Stmt)
         if part.given[i].name == field.name
           value = values[next + i]
       line(w, "g." + column_code(w, index, field.name) + "[trusted(" + row + ")] = " + value)
+      if is_exact(w, index, field.name)
+        exact_set(w, field.name, row, value)
     if is_noted(w, index)
       let place = text(s.line) + ", " + text(s.col)
       line(w, "note_change(w, address(" + quoted(part.name) + "), trusted(" + row + "), 0, " + place + ")")
@@ -1090,6 +1105,14 @@ fn note_set(w: GameWriter, index: int, name: text, type: Type?, row: text, value
   # The engine keeps this one in radians, so what rules read back can be another number in the last digit.
   if w.components[index].name == "Angle"
     line(w, "g." + column_code(w, index, name) + "[trusted(" + row + ")] = there_and_back(" + value + ")")
+
+# NoirEngine keeps the numbers of a `Counter` with 64 bits, so that they can go past 16,777,216. A library has them that
+# way too, next to the usual ones.
+fn is_exact(w: GameWriter, index: int, name: text) -> bool
+  return w.exact and index == 4 and (name == "value" or name == "end_at")
+
+fn exact_set(w: GameWriter, name: text, row: text, value: text)
+  line(w, "g.exact_" + name + "[trusted(" + row + ")] = f64_of_number(" + value + ")")
 
 fn spawn_value(w: GameWriter, given: Given) -> text
   if given.value

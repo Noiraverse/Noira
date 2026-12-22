@@ -12,7 +12,9 @@ noira 1
 # engine fills them in before every event and reads them after it. A list that grew past its room is somewhere else then.
 # First come the ids of all things, the free rows, the things that the scene has names for, the actions that are held and
 # those that were just pressed, and the sounds to play with how loud they are. Then a list for each component that says
-# which rows have it, and one for each column. The last list has every change to the components that only the engine has,
+# which rows have it, and one for each column. If the text has `exact` lines, those two numbers of a `Counter` come once
+# more, as the bits of a 64-bit number, because it can count past where the usual ones are exact. An engine gives both,
+# and can take either back. The last list has every change to the components that only the engine has,
 # as `note_change` in `game_runtime.noira` writes them down.
 #
 # Two more numbers are in `globals`: the table is at 24, and which event it is at 32.
