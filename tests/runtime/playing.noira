@@ -63,16 +63,19 @@ fn counters()
       end = end + 0.25
     else if kind == 5
       now = number_at(next_random(w))
-      if positive(now) > 1000000000.0 * 1000000000.0
-        now = -0.0
     else if kind == 6
       n = -n
     else if kind == 7
       end = now
     else if kind == 8
       now = floor_of(n / 3.0)
+    else if kind == 9
+      n = number_at(next_random(w))
     if i % 97 == 0
       n = [1.0 / 0.0, 0.0 / 0.0, -0.0, 0.0][i / 97 % 4]
+    # The digits of powers of two are the hardest to round.
+    if i % 89 == 0
+      now = number_at(shift_left(127 + i / 89 % 127, 23))
     if i % 3 == 0
       count_from(w, n)
     else
@@ -82,5 +85,5 @@ fn counters()
     let delay = positive(end)
     ticks = again_ticks(ticks, delay, i % 5 == 0 and ticks >= delay)
     print(text(bits(now)) + " " + text(ended) + " " + count_text(w) + " " + text(bits(ticks)))
-    if positive(now) > 1000000000.0 * 1000000000.0 or now != now
+    if positive(now) == 1.0 / 0.0 or now != now
       now = 5.0

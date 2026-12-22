@@ -84,8 +84,8 @@ fn root(n: number) -> number
     power += 1
   return out
 
-# Numbers with 64 bits: a sign, 11 bits for the power and 52 for the digits. These leave out what isn't a number, what
-# is too large and what is too small for all its digits, because the runtime has none of them.
+# Numbers with 64 bits: a sign, 11 bits for the power and 52 for the digits. The sums leave
+# out what isn't a number, what is infinite and what is too small for all its digits, because the runtime has none.
 
 # `n * 2^power` with the sign, rounded to so many bits. If any bits were lost on the way, the last bit of `n` is set.
 fn round_to(n: int, power: int, count: int) -> [int]
@@ -133,6 +133,10 @@ fn f64_of_number(n: number) -> int
   let negative = b >= 2147483648
   if n == 0.0
     return f64_with(negative, 0, 0)
+  if n != n or n == n * 2.0
+    return shift_left(shift_right(b, 31), 63) + shift_left(2047, 52) + shift_left(bit_and(b, 8388607), 29)
+  if bit_and(shift_right(b, 23), 255) == 0
+    return f64_with(negative, bit_and(b, 8388607), -149)
   return f64_with(negative, bit_and(b, 8388607) + 8388608, bit_and(shift_right(b, 23), 255) - 150)
 
 fn f64_to_number(n: int) -> number
@@ -140,6 +144,11 @@ fn f64_to_number(n: int) -> number
     return number_at(bit_and(shift_right(n, 32), 2147483648))
   let r = round_to(f64_digits(n), f64_power(n), 24)
   let b = shift_left(r[1] + 150, 23) + r[0] - 8388608
+  if f64_power(n) == 2047 - 1075
+    b = 2139095040 + shift_right(bit_and(n, shift_left(1, 52) - 1), 29)
+  else if r[1] < -149
+    # Only for what was a number with 32 bits before, which loses nothing here.
+    b = shift_right(r[0], -149 - r[1])
   if n < 0
     b += 2147483648
   return number_at(b)
@@ -205,3 +214,19 @@ fn f64_add(a: int, b: int) -> int
 
 fn f64_subtract(a: int, b: int) -> int
   return f64_add(a, b + shift_left(1, 63))
+
+# A number's place among all of them.
+fn f64_place(n: int) -> int
+  if n < 0
+    return -(n + shift_left(1, 63))
+  return n
+
+fn f64_less(a: int, b: int) -> bool
+  return f64_same(a, a) and f64_same(b, b) and f64_place(a) < f64_place(b)
+
+fn f64_same(a: int, b: int) -> bool
+  let most = shift_left(2047, 52)
+  for n in [f64_place(a), f64_place(b)]
+    if n > most or n < -most
+      return false
+  return f64_place(a) == f64_place(b)

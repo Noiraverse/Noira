@@ -215,19 +215,18 @@ fn counters_are_the_same() {
             2 => n *= 1_000_000_007.0,
             3 => n *= 12_345_678_900.0,
             4 => end += 0.25,
-            5 => {
-                now = f32::from_bits(random.next());
-                if now.abs() > 1e9 * 1e9 {
-                    now = -0.0;
-                }
-            }
+            5 => now = f32::from_bits(random.next()),
             6 => n = -n,
             7 => end = now,
             8 => now = (n / 3.0).floor(),
+            9 => n = f32::from_bits(random.next()),
             _ => {}
         }
         if i % 97 == 0 {
             n = [f32::INFINITY, f32::NAN, -0.0, 0.0][i / 97 % 4];
+        }
+        if i % 89 == 0 {
+            now = f32::from_bits((127 + i as u32 / 89 % 127) << 23);
         }
         let to = if i % 3 == 0 { n.into() } else { count(now.into(), n) };
         let (to, ended) = counter(now.into(), to, end.into());
@@ -236,7 +235,7 @@ fn counters_are_the_same() {
         ticks = again(ticks, end.abs(), i % 5 == 0).0;
         let want = format!("{} {ended} {} {}", bits(now), count_text(to), bits(ticks));
         assert_eq!(got[i], want, "line {i}: {was} {n} {end}");
-        if now.abs() > 1e9 * 1e9 || now.is_nan() {
+        if !now.is_finite() {
             now = 5.0;
         }
     }

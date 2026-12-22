@@ -12,7 +12,7 @@ noira 1
 # These come from the compiler, and only the runtimes have them: `bits` and `number_at` turn a number into its 32 bits
 # and back, `root` is the square root, and `f64_add` and the like work with 64-bit numbers.
 
-record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] lists:[[int]] taken=0 held:[text] pressed:[text] count_whole=false count_int=0 count_number=0.0 circle:[int] rest=0
+record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] lists:[[int]] taken=0 held:[text] pressed:[text] count=0 circle:[int] rest=0
 
 # `names` are the components, and `position` says which of them is Position. `x` and `y` are its two fields.
 fn new_world(names: [text], seed: int, position: int, x: [number], y: [number]) -> World
@@ -685,104 +685,132 @@ fn sort_rows(rows: [int])
     gap /= 3
 
 # Counters. `add` first says `count_more` and `set` says `count_from`. Then `count_ended` says whether the counter shows
-# its end text, `count_value` is what goes into its field, and `count_text` is the number for its text. That text can
-# have more digits than the field: whole numbers are added exactly.
+# its end text, `count_value` is what goes into its field, and `count_text` is the number for its text. In between, it
+# is a number with 64 bits, so its text can have more digits than the field.
 
 fn count_more(w: World, now: number, n: number)
   count_from(w, now + n)
-  if is_exact(now) and is_exact(n) and now + n != 0.0
-    w.count_whole = true
-    w.count_int = rounded(int(now) + int(n))
+  if is_whole(now) and is_whole(n)
+    w.count = f64_add(f64_of_number(now), f64_of_number(n))
 
 fn count_from(w: World, to: number)
-  # As a number, 0 can also be -0.
-  w.count_whole = is_exact(to) and to != 0.0
-  w.count_number = to
-  if w.count_whole
-    w.count_int = int(to)
-
-# gap: past 4 * 10^18, a counter's text has the digits of a 32-bit number, and Rust shows those of a 64-bit one.
-fn is_exact(n: number) -> bool
-  return is_whole(n) and positive(n) < 2147483648.0 * 2147483648.0
-
-# Rust adds in numbers of 64 bits, which have 53 bits for the digits.
-fn rounded(n: int) -> int
-  if n < 0
-    return -rounded(-n)
-  let unit = 1
-  while n / unit >= 9007199254740992
-    unit *= 2
-  let out = n / unit
-  let rest = (n - out * unit) * 2
-  if rest > unit or rest == unit and out % 2 == 1
-    out += 1
-  return out * unit
+  w.count = f64_of_number(to)
 
 # One that would pass its end stops there. An end below 0 is none.
 fn count_ended(w: World, now: number, end: number) -> bool
   if not (end >= 0.0)
     return false
-  let to = count_side(w, end)
-  if now < end and to == 1 or now > end and to == -1
-    count_from(w, end)
-    return true
-  return to == 0
-
-# 1 when the new number is above the end, -1 below, 0 when they are the same and 2 when they can't be compared.
-fn count_side(w: World, end: number) -> int
-  if w.count_whole and is_exact(end)
-    let whole = int(end)
-    if w.count_int > whole
-      return 1
-    if w.count_int < whole
-      return -1
-    return 0
-  if w.count_whole and positive(end) < 8388608.0
-    # The end is between two whole numbers.
-    if w.count_int > int(end)
-      return 1
-    return -1
-  let to = count_value(w)
-  if to > end
-    return 1
-  if to < end
-    return -1
-  if to == end
-    return 0
-  return 2
+  let to = f64_of_number(end)
+  if now < end and f64_less(to, w.count) or now > end and f64_less(w.count, to)
+    w.count = to
+  return f64_same(w.count, to)
 
 fn count_value(w: World) -> number
-  if w.count_whole
-    return number(w.count_int)
-  return w.count_number
+  return f64_to_number(w.count)
 
 fn count_text(w: World) -> text
-  if not w.count_whole
-    return text(w.count_number)
-  let n = w.count_int
-  if n < 0
-    n = -n
-  if n < 9007199254740992
-    return text(w.count_int)
-  # The fewest digits that are still nearer to this number of 64 bits than to the ones next to it.
-  let unit = 1
-  while n / unit >= 9007199254740992
-    unit *= 2
-  let under = unit
-  if n / unit == 4503599627370496
-    under = unit / 2
-  let even = n / unit % 2 == 0
-  let tens = 100000000000000000 * 10
-  while tens > 1
-    let short = (n + tens / 2) / tens * tens
-    let off = (short - n) * 2
-    if off < unit and off > -under or even and (off == unit or off == -under)
-      n = short
-      tens = 1
-    tens /= 10
-  if w.count_int < 0
-    return "-" + text(n)
-  return text(n)
+  let sign = ""
+  let size = w.count
+  if size < 0
+    sign = "-"
+    size = opposite(size)
+  # From 2^53 on, there are only whole numbers, and not all of them.
+  if size >= shift_left(1076, 52) and size < shift_left(2047, 52)
+    return sign + large_text(size)
+  if size < shift_left(1076, 52) and f64_same(f64_of_int(f64_to_int(size)), size)
+    return sign + text(f64_to_int(size))
+  return text(f64_to_number(w.count))
+
+# The fewest digits that are still nearer to this 64-bit number than to the ones next to it, and then zeros.
+fn large_text(size: int) -> text
+  let part = shift_left(1, 52)
+  let whole = bit_and(size, part - 1) + part
+  # Digits are kept from the last one to the first.
+  let digits: [int] = []
+  let n = whole
+  while n > 0
+    push(digits, n % 10)
+    n /= 10
+  let unit = [1]
+  for i in 0..shift_right(size, 52) - 1075
+    double_digits(digits)
+    double_digits(unit)
+  let count = length(digits)
+  push(digits, 0)
+  for i in 0..count
+    # Without the last `drop` digits, rounded to the nearest.
+    let drop = count - i
+    let up = digits[drop - 1] >= 5
+    let fits = is_close(digits, drop, up, unit, whole)
+    # Below a power of two, numbers are only half as far apart. So the nearest may not do when the other one does.
+    if not fits and not up and whole == part
+      up = true
+      fits = is_close(digits, drop, up, unit, whole)
+    if fits
+      for j in 0..drop
+        digits[j] = 0
+      let at = drop
+      while up
+        digits[at] += 1
+        up = digits[at] == 10
+        if up
+          digits[at] = 0
+        at += 1
+      break
+  if digits[count] == 0
+    pop(digits)
+  let out: [int] = []
+  while length(digits) > 0
+    push(out, 48 + pop(digits))
+  return from_bytes(out)
+
+# Whether these digits still mean the same number when the last `drop` ones become zeros, and one is added to the rest
+# if it goes `up`. `unit` is how far away the next number is, and `whole` has the 53 bits of this one.
+fn is_close(digits: [int], drop: int, up: bool, unit: [int], whole: int) -> bool
+  let off: [int] = []
+  let borrow = 0
+  for i in 0..drop
+    let digit = digits[i]
+    if up
+      digit = (10 - digit - borrow) % 10
+      if digits[i] + borrow > 0
+        borrow = 1
+    push(off, digit)
+  if up and borrow == 0
+    return false
+  double_digits(off)
+  if not up and whole == shift_left(1, 52)
+    double_digits(off)
+  let order = compare_digits(off, unit)
+  return order < 0 or order == 0 and whole % 2 == 0
+
+fn double_digits(digits: [int])
+  let carry = 0
+  for i in 0..length(digits)
+    let n = digits[i] * 2 + carry
+    digits[i] = n % 10
+    carry = n / 10
+  if carry > 0
+    push(digits, carry)
+
+# -1 when `a` is smaller, 1 when it is larger and 0 when they are the same.
+fn compare_digits(a: [int], b: [int]) -> int
+  let at = length(a)
+  if length(b) > at
+    at = length(b)
+  while at > 0
+    at -= 1
+    let x = 0
+    let y = 0
+    if at < length(a)
+      x = a[at]
+    if at < length(b)
+      y = b[at]
+    if x < y
+      return -1
+    if x > y
+      return 1
+  return 0
 
 # The next `ticks` of an `Again`, where `asked` is whether the player just did: `ticks >= wait` and one of its actions
 # was pressed.
