@@ -1,0 +1,186 @@
+noira 1
+# What programs need from Linux, for x64 processors. `windows.noira` has the same for Windows.
+#
+# Only this file has `system`, which asks Linux for something: the number of what it should do, then six values. A
+# mistake comes back as a number from -4095 to -1. https://man7.org/linux/man-pages/man2/syscalls.2.html
+
+# Asks again when a signal came in between, which is mistake 4.
+fn ask(what: int, a: int, b: int, c: int, d: int) -> int
+  while true
+    let out = system(what, a, b, c, d, 0, 0)
+    if out != -4
+      return out
+  return 0
+
+fn more_memory(size: int) -> int
+  # Memory that can be read and written, and that nobody else sees.
+  let at = system(9, 0, size, 3, 34, -1, 0)
+  if at < 0 and at > -4096
+    let message = "out of memory\n"
+    ask(1, 2, address(message) + 8, length(message), 0)
+    quit(101)
+  return at
+
+# Text with a 0 at the end, as Linux wants it.
+fn ended(what: text) -> int
+  let out = alloc(length(what) + 1)
+  copy(address(what) + 8, out, length(what))
+  return out
+
+fn text_of_ended(from: int) -> text
+  let size = 0
+  while load_byte(from + size) != 0
+    size += 1
+  let out = new_text(size)
+  copy(from, out + 8, size)
+  return text_at(out)
+
+# Output.
+
+# Gives back whether everything was written.
+fn write_all(file: int, what: text) -> bool
+  let from = address(what) + 8
+  let left = length(what)
+  while left > 0
+    let done = ask(1, file, from, left, 0)
+    if done <= 0
+      return false
+    from += done
+    left -= done
+  return true
+
+fn print_text(what: text)
+  write_all(1, what + "\n")
+
+fn print_error_text(what: text)
+  write_all(2, what + "\n")
+
+fn quit(code: int)
+  system(231, code, 0, 0, 0, 0, 0)
+
+# Files.
+
+fn is_there(path: text) -> bool
+  return not has_zero(path) and ask(21, ended(path), 0, 0, 0) == 0
+
+# Below 0 when it can't be opened. Programs that this one starts don't get the file.
+fn open(path: text, how: int) -> int
+  if has_zero(path)
+    return -1
+  # A new file can be read and written by everybody, except for what the user doesn't want.
+  return ask(2, ended(path), how + 524288, 438, 0)
+
+# Some files don't say how large they are, so this reads until nothing comes.
+fn read_text(path: text, at: int) -> text
+  let file = open(path, 0)
+  let about = alloc(144)
+  if file < 0 or ask(5, file, about, 0, 0) < 0
+    stop(at, "can't read `" + path + "`.")
+  let room = load(about + 48) + 1
+  let out = new_text(room)
+  let done = 0
+  while true
+    if done == room
+      let larger = new_text(room * 2 + 65536)
+      copy(out + 8, larger + 8, done)
+      out = larger
+      room = load(out)
+    let got = ask(0, file, out + 8 + done, room - done, 0)
+    if got < 0
+      stop(at, "can't read `" + path + "`.")
+    if got == 0
+      system(3, file, 0, 0, 0, 0, 0)
+      store(out, done)
+      return text_at(out)
+    done += got
+  return ""
+
+fn write_text(path: text, what: text, at: int)
+  # Only for writing, made when it isn't there, and emptied when it is.
+  let file = open(path, 577)
+  if file < 0 or not write_all(file, what)
+    stop(at, "can't write `" + path + "`.")
+  system(3, file, 0, 0, 0, 0, 0)
+
+# Programs.
+
+# The stack began with the number of words, the address of each, a 0, and then the same for the environment. The first
+# word is the program itself.
+fn words() -> [text]
+  let start = load(globals() + 40)
+  let out: [text] = []
+  for i in 1..load(start)
+    push(out, text_of_ended(load(start + 8 + i * 8)))
+  return out
+
+fn environment() -> int
+  let start = load(globals() + 40)
+  return start + 16 + load(start) * 8
+
+# The folders where programs are, with a `:` between them.
+fn folders() -> text
+  let at = environment()
+  while load(at) != 0
+    let line = text_of_ended(load(at))
+    if length(line) >= 5 and slice(line, 0, 5) == "PATH="
+      return slice(line, 5, length(line))
+    at += 8
+  return "/bin:/usr/bin"
+
+# Where a program is. A name without a folder is only looked up in the folders of PATH. An empty one there would mean
+# the current folder, where anybody could have put something, so it is left out.
+fn find_program(program: text) -> text
+  for i in 0..length(program)
+    if program[i] == 47
+      return program
+  let line = folders() + ":"
+  let from = 0
+  for i in 0..length(line)
+    if line[i] == 58
+      let path = slice(line, from, i) + "/" + program
+      if i > from and can_run(path)
+        return path
+      from = i + 1
+  return ""
+
+# A usual file, which this user can run.
+fn can_run(path: text) -> bool
+  let about = alloc(144)
+  if ask(21, ended(path), 1, 0, 0) != 0 or ask(4, ended(path), about, 0, 0) != 0
+    return false
+  return bit_and(load(about + 24), 61440) == 32768
+
+fn run_program(program: text, given: [text], at: int) -> int
+  let bad = program == "" or has_zero(program)
+  let list = alloc(length(given) * 8 + 16)
+  store(list, ended(program))
+  for i in 0..length(given)
+    bad = bad or has_zero(given[i])
+    store(list + 8 + i * 8, ended(given[i]))
+  let path = ""
+  if not bad
+    path = find_program(program)
+  let file = ended(path)
+  let others = environment()
+  let result = globals() + 24
+  store(result, 0)
+  if path == ""
+    bad = true
+  if not bad
+    # From here on there are two of this program, and the first one waits until the second becomes the other program or
+    # ends. They share their memory, so the second one can say here that it didn't work.
+    let child = system(58, 0, 0, 0, 0, 0, 0)
+    if child == 0
+      store(result, system(59, file, list, others, 0, 0, 0))
+      system(60, 127, 0, 0, 0, 0, 0)
+    bad = child < 0 or load(result) != 0
+    store(result, 0)
+    if child > 0
+      ask(61, child, result, 0, 0)
+  if bad
+    stop(at, "can't run `" + program + "`.")
+  let code = load(result)
+  # A signal ended it.
+  if bit_and(code, 127) != 0
+    return -1
+  return bit_and(shift_right(code, 8), 255)

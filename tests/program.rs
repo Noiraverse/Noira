@@ -54,9 +54,9 @@ fn check_output(name: &str, program: &Path) {
 }
 
 /// Builds a program with a compiler written in Noira.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 fn build_with(compiler: &Path, file: &str, name: &str) -> PathBuf {
-    let program = folder("programs").join(name).with_extension("exe");
+    let program = folder("programs").join(name).with_extension(std::env::consts::EXE_EXTENSION);
     let out = Command::new(compiler).args(["build", file, "--out"]).arg(&program).output().unwrap();
     assert!(out.status.success(), "{file}: {}", String::from_utf8_lossy(&out.stderr));
     program
@@ -65,14 +65,25 @@ fn build_with(compiler: &Path, file: &str, name: &str) -> PathBuf {
 /// Noira's compiler has to build itself into the same bytes again and again. The one that Rust built and the one that
 /// Noira built also have to build every other program into the same bytes, and those have to do what they should.
 #[test]
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 fn noira_builds_itself() {
     let bytes = |p: &Path| fs::read(p).unwrap();
     let second = build_with(compiler(), "compiler/main.noira", "noira2");
     let third = build_with(&second, "compiler/main.noira", "noira3");
     assert!(bytes(&second) == bytes(&third), "noira2 and noira3 differ");
+    // Each system can build for the other one. The default is its own.
+    for system in ["windows", "linux"] {
+        let [a, b] = [(compiler(), "a"), (&second, "b")].map(|(compiler, name)| {
+            let out = folder("programs").join(format!("noira-{system}-{name}"));
+            let words = ["build", "compiler/main.noira", "--out", out.to_str().unwrap(), "--for", system];
+            assert!(Command::new(compiler).args(words).output().unwrap().status.success());
+            bytes(&out)
+        });
+        assert!(a == b && (a == bytes(&second)) == (system == std::env::consts::OS), "{system}");
+    }
     std::thread::scope(|s| {
-        for name in ["language", "stops", "numbers", "system"] {
+        let own: &[&str] = if cfg!(windows) { &[] } else { &["linux"] };
+        for name in ["language", "stops", "numbers", "system"].iter().chain(own) {
             let second = &second;
             s.spawn(move || {
                 let file = format!("tests/programs/{name}.noira");
@@ -91,7 +102,7 @@ fn noira_builds_itself() {
                 };
                 let again = |program: &Path| {
                     let words = ["again", program.to_str().unwrap()];
-                    run(program, if name == "system" { &words } else { &[] })
+                    run(program, if *name == "system" { &words } else { &[] })
                 };
                 let (got, expected) = (again(&program), again(&twin));
                 let lines = |out: &[u8]| String::from_utf8_lossy(out).lines().map(String::from).collect::<Vec<_>>();
@@ -106,7 +117,7 @@ fn noira_builds_itself() {
 
 /// Only the runtime may use numbers with 64 bits, so this first makes a compiler that lets every program use them.
 #[test]
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 fn wide_numbers_are_exact() {
     let open = folder("open compiler");
     for file in fs::read_dir("compiler").unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {

@@ -1,0 +1,50 @@
+noira 1
+# Writes a program for Linux: https://man7.org/linux/man-pages/man5/elf.5.html. It needs no other files. There is no
+# time and no folder in it, so the same program always gives the same bytes.
+use x64
+use pe
+
+# Every part is as far from the start of the file as it is from the start in memory.
+fn elf(program: Program) -> [int]
+  let a = compile(program, "linux")
+  let code_at = page()
+  let fixed_at = code_at + round_up(length(a.code), page())
+  let globals_at = fixed_at + round_up(length(a.fixed), page())
+  place_labels(a, code_at, fixed_at, 0, globals_at)
+  let out: [int] = []
+  # 127 and `ELF`, 64 bits, the lowest byte first, version 1.
+  add(out, 1179403647, 4)
+  add(out, 65794, 3)
+  add_zeros(out, 9)
+  # A program that can be anywhere in memory, for x64, version 1, and where it starts.
+  add(out, 3, 2)
+  add(out, 62, 2)
+  add(out, 1, 4)
+  add(out, code_at, 8)
+  # The list of parts comes right after this. Its place, no other list, the size of this, and 4 parts of 56 bytes.
+  add(out, 64, 8)
+  add_zeros(out, 12)
+  add(out, 64, 2)
+  add(out, 56, 2)
+  add(out, 4, 2)
+  add(out, 64, 2)
+  add_zeros(out, 4)
+  # Can be read and run, can be read, and can be read and written. The last one says that the stack can't run.
+  add_segment(out, 1, 5, code_at, length(a.code))
+  add_segment(out, 1, 4, fixed_at, length(a.fixed))
+  add_segment(out, 1, 6, globals_at, 64)
+  add_segment(out, 1685382481, 6, 0, 0)
+  add_zeros(out, code_at - length(out))
+  add_all_bytes(out, a.code, fixed_at - code_at)
+  add_all_bytes(out, a.fixed, globals_at - fixed_at)
+  add_zeros(out, 64)
+  return out
+
+fn add_segment(out: [int], kind: int, can: int, at: int, size: int)
+  add(out, kind, 4)
+  add(out, can, 4)
+  for i in 0..3
+    add(out, at, 8)
+  add(out, size, 8)
+  add(out, size, 8)
+  add(out, page(), 8)

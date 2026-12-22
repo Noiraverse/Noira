@@ -14,7 +14,7 @@ fn round_up(n: int, to: int) -> int
 
 # The parts of the program, in this order: the code, everything that never changes, and what does.
 fn exe(program: Program) -> [int]
-  let a = compile(program)
+  let a = compile(program, "windows")
   let code_at = page()
   let fixed_at = code_at + round_up(length(a.code), page())
   let imports_at = length(a.fixed)

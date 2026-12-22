@@ -1,5 +1,5 @@
 noira 1
-# Noira's compiler, written in Noira. It checks games and programs, and builds programs for Windows.
+# Noira's compiler, written in Noira. It checks games and programs, and builds programs for Windows and Linux.
 use lex
 use parse
 use load
@@ -10,6 +10,7 @@ use pe
 use game_parse
 use game_scene
 use game_check
+use elf
 
 fn main()
   let words = args()
@@ -21,13 +22,15 @@ fn main()
     print(words[1] + ": ok")
     return
   if length(words) == 4 and words[0] == "build" and words[2] == "--out"
-    write_bytes(words[3], exe(checked(words[1])))
-    print(words[3])
+    build(words[1], words[3], this_system())
+    return
+  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--for" and has(["windows", "linux"], words[5])
+    build(words[1], words[3], words[5])
     return
   # These are for the tests, which compare what they print with the Rust compiler.
   let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed"], words[0])
   if not known
-    print_error("usage: noira check FILE\n       noira build FILE --out PROGRAM")
+    print_error("usage: noira check FILE\n       noira build FILE --out PROGRAM [--for windows|linux]")
     exit(2)
   for i in 1..length(words)
     print("== " + words[i])
@@ -86,6 +89,24 @@ fn stop_with(path: text, mistakes: [Mistake])
     print_error(path + ":" + said(m))
   if length(mistakes) > 0
     exit(1)
+
+# The system that this compiler runs on. Only Linux has this file.
+fn this_system() -> text
+  if exists("/proc/self/exe")
+    return "linux"
+  return "windows"
+
+fn build(path: text, out: text, system: text)
+  let program = checked(path)
+  if system == "linux"
+    write_bytes(out, elf(program))
+    # Linux only runs files that are marked as programs.
+    if this_system() == "linux" and run("chmod", ["+x", out]) != 0
+      print_error("can't mark " + out + " as a program")
+      exit(2)
+  else
+    write_bytes(out, exe(program))
+  print(out)
 
 # Reads a program, or stops with everything that is wrong with it.
 fn checked(path: text) -> Program

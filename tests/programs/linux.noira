@@ -1,0 +1,25 @@
+noira 1
+# What only Linux has: signals, files that don't say how large they are, and folders in PATH.
+fn main()
+  let words = args()
+  if length(words) == 2
+    print(text(run(words[0], [words[1]])))
+    return
+  if length(words) > 0
+    print(text(length(read_file(words[0]))))
+    return
+  print(text(run("true", [])) + " " + text(run("false", [])) + " " + text(run("/bin/sh", ["-c", "exit 300"])))
+  print(text(run("sh", ["-c", "kill -9 $$"])))
+  print(text(length(read_file("/proc/self/status")) > 100) + " " + text(length(read_file("/dev/null"))))
+  # Larger than the first room for a file that doesn't say its size.
+  run("sh", ["-c", "head -c 300000 /dev/zero | tr '\\0' 'a' > large; rm -f pipe; mkfifo pipe; cat large > pipe &"])
+  let large = read_file("pipe")
+  print(text(length(large)) + " " + text(large == read_file("large")))
+  # Files and folders in PATH that can't be run, and an empty folder in it, which would be this one.
+  run("sh", ["-c", "mkdir -p a/tool b c; echo no > b/tool; echo '#!/bin/sh\necho $1' > c/tool; chmod +x c/tool; cp c/tool mine"])
+  print(text(exists("/proc/self/exe")) + text(exists("a/tool")) + text(exists("a/none")))
+  # This program again, which `sh` knows as its parent.
+  print(text(run("sh", ["-c", "PATH=:a:b:c /proc/$PPID/exe tool found"])))
+  print(text(run("sh", ["-c", "PATH=:a:b:c /proc/$PPID/exe mine found"])))
+  print(text(run("c/tool", ["with a folder"])))
+  run("b/tool", [])

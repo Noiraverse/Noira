@@ -56,31 +56,43 @@ fn machine() -> [text]
     push(out, f)
   return out
 
-# The whole program. It starts at the first byte of the code.
-fn compile(program: Program) -> Code
-  let runtime = Program()
+# Adds a file of the runtime.
+fn add_runtime(program: Program, runtime: Program, name: text, source: text)
   let file = length(program.files)
-  push(program.files, "runtime.noira")
-  let lexed = lex(embed("runtime.noira"))
+  push(program.files, name)
+  let lexed = lex(source)
   let mistake = lexed.mistake
   if not mistake
     mistake = parse(lexed.lines, file, runtime)
-  let mistakes: [Mistake] = []
   if mistake
-    push(mistakes, mistake)
+    mistake.file = file
+    runtime_mistake(program, mistake)
+
+fn runtime_mistake(program: Program, m: Mistake)
+  print_error(program.files[m.file] + ":" + text(m.line) + ":" + text(m.col) + ": " + m.message)
+  exit(1)
+
+# The whole program, for "windows" or "linux". It starts at the first byte of the code.
+fn compile(program: Program, system: text) -> Code
+  let runtime = Program()
+  add_runtime(program, runtime, "runtime.noira", embed("runtime.noira"))
+  let more = machine()
+  if system == "linux"
+    add_runtime(program, runtime, "linux.noira", embed("linux.noira"))
+    push(more, "system:iiiiiii:i")
   else
-    let more = machine()
+    add_runtime(program, runtime, "windows.noira", embed("windows.noira"))
     for f in windows()
       push(more, f)
-    mistakes = check_with(runtime, more)
-  for m in mistakes
-    print_error("runtime.noira:" + text(m.line) + ":" + text(m.col) + ": " + m.message)
-    exit(1)
+  for m in check_with(runtime, more)
+    runtime_mistake(program, m)
   let a = Code()
   let count = length(program.functions)
   for i in 0..count + length(runtime.functions)
     new_label(a)
   let w = Writer(program=program, user=program, runtime=runtime)
+  if system == "linux"
+    add_linux_start(a)
   # xor ebx, ebx
   put(a, "31 db")
   let names = Expr(kind="list")
@@ -104,6 +116,18 @@ fn compile(program: Program) -> Code
     set_label(a, count + i)
     add_function(w, a, runtime.functions[i])
   return a
+
+# Linux gives a program less stack than the deepest calls need, so this gets 1 GB, which only takes memory once it is
+# used. The old stack stays when there is no such room.
+fn add_linux_start(a: Code)
+  # mov [globals + 40], rsp
+  put(a, "48 89 25")
+  fix(a, "global", 40)
+  # mov eax, 9; xor edi, edi; mov esi, 1 GB; mov edx, 3; mov r10d, 16418; mov r8, -1; xor r9d, r9d; syscall
+  put(a, "b8 09 00 00 00 31 ff be 00 00 00 40 ba 03 00 00 00")
+  put(a, "41 ba 22 40 00 00 49 c7 c0 ff ff ff ff 45 31 c9 0f 05")
+  # lea rcx, [rax + 1 GB]; test rax, rax; cmovns rsp, rcx
+  put(a, "48 8d 88 00 00 00 40 48 85 c0 48 0f 49 e1")
 
 # Bytes.
 
@@ -853,6 +877,9 @@ fn add_machine(w: Writer, a: Code, name: text) -> bool
     # lea rax, [globals]
     put(a, "48 8d 05")
     fix(a, "global", 0)
+  else if name == "system"
+    # pop r9, r8, r10, rdx, rsi, rdi and rax; syscall
+    put(a, "41 59 41 58 41 5a 5a 5e 5f 58 0f 05")
   else if name == "truncated"
     # pop rax; movd xmm0, eax; cvttss2si rax, xmm0
     put(a, "58 66 0f 6e c0 f3 48 0f 2c c0")

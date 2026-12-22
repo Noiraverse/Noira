@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.48
+
+- **New:** the compiler in `compiler/` also builds programs for Linux on x64, and runs there. `build FILE --out PROGRAM --for linux` works on both systems, and so does `--for windows`. Without `--for`, a program is for the system it is built on.
+
 ### 0.0.35
 
 - **Changed:** all syntax errors in a game are reported at once. Programs still stop at the first one.
