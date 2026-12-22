@@ -109,6 +109,8 @@ These numbers come from one PC with a Ryzen 7 5700X3D, and they cover only the r
 
 A program can keep the game's state itself and let Noira run only the rules. Implement `noira::Host` for your state, list its components for `check_with`, and call `rules.run(Event::Tick, &mut host)` every frame. NoirEngine will run Noira games this way. The calls can still change between versions.
 
+[The benchmarks](https://github.com/kynthesis/Noira/tree/main/benchmarks) time a small game and four rules in Noira and other languages, and [the comparison](https://github.com/kynthesis/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/kynthesis/Noira/tree/main/exam) scores each version of Noira on 42 checks.
+
 ## The language so far
 
 - The first line is `noira 1`. Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
