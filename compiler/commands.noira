@@ -156,7 +156,7 @@ fn build(path: text, out: text, system: text)
 
 # Which systems it can make libraries for.
 fn library_systems() -> [text]
-  return ["windows", "linux"]
+  return ["windows", "linux", "linux-arm", "web"]
 
 fn build_library(path: text, out: text, system: text)
   if not is_game(path)
@@ -168,12 +168,16 @@ fn build_library(path: text, out: text, system: text)
   let kind = "library"
   if system == "windows"
     kind = "library-windows"
+  if system == "linux-arm"
+    kind = "library-arm"
+  if system == "web"
+    kind = "library-web"
   write_bytes(out, library(library_program(game), kind))
   print(out)
 
 fn write_program(out: text, program: Program, system: text)
   if system == "web"
-    write_bytes(out, wasm(program))
+    write_bytes(out, wasm(program, false))
   else if system != "windows"
     if this_system() == "mac"
       # A Mac remembers the signature of a file that it ran, so new bytes in the same file would not run.

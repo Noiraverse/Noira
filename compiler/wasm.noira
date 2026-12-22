@@ -23,19 +23,25 @@ use pe
 # `turns` when each part comes. `open` is what is around the place at hand, the innermost last: the part that comes
 # after a block, or the first part of a loop as a number below 0, or 0 for an `if`, all counted from 1. `todo` is what
 # comes next, the last one first. `shared` has the texts of all functions, and the lists from `words` to `stops` are
-# about the whole program: `gives` says which functions give a value, and `stops` are `stop`, `bad_item`, `bad_byte` and
+# about the whole program: `asked` is how many functions come from outside, `gives` says which functions give a value, and `stops` are `stop`, `bad_item`, `bad_byte` and
 # `bad_shift`.
-record Web code:[int] ops:[Op] parts:[Block] shared:Code words:[text] ends:[bool] gives:[bool] stops:[int] locals:[int] turns:[int] ways:[int] heads:[bool] inside:[[int]] open:[int] todo:[Todo]
+record Web asked=0 inside_engine=false code:[int] ops:[Op] parts:[Block] shared:Code words:[text] ends:[bool] gives:[bool] stops:[int] locals:[int] turns:[int] ways:[int] heads:[bool] inside:[[int]] open:[int] todo:[Todo]
 
 # `part` for a part, `go` for a way from one to another, `else` and `end`.
 record Todo what="" from=0 to=0
 
 # Memory begins with 64 bytes that nothing uses, because 0 stands for `none`. Then come the globals, and what never changes.
+# A library is somewhere in the memory of its engine, so all of these count from the first of its bytes there.
 fn web_globals() -> int
   return 64
 
 fn web_fixed() -> int
   return 64 + round_up(globals_size(), 16)
+
+# The functions of a library.
+fn exported() -> [text]
+  # In the order of the alphabet, because Windows searches them like that.
+  return ["rules_late", "rules_open", "rules_start", "rules_tick"]
 
 # Numbers.
 
@@ -102,16 +108,26 @@ fn same_ints(a: [int], b: [int]) -> bool
       return false
   return true
 
-# The whole program.
+# The whole program, or a library, which gives the engine the functions in `exported`. The engine has to bring two things
+# under the name `engine`: its `memory`, and as `base` where it kept room there for this library, as an i32 that never
+# changes. How many bytes that needs to be is in the custom section `noira`, as digits. A mistake in the rules ends in a
+# trap, which the page has to catch.
 
-fn wasm(program: Program) -> [int]
+fn wasm(program: Program, inside: bool) -> [int]
   let runtime = Program()
   add_runtime(program, runtime, "runtime.noira", embed("runtime.noira"))
-  add_runtime(program, runtime, "web.noira", embed("web.noira"))
+  add_runtime(program, runtime, "web_lanes.noira", embed("web_lanes.noira"))
   add_runtime(program, runtime, "plain_lanes.noira", embed("plain_lanes.noira"))
   let more = machine()
-  push(more, "more_pages:i:i")
-  for f in web()
+  let wants = web()
+  if inside
+    wants = []
+    add_runtime(program, runtime, "inside.noira", embed("inside.noira"))
+    push(more, "leave:i:-")
+  else
+    add_runtime(program, runtime, "web.noira", embed("web.noira"))
+    push(more, "more_pages:i:i")
+  for f in wants
     push(more, f)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
@@ -119,8 +135,18 @@ fn wasm(program: Program) -> [int]
   let a = Code()
   let types: [[int]] = []
   let asked: [int] = []
-  add_leb(asked, length(web()), false)
-  for i in 0..length(web())
+  if inside
+    # A memory of any size, and an i32.
+    push(asked, 2)
+    put_name(asked, "engine")
+    put_name(asked, "memory")
+    put_all(asked, [2, 0, 1])
+    put_name(asked, "engine")
+    put_name(asked, "base")
+    put_all(asked, [3, 127, 0])
+  else
+    add_leb(asked, length(wants), false)
+  for i in 0..length(wants)
     let name = web_name(i)
     put_name(asked, "wasi_snapshot_preview1")
     put_name(asked, name)
@@ -138,8 +164,11 @@ fn wasm(program: Program) -> [int]
     push(stops, function_named(whole, true, name))
   let kinds: [int] = []
   let codes: [int] = []
-  add_leb(kinds, count + 1, false)
-  add_leb(codes, count + 1, false)
+  let ways = exported()
+  if not inside
+    ways = []
+  add_leb(kinds, count + 1 + length(ways), false)
+  add_leb(codes, count + 1 + length(ways), false)
   # The start comes last, because `lower.noira` counts the functions from 0.
   for i in 0..count
     let takes: [int] = []
@@ -149,9 +178,14 @@ fn wasm(program: Program) -> [int]
     if gives_value(whole.functions[i])
       push(gives, web_type(is_number(whole.functions[i].gives)))
     add_leb(kinds, web_function_type(types, takes, gives), false)
-    add_sized(codes, web_function(whole, a, all_give, stops, lower_function(whole, i), length(takes)))
+    add_sized(codes, web_function(whole, a, all_give, stops, lower_function(whole, i), length(takes), inside))
   add_leb(kinds, web_function_type(types, [], []), false)
-  add_sized(codes, web_function(whole, a, all_give, stops, lower_start(whole, program.files, false), 0))
+  add_sized(codes, web_function(whole, a, all_give, stops, lower_start(whole, program.files, inside, not inside), 0, inside))
+  # In the order of `exported`: late, open, start, tick.
+  let events = [2, 3, 0, 1]
+  for i in 0..length(ways)
+    add_leb(kinds, web_function_type(types, [127], [127]), false)
+    add_sized(codes, web_event(events[i], count))
   # Zero, `asm` and version 1.
   let out: [int] = []
   add(out, 1836278016, 4)
@@ -163,20 +197,43 @@ fn wasm(program: Program) -> [int]
   add_section(out, 1, list)
   add_section(out, 2, asked)
   add_section(out, 3, kinds)
-  # One memory, which starts with room for what never changes. A page has 65536 bytes.
-  let pages = [1, 0]
-  add_leb(pages, (web_fixed() + length(a.fixed)) / 65536 + 1, false)
-  add_section(out, 5, pages)
-  # WASI wants these two names.
-  let names = [2]
-  put_name(names, "memory")
-  push(names, 2)
-  push(names, 0)
-  put_name(names, "_start")
-  push(names, 0)
-  add_leb(names, length(web()) + count, false)
+  let names: [int] = []
+  if inside
+    add_leb(names, length(ways), false)
+    for i in 0..length(ways)
+      put_name(names, ways[i])
+      push(names, 0)
+      add_leb(names, count + 1 + i, false)
+  else
+    # One memory, which starts with room for what never changes. A page has 65536 bytes.
+    let pages = [1, 0]
+    add_leb(pages, (web_fixed() + length(a.fixed)) / 65536 + 1, false)
+    add_section(out, 5, pages)
+    # WASI wants these two names.
+    push(names, 2)
+    put_name(names, "memory")
+    push(names, 2)
+    push(names, 0)
+    put_name(names, "_start")
+    push(names, 0)
+    add_leb(names, length(wants) + count, false)
   add_section(out, 7, names)
   add_section(out, 10, codes)
+  if inside
+    # global.get, end. A place here can't be a sum in every browser, so this also writes the globals, which start as 0.
+    let whole_part: [int] = []
+    add_zeros(whole_part, web_fixed())
+    put_all(whole_part, a.fixed)
+    let filled = [1, 0, 35, 0, 11]
+    add_sized(filled, whole_part)
+    add_section(out, 11, filled)
+    let size: [int] = []
+    put_name(size, "noira")
+    let digits = text(length(whole_part))
+    for i in 0..length(digits)
+      push(size, digits[i])
+    add_section(out, 0, size)
+    return out
   # i32.const, end
   let fixed = [1, 0, 65]
   add_leb(fixed, web_fixed(), true)
@@ -184,6 +241,29 @@ fn wasm(program: Program) -> [int]
   add_sized(fixed, a.fixed)
   add_section(out, 11, fixed)
   return out
+
+# What the engine calls: it keeps where the table is and which event this is, and goes on in the start. That is function
+# `start`.
+fn web_event(event: int, start: int) -> [int]
+  let w = Web(inside_engine=true)
+  # No locals.
+  push(w.code, 0)
+  put_base(w)
+  # local.get, i64.extend_i32_u, i64.store
+  put_all(w.code, [32, 0, 173, 55, 0])
+  add_leb(w.code, web_globals() + 24, false)
+  put_base(w)
+  put_long(w, event)
+  put_all(w.code, [55, 0])
+  add_leb(w.code, web_globals() + 32, false)
+  put_base(w)
+  put_long(w, 0)
+  put_all(w.code, [55, 0])
+  add_leb(w.code, web_globals() + 64, false)
+  call_number(w, start)
+  put_short(w, 0)
+  push(w.code, 11)
+  return w.code
 
 fn gives_value(f: Function) -> bool
   let type = f.gives
@@ -215,9 +295,11 @@ fn web_takes(i: int) -> [int]
 
 # Functions.
 
-fn web_function(whole: Whole, a: Code, gives: [bool], stops: [int], m: Maker, takes: int) -> [int]
+fn web_function(whole: Whole, a: Code, gives: [bool], stops: [int], m: Maker, takes: int, inside: bool) -> [int]
   mark_used(m)
-  let w = Web(ops=m.ops, parts=m.parts, shared=a, words=whole.words, ends=whole.ends, gives=gives, stops=stops)
+  let w = Web(ops=m.ops, parts=m.parts, shared=a, words=whole.words, ends=whole.ends, gives=gives, stops=stops, inside_engine=inside)
+  if not inside
+    w.asked = length(web())
   let out: [int] = []
   # What the function gets has the first places, and the ints come before the numbers.
   let ints = 0
@@ -363,7 +445,7 @@ fn get(w: Web, v: int)
   if o.kind == "words"
     put_text(w, w.words[o.n])
   else if o.kind == "globals"
-    put_long(w, web_globals())
+    put_place(w, web_globals())
   else if o.kind == "const" and o.number
     # f32.const
     push(w.code, 67)
@@ -378,7 +460,25 @@ fn get(w: Web, v: int)
 fn put_text(w: Web, what: text)
   let shared = w.shared
   if shared
-    put_long(w, web_fixed() + constant(shared, what))
+    put_place(w, web_fixed() + constant(shared, what))
+
+# Where something is that has its place from the start.
+fn put_place(w: Web, at: int)
+  if w.inside_engine
+    # global.get, i64.extend_i32_u
+    put_base(w)
+    push(w.code, 173)
+    put_long(w, at)
+    push(w.code, web_code("add"))
+  else
+    put_long(w, at)
+
+# What the places in `web_memory` count from, as 32 bits.
+fn put_base(w: Web)
+  if w.inside_engine
+    put_all(w.code, [35, 0])
+  else
+    put_short(w, 0)
 
 fn set_local(w: Web, v: int)
   # local.set
@@ -505,6 +605,10 @@ fn web_op(w: Web, v: int)
     return
   if kind == "call"
     web_call(w, v)
+    return
+  if kind == "leave"
+    # unreachable, which the engine notices.
+    push(w.code, 0)
     return
   if is_in(["field", "item", "load", "byte", "load_byte"], kind)
     let more = web_address(w, o)
@@ -703,23 +807,23 @@ fn web_calls(w: Web, most: int)
   push(w.code, 86)
 
 fn count_of_calls(w: Web)
-  # i32.const, i64.load
-  put_short(w, web_globals() + 64)
-  push(w.code, 41)
-  add(w.code, 0, 2)
+  # i64.load
+  put_base(w)
+  put_all(w.code, [41, 0])
+  add_leb(w.code, web_globals() + 64, false)
 
 fn add_calls(w: Web, n: int)
-  put_short(w, web_globals() + 64)
+  put_base(w)
   count_of_calls(w)
   put_long(w, n)
   push(w.code, web_code("add"))
   # i64.store
-  push(w.code, 55)
-  add(w.code, 0, 2)
+  put_all(w.code, [55, 0])
+  add_leb(w.code, web_globals() + 64, false)
 
 fn call_number(w: Web, n: int)
   push(w.code, 16)
-  add_leb(w.code, length(web()) + n, false)
+  add_leb(w.code, w.asked + n, false)
 
 fn web_call(w: Web, v: int)
   let o = w.ops[v]

@@ -46,6 +46,10 @@ class Library:
         self.memory = mmap.mmap(-1, 64 << 20)
         start = ctypes.addressof(ctypes.c_char.from_buffer(self.memory))
         self.table = (ctypes.c_int64 * 8)(start, start + len(self.memory))
+        if sys.platform != "win32":
+            # Windows wants to know about every stack, so only the others get one.
+            self.stack = mmap.mmap(-1, 16 << 20)
+            self.table[2] = ctypes.addressof(ctypes.c_char.from_buffer(self.stack)) + len(self.stack)
         self.call("open")
         about = [line.split(" ", 1) for line in text_at(self.table[7]).decode().split("\n")]
         self.names = [rest for word, rest in about if word == "component"]

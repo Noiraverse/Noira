@@ -440,6 +440,8 @@ fn arm_write_op(f: Fast, a: Code, v: int)
     jump(a, "e8", f.lanes[which])
     write_saves(f, a, o, false)
     to = 16
+  else if kind == "leave"
+    arm_leave(f, a, o)
   else if kind == "system"
     arm_system(f, a, o)
     to = 16
@@ -722,6 +724,47 @@ fn add_arm_start(a: Code)
   put(a, "f0 03 00 91 90 17 00 f9 00 00 80 d2 01 00 a8 d2 62 00 80 d2 43 04 88 d2 04 00 80 92")
   # mov x5, 0; mov x8, 222; svc 0; tbnz x0, 63, 52; add x0, x0, x1; mov sp, x0
   put(a, "05 00 80 d2 c8 1b 80 d2 01 00 00 d4 60 00 f8 b7 00 00 01 8b 1f 00 00 91")
+
+# The same as `add_library_start` in `x64.noira`. x18 and the upper halves of v8 to v15 are the only others that the
+# engine may use, and nothing here touches x18.
+fn add_arm_library_start(a: Code)
+  let start = new_label(a)
+  a.leave = new_label(a)
+  # In the order of `exported` in `library.noira`: late, open, start, tick.
+  for event in [2, 3, 0, 1]
+    let label = new_label(a)
+    push(a.exports, label)
+    set_label(a, label)
+    # mov w16, event
+    arm(a, "52800010", event * 32)
+    jump(a, "e9", start)
+  set_label(a, start)
+  # stp x29, x30, [sp, -160]!; stp x19, x20, [sp, 16]; stp x21, x22, [sp, 32]; stp x23, x24, [sp, 48]; stp x25, x26, [sp, 64]
+  put(a, "fd 7b b6 a9 f3 53 01 a9 f5 5b 02 a9 f7 63 03 a9 f9 6b 04 a9")
+  # stp x27, x28, [sp, 80]; stp d8, d9, [sp, 96]; stp d10, d11, [sp, 112]; stp d12, d13, [sp, 128]; stp d14, d15, [sp, 144]
+  put(a, "fb 73 05 a9 e8 27 06 6d ea 2f 07 6d ec 37 08 6d ee 3f 09 6d")
+  arm_fix(a, "90000000", 28, 1, "global", 0)
+  arm_fix(a, "91000000", 28 * 33, 2, "global", 0)
+  # str x0, [x28, 24]; str x16, [x28, 32]; str xzr, [x28, 64]; mov x17, sp; str x17, [x28, 40]
+  put(a, "80 0f 00 f9 90 13 00 f9 9f 23 00 f9 f1 03 00 91 91 17 00 f9")
+  # ldr x17, [x0, 16]; cbz x17, 8; mov sp, x17
+  put(a, "11 08 40 f9 51 00 00 b4 3f 02 00 91")
+  let go = new_label(a)
+  jump(a, "e9", go)
+  # Everything ends here, also after a mistake, with what the engine gets in x0.
+  set_label(a, a.leave)
+  # ldr x17, [x28, 40]; mov sp, x17; ldp x19, x20, [sp, 16]; ldp x21, x22, [sp, 32]; ldp x23, x24, [sp, 48]
+  put(a, "91 17 40 f9 3f 02 00 91 f3 53 41 a9 f5 5b 42 a9 f7 63 43 a9")
+  # ldp x25, x26, [sp, 64]; ldp x27, x28, [sp, 80]; ldp d8, d9, [sp, 96]; ldp d10, d11, [sp, 112]; ldp d12, d13, [sp, 128]
+  put(a, "f9 6b 44 a9 fb 73 45 a9 e8 27 46 6d ea 2f 47 6d ec 37 48 6d")
+  # ldp d14, d15, [sp, 144]; ldp x29, x30, [sp], 160; ret
+  put(a, "ee 3f 49 6d fd 7b ca a8 c0 03 5f d6")
+  set_label(a, go)
+
+# Back to the engine, however many calls are around this.
+fn arm_leave(f: Fast, a: Code, o: Op)
+  arm_move(f, a, 0, arm_held(f, a, o.args[0], 16))
+  jump(a, "e9", a.leave)
 
 # Instructions that work with several values at once, for what `lanes.noira` has for x64, and then `copy` and
 # `same_bytes`. The rest of `lanes.noira` is in `plain_lanes.noira`. A jump says how many bytes from the start of its

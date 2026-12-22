@@ -298,56 +298,61 @@ fn test_runtime(t: Tests)
   t.compiler = given
   compare(t, "tests/all/runtime.out", programs, t.folder + "/runtime")
 
-# Rules as a library, in the small engine of `tests/library.py`. They have to do the same as in a program.
+# Rules as a library, in the small engines of `tests/library.py` and `tests/library.mjs`. They have to do the same as in a
+# program.
 fn test_library(t: Tests)
   let out = t.folder + "/rules.dll"
-  let wrong = output_of(t, t.compiler, ["build", "compiler/first.noira", "--library", "--out", out], "", false)
+  let wrong = output_of(t, t.compiler, ["build", "compiler/first.noira", "--library", "--for", "web", "--out", out], "", false)
   let said = "compiler/first.noira is a program, and only the rules of a game can be a library.\nexit 1"
-  if exists("/usr/lib/dyld") or not on_windows() and read_file("/proc/self/exe")[18] == 183
-    said = "can't make a library for"
-  check_that(t, "a program as a library", begins(join(wrong, "\n"), said), join(wrong, "\n"))
-  if begins(said, "can't")
-    return
+  check_that(t, "a program as a library", join(wrong, "\n") == said, join(wrong, "\n"))
   let python = "python3"
-  let looked = 1
   if on_windows()
     python = "python"
-    looked = exit_code(start("cmd", ["/c", "where python"], "", t.folder + "/said.txt"))
+  # There are no libraries for Macs yet.
+  if exists("/usr/lib/dyld")
+    print("No library was loaded into Python, because there are none for Macs.")
+  else if is_command(t, python)
+    play_library(t, python, "tests/library.py", [])
   else
-    looked = exit_code(start("sh", ["-c", "command -v python3"], "", t.folder + "/said.txt"))
-  if looked != 0
-    print("There is no Python here, so no library was loaded.")
-    return
+    print("There is no Python here, so no library was loaded into it.")
+  if is_command(t, "node")
+    play_library(t, "node", "tests/library.mjs", ["--for", "web"])
+
+fn play_library(t: Tests, program: text, engine: text, more: [text])
   for name in ["main", "stops"]
     let file = "tests/library/" + name + ".na"
-    let library = t.folder + "/rules-" + name + ".dll"
-    output_of(t, t.compiler, ["build", file, "--out", library, "--library"], "", false)
+    let library = t.folder + "/rules-" + name + "-" + program + ".dll"
+    let words = ["build", file, "--out", library, "--library"]
+    for word in more
+      push(words, word)
+    output_of(t, t.compiler, words, "", false)
     let replay = "tests/library/push.replay"
-    let program = built(t, file, "library-" + name)
     let expected: [text] = []
-    for line in output_of(t, program, ["--replay", replay, "--hashes"], "", false)
+    for line in output_of(t, built(t, file, "library-" + name), ["--replay", replay, "--hashes"], "", false)
       if begins(line, "tests/library/")
         push(expected, slice(line, length("tests/library/"), length(line)))
       else if not begins(line, "the game stopped")
         push(expected, line)
     let got: [text] = []
     let sounds = 0
-    for line in output_of(t, python, ["tests/library.py", library, "150", replay], "", false)
+    for line in output_of(t, program, [engine, library, "150", replay], "", false)
       if begins(line, "sound pop 0.5")
         sounds += 1
       else
         push(got, line)
     let same = length(got) > 15 and join(got, "\n") == join(expected, "\n") and (sounds > 0) == (name == "main")
-    check_that(t, "the library of " + file, same, join(got, "\n"))
+    check_that(t, file + " in " + engine, same, join(got, "\n"))
+
+# Windows has a `python` that only says where to get Python, so this has to start it.
+fn is_command(t: Tests, name: text) -> bool
+  let said = t.folder + "/said.txt"
+  if on_windows()
+    return exit_code(start("cmd", ["/c", name + " --version"], "", said)) == 0
+  return exit_code(start("sh", ["-c", name + " --version"], "", said)) == 0
 
 # The same programs and games for browsers. Everything has to come out the same.
 fn test_web(t: Tests)
-  let looked = 1
-  if on_windows()
-    looked = exit_code(start("cmd", ["/c", "where node"], "", t.folder + "/said.txt"))
-  else
-    looked = exit_code(start("sh", ["-c", "command -v node"], "", t.folder + "/said.txt"))
-  if looked != 0
+  if not is_command(t, "node")
     print("There is no Node here, so nothing was tested for browsers.")
     return
   t.web = true

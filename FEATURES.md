@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.89
+
+- **New:** `noira build --library` also makes libraries for `linux-arm`, which Android phones use, and for `web`. The rules in a page share the memory of their engine.
+
 ### 0.0.88
 
 - **New:** `noira build --library`, in the compiler in `compiler/`, turns a game's rules into a library for an engine, such as a `.dll` or `.so`. The engine keeps all things and calls the rules for each event, and the library never talks to the system. It works for `windows` and `linux` on x64. Engine components that Noira doesn't know, such as `Body`, can't be used in one yet. No engine uses this yet.

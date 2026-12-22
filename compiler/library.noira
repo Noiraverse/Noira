@@ -4,12 +4,11 @@ noira 1
 use x64
 use pe
 use elf
-
-fn exported() -> [text]
-  # In the order of the alphabet, because Windows searches them like that.
-  return ["rules_late", "rules_open", "rules_start", "rules_tick"]
+use wasm
 
 fn library(program: Program, system: text) -> [int]
+  if system == "library-web"
+    return wasm(program, true)
   let a = compile(program, system)
   if system == "library-windows"
     return dll(a)
@@ -60,7 +59,10 @@ fn shared(a: Code) -> [int]
   add(out, 65794, 3)
   add_zeros(out, 9)
   add(out, 3, 2)
-  add(out, 62, 2)
+  if a.arm
+    add(out, 183, 2)
+  else
+    add(out, 62, 2)
   add(out, 1, 4)
   add(out, 0, 8)
   add(out, 64, 8)
