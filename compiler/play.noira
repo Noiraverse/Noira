@@ -63,7 +63,14 @@ fn make_folder(folder: text)
   if this_system() == "linux"
     run("mkdir", [folder])
   else
-    run("cmd", ["/c", "mkdir", folder])
+    # `mkdir` there takes what follows a `/` as an option.
+    let path: [int] = []
+    for i in 0..length(folder)
+      if folder[i] == 47
+        push(path, 92)
+      else
+        push(path, folder[i])
+    run("cmd", ["/c", "mkdir", from_bytes(path)])
 
 # A file in the same folder as another.
 fn beside(file: text, name: text) -> text

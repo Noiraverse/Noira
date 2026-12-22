@@ -40,6 +40,8 @@ fn main()
     make_folder(folder)
     compare(t, "tests/all/" + name + ".out", [], folder)
   if not write
+    test_huge(t)
+    test_broken(t)
     test_itself(t)
     test_live(t)
     test_two(t)
@@ -203,6 +205,93 @@ fn hash_of(what: text) -> text
       digit += 39
     push(out, 48 + digit)
   return from_bytes(out)
+
+# Files that no person would write must give a mistake too, and not a crash.
+fn test_huge(t: Tests)
+  let folder = t.folder + "/huge"
+  make_folder(folder)
+  let blocks = "on tick\n"
+  for i in 1..500
+    blocks += repeated("  ", i) + "if true\n"
+  let calls: [text] = []
+  for i in 0..5000
+    push(calls, "fn f" + text(i) + "()\n  f" + text(i + 1) + "()\n")
+  let many = 100000
+  let start = "on tick\n  let a = "
+  let bodies = [blocks, join(calls, ""), start + repeated("9", many) + "\n", start + "1" + repeated(" + 1", many) + "\n"]
+  for piece in ["(", "-", "not ", "["]
+    push(bodies, start + repeated(piece, many) + "\n")
+    push(bodies, "fn main()\n  let a = " + repeated(piece, many) + "1\n")
+  push(bodies, "fn main(a: " + repeated("[", many) + "int)\n  main()\n")
+  for i in 0..length(bodies)
+    let file = folder + "/" + text(i) + ".na"
+    write_file(file, "noira 1\n" + bodies[i])
+    let code = exit_code(start(t.compiler, ["check", file], "", folder + "/said.txt"))
+    let said = read_file(folder + "/said.txt")
+    check_that(t, "a huge file: " + file, code == 1 and holds(said, text(i) + ".na:"), slice(said, 0, least(length(said), 500)))
+
+fn repeated(what: text, times: int) -> text
+  let out: [text] = []
+  for i in 0..times
+    push(out, what)
+  return join(out, "")
+
+fn least(a: int, b: int) -> int
+  if a < b
+    return a
+  return b
+
+fn holds(what: text, part: text) -> bool
+  for i in 0..length(what) - length(part) + 1
+    if slice(what, i, i + length(part)) == part
+      return true
+  return false
+
+# Leaves words of real files out, or puts others there. Noira may say anything about them, but must not crash.
+fn test_broken(t: Tests)
+  let folder = t.folder + "/broken"
+  make_folder(folder)
+  let random = 1
+  for name in ["asteroids", "flappy", "swarm", "language"]
+    let source = "tests/programs/language.noira"
+    let what = "typed"
+    if name != "language"
+      source = "examples/" + name + "/main.na"
+      what = "game-typed"
+      make_folder(folder + "/" + name)
+      write_file(folder + "/" + name + "/main.scene", read_file("examples/" + name + "/main.scene"))
+    else
+      make_folder(folder + "/" + name)
+      write_file(folder + "/" + name + "/shapes.na", read_file("tests/programs/shapes.noira"))
+    let words = pieces_of(read_file(source))
+    let given = [what]
+    for i in 0..200
+      random = random * 48271 % 2147483647
+      let at = random % length(words)
+      random = random * 48271 % 2147483647
+      let other = words[random % length(words)]
+      if i % 2 == 0
+        other = ""
+      let file = folder + "/" + name + "/" + text(i) + ".na"
+      write_file(file, join(slice(words, 0, at), "") + other + join(slice(words, at + 1, length(words)), ""))
+      push(given, file)
+      if length(given) == 41
+        let code = exit_code(start(t.compiler, given, "", folder + "/said.txt"))
+        let said = read_file(folder + "/said.txt")
+        let right = code == 0 and count_lines(folder + "/said.txt", "== ") == 40
+        check_that(t, "broken files: " + name + " up to " + text(i), right, slice(said, length(said) - least(length(said), 500), length(said)))
+        given = [what]
+
+# Cut after each space, end of a line, bracket, dot and comma.
+fn pieces_of(what: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(what)
+    let c = what[i]
+    if c == 32 or c == 10 or c == 40 or c == 44 or c == 46
+      push(out, slice(what, from, i + 1))
+      from = i + 1
+  return out
 
 # The compiler has to build itself into the same bytes again and again.
 fn test_itself(t: Tests)

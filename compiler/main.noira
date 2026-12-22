@@ -74,6 +74,10 @@ fn build_file(words: [text])
   # Before anything is made next to a file that isn't there.
   if out == "" and can_read(file)
     out = usual_place(file, system)
+  let folder = folder_of(out)
+  if folder != "" and not exists(folder)
+    print_error("can't write " + out + ", because there is no folder " + folder)
+    exit(2)
   do_command(["build", file, "--out", out, "--for", system])
 
 # Where a program goes when nobody says so: into `build` next to the file. A program is named after its file, because

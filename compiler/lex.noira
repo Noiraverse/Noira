@@ -13,8 +13,8 @@ record Mistake file=0 line=0 col=0 message=""
 record Lexed lines:[Line] mistake:Mistake
 
 # Everything that is known about the line at hand. `text` has no spaces at its end. Games have fewer signs, no whole
-# numbers and no `\\` in texts.
-record Reader text="" line=0 at=0 mistake:Mistake game=false
+# numbers and no `\\` in texts. `col` is the column of the last token, which began at `counted`.
+record Reader text="" line=0 at=0 mistake:Mistake game=false counted=0 col=1
 
 fn lex(source: text) -> Lexed
   let out = Lexed()
@@ -91,7 +91,12 @@ fn is_letter(c: int) -> bool
 fn read_token(r: Reader, tokens: [Token])
   let start = r.at
   let c = r.text[start]
-  let token = Token(line=r.line, col=column(r.text, start))
+  # Counting on from the last token keeps long lines fast.
+  for i in r.counted..start
+    if r.text[i] < 128 or r.text[i] > 191
+      r.col += 1
+  r.counted = start
+  let token = Token(line=r.line, col=r.col)
   if is_letter(c) or c == 95
     while r.at < length(r.text) and is_in_word(r.text[r.at])
       r.at += 1
