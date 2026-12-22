@@ -145,18 +145,23 @@ impl<H: Host> Run<'_, H> {
             Stmt::SetSlot(slot, op, value) => {
                 let value = self.eval(value, slots)?;
                 slots[*slot] = match op {
-                    Some(op) => arithmetic(*op, slots[*slot].number(), value.number()),
+                    Some(op) => Value::Number(arithmetic(*op, slots[*slot].number(), value.number())),
                     None => value,
                 };
             }
             Stmt::SetField { pos, thing, at, op, value } => {
-                let id = self.eval(thing, slots)?.thing();
-                let mut value = self.eval(value, slots)?;
-                if let Some(op) = op {
-                    value = arithmetic(*op, self.field(*pos, id, *at)?.number(), value.number());
-                }
+                let id = self.thing(thing, slots)?;
+                let value = match op {
+                    Some(op) => {
+                        let value = self.number(value, slots)?;
+                        Value::Number(arithmetic(*op, self.field(*pos, id, *at)?.number(), value))
+                    }
+                    None => self.eval(value, slots)?,
+                };
                 self.fits(*pos, *at, &value)?;
-                self.field(*pos, id, *at)?;
+                if op.is_none() {
+                    self.field(*pos, id, *at)?;
+                }
                 self.set(*pos, id, *at, value)?;
             }
             Stmt::If(arms, otherwise) => {
@@ -194,7 +199,7 @@ impl<H: Host> Run<'_, H> {
                 }
             }
             Stmt::ForRange { pos, slot, from, to, body } => {
-                let (from, to) = (self.eval(from, slots)?.number(), self.eval(to, slots)?.number());
+                let (from, to) = (self.number(from, slots)?, self.number(to, slots)?);
                 for i in shared::range(*pos, from, to)? {
                     slots[*slot] = Value::Number(i as f32);
                     match self.body(body, slots)? {
@@ -237,8 +242,8 @@ impl<H: Host> Run<'_, H> {
 
     /// The middle of a `near` loop, and how far it goes.
     fn center(&mut self, near: &Near, slots: &mut [Value]) -> Result<(f32, f32, f32)> {
-        let id = self.eval(&near.thing, slots)?.thing();
-        let within = self.eval(&near.within, slots)?.number();
+        let id = self.thing(&near.thing, slots)?;
+        let within = self.number(&near.within, slots)?;
         let [x, y] = self.rules.known.position;
         Ok((self.field(near.pos, id, x)?.number(), self.field(near.pos, id, y)?.number(), within))
     }
@@ -336,13 +341,62 @@ impl<H: Host> Run<'_, H> {
 
     /// Whether a condition holds. A thing counts as true while it is in the game.
     fn truth(&mut self, e: &Expr, slots: &mut [Value]) -> Result<bool> {
+        if let Expr::Binary(op @ (Op::Lt | Op::Le | Op::Gt | Op::Ge), a, b) = e {
+            self.depth += 1;
+            let (a, b) = (self.number(a, slots)?, self.number(b, slots)?);
+            self.depth -= 1;
+            return Ok(match op {
+                Op::Lt => a < b,
+                Op::Le => a <= b,
+                Op::Gt => a > b,
+                _ => a >= b,
+            });
+        }
         Ok(match self.eval(e, slots)? {
             Value::Bool(b) => b,
             Value::Thing(id) => self.host.alive(id),
             _ => unreachable!("{CHECKED}"),
         })
     }
+    fn thing(&mut self, e: &Expr, slots: &mut [Value]) -> Result<u64> {
+        match e {
+            Expr::Slot(slot) => Ok(slots[*slot].thing()),
+            _ => Ok(self.eval(e, slots)?.thing()),
+        }
+    }
+    /// The same as `eval` for what is a number. Most of what rules work out is, and this is faster.
+    fn number(&mut self, e: &Expr, slots: &mut [Value]) -> Result<f32> {
+        self.depth += 1;
+        let n = match e {
+            Expr::Value(value) => value.number(),
+            Expr::Slot(slot) => slots[*slot].number(),
+            Expr::Field(pos, thing, at) => {
+                let id = self.thing(thing, slots)?;
+                self.field(*pos, id, *at)?.number()
+            }
+            Expr::Neg(inner) => -self.number(inner, slots)?,
+            Expr::Binary(op, a, b) => {
+                let (a, b) = (self.number(a, slots)?, self.number(b, slots)?);
+                arithmetic(*op, a, b)
+            }
+            Expr::Builtin(_, name, args) if MATH.contains(&name.as_str()) => {
+                let a = self.number(&args[0], slots)?;
+                let b = if let Some(b) = args.get(1) { self.number(b, slots)? } else { 0.0 };
+                math(name, a, b)
+            }
+            _ => {
+                self.depth -= 1;
+                return Ok(self.eval(e, slots)?.number());
+            }
+        };
+        self.depth -= 1;
+        Ok(n)
+    }
     fn eval(&mut self, e: &Expr, slots: &mut [Value]) -> Result<Value> {
+        let sum = matches!(e, Expr::Neg(_) | Expr::Binary(Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem, ..));
+        if sum || matches!(e, Expr::Builtin(_, name, _) if MATH.contains(&name.as_str())) {
+            return self.number(e, slots).map(Value::Number);
+        }
         self.depth += 1;
         let value = match e {
             Expr::Value(value) => value.clone(),
@@ -355,7 +409,7 @@ impl<H: Host> Run<'_, H> {
                 Value::List(Rc::new(self.host.all(*component).into_iter().map(Value::Thing).collect()))
             }
             Expr::Field(pos, thing, at) => {
-                let id = self.eval(thing, slots)?.thing();
+                let id = self.thing(thing, slots)?;
                 self.field(*pos, id, *at)?
             }
             Expr::Index(pos, list, index) => {
@@ -363,7 +417,7 @@ impl<H: Host> Run<'_, H> {
                 let index = self.eval(index, slots)?.number();
                 shared::item(*pos, list.list(), index)?
             }
-            Expr::Neg(inner) => Value::Number(-self.eval(inner, slots)?.number()),
+            Expr::Neg(_) => unreachable!("that is a number"),
             Expr::Not(inner) => Value::Bool(!self.truth(inner, slots)?),
             Expr::Binary(Op::And, a, b) => Value::Bool(self.truth(a, slots)? && self.truth(b, slots)?),
             Expr::Binary(Op::Or, a, b) => Value::Bool(self.truth(a, slots)? || self.truth(b, slots)?),
@@ -376,7 +430,7 @@ impl<H: Host> Run<'_, H> {
                     Op::Le => Value::Bool(a.number() <= b.number()),
                     Op::Gt => Value::Bool(a.number() > b.number()),
                     Op::Ge => Value::Bool(a.number() >= b.number()),
-                    op => arithmetic(*op, a.number(), b.number()),
+                    _ => unreachable!("that is a number"),
                 }
             }
             Expr::Call(pos, f, args) => {
@@ -407,15 +461,6 @@ impl<H: Host> Run<'_, H> {
     fn builtin(&mut self, pos: Pos, name: &str, args: &[Value]) -> Result<Value> {
         let n = |i: usize| args[i].number();
         Ok(match name {
-            "abs" => Value::Number(n(0).abs()),
-            "floor" => Value::Number(n(0).floor()),
-            "sqrt" => Value::Number(n(0).sqrt()),
-            "hypot" => Value::Number(shared::hypot(n(0), n(1))),
-            "sin" => Value::Number(shared::sin(n(0))),
-            "cos" => Value::Number(shared::cos(n(0))),
-            "min" => Value::Number(shared::min(n(0), n(1))),
-            "max" => Value::Number(shared::max(n(0), n(1))),
-            "sign" => Value::Number(shared::sign(n(0))),
             "frame" => Value::Number(self.host.frame() as f32),
             "every" => Value::Bool(shared::every(pos, self.host.frame(), n(0))?),
             "random" => Value::Number(self.host.random(n(0), n(1))),
@@ -526,13 +571,29 @@ impl From<String> for Value {
     }
 }
 
-fn arithmetic(op: Op, a: f32, b: f32) -> Value {
-    Value::Number(match op {
+/// The functions that only work something out from one or two numbers.
+const MATH: [&str; 9] = ["abs", "floor", "sqrt", "hypot", "sin", "cos", "min", "max", "sign"];
+
+fn math(name: &str, a: f32, b: f32) -> f32 {
+    match name {
+        "abs" => a.abs(),
+        "floor" => a.floor(),
+        "sqrt" => a.sqrt(),
+        "hypot" => shared::hypot(a, b),
+        "sin" => shared::sin(a),
+        "cos" => shared::cos(a),
+        "min" => shared::min(a, b),
+        "max" => shared::max(a, b),
+        _ => shared::sign(a),
+    }
+}
+fn arithmetic(op: Op, a: f32, b: f32) -> f32 {
+    match op {
         Op::Add => a + b,
         Op::Sub => a - b,
         Op::Mul => a * b,
         Op::Div => a / b,
         Op::Rem => a % b,
         _ => unreachable!("not arithmetic"),
-    })
+    }
 }
