@@ -1,0 +1,171 @@
+noira 1
+# What `wide.noira` does for x64, for ARM processors. A register there has room for 4 numbers, so 8 of them take two next
+# to each other, and an op does the first half and then the second. On the stack they take four places.
+#
+# v28 to v31 are free in here. Every condition from this file has all bits of a number 1 or 0, but another value can be
+# one too, so only the highest bit counts.
+use lex
+use parse
+use check
+use middle
+use code
+use x64
+use arm64
+
+fn arm_wide(f: Fast, a: Code, o: Op)
+  let kind = o.kind
+  if kind == "wide_end"
+    return
+  if kind == "wide_store"
+    let first = arm_half(f, a, o.args[2], 0, 30)
+    let second = arm_half(f, a, o.args[2], 1, 31)
+    arm_wide_spot(f, a, o)
+    # stp first, second, [x16]
+    arm_op(a, "ad000200", first, 0, 0)
+    arm_wide_second(a, second)
+    return
+  if kind == "wide_bits"
+    # ushr v30.4s, first, 31; ushr v31.4s, second, 31; uzp1 v30.8h, v30.8h, v31.8h; xtn v30.8b, v30.8h; fmov x16, d30
+    arm_op(a, "6f21041e", 0, arm_half(f, a, o.args[0], 0, 30), 0)
+    arm_op(a, "6f21041f", 0, arm_half(f, a, o.args[0], 1, 31), 0)
+    arm(a, "4e5f1bde", 0)
+    arm(a, "0e212bde", 0)
+    arm(a, "9e6603d0", 0)
+    # This moves the 8 ones next to each other, into the highest byte.
+    arm_set_int(a, 17, 72624976668147840)
+    # mul x16, x16, x17; lsr to, x16, 56
+    arm(a, "9b117e10", 0)
+    let to = arm_target(o)
+    arm(a, "d378fe00", to)
+    arm_move(f, a, o.place, to)
+    return
+  if kind == "wide_load" or kind == "wide_flags" or kind == "wide_all"
+    let to = 30
+    if o.place < 64
+      to = o.place - 32
+    if kind == "wide_all"
+      # dup to, number; mov to + 1, to
+      arm_op(a, "4e040400", to, arm_held(f, a, o.args[0], 62), 0)
+      arm_op(a, "4ea01c00", to + 1, to, to)
+    else
+      arm_wide_spot(f, a, o)
+      if kind == "wide_load"
+        # ldp to, to + 1, [x16]
+        arm_op(a, "ad400200", to, 0, 0)
+        arm_wide_second(a, to + 1)
+      else
+        # ldr d30, [x16]; ushll v30.8h, v30.8b, 0; ushll2 to + 1, v30.8h, 0; ushll to, v30.4h, 0; neg to; neg to + 1
+        arm(a, "fd40021e", 0)
+        arm(a, "2f08a7de", 0)
+        arm_op(a, "6f10a400", to + 1, 30, 0)
+        arm_op(a, "2f10a400", to, 30, 0)
+        arm_op(a, "6ea0b800", to, to, 0)
+        arm_op(a, "6ea0b800", to + 1, to + 1, 0)
+    if o.place >= 64
+      arm_wide_stack(f, a, true, 30, o.place, 0)
+      arm_wide_stack(f, a, true, 31, o.place, 1)
+    return
+  if kind == "wide_gather"
+    let base = arm_held(f, a, o.args[0], 17)
+    for half in 0..2
+      # cmlt v29.4s, condition, 0; and v31, rows, v29. So a row that shouldn't be read is 0, which there always is.
+      arm_op(a, "4ea0a800", 29, arm_half(f, a, o.args[2], half, 29), 0)
+      arm_op(a, "4e201c00", 31, arm_half(f, a, o.args[1], half, 31), 29)
+      let reads = ["0d408200", "0d409200", "4d408200", "4d409200"]
+      for i in 0..4
+        # mov w16, v31.s[i]; add x16, base, w16, uxtw 2; ld1 { v30.s }[i], [x16]
+        arm_op(a, "0e043c00", 16, 31, i * 8)
+        arm_op(a, "8b204800", 16, base, 16)
+        arm(a, reads[i], 30)
+      # and to, v30, v29
+      let to = arm_half_target(o, half)
+      arm_op(a, "4e201c00", to, 30, 29)
+      arm_wide_done(f, a, o, half, to)
+    return
+  for half in 0..2
+    let to = arm_half_target(o, half)
+    if kind == "wide_pick"
+      # cmlt v29.4s, condition, 0; bsl v29, yes, no; mov to, v29
+      arm_op(a, "4ea0a800", 29, arm_half(f, a, o.args[0], half, 29), 0)
+      let yes = arm_half(f, a, o.args[1], half, 30)
+      arm_op(a, "6e601c00", 29, yes, arm_half(f, a, o.args[2], half, 31))
+      arm_op(a, "4ea01c00", to, 29, 29)
+    else if kind == "wide_root"
+      # fsqrt
+      arm_op(a, "6ea1f800", to, arm_half(f, a, o.args[0], half, 30), 0)
+    else if kind == "wide_floor"
+      # frintm
+      arm_op(a, "4e219800", to, arm_half(f, a, o.args[0], half, 30), 0)
+    else
+      let left = arm_half(f, a, o.args[0], half, 30)
+      let right = arm_half(f, a, o.args[1], half, 31)
+      arm_wide_both(a, kind, to, left, right)
+    arm_wide_done(f, a, o, half, to)
+
+fn arm_wide_both(a: Code, kind: text, to: int, left: int, right: int)
+  if kind == "wide_min" or kind == "wide_max"
+    # As on x64, this is the right one when they can't be compared or are the same. fcmgt v29; bsl v29, left, right
+    if kind == "wide_min"
+      arm_op(a, "6ea0e400", 29, right, left)
+    else
+      arm_op(a, "6ea0e400", 29, left, right)
+    arm_op(a, "6e601c00", 29, left, right)
+    # mov to, v29
+    arm_op(a, "4ea01c00", to, 29, 29)
+  else if kind == "wide_less"
+    # fcmgt
+    arm_op(a, "6ea0e400", to, right, left)
+  else if kind == "wide_less_equal"
+    # fcmge
+    arm_op(a, "6e20e400", to, right, left)
+  else if kind == "wide_not_but"
+    # bic
+    arm_op(a, "4e601c00", to, right, left)
+  else
+    let names = ["wide_add", "wide_sub", "wide_mul", "wide_div", "wide_and", "wide_or", "wide_xor", "wide_equal", "wide_differs"]
+    # fadd, fsub, fmul, fdiv, and, orr, eor, fcmeq, fcmeq
+    let ops = ["4e20d400", "4ea0d400", "6e20dc00", "6e20fc00", "4e201c00", "4ea01c00", "6e201c00", "4e20e400", "4e20e400"]
+    arm_op(a, ops[arm_place_in(names, kind)], to, left, right)
+    if kind == "wide_differs"
+      # mvn
+      arm_op(a, "6e205800", to, to, 0)
+
+# The register that has this half of a value, or `free` after it went there.
+fn arm_half(f: Fast, a: Code, v: int, half: int, free: int) -> int
+  let place = f.ops[v].place
+  if place < 64
+    return place - 32 + half
+  arm_wide_stack(f, a, false, free, place, half)
+  return free
+
+fn arm_half_target(o: Op, half: int) -> int
+  if o.place < 64
+    return o.place - 32 + half
+  return 30
+
+fn arm_wide_done(f: Fast, a: Code, o: Op, half: int, reg: int)
+  if o.place >= 64
+    arm_wide_stack(f, a, true, reg, o.place, half)
+
+fn arm_wide_stack(f: Fast, a: Code, write: bool, reg: int, place: int, half: int)
+  # add x14, sp, more; ldr or str reg, [x14]
+  arm_add(a, 14, 31, arm_on_stack(f, place) + half * 16)
+  if write
+    arm(a, "3d8001c0", reg)
+  else
+    arm(a, "3dc001c0", reg)
+
+# The second register of `ldp` and `stp`.
+fn arm_wide_second(a: Code, reg: int)
+  let at = length(a.code) - 3
+  a.code[at] = a.code[at] + bit_and(reg, 31) * 4
+
+# Puts the address that an op reads or writes in x16.
+fn arm_wide_spot(f: Fast, a: Code, o: Op)
+  let base = arm_held(f, a, o.args[0], 16)
+  let index = arm_held(f, a, o.args[1], 17)
+  # add x16, base, index, lsl 0 or 2
+  arm_op(a, "8b000000", 16, base, index)
+  if o.size == 4
+    let at = length(a.code) - 3
+    a.code[at] = a.code[at] + 8

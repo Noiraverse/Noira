@@ -43,6 +43,11 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.87
+
+- **New:** the compiler in `compiler/` also builds programs and games for Macs with an Apple processor, with `--for mac`, and runs there without Rust. They give the same results. macOS may refuse to open a downloaded one, because no registered developer signed it.
+- Loops over many things work on eight at a time on ARM processors too, on Linux and Macs. The speed on a real ARM processor hasn't been measured yet.
+
 ### 0.0.86
 
 - Games built for ARM processors without Rust search for nearby things eight at a time. The speed on a real ARM processor hasn't been measured yet.

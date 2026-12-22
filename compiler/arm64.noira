@@ -17,6 +17,7 @@ use registers
 use builtins
 use code
 use x64
+use arm_wide
 
 fn arm_registers() -> Registers
   let r = Registers(ints_kept=14, numbers_kept=22, numbers_from=32, slots_from=64)
@@ -32,6 +33,10 @@ fn arm_registers() -> Registers
     push(r.numbers, 32 + i)
   for i in 8..16
     push(r.numbers, 32 + i)
+  # The first of every two, for functions with wide values.
+  for i in [0, 2, 4, 6, 16, 18, 20, 22, 24, 26, 8, 10, 12, 14]
+    push(r.pairs, 32 + i)
+  r.pairs_kept = 10
   return r
 
 # Instructions.
@@ -243,6 +248,10 @@ fn arm_calls(f: Fast) -> bool
   return false
 
 fn arm_enter(f: Fast, a: Code)
+  for r in slice(f.kept, 0, length(f.kept))
+    # A wide value may have changed the second register too.
+    if r >= 32 and has_wide(f.ops)
+      push(f.kept, r + 1)
   f.room = f.out + (f.slots + length(f.kept)) * 8
   if arm_calls(f)
     push(f.kept, 30)
@@ -399,8 +408,8 @@ fn arm_write_op(f: Fast, a: Code, v: int)
   if is_loose(o) or kind == "phi" or kind == "param"
     return
   if starts_with(kind, "wide_")
-    print_error("Noira made a mistake of its own: ARM processors don't have `" + kind + "`.")
-    exit(3)
+    arm_wide(f, a, o)
+    return
   let to = arm_target(o)
   if starts_with(kind, "check_")
     arm_check(f, a, v)

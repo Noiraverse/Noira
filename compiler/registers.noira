@@ -12,7 +12,9 @@ use middle
 # `ints` and `numbers` are the registers of each kind. The first `kept_from` of them can have something else after a
 # call, and the others stay as they are. The registers for numbers start at `numbers_from`. `takes_ints` and
 # `takes_numbers` are where a function gets its values, and what doesn't fit there is on the stack.
-record Registers ints:[int] ints_kept=0 numbers:[int] numbers_kept=0 numbers_from=0 slots_from=0 takes_ints:[int] takes_numbers:[int]
+# When there are `pairs`, wide values take one of those and the register after it, and functions with such values only use
+# these for numbers.
+record Registers pairs:[int] pairs_kept=0 ints:[int] ints_kept=0 numbers:[int] numbers_kept=0 numbers_from=0 slots_from=0 takes_ints:[int] takes_numbers:[int]
 
 # What came out. `slots` is how many values are on the stack. `kept` are the registers that have to be as before at the
 # end of the function. `savers` are values that have to be put on the stack around a call, each in its slot.
@@ -118,13 +120,24 @@ fn give_places(m: Maker, r: Registers) -> Places
   mark_used(m)
   let s = Seat()
   let numbers = r.numbers
+  let kept = r.numbers_kept
+  if length(r.pairs) > 0 and has_wide(m.ops)
+    r.numbers = r.pairs
+    r.numbers_kept = r.pairs_kept
   for o in m.ops
-    if o.kind == "wide_gather" and length(r.numbers) == length(numbers)
+    if o.kind == "wide_gather" and length(r.pairs) == 0 and length(r.numbers) == length(numbers)
       # `write_wide` needs one more register for this.
       r.numbers = slice(numbers, 0, length(numbers) - 1)
   let out = give_places_with(m, r, s)
   r.numbers = numbers
+  r.numbers_kept = kept
   return out
+
+fn has_wide(ops: [Op]) -> bool
+  for o in ops
+    if o.wide
+      return true
+  return false
 
 fn give_places_with(m: Maker, r: Registers, s: Seat) -> Places
   let time = 0
