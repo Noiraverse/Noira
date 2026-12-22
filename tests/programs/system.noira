@@ -1,0 +1,37 @@
+noira 1
+# Shows its words, and starts itself again with odd ones. Both compilers have to do the same.
+fn main()
+  let words = args()
+  if length(words) > 0 and words[0] == "exit"
+    exit(int(number(length(words))) - 3)
+  if length(words) != 2 or words[0] != "again"
+    print(text(length(words)))
+    for word in words
+      print("[" + word + "]")
+    return
+  let me = words[1]
+  let odd = ["", " ", "a b", "\"", "\\", "\\\\", "a\\", "a b\\", "a b\\\\", "\\\"", "\\\\\"", "a\"b c\"d", "é🐱", "%PATH%", "&|<>^", "\"\"", from_bytes([9]), "a\nb"]
+  print("code " + text(run(me, odd)))
+  for word in odd
+    print("code " + text(run(me, [word, word])))
+  print("code " + text(run(me, ["exit"])) + " " + text(run(me, ["exit", "1", "2", "3"])))
+  files()
+  run("no-such-program", [])
+
+fn files()
+  let name = "é 🐱.txt"
+  write_file(name, "")
+  print(text(exists(name)) + text(length(read_file(name))) + text(exists("")) + text(exists(".")) + text(exists("a" + from_bytes([0]))))
+  let every: [int] = []
+  for i in 0..100000
+    push(every, i % 256)
+  write_bytes(name, every)
+  let back = read_file(name)
+  print(text(back == from_bytes(every)) + text(length(back)) + text(slice(back, 0, 0) == ""))
+  write_file(name, "short")
+  print(read_file(name) + join([], ",") + join(["", ""], "") + join(["", ""], ","))
+  let long = "x"
+  while length(long) < 300000
+    long += long
+  print(long)
+  print(from_bytes([255, 0, 13, 10, 200]))

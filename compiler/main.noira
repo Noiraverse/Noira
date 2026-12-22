@@ -1,20 +1,27 @@
 noira 1
-# Noira's compiler, written in Noira. So far it checks programs.
+# Noira's compiler, written in Noira. It checks programs and builds them for Windows.
 use lex
 use parse
 use load
 use check
 use tree
+use x64
+use pe
 
 fn main()
   let words = args()
   if length(words) == 2 and words[0] == "check"
-    check_file(words[1])
+    checked(words[1])
+    print(words[1] + ": ok")
+    return
+  if length(words) == 4 and words[0] == "build" and words[2] == "--out"
+    write_bytes(words[3], exe(checked(words[1])))
+    print(words[3])
     return
   # These are for the tests, which compare what they print with the Rust compiler.
   let known = length(words) > 1 and has(["tokens", "tree", "typed"], words[0])
   if not known
-    print_error("usage: noira check FILE")
+    print_error("usage: noira check FILE\n       noira build FILE --out PROGRAM")
     exit(2)
   for i in 1..length(words)
     print("== " + words[i])
@@ -23,7 +30,8 @@ fn main()
     else
       print(shown(words[i], words[0] == "tree"))
 
-fn check_file(path: text)
+# Reads a program, or stops with everything that is wrong with it.
+fn checked(path: text) -> Program
   let loaded = load(path)
   let mistakes = all_mistakes(loaded)
   if loaded.unreadable != ""
@@ -31,9 +39,11 @@ fn check_file(path: text)
     exit(2)
   for m in mistakes
     print_error(loaded.paths[m.file] + ":" + said(m))
-  if length(mistakes) > 0
+  let program = loaded.program
+  if length(mistakes) > 0 or not program
     exit(1)
-  print(path + ": ok")
+    return Program()
+  return program
 
 # The checker only looks at a program that could be read and parsed.
 fn all_mistakes(loaded: Loaded) -> [Mistake]

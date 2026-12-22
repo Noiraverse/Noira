@@ -1,0 +1,46 @@
+noira 1
+# Works with many numbers of every size. Both compilers have to print the same.
+fn main()
+  let state = 88172645463325252
+  let last = 1.0
+  let count = 40000
+  if length(args()) > 0
+    count = 2000000
+  for i in 0..count
+    state = state * 636413622384679300 + 144269504088896340
+    let n = scaled(number(bit_and(shift_right(state, 20), 16777215)), bit_and(shift_right(state, 45), 511) % 300 - 170)
+    if i % 7 == 0
+      # Exactly a power of 2.
+      n = scaled(1.0, i / 7 % 280 - 150)
+    if i % 2 == 0
+      n = -n
+    print(text(n) + " " + text(n % last) + " " + text(last % n) + " " + text(n + last) + " " + text(n * last) + " " + text(n / last))
+    print(text(n < last) + text(n <= last) + text(n > last) + text(n >= last) + text(n == last) + text(n != last))
+    print(text(state) + " " + text(number(state)) + " " + text(state / (i - 5000001)) + " " + text(state % (i - 5000001)))
+    if n < 9000000000.0 * 1000000000.0 and n > -9000000000.0 * 1000000000.0
+      print(text(int(n)))
+    last = n
+  let zero = 0.0
+  odd(zero / zero, 1.0)
+  odd(1.0 / zero, 2.0)
+  odd(-1.0 / zero, 2.0)
+  odd(1.0, 1.0 / zero)
+  odd(-zero, 1.0)
+  odd(1.0, zero)
+  odd(1.0, zero / zero)
+  let least = -999999999999999999 * 9 - 223372036854775817
+  print(text(least / -1) + " " + text(least % -1) + " " + text(-least) + " " + text(least * -1))
+
+fn odd(a: number, b: number)
+  print(text(a) + " " + text(a % b) + " " + text(b % a) + " " + text(-a) + " " + text(a == a) + text(a != a) + text(a < b) + text(a <= b) + text(a > b) + text(a >= b))
+
+fn scaled(n: number, power: int) -> number
+  let out = n
+  let left = power
+  while left > 0
+    out *= 2.0
+    left -= 1
+  while left < 0
+    out /= 2.0
+    left += 1
+  return out

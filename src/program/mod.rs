@@ -50,6 +50,8 @@ enum Type {
 
 #[derive(Default)]
 struct Program {
+    /// Where the first file is. `embed` looks there.
+    folder: PathBuf,
     /// The names of the files, without their folders.
     files: Vec<String>,
     /// The names after `use`.
@@ -170,7 +172,8 @@ fn load(path: &Path) -> std::result::Result<Program, Trouble> {
 
 /// Reads the first of `paths` and every file it uses, which are added to `paths`.
 fn read_all(path: &Path, paths: &mut Vec<PathBuf>) -> std::result::Result<Program, Failed> {
-    let mut program = Program::default();
+    let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
+    let mut program = Program { folder, ..Program::default() };
     let mut next = 0;
     while next < paths.len() {
         let file = paths[next].clone();

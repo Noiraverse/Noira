@@ -33,16 +33,72 @@ fn programs_do_what_they_should() {
         for name in ["language", "stops"] {
             s.spawn(move || {
                 let program = build(&format!("tests/programs/{name}.noira"), name);
-                let expected = fs::read_to_string(format!("tests/programs/{name}.out")).unwrap();
-                let mut got = String::new();
-                for words in expected.lines().filter_map(|l| l.strip_prefix("$")) {
-                    let mut run = Command::new(&program);
-                    let out = run.args(words.split_whitespace()).current_dir(folder(name)).output().unwrap();
-                    let (text, errors) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-                    let errors = errors.replace('\r', "");
-                    got += &format!("${words}\n{text}{errors}exit {}\n", out.status.code().unwrap());
+                check_output(name, &program);
+            });
+        }
+    });
+}
+
+fn check_output(name: &str, program: &Path) {
+    let expected = fs::read_to_string(format!("tests/programs/{name}.out")).unwrap();
+    fs::create_dir_all(program.with_extension("files")).unwrap();
+    let mut got = String::new();
+    for words in expected.lines().filter_map(|l| l.strip_prefix("$")) {
+        let mut run = Command::new(program);
+        let out = run.args(words.split_whitespace()).current_dir(program.with_extension("files")).output().unwrap();
+        let (text, errors) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let errors = errors.replace('\r', "");
+        got += &format!("${words}\n{text}{errors}exit {}\n", out.status.code().unwrap());
+    }
+    assert_eq!(got, expected, "{}", program.display());
+}
+
+/// Builds a program with a compiler written in Noira.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn build_with(compiler: &Path, file: &str, name: &str) -> PathBuf {
+    let program = folder("programs").join(name).with_extension("exe");
+    let out = Command::new(compiler).args(["build", file, "--out"]).arg(&program).output().unwrap();
+    assert!(out.status.success(), "{file}: {}", String::from_utf8_lossy(&out.stderr));
+    program
+}
+
+/// Noira's compiler has to build itself into the same bytes again and again. The one that Rust built and the one that
+/// Noira built also have to build every other program into the same bytes, and those have to do what they should.
+#[test]
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn noira_builds_itself() {
+    let bytes = |p: &Path| fs::read(p).unwrap();
+    let second = build_with(compiler(), "compiler/main.noira", "noira2");
+    let third = build_with(&second, "compiler/main.noira", "noira3");
+    assert!(bytes(&second) == bytes(&third), "noira2 and noira3 differ");
+    std::thread::scope(|s| {
+        for name in ["language", "stops", "numbers", "system"] {
+            let second = &second;
+            s.spawn(move || {
+                let file = format!("tests/programs/{name}.noira");
+                let program = build_with(second, &file, &format!("{name}-by-noira"));
+                assert!(bytes(&program) == bytes(&build_with(compiler(), &file, &format!("{name}-by-noira1"))));
+                if Path::new(&file).with_extension("out").exists() {
+                    return check_output(name, &program);
                 }
-                assert_eq!(got, expected, "{name}");
+                // There is no list of what these print: it has to be the same as when Rust builds them.
+                let twin = build(&file, &format!("{name}-by-rust"));
+                let run = |program: &Path, words: &[&str]| {
+                    let files = program.with_extension("files");
+                    fs::create_dir_all(&files).unwrap();
+                    let out = Command::new(program).args(words).current_dir(files).output().unwrap();
+                    (out.stdout, String::from_utf8_lossy(&out.stderr).into_owned(), out.status.code())
+                };
+                let again = |program: &Path| {
+                    let words = ["again", program.to_str().unwrap()];
+                    run(program, if name == "system" { &words } else { &[] })
+                };
+                let (got, expected) = (again(&program), again(&twin));
+                let lines = |out: &[u8]| String::from_utf8_lossy(out).lines().map(String::from).collect::<Vec<_>>();
+                let (a, b) = (lines(&got.0), lines(&expected.0));
+                let first = a.iter().zip(&b).enumerate().find(|(_, (a, b))| a != b);
+                assert!(got == expected, "{name}: {first:?} {} {} {:?} {:?}", a.len(), b.len(), got.1, expected.1);
+                assert!(a.len() > 50, "{name}: {}", got.1);
             });
         }
     });
@@ -279,6 +335,8 @@ fn wrong_programs() -> Vec<(String, &'static str)> {
         ("break", "6:3: this only works inside a loop."),
         ("return 1", "6:3: this function gives nothing back. Write `-> int` or another type after its `)`."),
         ("if 1\n    break", "6:6: expected true or false, but this is an int."),
+        ("let a = \"b\"\n  print(embed(a))", "7:15: `embed` needs the name of a file, written here in quotes."),
+        ("print(embed(\"none.txt\"))", "6:15: can't read `none.txt`."),
         ("spawn", "6:3: `spawn` is a word Noira uses itself; pick another name."),
         ("let a = #ff8800", "6:11: expected a value, not a color."),
     ];
@@ -340,7 +398,8 @@ fn both_checkers_agree() {
     };
     let small = joined(&["tests/programs/language.noira", "tests/programs/shapes.noira"]);
     let lexer = joined(&["compiler/lex.noira"]) + "fn main()\n  lex(\"\")\n";
-    let whole = ["lex", "parse", "load", "check", "tree", "main"].map(|name| format!("compiler/{name}.noira"));
+    let whole =
+        ["lex", "parse", "load", "check", "tree", "x64", "pe", "main"].map(|name| format!("compiler/{name}.noira"));
     let whole = joined(&whole.each_ref().map(String::as_str));
     let mut sources: Vec<String> =
         vec![small.clone(), lexer.clone(), whole.clone(), read("tests/programs/stops.noira")];
@@ -381,6 +440,7 @@ fn both_checkers_agree() {
         }
     }
     let folder = folder("checkers");
+    fs::copy("compiler/runtime.noira", folder.join("runtime.noira")).unwrap();
     // Several files, with the mistake in one that is used.
     let used = [
         "\"",

@@ -23,7 +23,7 @@ record Branch yes:[text] no:[text]
 
 fn builtins() -> [Builtin]
   let out: [Builtin] = []
-  for f in ["args::T", "bit_and:ii:i", "bit_or:ii:i", "exists:t:b", "exit:i:-", "from_bytes:I:t", "int:c:i", "join:Tt:t"]
+  for f in ["args::T", "bit_and:ii:i", "bit_or:ii:i", "embed:t:t", "exists:t:b", "exit:i:-", "from_bytes:I:t", "int:c:i", "join:Tt:t"]
     push(out, builtin(f))
   for f in ["length:s:i", "number:c:n", "pop:l:e", "print:t:-", "print_error:t:-", "push:le:-", "read_file:t:t"]
     push(out, builtin(f))
@@ -40,9 +40,15 @@ fn builtin(line: text) -> Builtin
 
 # Every mistake in the program, in the order they are written.
 fn check(program: Program) -> [Mistake]
+  return check_with(program, [])
+
+# `more` has built-in functions that only this program can use, and then it needs no `main`.
+fn check_with(program: Program, more: [text]) -> [Mistake]
   let c = Checker(program=program, builtins=builtins())
+  for f in more
+    push(c.builtins, builtin(f))
   check_records(c, program)
-  check_signatures(c, program)
+  check_signatures(c, program, length(more) == 0)
   for f in program.functions
     c.gives = f.gives
     for p in f.params
@@ -75,7 +81,7 @@ fn check_records(c: Checker, program: Program)
       if f.default
         value_of(c, f.default, none)
 
-fn check_signatures(c: Checker, program: Program)
+fn check_signatures(c: Checker, program: Program, starts: bool)
   let names: [text] = []
   for f in program.functions
     check_small(c, f.file, f.line, f.col, "function", f.name)
@@ -89,7 +95,7 @@ fn check_signatures(c: Checker, program: Program)
     if is_in(names, f.name)
       mistake(c, f.file, f.line, f.col, "there is already a function `" + f.name + "`.")
     push(names, f.name)
-  if not is_in(names, "main")
+  if starts and not is_in(names, "main")
     mistake(c, 0, 1, 1, "a program starts at `fn main()`, and this one has none.")
 
 # Finding things by name. When there are two, the last one counts.
@@ -612,6 +618,13 @@ fn type_of_call(c: Checker, e: Expr) -> Type?
 fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
   if not has_count(c, e, length(b.takes))
     return none
+  if b.name == "embed"
+    let file = e.args[0]
+    if file.kind != "text"
+      return wrong_value(c, file, "`embed` needs the name of a file, written here in quotes.")
+    let program = c.program
+    if program and not exists(program.folder + file.name)
+      return wrong_value(c, file, "can't read `" + file.name + "`.")
   let first = plain("nothing")
   for i in 0..length(b.takes)
     let letter = slice(b.takes, i, i + 1)

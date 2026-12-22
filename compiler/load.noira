@@ -7,9 +7,9 @@ use parse
 record Loaded program:Program paths:[text] mistake:Mistake unreadable=""
 
 fn load(path: text) -> Loaded
-  let program = Program()
-  let out = Loaded(program=program, paths=[path])
   let folder = folder_of(path)
+  let program = Program(folder=folder)
+  let out = Loaded(program=program, paths=[path])
   # Files that are found on the way are added to the end.
   for i in 0..1000000
     if i == length(out.paths)

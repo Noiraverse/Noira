@@ -20,6 +20,8 @@ publish = false
     e.line(0, "// Made by `noira build` from a Noira file. Change that file and build again; changes here are lost.");
     e.line(0, "#![allow(warnings)]");
     e.out += include_str!("runtime.rs");
+    let folder = std::path::absolute(program.folder.join(".")).unwrap_or_default().join("");
+    e.line(0, &format!("macro_rules! folder {{ () => {{ {:?} }} }}", folder.display().to_string()));
     e.line(0, &format!("\nconst FILES: &[&str] = &{:?};", program.files));
     for r in &program.records {
         let fields: String = r.fields.iter().map(|f| format!(" m_{}: {},", f.name, rust_type(&f.ty))).collect();
@@ -117,6 +119,10 @@ fn expr(e: &Expr) -> String {
         ExprKind::Not(inner) => format!("(!{})", truth(inner)),
         ExprKind::Binary(op @ (Op::And | Op::Or), a, b) => format!("({} {} {})", truth(a), op.sign(), truth(b)),
         ExprKind::Binary(op, a, b) => after(&[a, b], &operation(*op, &a.ty, b.at)),
+        ExprKind::Call(name, args) if name == "embed" => {
+            let ExprKind::Text(file) = &args[0].kind else { unreachable!("the checker lets nothing else through") };
+            format!("T::from(&include_bytes!(concat!(folder!(), {file:?}))[..])")
+        }
         ExprKind::Call(name, args) => {
             let args: Vec<&Expr> = args.iter().collect();
             let at = place(e.at);

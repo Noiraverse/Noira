@@ -10,10 +10,11 @@ use crate::check::did_you_mean;
 /// `i` int, `n` number, `b` bool, `t` text, `I` list of ints, `T` list of texts, `-` nothing. The others depend on
 /// what they get: `l` any list, `s` text or a list, `e` an item of the first value, `=` the type of the first value,
 /// `v` int, number or bool, `c` int or number.
-pub const BUILTINS: [(&str, &str, char); 22] = [
+pub const BUILTINS: [(&str, &str, char); 23] = [
     ("args", "", 'T'),
     ("bit_and", "ii", 'i'),
     ("bit_or", "ii", 'i'),
+    ("embed", "t", 't'),
     ("exists", "t", 'b'),
     ("exit", "i", '-'),
     ("from_bytes", "I", 't'),
@@ -41,6 +42,7 @@ struct Signature {
 }
 
 struct Checker {
+    folder: PathBuf,
     records: HashMap<String, Vec<(String, Type)>>,
     functions: HashMap<String, Signature>,
     locals: Vec<(String, Type)>,
@@ -56,6 +58,7 @@ struct Checker {
 /// Every mistake in the program, in the order they are written.
 pub fn check(program: &mut Program) -> std::result::Result<(), Vec<Mistake>> {
     let mut c = Checker {
+        folder: program.folder.clone(),
         records: HashMap::new(),
         functions: HashMap::new(),
         locals: vec![],
@@ -447,6 +450,14 @@ impl Checker {
         };
         if let Some((_, takes, gives)) = BUILTINS.iter().find(|b| b.0 == name) {
             count(takes.len())?;
+            if name == "embed" {
+                let ExprKind::Text(file) = &args[0].kind else {
+                    return fail(args[0].at, "`embed` needs the name of a file, written here in quotes.");
+                };
+                if !self.folder.join(file).is_file() {
+                    return fail(args[0].at, format!("can't read `{file}`."));
+                }
+            }
             let mut first = Nothing;
             let letter = |c: char, first: &Type| match (c, first) {
                 ('i', _) => Int,

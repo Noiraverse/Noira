@@ -31,6 +31,8 @@ The goal is that Noira builds itself, and that Rust goes away. A file with `fn m
 
 - `compiler/` is the new compiler, written in Noira. Each part must do exactly what its Rust twin does, with the same error messages: change both. `tests/program.rs` compares what `noira1 tokens FILE`, `tree FILE` and `typed FILE` print with `program_tokens`, `program_tree` and `program_typed`.
 - `tests/programs/NAME.out` has a `$ words` line for each run, then the output and the exit code.
+- `compiler/x64.noira` writes machine code, `pe.noira` the Windows `.exe`, and `runtime.noira` goes into every program. That last one is Noira with a few extra functions for memory and Windows, listed in `x64.noira`. It does what `runtime.rs` does, so change both.
+- `noira_builds_itself` compares two generations of the compiler, and what programs do when Noira and Rust build them. It only runs on Windows x64. `tests/programs/numbers.noira` takes a word to try 2 million numbers instead of 40,000.
 - The compiler's source spells out bytes as numbers, such as 10 for a new line, so that nothing is known only by a compiled compiler.
 - `FEATURES.md` needs a section for every version and every keyword and built-in function; a test checks it.
 
