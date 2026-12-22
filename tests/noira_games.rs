@@ -393,3 +393,12 @@ fn noira_checks_a_game_on_disk_like_rust() {
         assert_eq!(check(compiler()), check(Path::new(env!("CARGO_BIN_EXE_noira"))));
     }
 }
+
+/// What the compiler finds out about the loops of a game. `plan.txt` was checked by hand.
+#[test]
+fn noira_plans_loops() {
+    let out = Command::new(compiler()).args(["game-plan", "tests/plan/main.na"]).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap().replace('\r', "");
+    let (_, plan) = text.split_once('\n').unwrap();
+    assert_eq!(plan, fs::read_to_string("tests/plan/plan.txt").unwrap(), "{}", String::from_utf8_lossy(&out.stderr));
+}
