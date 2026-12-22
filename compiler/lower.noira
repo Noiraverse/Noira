@@ -832,18 +832,52 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return one(m, "number_of", true, args[0])
   if name == "number" or name == "int" and kind == "int"
     return args[0]
+  if name == "int" and kind == "number"
+    return lower_int(w, m, p, args[0], e)
+  if name == "push"
+    lower_push(w, m, p, args[0], args[1], e)
+    return whole_number(m, 0)
   let twin = in_runtime(name, kind)
   if slice(twin, 0, 1) == "@"
     push(args, whole_number(m, packed_place(e)))
     twin = slice(twin, 1, length(twin))
   let out = call_named(w, m, p, twin, args, e)
-  if name == "push" or name == "pop"
-    let tag = tag_of_list(w, e.args[0].type)
-    changed(m, tag)
-    changed(m, tag + 1)
+  if name == "pop"
+    changed(m, tag_of_list(w, e.args[0].type))
   if m.at >= 0 and is_number(e.type) and not m.ops[out].number
     return one(m, "number_at", true, out)
   return out
+
+# The processor gives the smallest int for every number that is too large, and then the runtime has another look.
+fn lower_int(w: Whole, m: Maker, p: Place, v: int, e: Expr) -> int
+  let out = one(m, "truncated", false, v)
+  let rare = new_join(m)
+  let fine = new_join(m)
+  split(m, both(m, "eq", false, out, whole_number(m, shift_left(1, 63))), rare, fine)
+  land(m, rare)
+  if m.at >= 0
+    call_named(w, m, p, "int_of_number", [v, whole_number(m, packed_place(e))], e)
+  leave(m, fine, -1)
+  land(m, fine)
+  return out
+
+# Most of the time, there is room for one more item.
+fn lower_push(w: Whole, m: Maker, p: Place, list: int, item: int, e: Expr)
+  let tag = tag_of_list(w, e.args[0].type)
+  let count = length_of(w, m, list, tag)
+  let full = new_join(m)
+  let fine = new_join(m)
+  split(m, both(m, "eq", false, count, read_op(m, "field", false, [list], 8, tag, false)), full, fine)
+  land(m, full)
+  if m.at >= 0
+    call_named(w, m, p, "make_room", [list], e)
+    wrote(w, m, p, tag)
+  leave(m, fine, -1)
+  land(m, fine)
+  add_op(m, Op(kind="set_item", args=[items_of(w, m, list, tag), count, item]))
+  wrote(w, m, p, tag + 1)
+  add_op(m, Op(kind="set_field", args=[list, both(m, "add", false, count, whole_number(m, 1))]))
+  wrote(w, m, p, tag)
 
 # What only runtimes can do. -2 when it is something else.
 fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int

@@ -76,16 +76,21 @@ fn bad_shift(by: int, at: int)
 
 # Lists. The items can be of any type, so they are passed as the 8 bytes they are.
 
-fn push_item(list: int, item: int)
+# `lower.noira` writes the rest of `push`. This is for when a list has no room left.
+fn make_room(list: int)
   let count = load(list)
-  if count == load(list + 8)
-    let room = count * 2 + 4
-    let items = alloc(room * 8)
-    copy(load(list + 16), items, count * 8)
-    store(list + 8, room)
-    store(list + 16, items)
-  store(load(list + 16) + count * 8, item)
-  store(list, count + 1)
+  let room = count * 2 + 4
+  let items = alloc(room * 8)
+  copy(load(list + 16), items, count * 8)
+  store(list + 8, room)
+  store(list + 16, items)
+
+# For a list that is only known by its address.
+fn push_item(list: int, item: int)
+  if load(list) == load(list + 8)
+    make_room(list)
+  store(load(list + 16) + load(list) * 8, item)
+  store(list, load(list) + 1)
 
 fn pop_item(list: int, at: int) -> int
   let last = load(list) - 1

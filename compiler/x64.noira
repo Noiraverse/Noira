@@ -648,7 +648,7 @@ fn number_op(f: Fast, a: Code, pre: int, op: int, reg: int, v: int)
 
 # The register to work in: where the value goes, unless that is on the stack or `other` is still needed from there.
 fn target(f: Fast, a: Code, o: Op, other: int) -> int
-  if o.place < 32 and (other < 0 or place_of(f, other) != o.place)
+  if o.place < 32 and (other < 0 or place_of(f, other) != o.place or other == o.args[0])
     return o.place
   if o.number
     return 16
