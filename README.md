@@ -97,7 +97,7 @@ These are three of the examples with 10,000 enemies, in milliseconds per frame. 
 | Rule | Rust with structs | Rust with columns | Noira, compiled |
 | --- | ---: | ---: | ---: |
 | `chase`: every enemy walks toward the player | 0.027 | 0.027 | 0.016 |
-| `follow`: every enemy walks toward another enemy | 0.035 | 0.041 | 0.050 |
+| `follow`: every enemy walks toward another enemy | 0.035 | 0.033 | 0.050 |
 | `hits`: 1,000 shots look for enemies nearby | 9.3 | 0.085 | 0.052 |
 
 Noira is slower on `follow`, where it has to look up each target and check that it still exists. The first Rust version keeps each enemy in a struct and, for `hits`, compares every shot with every enemy. The second keeps each field in its own list and uses a grid for `hits`. It has no hand-written SIMD, which could make it faster. Noira works on four entities at a time where a rule allows it, and builds the grid by itself.
