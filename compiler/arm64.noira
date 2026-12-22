@@ -718,6 +718,10 @@ fn add_arm_start(a: Code)
 # `same_bytes`. The rest of `lanes.noira` is in `plain_lanes.noira`. A jump says how many bytes from the start of its
 # function it goes to.
 fn add_arm_lanes(a: Code, labels: [int])
+  set_label(a, labels[arm_place_in(lanes(), "near_places")])
+  add_arm_near_places(a)
+  set_label(a, labels[arm_place_in(lanes(), "find_squares")])
+  add_arm_find_squares(a)
   set_label(a, labels[arm_place_in(lanes(), "both_bits")])
   add_arm_both_bits(a)
   set_label(a, labels[arm_place_in(lanes(), "move_along")])
@@ -726,6 +730,70 @@ fn add_arm_lanes(a: Code, labels: [int])
   add_arm_copy(a)
   set_label(a, labels[length(lanes()) + 1])
   add_arm_same_bytes(a)
+
+# First it works out the squares around x and y, like `square_of`. Then it goes through the lines of squares, in two parts
+# when they go over the end of the grid, or through everything when they go around it. The part at the end looks from
+# place x13 up to x14, at 8 at once. It reads up to 7 items too many.
+fn add_arm_near_places(a: Code)
+  # fmov d21, x30; fmov d20, x5; ldr x6, [x5]; mov w7, 0x37bd; movk w7, 0x3586, lsl 16; fmov s5, w7; fabs s6, s0
+  put(a, "d5 03 67 9e b4 00 67 9e a6 00 40 f9 a7 f7 86 52 c7 b0 a6 72 e5 00 27 1e 06 c0 20 1e")
+  # fabs s7, s1; fmul s6, s6, s5; fmul s7, s7, s5; fadd s6, s6, s3; fadd s7, s7, s3; fsub s16, s0, s6
+  put(a, "27 c0 20 1e c6 08 25 1e e7 08 25 1e c6 28 23 1e e7 28 23 1e 10 38 26 1e")
+  # fadd s17, s0, s6; fsub s18, s1, s7; fadd s19, s1, s7; mov w12, 0xca00; movk w12, 0x3b9a, lsl 16; neg x13, x12
+  put(a, "11 28 26 1e 32 38 27 1e 33 28 27 1e 0c 40 99 52 4c 73 a7 72 ed 03 0c cb")
+  # fmul s16, s16, s4; fmul s17, s17, s4; fmul s18, s18, s4; fmul s19, s19, s4; fcvtms x7, s16; fcvtms x8, s17
+  put(a, "10 0a 24 1e 31 0a 24 1e 52 0a 24 1e 73 0a 24 1e 07 02 30 9e 28 02 30 9e")
+  # fcvtms x9, s18; fcvtms x10, s19; cmp x7, x12; csel x7, x7, x12, lt; cmp x7, x13; csel x7, x7, x13, gt
+  put(a, "49 02 30 9e 6a 02 30 9e ff 00 0c eb e7 b0 8c 9a ff 00 0d eb e7 c0 8d 9a")
+  # cmp x8, x12; csel x8, x8, x12, lt; cmp x8, x13; csel x8, x8, x13, gt; cmp x9, x12; csel x9, x9, x12, lt
+  put(a, "1f 01 0c eb 08 b1 8c 9a 1f 01 0d eb 08 c1 8d 9a 3f 01 0c eb 29 b1 8c 9a")
+  # cmp x9, x13; csel x9, x9, x13, gt; cmp x10, x12; csel x10, x10, x12, lt; cmp x10, x13; csel x10, x10, x13, gt
+  put(a, "3f 01 0d eb 29 c1 8d 9a 5f 01 0c eb 4a b1 8c 9a 5f 01 0d eb 4a c1 8d 9a")
+  # dup v0.4s, v0.s[0]; dup v1.4s, v1.s[0]; dup v2.4s, v2.s[0]; mov x16, 0x0; sub x11, x8, x7; add x11, x11, 0x1
+  put(a, "00 04 04 4e 21 04 04 4e 42 04 04 4e 10 00 80 d2 0b 01 07 cb 6b 05 00 91")
+  # cmp x11, x6; b.ge 312; sub x11, x10, x9; add x11, x11, 0x1; cmp x11, x6; b.ge 312; sub x11, x6, 0x1
+  put(a, "7f 01 06 eb 8a 03 00 54 4b 01 09 cb 6b 05 00 91 7f 01 06 eb 0a 03 00 54 cb 04 00 d1")
+  # and x7, x7, x11; and x8, x8, x11; cmp x9, x10; b.gt 300; and x12, x9, x11; mul x12, x12, x6
+  put(a, "e7 00 0b 8a 08 01 0b 8a 3f 01 0a eb 0c 02 00 54 2c 01 0b 8a 8c 7d 06 9b")
+  # add x12, x0, x12, lsl 2; ldrsw x13, [x12, x7, lsl 2]; cmp x7, x8; b.le 276; ldrsw x14, [x12, x6, lsl 2]
+  put(a, "0c 08 0c 8b 8d 79 a7 b8 ff 00 08 eb 8d 00 00 54 8e 79 a6 b8")
+  # bl 336; ldrsw x13, [x12]; add x14, x12, x8, lsl 2; ldrsw x14, [x14, 0x4]; bl 336; add x9, x9, 0x1
+  put(a, "11 00 00 94 8d 01 80 b9 8e 09 08 8b ce 05 80 b9 0d 00 00 94 29 05 00 91")
+  # cmp x9, x10; b.le 240; fmov x5, d20; ldr x13, [x5, 0x8]; b 316; mov x13, 0x0; fmov x5, d20
+  put(a, "3f 01 0a eb 4d fe ff 54 85 02 66 9e ad 04 40 f9 02 00 00 14 0d 00 80 d2 85 02 66 9e")
+  # ldr x14, [x5, 0x10]; bl 336; fmov x30, d21; ret; cmp x13, x14; b.ge 484; add x15, x1, x13, lsl 2
+  put(a, "ae 08 40 f9 03 00 00 94 be 02 66 9e c0 03 5f d6 bf 01 0e eb 8a 04 00 54 2f 08 0d 8b")
+  # ldp q3, q4, [x15]; add x15, x2, x13, lsl 2; ldp q5, q6, [x15]; fsub v3.4s, v3.4s, v0.4s
+  put(a, "e3 11 40 ad 4f 08 0d 8b e5 19 40 ad 63 d4 a0 4e")
+  # fsub v4.4s, v4.4s, v0.4s; fsub v5.4s, v5.4s, v1.4s; fsub v6.4s, v6.4s, v1.4s; fmul v3.4s, v3.4s, v3.4s
+  put(a, "84 d4 a0 4e a5 d4 a1 4e c6 d4 a1 4e 63 dc 23 6e")
+  # fmul v4.4s, v4.4s, v4.4s; fmul v5.4s, v5.4s, v5.4s; fmul v6.4s, v6.4s, v6.4s; fadd v3.4s, v3.4s, v5.4s
+  put(a, "84 dc 24 6e a5 dc 25 6e c6 dc 26 6e 63 d4 25 4e")
+  # fadd v4.4s, v4.4s, v6.4s; fcmgt v3.4s, v2.4s, v3.4s; fcmgt v4.4s, v2.4s, v4.4s; uzp1 v3.8h, v3.8h, v4.8h
+  put(a, "84 d4 26 4e 43 e4 a3 6e 44 e4 a4 6e 63 18 44 4e")
+  # xtn v3.8b, v3.8h; fmov x15, d3; ands x15, x15, 0x8080808080808080; b.eq 472; rbit x5, x15; clz x5, x5
+  put(a, "63 28 21 0e 6f 00 66 9e ef c1 01 f2 80 01 00 54 e5 01 c0 da a5 10 c0 da")
+  # add x5, x13, x5, lsr 3; cmp x5, x14; b.ge 472; ldrsw x5, [x3, x5, lsl 2]; str x5, [x4, x16, lsl 3]
+  put(a, "a5 0d 45 8b bf 00 0e eb ea 00 00 54 65 78 a5 b8 85 78 30 f8")
+  # add x16, x16, 0x1; sub x5, x15, 0x1; ands x15, x15, x5; b.ne 428; add x13, x13, 0x8; cmp x13, x14; b.lt 344
+  put(a, "10 06 00 91 e5 05 00 d1 ef 01 05 ea c1 fe ff 54 ad 21 00 91 bf 01 0e eb cb fb ff 54")
+  # ret
+  put(a, "c0 03 5f d6")
+
+# It reads and writes up to 3 items too many.
+fn add_arm_find_squares(a: Code)
+  # cmp x4, 0x0; b.le 100; mov w5, 0x6b28; movk w5, 0x4e6e, lsl 16; dup v3.4s, w5; fneg v4.4s, v3.4s
+  put(a, "9f 00 00 f1 0d 03 00 54 05 65 8d 52 c5 cd a9 72 a3 0c 04 4e 64 f8 a0 6e")
+  # dup v5.4s, w3; sub w3, w3, 0x1; dup v6.4s, w3; ldr q1, [x0], 0x10; ldr q2, [x1], 0x10
+  put(a, "65 0c 04 4e 63 04 00 51 66 0c 04 4e 01 04 c1 3c 22 04 c1 3c")
+  # fmul v1.4s, v1.4s, v0.s[0]; fmul v2.4s, v2.4s, v0.s[0]; fmaxnm v1.4s, v1.4s, v4.4s
+  put(a, "21 90 80 4f 42 90 80 4f 21 c4 24 4e")
+  # fmaxnm v2.4s, v2.4s, v4.4s; fminnm v1.4s, v1.4s, v3.4s; fminnm v2.4s, v2.4s, v3.4s; fcvtms v1.4s, v1.4s
+  put(a, "42 c4 24 4e 21 c4 a3 4e 42 c4 a3 4e 21 b8 21 4e")
+  # fcvtms v2.4s, v2.4s; and v1.16b, v1.16b, v6.16b; and v2.16b, v2.16b, v6.16b; mla v1.4s, v2.4s, v5.4s
+  put(a, "42 b8 21 4e 21 1c 26 4e 42 1c 26 4e 41 94 a5 4e")
+  # str q1, [x2], 0x10; subs x4, x4, 0x4; b.gt 36; ret
+  put(a, "41 04 81 3c 84 10 00 f1 2c fe ff 54 c0 03 5f d6")
 
 # It reads up to 15 items too many.
 fn add_arm_both_bits(a: Code)

@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.86
+
+- Games built for ARM processors without Rust search for nearby things eight at a time. The speed on a real ARM processor hasn't been measured yet.
+
 ### 0.0.85
 
 - **Fixed:** a game built with Rust could miss nearby things, or stop with an error from Rust, when one loop had two `near` loops in it. This came in with 0.0.38. `noira run` and games from the compiler in `compiler/` were always right.
