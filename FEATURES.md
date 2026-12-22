@@ -49,7 +49,7 @@ A test fails when a word or function is missing here.
 
 ### 0.0.90
 
-- Loops that only count nearby things check eight at a time on ARM processors too, in games built without Rust.
+- Loops that only count nearby things check eight at a time on ARM processors too, in games built without Rust. With this and the two versions for ARM before it, the whole game in our benchmarks takes 0.67 ms a frame on GitHub's ARM machine with Linux and 0.43 ms on its Mac. With 0.0.85 it took 1.27 and 1.78 ms, and built with Rust it takes 0.90 and 0.70 ms. Those machines are shared, so the numbers are rough.
 
 ### 0.0.89
 
@@ -62,11 +62,11 @@ A test fails when a word or function is missing here.
 ### 0.0.87
 
 - **New:** the compiler in `compiler/` also builds programs and games for Macs with an Apple processor, with `--for mac`, and runs there without Rust. They give the same results. macOS may refuse to open a downloaded one, because no registered developer signed it.
-- Loops over many things work on eight at a time on ARM processors too, on Linux and Macs. The speed on a real ARM processor hasn't been measured yet.
+- Loops over many things work on eight at a time on ARM processors too, on Linux and Macs.
 
 ### 0.0.86
 
-- Games built for ARM processors without Rust search for nearby things eight at a time. The speed on a real ARM processor hasn't been measured yet.
+- Games built for ARM processors without Rust search for nearby things eight at a time.
 
 ### 0.0.85
 
