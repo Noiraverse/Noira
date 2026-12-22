@@ -34,12 +34,16 @@ fn main()
   let games: [text] = []
   for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm"]
     push(games, built(t, "examples/" + name + "/main.na", name))
+  for name in ["chase", "follow", "game", "hits", "spray"]
+    push(games, built(t, "benchmarks/rules/" + name + "/main.na", "rules-" + name))
   compare(t, "tests/all/examples.out", games, "")
   for name in ["command", "mistakes", "scenes", "playing", "replays", "programs"]
     let folder = t.folder + "/" + name
     make_folder(folder)
     compare(t, "tests/all/" + name + ".out", [], folder)
+  test_runtime(t)
   if not write
+    test_readme(t)
     test_huge(t)
     test_broken(t)
     test_itself(t)
@@ -205,6 +209,85 @@ fn hash_of(what: text) -> text
       digit += 39
     push(out, 48 + digit)
   return from_bytes(out)
+
+# What goes into every game, `compiler/game_runtime.noira`, called by the programs in `tests/runtime`. Only the runtime
+# may use some instructions of the processor, so this first builds a compiler that lets every program use them.
+fn test_runtime(t: Tests)
+  let folder = t.folder + "/open"
+  make_folder(folder)
+  let names: [text] = []
+  copy_with_uses("compiler", "first.noira", folder, names)
+  let right = replaced(folder + "/commands.noira", "return check(program)", "return check_with(program, machine())")
+  right = replaced(folder + "/lower.noira", "if owner or w.free", "if true") and right
+  check_that(t, "the lines that make an open compiler", right, "they changed, so change them in tests/all.noira too")
+  let given = t.compiler
+  let open = built(t, folder + "/first.noira", "open/noira")
+  if not right or open == ""
+    return
+  t.compiler = open
+  let programs: [text] = []
+  for name in ["numbers", "playing", "crowd", "stopping", "angles"]
+    let own = t.folder + "/runtime"
+    make_folder(own)
+    copy_with_uses("compiler", "game_runtime.noira", own, names)
+    write_file(own + "/" + name + ".noira", read_file("tests/runtime/" + name + ".noira"))
+    check_that(t, "`use slow` in " + name, replaced(own + "/" + name + ".noira", "\nuse slow\n", "\n"), "it's gone")
+    let program = built(t, own + "/" + name + ".noira", "runtime-" + name)
+    push(programs, program)
+  t.compiler = given
+  compare(t, "tests/all/runtime.out", programs, t.folder + "/runtime")
+
+# Copies a file, and those that it needs with `use` or `embed`.
+fn copy_with_uses(from: text, name: text, to: text, done: [text])
+  for other in done
+    if other == to + "/" + name
+      return
+  push(done, to + "/" + name)
+  let source = read_file(from + "/" + name)
+  write_file(to + "/" + name, source)
+  for line in lines_of(source)
+    if begins(line, "use ")
+      copy_with_uses(from, slice(line, 4, length(line)) + ".noira", to, done)
+    let parts = split_at(line, "embed(\"")
+    for i in 1..length(parts)
+      copy_with_uses(from, split_at(parts[i], "\"")[0], to, done)
+
+fn split_at(what: text, mark: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  let i = 0
+  while i + length(mark) <= length(what)
+    if what[i] == mark[0] and slice(what, i, i + length(mark)) == mark
+      push(out, slice(what, from, i))
+      i += length(mark)
+      from = i
+    else
+      i += 1
+  push(out, slice(what, from, length(what)))
+  return out
+
+# Puts something else in the place of the one place where a file has this.
+fn replaced(file: text, old: text, new: text) -> bool
+  let parts = split_at(read_file(file), old)
+  if length(parts) != 2
+    return false
+  write_file(file, join(parts, new))
+  return true
+
+# Everything in the README that starts with `noira 1` has to be right.
+fn test_readme(t: Tests)
+  let folder = t.folder + "/readme"
+  make_folder(folder)
+  write_file(folder + "/main.scene", "[player]\nPosition\n")
+  let count = 0
+  for part in split_at(read_file("README.md"), "```\n")
+    if begins(part, "noira 1\n")
+      count += 1
+      let file = folder + "/" + text(count) + ".na"
+      write_file(file, part)
+      let code = exit_code(start(t.compiler, ["check", file], "", folder + "/said.txt"))
+      check_that(t, "the README, part " + text(count), code == 0, read_file(folder + "/said.txt"))
+  check_that(t, "the README has examples", count > 1, "only " + text(count))
 
 # Files that no person would write must give a mistake too, and not a crash.
 fn test_huge(t: Tests)
