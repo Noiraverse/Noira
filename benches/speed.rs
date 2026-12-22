@@ -29,6 +29,8 @@ pub mod bench {
         w
     }
     pub fn tick(w: &mut World) {
+        // As if everything had moved since the last frame, so that a grid has to be built again.
+        w.moves += 1;
         on_tick(w).unwrap();
     }
     pub fn velocities(w: &World) -> (&[f32], &[f32]) {

@@ -98,9 +98,9 @@ These are three of the examples with 10,000 enemies, in milliseconds per frame. 
 | --- | ---: | ---: | ---: |
 | `chase`: every enemy walks toward the player | 0.027 | 0.027 | 0.015 |
 | `follow`: every enemy walks toward another enemy | 0.035 | 0.033 | 0.037 |
-| `hits`: 1,000 shots look for enemies nearby | 9.3 | 0.088 | 0.044 |
+| `hits`: 1,000 shots look for enemies nearby | 9.4 | 0.087 | 0.24 |
 
-Noira is a little slower on `follow`, where it has to look up each target and check that it still exists. The first Rust version keeps each enemy in a struct and, for `hits`, compares every shot with every enemy. The second keeps each field in its own list and uses a grid for `hits`. It has no hand-written SIMD, which could make it faster. Noira works on four entities at a time where a rule allows it, and builds the grid by itself.
+Noira is a little slower on `follow`, where it has to look up each target and check that it still exists. It is almost three times slower than the Rust grid on `hits`. Versions 0.0.5 to 0.0.9 of this page said it was faster there, which was wrong: only the Rust version had to build its grid again in every run. The first Rust version keeps each enemy in a struct and, for `hits`, compares every shot with every enemy. The second keeps each field in its own list and uses a grid for `hits`. It has no hand-written SIMD, which could make it faster. Noira works on four entities at a time where a rule allows it, and builds the grid by itself.
 
 These numbers come from one PC with a Ryzen 7 5700X3D, and they cover only the rules, not a whole game. `cargo bench` measures them on your machine, and checks that all three versions give the same results.
 
