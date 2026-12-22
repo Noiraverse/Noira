@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.64
+
+- **Changed:** a game can be played several times at once with the compiler in `compiler/`, also from the same folder.
+
 ### 0.0.63
 
 - **New:** the compiler in `compiler/` has `help`, and like the one in Rust it takes `main.na` when `check` and `build` get no file. `build` without `--out` puts the program into `build` next to the file. A game is named after its folder, and a program after its file.

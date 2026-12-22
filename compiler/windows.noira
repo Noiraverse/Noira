@@ -226,11 +226,12 @@ fn path_of_this() -> text
   return text_of_wide(out)
 
 # Where a program is. A name without a folder is only looked up in the folders of PATH. Windows itself would first look
-# in the current folder, where anybody could have put something.
+# in the current folder, where anybody could have put something. And it would look for `build/game.exe` in the folder of
+# this program first, so a name with a folder becomes a full path.
 fn find_program(program: text) -> text
   for i in 0..length(program)
     if program[i] == 92 or program[i] == 47 or program[i] == 58
-      return program
+      return full_path(program)
   let name = wide("PATH")
   let size = half(win_GetEnvironmentVariableW(name, 0, 0))
   let folders = alloc(size * 2 + 2)
@@ -238,6 +239,14 @@ fn find_program(program: text) -> text
   let out = alloc(65536)
   let found = half(win_SearchPathW(folders, wide(program), wide(".exe"), 32768, out, 0))
   if size == 0 or found == 0 or found >= 32768
+    return ""
+  return text_of_wide(out)
+
+# Or "" when there is no such path.
+fn full_path(path: text) -> text
+  let out = alloc(65536)
+  let size = half(win_GetFullPathNameW(wide(path), 32768, out, 0))
+  if size == 0 or size >= 32768
     return ""
   return text_of_wide(out)
 
@@ -255,8 +264,8 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
     push(line, 32)
     add_word(line, word, false)
   # How to start it, which begins with its own size, and room for what Windows says about it.
-  let how = alloc(104)
-  store(how, 104)
+  let how = alloc(112)
+  store(how, 112)
   let file = 0
   if output != ""
     # A file that the program gets too: the size of this, nothing, and yes.
@@ -276,18 +285,21 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
   let where = 0
   if folder != ""
     where = wide(folder)
-  # 4 lets it wait until it is tied.
-  let flags = 0
   if tied
-    flags = 4
+    # It is in the group from its very first moment. If it only came in later, this program could end before that.
+    let size = globals() + 32
+    win_InitializeProcThreadAttributeList(0, 1, 0, size)
+    let more = alloc(load(size))
+    let groups = alloc(8)
+    store(groups, group())
+    win_InitializeProcThreadAttributeList(more, 1, 0, size)
+    win_UpdateProcThreadAttribute(more, 0, 131085, groups, 8, 0, 0)
+    store(how + 104, more)
   let made = alloc(24)
-  if bad or not win_CreateProcessW(0, wide(from_bytes(line)), 0, 0, 1, flags, 0, where, how, made)
+  if bad or not win_CreateProcessW(0, wide(from_bytes(line)), 0, 0, 1, 524288, 0, where, how, made)
     stop(at, "can't run `" + program + "`.")
   if file != 0
     win_CloseHandle(file)
-  if tied
-    win_AssignProcessToJobObject(group(), load(made))
-    win_ResumeThread(load(made + 8))
   win_CloseHandle(load(made + 8))
   return load(made)
 

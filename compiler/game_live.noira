@@ -26,27 +26,74 @@ fn read_columns() -> [Column]
     push(out, c)
   return out
 
-fn game_state(w: World, g: Game) -> text
+# Memory is never given back in Noira, and a game plays for hours. So what is only needed for a moment here is used
+# again. `text` is where the text of a state is, with `room` bytes for it. `begin` and `end` are the free memory when
+# something started that is only needed for a moment.
+record Scratch text=0 room=0 begin=0 end=0
+
+fn start_scratch(s: Scratch)
+  s.begin = load(globals())
+  s.end = load(globals() + 8)
+
+# Nobody may use anything anymore that was made since `start_scratch`.
+fn drop_scratch(s: Scratch)
+  # When it ran out of free memory, it went on in another place, and this little bit is lost.
+  if load(globals() + 8) != s.end
+    return
+  # New memory always is 0.
+  let at = load(globals())
+  while at > s.begin
+    at -= 8
+    store(at, 0)
+  store(globals(), s.begin)
+
+fn add_line(s: Scratch, line: text)
+  let size = length(line)
+  let done = load(s.text)
+  while done + size + 1 > s.room
+    # Twice itself is a text with twice the room, which begins with the same.
+    store(s.text, s.room)
+    s.text = address(text_at(s.text) + text_at(s.text))
+    s.room *= 2
+    # So this isn't dropped.
+    s.end = 0
+  copy(address(line) + 8, s.text + 8 + done, size)
+  store_byte(s.text + 8 + done + size, 10)
+  store(s.text, done + size + 1)
+
+# The text is only there until the next one is written into the same `s`.
+fn game_state(w: World, g: Game, s: Scratch) -> text
   let columns = read_columns()
-  let out = ["noira-state 1", "frame " + text(w.frame), "random " + text(w.random)]
+  if s.text == 0
+    let first = "room" + " for 16 bytes"
+    s.room = length(first)
+    s.text = address(first)
+  store(s.text, 0)
+  add_line(s, "noira-state 1")
+  add_line(s, "frame " + text(w.frame))
+  add_line(s, "random " + text(w.random))
   for kind in 0..length(w.names)
-    push(out, "component " + w.names[kind])
+    add_line(s, "component " + w.names[kind])
     for c in columns
       if c.kind == kind
-        push(out, "field " + c.name + " " + c.type + " " + on_one_line(c.start))
-  for row in w.free
-    push(out, "free " + text(row))
+        add_line(s, "field " + c.name + " " + c.type + " " + on_one_line(c.start))
+  for i in 0..length(w.free)
+    start_scratch(s)
+    add_line(s, "free " + text(w.free[i]))
+    drop_scratch(s)
   for i in 0..length(w.scene)
-    push(out, "name " + w.scene[i] + " " + text(w.named[i]))
+    add_line(s, "name " + w.scene[i] + " " + text(w.named[i]))
   for row in 0..length(w.ids)
-    push(out, "thing " + text(w.ids[row]))
+    start_scratch(s)
+    add_line(s, "thing " + text(w.ids[row]))
     for kind in 0..length(w.names)
       if w.has[kind][row]
-        push(out, "has " + w.names[kind])
+        add_line(s, "has " + w.names[kind])
         for i in 0..length(columns)
           if columns[i].kind == kind
-            push(out, "= " + on_one_line(field_text(g, i, row)))
-  return join(out, "\n") + "\n"
+            add_line(s, "= " + on_one_line(field_text(g, i, row)))
+    drop_scratch(s)
+  return text_at(s.text)
 
 # Goes on from a state of this same game.
 fn load_state(w: World, g: Game, state: text)
@@ -191,30 +238,35 @@ fn run_game(w: World, g: Game)
         if is_here(w, w.named[j]) and w.has[columns[i].kind][row_in(w.named[j])]
           print(w.scene[j] + ": " + field_text(g, i, row_in(w.named[j])))
   if o.save != ""
-    write_file(o.save, game_state(w, g))
+    write_file(o.save, game_state(w, g, Scratch()))
 
 # Plays 60 frames a second until `noira run` asks for the state by writing something into `LIVE.ask`. The state then
 # goes into `LIVE.state`. After a mistake, what it was before the frame has to be worked out again, so once a minute the
 # game also leaves its state in `LIVE.saved`.
 fn play_live(w: World, g: Game, live: text)
+  let s = Scratch()
   w.live = live
-  write_file(live + ".saved", game_state(w, g))
+  write_file(live + ".saved", game_state(w, g, s))
   let begin = clock()
   let turn = 0
   let late = 0
   while true
     play_frame(w, g)
     turn += 1
+    start_scratch(s)
     if turn % 60 == 0
       print("frame " + text(w.frame) + " " + hash_shown(hash_all(w, g)))
     if turn % 15 == 0 and can_read(live + ".ask") and length(read_file(live + ".ask")) > 0
-      write_file(live + ".state", game_state(w, g))
+      write_file(live + ".state", game_state(w, g, s))
       exit(0)
+    drop_scratch(s)
     if turn % 3600 == 0
-      write_file(live + ".saved", game_state(w, g))
+      write_file(live + ".saved", game_state(w, g, s))
+    start_scratch(s)
     let rest = begin + late + turn * 1000000 / 60 - clock()
     if rest > 0
       sleep(rest)
     else
       # Too slow to keep up: play on from here instead of rushing to catch up.
       late -= rest
+    drop_scratch(s)

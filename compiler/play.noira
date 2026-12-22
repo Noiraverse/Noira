@@ -43,14 +43,13 @@ fn play_game(words: [text]) -> int
   if not is_game(file)
     print_error(file + ":1:1: this is a program and not a game, because it has `fn main()`. `noira build` turns it into one.")
     return 1
-  let folder = beside(file, "build")
-  make_folder(folder)
-  let program = folder + "/play-1.exe"
-  if not has_built(file, program, true)
+  make_folder(beside(file, "build"))
+  let place = built_somewhere(file, true)
+  if place == ""
     return 1
   if timed
-    return exit_code(start(program, given, "", ""))
-  return play_on(file, program, folder)
+    return exit_code(start(place + ".exe", given, "", ""))
+  return play_on(file, place)
 
 fn is_count(what: text) -> bool
   for i in 0..length(what)
@@ -73,16 +72,32 @@ fn beside(file: text, name: text) -> text
     end -= 1
   return slice(file, 0, end) + name
 
-# Another noira builds the game, because the memory for that is only free again once a program has ended. It says what is
-# wrong, and `note` is whether to print its notes when nothing is.
-fn has_built(file: text, program: text, note: bool) -> bool
-  let said = program + ".said"
-  let code = exit_code(start(own_path(), ["build", file, "--out", program], "", said))
-  if code != 0 or note
-    for line in split_lines_of(read_file(said))
-      if line != program
-        print_error(line)
-  return code == 0
+# Builds the game as `build/play-NAME-1.exe` next to it. A program that runs can't be replaced, so when somebody plays
+# that one right now, it is `play-NAME-2.exe` and so on. Gives back the path without `.exe`, or "" after saying what is
+# wrong. `note` is whether to print the notes when nothing is.
+#
+# Another noira builds it, because the memory for that is only free again once a program has ended.
+fn built_somewhere(file: text, note: bool) -> text
+  let name = slice(file, length(folder_of(file)), length(file))
+  for i in 1..100
+    let place = beside(file, "build") + "/play-" + name + "-" + text(i)
+    let program = place + ".exe"
+    let code = exit_code(start(own_path(), ["build", file, "--out", program], "", place + ".said"))
+    let said = split_lines_of(read_file(place + ".said"))
+    let taken = code != 0 and length(said) > 0 and ends_with(said[length(said) - 1], "can't write `" + program + "`.")
+    if taken and i < 99
+      continue
+    if code != 0 or note
+      for line in said
+        if line != program
+          print_error(line)
+    if code == 0
+      return place
+    return ""
+  return ""
+
+fn ends_with(what: text, end: text) -> bool
+  return length(what) >= length(end) and slice(what, length(what) - length(end), length(what)) == end
 
 fn split_lines_of(what: text) -> [text]
   let out: [text] = []
@@ -93,14 +108,13 @@ fn split_lines_of(what: text) -> [text]
       from = i + 1
   return out
 
-fn play_on(file: text, program: text, folder: text) -> int
+fn play_on(file: text, place: text) -> int
   let scene = beside(file, "main.scene")
   let files = read_files(file, scene)
   let changed = changed_at(file)
   let scene_changed = changed_at(scene)
   print(file + ": running. Save it to change the game while it plays; press Ctrl+C to stop.")
-  let turn = 1
-  let playing = started(program, folder + "/play-1", "")
+  let playing = started(place, "")
   let scene_gone = false
   while true
     sleep(250000)
@@ -122,12 +136,10 @@ fn play_on(file: text, program: text, folder: text) -> int
     if now.source == files.source and now.scene == files.scene and now.has_scene == files.has_scene
       continue
     files = now
-    # The old program can't be replaced while it runs, so there are two places that take turns.
-    let next = folder + "/play-" + text(turn % 2 + 1)
-    if not has_built(file, next + ".exe", false)
+    let next = built_somewhere(file, false)
+    if next == ""
       print("Not reloaded. The game goes by the last version that worked.")
       continue
-    turn += 1
     playing = handed_over(playing, next)
 
 fn read_files(file: text, scene: text) -> Files
@@ -140,7 +152,8 @@ fn exists_text(path: text) -> bool
   return exists(path) and length(read_file(path)) > 0
 
 # Starts a game that plays on until it is asked for its state. `state` is the file that it goes on from, or "".
-fn started(program: text, live: text, state: text) -> Playing
+fn started(live: text, state: text) -> Playing
+  let program = live + ".exe"
   # What an earlier game left here.
   write_file(live + ".ask", "")
   write_file(live + ".stopped", "")
@@ -167,7 +180,7 @@ fn handed_over(old: Playing, next: text) -> Playing
   let state = merged(old_start, now, read_state(read_file(next + ".start")))
   write_file(next + ".load", state_text(state))
   print("Reloaded in frame " + text(state.frame) + ".")
-  return started(next + ".exe", next, next + ".load")
+  return started(next, next + ".load")
 
 # The game in this folder, or "" when there is none.
 fn main_file() -> text

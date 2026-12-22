@@ -184,6 +184,7 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
   let others = environment()
   let result = globals() + 24
   store(result, 0)
+  let me = system(39, 0, 0, 0, 0, 0, 0)
   # From here on there are two of this program, and the first one waits until the second becomes the other program or
   # ends. They share their memory, so the second one can say here that it didn't work.
   let child = system(58, 0, 0, 0, 0, 0, 0)
@@ -191,6 +192,9 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
     if tied
       # Linux ends it with signal 9 then.
       system(157, 1, 9, 0, 0, 0, 0)
+      # This program can have ended just before that, and then the new one has another parent.
+      if system(110, 0, 0, 0, 0, 0, 0) != me
+        system(60, 127, 0, 0, 0, 0, 0)
     if into >= 0
       system(33, into, 1, 0, 0, 0, 0)
       system(33, into, 2, 0, 0, 0, 0)

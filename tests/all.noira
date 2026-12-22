@@ -3,7 +3,7 @@ noira 1
 #
 #   all NOIRA FOLDER [--record]
 #
-# tests that `noira` from the main folder of the repository. What it builds goes into FOLDER, which has to exist.
+# tests that `noira` from the main folder of the repository. What it builds goes into FOLDER, which has to be new or empty.
 #
 # Every test is a file such as `tests/programs/stops.out`. It has a line `$ words` for each time that the program next to
 # it runs, then everything it prints and its exit code. In place of a long output, there is `lines 40000 hash` and the
@@ -20,6 +20,10 @@ fn main()
   if length(words) != 2 and not write
     print_error("usage: all NOIRA FOLDER [--record]")
     exit(2)
+  if exists(words[1] + "/said.txt")
+    print_error(words[1] + " has files from an earlier run. Delete it or name another one.")
+    exit(2)
+  make_folder(words[1])
   let t = Tests(compiler=words[0], folder=words[1], write=write)
   # Programs run in the folder, because some write files.
   for name in ["language", "stops"]
@@ -35,6 +39,11 @@ fn main()
     let folder = t.folder + "/" + name
     make_folder(folder)
     compare(t, "tests/all/" + name + ".out", [], folder)
+  if not write
+    test_itself(t)
+    test_live(t)
+    test_two(t)
+    test_nothing_left(t)
   let passed = t.count - length(t.failed)
   print(text(passed) + " of " + text(t.count) + " passed")
   if length(t.failed) > 0
@@ -194,3 +203,138 @@ fn hash_of(what: text) -> text
       digit += 39
     push(out, 48 + digit)
   return from_bytes(out)
+
+# The compiler has to build itself into the same bytes again and again.
+fn test_itself(t: Tests)
+  make_folder(t.folder + "/itself/build")
+  make_folder(t.folder + "/elsewhere")
+  let once = built(t, "compiler/main.noira", "itself/noira")
+  if once == ""
+    return
+  let given = t.compiler
+  t.compiler = once
+  let twice = built(t, "compiler/main.noira", "itself/again")
+  check_that(t, "the compiler builds itself", twice != "" and read_file(once) == read_file(twice), "other bytes")
+  # Windows looks for programs in the folder of the one that starts them first. This one isn't the game.
+  write_file(t.folder + "/elsewhere/other.na", "noira 1\nfn main()\n  print(\"this isn't the game\")\n")
+  built(t, t.folder + "/elsewhere/other.na", "itself/build/play-main.na-1")
+  save(t.folder + "/elsewhere", "", "on tick\n  let a = 1\n")
+  let said = t.folder + "/elsewhere/said.txt"
+  exit_code(start(once, ["run", "main.na", "--frames", "1"], t.folder + "/elsewhere", said))
+  check_that(t, "it starts the right game", count_lines(said, "1 frame, ") == 1, read_file(said))
+  t.compiler = given
+
+# Live reload. What it prints depends on how fast everything is, so there is no `.out` file for it.
+
+fn check_that(t: Tests, name: text, right: bool, said: text)
+  t.count += 1
+  if not right
+    fail(t, name, "", said)
+
+fn play_live(t: Tests, folder: text, said: text) -> int
+  return start(t.compiler, ["run", "main.na"], folder, folder + "/" + said)
+
+fn save(folder: text, components: text, rules: text)
+  write_file(folder + "/main.na", "noira 1\n" + components + "\n" + rules)
+
+# Whether so many lines that start like this come within half a minute.
+fn comes(file: text, start: text, times: int) -> bool
+  for i in 0..600
+    if count_lines(file, start) >= times
+      return true
+    sleep(50000)
+  return false
+
+# Saves other files while a game plays. The new rules check what they were given, and stop the game when it is wrong.
+fn test_live(t: Tests)
+  let folder = t.folder + "/live"
+  make_folder(folder)
+  let first = "on start\n  spawn\n    Enemy hp=9\non tick\n  orc.x = 6\n  orc.hp = 2\n"
+  let scene = "[orc]\nPosition x=5 y=5\nEnemy\n[label]\nText text=hi\n"
+  write_file(folder + "/main.scene", scene)
+  save(folder, "component Enemy speed=30 hp=3", first)
+  let game = play_live(t, folder, "said.txt")
+  let said = folder + "/said.txt"
+  check_that(t, "live: the game starts", comes(said, "frame ", 1), read_file(said))
+  # `x` and `hp` were changed by the game. `y` and `speed` were not, so they follow the files.
+  let moved = "[orc]\nPosition x=50 y=60\nEnemy\n[label]\nText text=hi\n"
+  let kept = "orc.x == 6 and orc.y == 60 and orc.hp == 2 and orc.speed == 45 and orc.armor == 2 and count(all Enemy) == 2"
+  write_file(folder + "/main.scene", moved)
+  goes_on(t, folder, "component Enemy hp=100 speed=45 armor=2", kept, "keeps what the game changed")
+  goes_on(t, folder, "component Enemy hp=true", "orc.hp", "starts a field of another type over")
+  # A new component and a new thing come in, and one that is gone leaves.
+  write_file(folder + "/main.scene", "[orc]\nPosition x=50 y=60\nEnemy\nBoss rage=4\n[pet]\nPosition x=1\n")
+  let both = "component Enemy hp=true\ncomponent Boss rage=1"
+  let came = "orc.rage == 4 and orc.x == 6 and pet.x == 1 and count(all Text) == 0"
+  goes_on(t, folder, both, came, "takes new things in")
+  save(folder, both, "on tick\n  orc.x = evry(4)\n")
+  check_that(t, "live: a mistake changes nothing", comes(said, "Not reloaded. ", 1), read_file(said))
+  # A game that stopped by a mistake goes on from the frame before it.
+  save(folder, both, "on tick\n  orc.x = 7\n  if every(20)\n    let a = [0][1]\n")
+  check_that(t, "live: a game that stopped waits", comes(said, "The game waits in frame ", 1), read_file(said))
+  let waited = count_lines(said, "The game waits ")
+  goes_on(t, folder, both, "orc.x == 7 or orc.x == 6", "goes on after a mistake in the rules")
+  check_that(t, "live: it waited only once", count_lines(said, "The game waits ") == waited, read_file(said))
+  kill(game)
+
+# Saves rules that need this to be true, and looks whether the game still plays with them a second later.
+fn goes_on(t: Tests, folder: text, components: text, holds: text, name: text)
+  let said = folder + "/said.txt"
+  let before = count_lines(said, "Reloaded in ")
+  let rules = "on start\n  let a = [0][1]\non tick\n  if not (" + holds + ")\n    let a = [0][1]\n"
+  save(folder, components, rules)
+  let right = comes(said, "Reloaded in ", before + 1)
+  # Two saved files can come in one after the other.
+  sleep(600000)
+  right = right and comes(said, "frame ", count_lines(said, "frame ") + 1)
+  let last = ""
+  for line in lines_of(read_file(said))
+    if begins(line, "frame ") or begins(line, "The game waits ") or begins(line, "Not reloaded")
+      last = line
+  check_that(t, "live: " + name, right and begins(last, "frame "), read_file(said))
+
+fn count_lines(file: text, start: text) -> int
+  let count = 0
+  for line in lines_of(read_file(file))
+    if begins(line, start)
+      count += 1
+  return count
+
+# The same game can be played several times at once, and changing it changes all of them.
+fn test_two(t: Tests)
+  let folder = t.folder + "/two"
+  make_folder(folder)
+  save(folder, "", "on tick\n  let a = 1\n")
+  let games = [play_live(t, folder, "one.txt"), play_live(t, folder, "two.txt")]
+  let right = comes(folder + "/one.txt", "frame ", 1) and comes(folder + "/two.txt", "frame ", 1)
+  check_that(t, "two games at once", right, read_file(folder + "/one.txt") + read_file(folder + "/two.txt"))
+  let code = exit_code(start(t.compiler, ["run", "main.na", "--frames", "1"], folder, folder + "/three.txt"))
+  check_that(t, "a short run while they play", code == 0, read_file(folder + "/three.txt"))
+  save(folder, "", "on tick\n  let a = 2\n")
+  right = comes(folder + "/one.txt", "Reloaded in ", 1) and comes(folder + "/two.txt", "Reloaded in ", 1)
+  check_that(t, "two games that change", right, read_file(folder + "/one.txt") + read_file(folder + "/two.txt"))
+  for game in games
+    kill(game)
+
+# When noira is stopped, also in the middle of a change, no game may go on without it. A program that still runs can't
+# be replaced.
+fn test_nothing_left(t: Tests)
+  let folder = t.folder + "/left"
+  make_folder(folder)
+  let left: [text] = []
+  for i in 0..15
+    save(folder, "", "on tick\n  let a = 1\n")
+    let game = play_live(t, folder, "said.txt")
+    if not comes(folder + "/said.txt", "main.na: running", 1)
+      push(left, "it didn't start")
+    save(folder, "", "on tick\n  let a = 2\n")
+    # From just before the change is seen to just after it is there.
+    sleep(200000 + i * 25000)
+    kill(game)
+    sleep(200000)
+    for place in ["1", "2"]
+      let program = "build/play-main.na-" + place + ".exe"
+      let code = exit_code(start(t.compiler, ["build", "main.na", "--out", program], folder, folder + "/built.txt"))
+      if code != 0
+        push(left, "round " + text(i) + ": " + read_file(folder + "/built.txt"))
+  check_that(t, "no game is left when noira is stopped", length(left) == 0, join(left, "\n"))
