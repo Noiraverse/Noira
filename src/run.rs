@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use crate::ast::Event;
 use crate::ast::{Default, Op};
-use crate::nearby::Nearby;
+use crate::nearby::{Nearby, is_close};
 use crate::rules::*;
 use crate::shared;
 use crate::{Error, Pos, fail};
@@ -87,8 +87,8 @@ impl Rules {
     /// The deepest rules need about 200 MB of stack; ordinary ones fit in any thread.
     pub fn run(&self, event: Event, host: &mut impl Host) -> Result<()> {
         let things = self.ids.iter().map(|id| host.named(id)).collect();
-        let searched = self.components.iter().map(|_| Searched::default()).collect();
-        let mut run = Run { rules: self, host, things, depth: 0, searched };
+        let nearby = self.components.iter().map(|_| Search::default()).collect();
+        let mut run = Run { rules: self, host, things, depth: 0, nearby };
         let handlers = match event {
             Event::Start => &self.start,
             Event::Tick => &self.tick,
@@ -105,17 +105,19 @@ struct Run<'a, H> {
     things: Vec<u64>,
     /// How many expressions are being worked out inside each other, through calls too.
     depth: usize,
-    /// What `near` loops know about the things with each component.
-    searched: Vec<Searched>,
+    /// For each component, what is known about where its things are.
+    nearby: Vec<Search>,
 }
 
-#[derive(Default)]
-struct Searched {
-    /// Whether this event searched for them before. A single search is quicker without squares.
-    before: bool,
-    nearby: Option<Nearby>,
-    /// How often one of them was made or moved.
-    made: u64,
+/// What `near` needs for one component. All of it is only right while one event runs, because every change goes
+/// through [`Run`] then.
+#[derive(std::default::Default)]
+struct Search {
+    /// `None` when there is none yet, or when a new thing with the component is missing in it.
+    index: Option<Nearby>,
+    /// Whether there was a search since then. Making an index takes about as long as one search without it.
+    asked: bool,
+    /// How often one of its things moved. Moves of other things count too while there is no index.
     moves: u64,
 }
 
@@ -165,35 +167,22 @@ impl<H: Host> Run<'_, H> {
                 }
                 return self.body(otherwise, slots);
             }
-            Stmt::ForEach { slot, list: Expr::All(component), near: Some(near), body } => {
-                return self.each_near(*slot, *component, near, body, slots);
-            }
             Stmt::ForEach { slot, list, near, body } => {
+                if let (Expr::All(component), Some(near)) = (list, near)
+                    && let Some(flow) = self.for_near(*slot, *component, near, body, slots)?
+                {
+                    return Ok(flow);
+                }
                 let list = self.eval(list, slots)?;
-                let near = match near {
-                    Some(near) => {
-                        let id = self.eval(&near.thing, slots)?.thing();
-                        let r = self.eval(&near.within, slots)?.number();
-                        let [x, y] = self.rules.known.position;
-                        let (x, y) = (self.field(near.pos, id, x)?.number(), self.field(near.pos, id, y)?.number());
-                        Some((x, y, r * r))
-                    }
-                    None => None,
-                };
+                let near = near.as_ref().map(|near| self.center(near, slots)).transpose()?;
                 for item in list.list().iter() {
                     if let Value::Thing(id) = item {
                         // It may have been destroyed since the loop started.
                         if !self.host.alive(*id) {
                             continue;
                         }
-                        if let Some((x, y, limit)) = near {
-                            let place = self.rules.known.position.map(|at| self.host.get(*id, at.component, at.field));
-                            let [Some(px), Some(py)] = place else { continue };
-                            let (dx, dy) = (px.number() - x, py.number() - y);
-                            let close = dx * dx + dy * dy < limit;
-                            if !close {
-                                continue;
-                            }
+                        if near.is_some_and(|near| !self.is_near(*id, near)) {
+                            continue;
                         }
                     }
                     slots[*slot] = item.clone();
@@ -227,10 +216,10 @@ impl<H: Host> Run<'_, H> {
                     }
                     parts.push((init.component, values));
                 }
-                for (component, _) in &parts {
-                    self.searched[*component].nearby = None;
-                    self.searched[*component].made += 1;
-                }
+                parts.iter().for_each(|(component, _)| {
+                    let search = &mut self.nearby[*component];
+                    (search.index, search.asked) = (None, false);
+                });
                 self.host.spawn(parts).or_else(|message| fail(*pos, message))?;
             }
             Stmt::Call(call) => _ = self.eval(call, slots)?,
@@ -246,6 +235,74 @@ impl<H: Host> Run<'_, H> {
         Ok(Flow::Next)
     }
 
+    /// The middle of a `near` loop, and how far it goes.
+    fn center(&mut self, near: &Near, slots: &mut [Value]) -> Result<(f32, f32, f32)> {
+        let id = self.eval(&near.thing, slots)?.thing();
+        let within = self.eval(&near.within, slots)?.number();
+        let [x, y] = self.rules.known.position;
+        Ok((self.field(near.pos, id, x)?.number(), self.field(near.pos, id, y)?.number(), within))
+    }
+    fn place(&self, id: u64) -> Option<(f32, f32)> {
+        let [x, y] = self.rules.known.position;
+        let get = |at: FieldAt| Some(self.host.get(id, at.component, at.field)?.number());
+        Some((get(x)?, get(y)?))
+    }
+    fn is_near(&self, id: u64, (x, y, within): (f32, f32, f32)) -> bool {
+        self.place(id).is_some_and(|(at_x, at_y)| is_close(at_x - x, at_y - y, within))
+    }
+
+    /// Runs a `near` loop over everything with a component, without going through all of it. `None` when it didn't,
+    /// because that isn't worth it yet.
+    ///
+    /// The loop visits what was there when it began, and asks how far away each thing is only when its turn comes.
+    fn for_near(
+        &mut self,
+        slot: usize,
+        component: usize,
+        near: &Near,
+        body: &[Stmt],
+        slots: &mut [Value],
+    ) -> Result<Option<Flow>> {
+        let search = &mut self.nearby[component];
+        if search.index.is_none() && !std::mem::replace(&mut search.asked, true) {
+            return Ok(None);
+        }
+        if search.index.is_none() {
+            let place = |id: u64| self.place(id).map(|(x, y)| (id, x, y));
+            let index = Nearby::new(self.host.all(component).into_iter().filter_map(place).collect());
+            self.nearby[component].index = Some(index);
+        }
+        let things = self.nearby[component].index.as_ref().expect("made above").things.clone();
+        // This can call a function that spawns, but what it spawns isn't in the loop.
+        let center = self.center(near, slots)?;
+        let mut found = match &mut self.nearby[component].index {
+            Some(index) if Rc::ptr_eq(&index.things, &things) => index.near(center),
+            // That function did spawn something.
+            _ => (0..things.all.len() as u32).filter(|i| self.is_near(things.all[*i as usize], center)).collect(),
+        };
+        let moves = self.nearby[component].moves;
+        let (mut next, mut sure) = (0, true);
+        while let Some(i) = found.get(next).copied() {
+            next += 1;
+            let id = things.all[i as usize];
+            if !self.host.alive(id) || !sure && !self.is_near(id, center) {
+                continue;
+            }
+            slots[slot] = Value::Thing(id);
+            match self.body(body, slots)? {
+                Flow::Next | Flow::Continue => {}
+                Flow::Break => break,
+                done => return Ok(Some(done)),
+            }
+            // The checker lets nothing move that is searched for. But a host can give things components that it
+            // didn't tell the checker about, and then what was far away may be near now.
+            if sure && self.nearby[component].moves != moves {
+                (found, next, sure) = ((i + 1..things.all.len() as u32).collect(), 0, false);
+            }
+        }
+        Ok(Some(Flow::Next))
+    }
+
     fn missing(&self, pos: Pos, id: u64, component: usize) -> Error {
         let name = self.things.iter().position(|thing| *thing == id).map(|i| self.rules.ids[i].as_str());
         // NoirEngine always has the components that Noira's own functions need. Another host may not.
@@ -256,81 +313,17 @@ impl<H: Host> Run<'_, H> {
         self.host.get(id, at.component, at.field).ok_or_else(|| self.missing(pos, id, at.component))
     }
     fn set(&mut self, pos: Pos, id: u64, at: FieldAt, value: Value) -> Result<()> {
-        if self.rules.known.position.contains(&at) {
-            for searched in &mut self.searched {
-                if let Some(nearby) = &mut searched.nearby
-                    && nearby.has(id)
-                {
-                    searched.moves += 1;
-                    if !nearby.moves(id) {
-                        searched.nearby = None;
-                    }
+        self.host.set(id, at.component, at.field, value).or_else(|message| fail(pos, message))?;
+        if at.component == self.rules.known.position[0].component
+            && let Some((x, y)) = self.place(id)
+        {
+            for search in &mut self.nearby {
+                if search.index.as_mut().is_none_or(|index| index.moved(id, x, y)) {
+                    search.moves += 1;
                 }
             }
         }
-        self.host.set(id, at.component, at.field, value).or_else(|message| fail(pos, message))
-    }
-    fn place(&self, id: u64) -> Option<(f32, f32)> {
-        let [x, y] = self.rules.known.position.map(|at| self.host.get(id, at.component, at.field));
-        Some((x?.number(), y?.number()))
-    }
-    /// A loop over all things with a component that are near another.
-    fn each_near(
-        &mut self,
-        slot: usize,
-        component: usize,
-        near: &Near,
-        body: &[Stmt],
-        slots: &mut [Value],
-    ) -> Result<Flow> {
-        // The loop is about the things there are now, whatever the next lines do.
-        let (made, moves) = (self.searched[component].made, self.searched[component].moves);
-        let ready = self.searched[component].nearby.as_ref().map(|nearby| nearby.things.clone());
-        let new = ready.is_none();
-        let things = ready.unwrap_or_else(|| Rc::new(self.host.all(component)));
-        let id = self.eval(&near.thing, slots)?.thing();
-        let within = self.eval(&near.within, slots)?.number();
-        let [x, y] = self.rules.known.position;
-        let (x, y) = (self.field(near.pos, id, x)?.number(), self.field(near.pos, id, y)?.number());
-        let limit = within * within;
-
-        // Places in `things`, or `None` to go through all of them.
-        let mut found = None;
-        if (made, moves) == (self.searched[component].made, self.searched[component].moves) {
-            if new && std::mem::replace(&mut self.searched[component].before, true) {
-                let nearby = Nearby::new(things.clone(), within, |id| self.place(id));
-                self.searched[component].nearby = Some(nearby);
-            }
-            found = self.searched[component].nearby.as_ref().and_then(|nearby| nearby.search(x, y, within));
-        }
-        let (mut taken, mut next) = (0, 0);
-        loop {
-            // The checker can't rule out that one of them moves here when the host gives things components that it
-            // didn't tell about.
-            if self.searched[component].moves != moves {
-                found = None;
-            }
-            let i = match &found {
-                Some(found) => found.get(taken).copied().unwrap_or(things.len()),
-                None => next,
-            };
-            let Some(id) = things.get(i).copied() else { break };
-            (taken, next) = (taken + 1, i + 1);
-            // It may have been destroyed since the loop started.
-            let Some((px, py)) = self.place(id).filter(|_| self.host.alive(id)) else { continue };
-            let (dx, dy) = (px - x, py - y);
-            let close = dx * dx + dy * dy < limit;
-            if !close {
-                continue;
-            }
-            slots[slot] = Value::Thing(id);
-            match self.body(body, slots)? {
-                Flow::Next | Flow::Continue => {}
-                Flow::Break => break,
-                done => return Ok(done),
-            }
-        }
-        Ok(Flow::Next)
+        Ok(())
     }
     /// A `whole` field takes only whole numbers.
     fn fits(&self, pos: Pos, at: FieldAt, value: &Value) -> Result<()> {

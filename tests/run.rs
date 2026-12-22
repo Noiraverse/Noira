@@ -520,3 +520,106 @@ on tick
     let which = first(source, &scene, &[]);
     assert!(which.contains("`.Motor.speed` (`fire` in the scene)"), "{which}");
 }
+
+/// A `near` loop goes over an index and not over everything. It must do what a loop over everything does, also when
+/// things appear and vanish while it runs, or move while its own distance is worked out.
+#[test]
+fn near_visits_what_a_loop_over_everything_does() {
+    let play = |visit: &str| {
+        let source = format!(
+            "noira 1
+component Item n=0 hits=0
+component Log sum=0
+fn make(n)
+  spawn
+    Position x=random(-60, 60) y=random(-40, 40)
+    Velocity x=random(-90, 90) y=random(-90, 90)
+    Item n=n
+fn reach(a)
+  let chance = random(0, 60)
+  if chance < 2
+    make(a.n)
+    a.x += 2
+  else if chance < 4
+    for other in all Item near a within 3
+      other.hits += 1
+    pick(all Item).x = a.x + 1
+  else if chance < 5
+    a.x = [0 / 0, 1 / 0, 100000000, -0][floor(random(0, 4))]
+  return [0, 2, 5, -9, 14, 200, 1 / 0, 0 / 0, 0.001][floor(random(0, 9))]
+fn act(e, a)
+  log.sum = log.sum * 0.7 + e.n
+  e.hits += 1
+  let chance = random(0, 90)
+  if chance < 2
+    destroy(pick(all Item))
+  else if chance < 3
+    make(e.n + 1)
+  else if chance < 5
+    for other in all Item near e within 4
+      log.sum += other.n
+  return chance > 88
+fn look(a)
+{visit}
+on tick
+  for i in 0..100 - count(all Item)
+    make(i)
+  for a in all Item
+    look(a)
+"
+        );
+        let mut game = game(&source, "[log]\nLog\n");
+        (0..60).map(|_| (game.step(&[]).unwrap(), game.hash()).1).collect::<Vec<_>>()
+    };
+    let near = play("  for e in all Item near a within reach(a)\n    if act(e, a)\n      return");
+    let everything = play(
+        "  let items = all Item
+  let far = reach(a)
+  let x = a.x
+  let y = a.y
+  for e in items
+    let dx = e.x - x
+    let dy = e.y - y
+    if dx * dx + dy * dy < far * far and act(e, a)
+      return",
+    );
+    assert_eq!(near, everything);
+    assert_ne!(near[58], near[59]);
+}
+
+/// After a reload there can be things with components that the new rules never put together. The checker can't know that
+/// those move, so the loop has to notice it.
+#[test]
+fn a_near_loop_notices_what_the_checker_cannot() {
+    let start = "noira 1
+component A n=0
+component B m=0
+on start
+  for i in 0..9
+    spawn
+      Position x=[1, 90, 2, 90, 3, 90, 90, 90, 4][i]
+      A n=i
+      B m=i
+";
+    let search = "component Log said=0
+on tick
+  if every(1)
+    for a in all A near player within -10
+      log.said = 0
+  for a in all A near player within 10
+    log.said = log.said * 10 + a.n
+    for b in all B
+      if a.n == 2 and b.m == 6
+        b.x = 5
+      if a.n == 2 and b.m == 4
+        b.x = 90
+  let a = [0][log.said - 268]
+";
+    let scene = |lines: &str| read_scene(&format!("[player]\nPosition\n{lines}")).unwrap();
+    let mut game = game(start, "[player]\nPosition\n");
+    game.step(&[]).unwrap();
+    let source = start.replace("      B m=i\n", "") + search;
+    let scene = scene("[log]\nLog\n");
+    game.reload(check(&source, &scene).unwrap_or_else(|e| panic!("{e:?}")), scene).unwrap();
+    game.step(&[]).unwrap();
+}
