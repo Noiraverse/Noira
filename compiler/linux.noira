@@ -113,6 +113,12 @@ fn words() -> [text]
     push(out, text_of_ended(load(start + 8 + i * 8)))
   return out
 
+fn path_of_this() -> text
+  # As long as a path can be, with a 0 at the end.
+  let out = alloc(4097)
+  ask(89, ended("/proc/self/exe"), out, 4096, 0)
+  return text_of_ended(out)
+
 fn environment() -> int
   let start = load(globals() + 40)
   return start + 16 + load(start) * 8

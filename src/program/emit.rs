@@ -140,6 +140,7 @@ fn expr(e: &Expr) -> String {
                 "join" => "join(&a0, &a1)".into(),
                 "length" => "a0.size() as i64".into(),
                 "number" => "a0.to_number()".into(),
+                "own_path" => "t(&std::env::current_exe().unwrap_or_default().to_string_lossy())".into(),
                 "pop" => format!("pop({at}, &a0)"),
                 "print" | "print_error" => format!("{name}(&a0)"),
                 "push" => "a0.borrow_mut().push(a1)".into(),

@@ -10,7 +10,7 @@ use crate::check::did_you_mean;
 /// `i` int, `n` number, `b` bool, `t` text, `I` list of ints, `T` list of texts, `-` nothing. The others depend on
 /// what they get: `l` any list, `s` text or a list, `e` an item of the first value, `=` the type of the first value,
 /// `v` int, number or bool, `c` int or number.
-pub const BUILTINS: [(&str, &str, char); 31] = [
+pub const BUILTINS: [(&str, &str, char); 32] = [
     ("args", "", 'T'),
     ("bit_and", "ii", 'i'),
     ("bit_or", "ii", 'i'),
@@ -28,6 +28,7 @@ pub const BUILTINS: [(&str, &str, char); 31] = [
     ("kill", "i", '-'),
     ("length", "s", 'i'),
     ("number", "c", 'n'),
+    ("own_path", "", 't'),
     ("pop", "l", 'e'),
     ("print", "t", '-'),
     ("print_error", "t", '-'),

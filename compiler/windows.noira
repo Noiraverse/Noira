@@ -219,6 +219,12 @@ fn is_script(program: text) -> bool
   let kind = from_bytes(last)
   return kind == ".bat" or kind == ".cmd"
 
+fn path_of_this() -> text
+  # As long as a path can be, with a 0 at the end.
+  let out = alloc(65536)
+  win_GetModuleFileNameW(0, out, 32767)
+  return text_of_wide(out)
+
 # Where a program is. A name without a folder is only looked up in the folders of PATH. Windows itself would first look
 # in the current folder, where anybody could have put something.
 fn find_program(program: text) -> text

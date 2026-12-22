@@ -46,7 +46,7 @@ fn windows() -> [text]
     push(out, f)
   for f in ["win_GetFileAttributesExW:iii:b", "win_QueryPerformanceCounter:i:b", "win_QueryPerformanceFrequency:i:b"]
     push(out, f)
-  for f in ["win_ResumeThread:i:i", "win_SetInformationJobObject:iiii:b", "win_SetWaitableTimer:iiiiii:b"]
+  for f in ["win_GetModuleFileNameW:iii:i", "win_ResumeThread:i:i", "win_SetInformationJobObject:iiii:b", "win_SetWaitableTimer:iiiiii:b"]
     push(out, f)
   for f in ["win_TerminateProcess:ii:b", "win_WriteFile:iiiii:b"]
     push(out, f)
@@ -848,6 +848,8 @@ fn in_runtime(name: text, kind: text) -> text
     return "join_texts"
   if name == "kill"
     return "@kill_started"
+  if name == "own_path"
+    return "path_of_this"
   if name == "pop"
     return "@pop_item"
   if name == "print"
