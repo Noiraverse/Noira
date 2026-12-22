@@ -653,15 +653,18 @@ impl World {
     }
     fn add(&mut self, pos: Pos, thing: Thing, n: f32) -> Result<f32, Error> {
         let row = self.at(pos, thing, COUNTER)?;
-        self.set(pos, thing, self.value(row) + n)
+        self.set_count(pos, thing, count(self.value(row), n))
     }
     fn set(&mut self, pos: Pos, thing: Thing, to: f32) -> Result<f32, Error> {
+        self.set_count(pos, thing, to.into())
+    }
+    fn set_count(&mut self, pos: Pos, thing: Thing, to: f64) -> Result<f32, Error> {
         let row = self.at(pos, thing, COUNTER)?;
         let (to, ended) = counter(self.value(row), to, self.end_at(row));
         self.set_value(row, to);
-        let text = if ended { self.end_text(row) } else { format!("{}{to}", self.label(row)).into() };
+        let text = if ended { self.end_text(row) } else { format!("{}{}", self.label(row), count_text(to)).into() };
         self.write(row, text);
-        Ok(to)
+        Ok(to as f32)
     }
     fn play_again(&mut self) -> bool {
         let Some(row) = (0..self.ids.len()).find(|row| bit(&self.has[AGAIN], *row)) else { return false };

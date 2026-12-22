@@ -222,7 +222,7 @@ impl Compile<'_> {
     fn is_u32(&self, at: FieldAt) -> bool {
         matches!(self.default(at), Default::Whole(_)) && self.home(at.component) != Home::Columns
     }
-    /// NoirEngine is about to keep a `Counter`'s numbers in a type of its own, so that they can go past 16,777,216.
+    /// NoirEngine keeps a `Counter`'s numbers in a type of its own, so that they can go past 16,777,216.
     fn is_count(&self, at: FieldAt) -> bool {
         let [value, _, end_at, _] = self.rules.known.counter;
         (at == value || at == end_at) && matches!(self.home(at.component), Home::Type(_))
@@ -527,9 +527,23 @@ const SEARCHED: [bool; {count}] = {searched:?};
         let gets = [("value", value), ("label", label), ("end_at", end_at), ("end_text", end_text)];
         let again = [("again_action", action), ("again_text", text), ("again_wait", wait), ("again_ticks", ticks)];
         for (name, at) in gets.into_iter().chain(again) {
-            add(&format!("{name}(&self, row: usize) -> {}", kind(at)), &get(at));
+            // The two numbers of a counter are an `f64` here, also where they are kept as an `f32`.
+            let (kind, get) = match name {
+                "value" | "end_at" if self.is_count(at) => {
+                    ("f64", format!("f64::from({})", self.place(at, &format!("self.{}", self.vec(at)), "row")))
+                }
+                "value" | "end_at" => ("f64", format!("f64::from({})", get(at))),
+                _ => (kind(at), get(at)),
+            };
+            add(&format!("{name}(&self, row: usize) -> {kind}"), &get);
         }
-        for (name, at) in [("text", known.text), ("value", value), ("again_ticks", ticks)] {
+        let set = if self.is_count(value) {
+            format!("{} = f64::into(to);", self.place(value, &format!("self.{}", self.vec(value)), "row"))
+        } else {
+            self.set("", value, "self", "row", "(to as f32)")
+        };
+        add("set_value(&mut self, row: usize, to: f64)", &set);
+        for (name, at) in [("text", known.text), ("again_ticks", ticks)] {
             let set = self.set("", at, "self", "row", "to");
             add(&format!("set_{name}(&mut self, row: usize, to: {})", kind(at)), &set);
         }

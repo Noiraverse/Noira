@@ -169,6 +169,29 @@ fn engine_check(source: &str, scene: &str) -> Result<noira::Rules, String> {
     check_with(source, &scene, &[], &components).map_err(|e| format!("{e:?}"))
 }
 
+/// Counts past what an `f32` can. `play.rs` lets the engine do the same.
+const COUNTS: &str = "noira 1
+on tick
+  add(score, 1)
+  add(part, 0.1)
+  add(done, 1)
+  add(down, -3)
+";
+const COUNTS_SCENE: &str = "noir-scene 1
+[score]
+Counter value=16777214 label=N
+Text text=\"\"
+[part]
+Counter value=0.5
+Text text=\"\"
+[done]
+Counter value=16777214 end_at=16777219 end_text=END
+Text text=\"\"
+[down]
+Counter value=4294967301 end_at=4294967290 end_text=END
+Text text=\"\"
+";
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let [_, game, file] = &args[..] {
@@ -211,6 +234,13 @@ fn main() {
         );
         n += 1;
     }
+    let counts = compile_module(&engine_check(COUNTS, COUNTS_SCENE).unwrap(), "main.na").unwrap();
+    fs::write(out.join("counts.rs"), counts).unwrap();
+    mods += "#[path = \"counts.rs\"]\nmod counts;\n";
+    mods += &format!(
+        "pub static COUNTS: Game = Game {{ parts: [counts::start, counts::tick, counts::late], \
+         source: {COUNTS:?}, scene: {COUNTS_SCENE:?}, replay: \"\", frames: 9, strange: false }};\n"
+    );
     let list = format!("use super::*;\n{mods}\npub static GAMES: &[Game] = &[\n{list}];\n");
     fs::write(out.join("list.rs"), list).unwrap();
 }

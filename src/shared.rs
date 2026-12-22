@@ -64,8 +64,18 @@ pub fn overlap([ax, ay, aw, ah]: [f32; 4], [bx, by, bw, bh]: [f32; 4]) -> bool {
 pub fn clamp(at: f32, velocity: f32, low: f32, high: f32) -> f32 {
     ((at + velocity * DT).max(low).min(high) - at) / DT
 }
+/// What a counter holds after `n` more. Whole numbers are counted exactly, also where an `f32` can't. Any other sum
+/// is that of two `f32`s, as everywhere else in the rules. NoirEngine counts the same way.
+pub fn count(now: f64, n: f32) -> f64 {
+    let whole = |n: f64| n.fract() == 0.0;
+    if whole(now) && whole(n.into()) { now + f64::from(n) } else { (now as f32 + n).into() }
+}
+/// A counter's number as text.
+pub fn count_text(n: f64) -> String {
+    if n.fract() == 0.0 { n.to_string() } else { (n as f32).to_string() }
+}
 /// A counter's new value, and whether it now shows its end text. One that would pass `end` stops there.
-pub fn counter(now: f32, to: f32, end: f32) -> (f32, bool) {
+pub fn counter(now: f64, to: f64, end: f64) -> (f64, bool) {
     let passed = now < end && to > end || now > end && to < end;
     let to = if end >= 0.0 && passed { end } else { to };
     (to, end >= 0.0 && to == end)

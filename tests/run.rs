@@ -359,16 +359,40 @@ fn item_number()
     assert_eq!(items, ["1v0 0.0", "2v1 14.0", "3v0 2.0", "4v1 14.0", "5v0 4.0"]);
 }
 
-/// A host with one entity that keeps numbers only, and refuses negative ones.
+/// A host with one entity that keeps a speed, and refuses a negative one. It can also have a counter with a text,
+/// as its second and third component.
+#[derive(Default)]
 struct Tiny {
     speed: f32,
     spawned: usize,
+    count: f64,
+    end: f64,
+    text: String,
 }
 impl Host for Tiny {
     fn get(&self, thing: u64, component: usize, field: usize) -> Option<Value> {
-        ((thing, component, field) == (7, 0, 0)).then_some(Value::Number(self.speed))
+        Some(match (thing, component, field) {
+            (7, 0, 0) => Value::Number(self.speed),
+            (7, 1, 0) => Value::Number(self.count as f32),
+            (7, 1, 1) => Value::Text("N ".into()),
+            (7, 1, 2) => Value::Number(self.end as f32),
+            (7, 1, 3) => Value::Text("END".into()),
+            (7, 2, 0) => Value::Text(self.text.as_str().into()),
+            _ => return None,
+        })
     }
-    fn set(&mut self, _: u64, _: usize, _: usize, value: Value) -> Result<(), String> {
+    fn get_amount(&self, _: u64, _: usize, field: usize) -> Option<f64> {
+        Some(if field == 0 { self.count } else { self.end })
+    }
+    fn set_amount(&mut self, _: u64, _: usize, _: usize, value: f64) -> Result<(), String> {
+        self.count = value;
+        Ok(())
+    }
+    fn set(&mut self, _: u64, component: usize, _: usize, value: Value) -> Result<(), String> {
+        if let (2, Value::Text(text)) = (component, &value) {
+            self.text = text.to_string();
+            return Ok(());
+        }
         let Value::Number(n) = value else { return Err("not a number".into()) };
         if n < 0.0 {
             return Err(format!("a speed can't be {n}."));
@@ -429,11 +453,34 @@ on late
     let rules = check_with(source, &scene, &[], "component Engine speed=1\n").unwrap();
     assert_eq!(rules.components().iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Engine", "Wheel"]);
     assert_eq!(rules.own_components().len(), 1);
-    let mut tiny = Tiny { speed: 1.0, spawned: 0 };
+    let mut tiny = Tiny { speed: 1.0, ..Tiny::default() };
     rules.run(Event::Start, &mut tiny).unwrap();
     assert_eq!((tiny.speed, tiny.spawned), (6.0, 1));
     assert_eq!(rules.run(Event::Tick, &mut tiny).unwrap_err().to_string(), "9:14: a speed can't be -14.");
     assert_eq!(rules.run(Event::Late, &mut tiny).unwrap_err().to_string(), "11:3: only one component fits.");
+}
+
+#[test]
+fn a_counter_counts_as_far_as_its_host_can() {
+    let scene = read_scene("noir-scene 1\n[score]\nCounter\nText\n").unwrap();
+    let engine = "component Engine speed=1\ncomponent Counter value=0 label=\"\" end_at=-1 end_text=\"\"\ncomponent Text text=\"\"\n";
+    let play = |line: &str, count: f64, end: f64| {
+        let rules = check_with(&format!("noira 1\non tick\n  {line}\n"), &scene, &[], engine).unwrap();
+        let mut tiny = Tiny { count, end, ..Tiny::default() };
+        rules.run(Event::Tick, &mut tiny).unwrap();
+        (tiny.count, tiny.text)
+    };
+    let is = |count: f64, text: &str| (count, text.to_string());
+    // An `f32` would stay at 16777216.
+    assert_eq!(play("add(score, 1)", 16_777_216.0, -1.0), is(16_777_217.0, "N 16777217"));
+    assert_eq!(play("add(score, -1)", 4_294_967_297.0, -1.0), is(4_294_967_296.0, "N 4294967296"));
+    // It ends at exactly the number it should.
+    assert_eq!(play("add(score, 1)", 16_777_216.0, 16_777_218.0), is(16_777_217.0, "N 16777217"));
+    assert_eq!(play("add(score, 5)", 16_777_217.0, 16_777_219.0), is(16_777_219.0, "END"));
+    // A sum with a fraction is that of two `f32`s.
+    let tenth = f64::from(0.1f32 + 0.2f32);
+    assert_eq!(play("add(score, 0.2)", 0.1f32.into(), -1.0), is(tenth, &format!("N {}", 0.1f32 + 0.2)));
+    assert_eq!(play("set(score, 3)", 16_777_217.0, -1.0), is(3.0, "N 3"));
 }
 
 #[test]

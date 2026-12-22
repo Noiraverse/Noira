@@ -47,6 +47,20 @@ pub trait Host {
     fn get(&self, thing: u64, component: usize, field: usize) -> Option<Value>;
     /// Only for what `get` finds. An error says what is wrong with the value, and stops the rules there.
     fn set(&mut self, thing: u64, component: usize, field: usize, value: Value) -> std::result::Result<(), String>;
+    /// `get` for a counter's `value` and `end_at`, which may hold whole numbers that an `f32` can't.
+    fn get_amount(&self, thing: u64, component: usize, field: usize) -> Option<f64> {
+        self.get(thing, component, field).map(|value| value.number().into())
+    }
+    /// `set` for the same two.
+    fn set_amount(
+        &mut self,
+        thing: u64,
+        component: usize,
+        field: usize,
+        value: f64,
+    ) -> std::result::Result<(), String> {
+        self.set(thing, component, field, Value::Number(value as f32))
+    }
     fn alive(&self, thing: u64) -> bool;
     /// Every entity with the component, in the order that loops visit them.
     fn all(&self, component: usize) -> Vec<u64>;
@@ -343,10 +357,10 @@ impl<H: Host> Run<'_, H> {
             }
             "add" => {
                 let id = args[0].thing();
-                let now = self.field(pos, id, self.rules.known.counter[0])?.number();
-                self.set_counter(pos, id, now + n(1))?
+                let now = self.amount(pos, id, self.rules.known.counter[0])?;
+                self.set_counter(pos, id, shared::count(now, n(1)))?
             }
-            "set" => self.set_counter(pos, args[0].thing(), n(1))?,
+            "set" => self.set_counter(pos, args[0].thing(), n(1).into())?,
             "show" => {
                 self.show(pos, &args[0], &args[1])?;
                 Value::Nothing
@@ -381,18 +395,24 @@ impl<H: Host> Run<'_, H> {
         Ok(())
     }
     /// A counter that would pass its `end_at` stops there, and shows `end_text`.
-    fn set_counter(&mut self, pos: Pos, id: u64, to: f32) -> Result<Value> {
+    fn set_counter(&mut self, pos: Pos, id: u64, to: f64) -> Result<Value> {
         let [value, label, end_at, end_text] = self.rules.known.counter;
-        let (now, end) = (self.field(pos, id, value)?.number(), self.field(pos, id, end_at)?.number());
+        let (now, end) = (self.amount(pos, id, value)?, self.amount(pos, id, end_at)?);
         let (to, ended) = shared::counter(now, to, end);
         let text = if ended {
             self.field(pos, id, end_text)?
         } else {
-            format!("{}{to}", self.field(pos, id, label)?.text()).into()
+            format!("{}{}", self.field(pos, id, label)?.text(), shared::count_text(to)).into()
         };
-        self.set(pos, id, value, Value::Number(to))?;
+        self.host.set_amount(id, value.component, value.field, to).or_else(|message| fail(pos, message))?;
         self.write(pos, id, text)?;
-        Ok(Value::Number(to))
+        Ok(Value::Number(to as f32))
+    }
+    /// A number of a counter.
+    fn amount(&self, pos: Pos, id: u64, at: FieldAt) -> Result<f64> {
+        // `field` has the error for when there is none.
+        let value = self.field(pos, id, at)?;
+        Ok(self.host.get_amount(id, at.component, at.field).unwrap_or(value.number().into()))
     }
     /// True on the frame the player asks for another round, through the scene's `Again`.
     fn play_again(&mut self, pos: Pos) -> Result<bool> {

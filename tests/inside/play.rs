@@ -29,10 +29,10 @@ fn part(w: &mut World, which: usize) {
 fn world(g: &Game, seed: u64) -> World {
     let mut r = Registry::new();
     noir_physics::register(&mut r);
-    noir_rules::declare(g.source, &mut r).unwrap();
+    noir_rules::declare("main.na", g.source, &mut r).unwrap();
     let mut w = load(g.scene, &r, seed).unwrap().world;
     r.declare_in(&mut w);
-    noir_rules::install(g.source, r, &mut w, &[]).unwrap();
+    noir_rules::install("main.na", g.source, r, &mut w, &[]).unwrap();
     if g.strange {
         use noir_core::fields::FieldData::{Number, Whole};
         for id in ["player", "drone"] {
@@ -92,6 +92,21 @@ fn main() {
             }
         }
     }
+    // The live rules may still count in `f32`, so this goes by the engine's own functions.
+    let (g, mut a) = (&games::COUNTS, world(&games::COUNTS, 3));
+    let mut b = world(g, 3);
+    for frame in 0..g.frames {
+        for (id, n) in [("score", 1.0), ("part", 0.1), ("done", 1.0), ("down", -3.0f32)] {
+            noir_physics::arcade::count(&mut a, id, n).unwrap();
+        }
+        g.parts[1](&mut b).unwrap();
+        if a.dump() != b.dump() {
+            bad += 1;
+            println!("frame {frame} counts differently\n{}\n{}", a.dump(), b.dump());
+            break;
+        }
+    }
+    assert!(b.dump().contains("16777223"), "{}", b.dump());
     println!("{} games, {all} frames, {stopped} stopped by the same mistake, {bad} differ", games::GAMES.len());
     std::process::exit((bad > 0) as i32);
 }
