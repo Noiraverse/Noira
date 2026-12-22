@@ -71,18 +71,27 @@ def noira():
         shutil.copytree(HERE / "rules" / rule, game, dirs_exist_ok=True)
         run(noira, "build", game / "main.noira")
         # The program can only print hashes, so give it a main that times its frames.
-        source = game / "build/src/game.rs"
-        with source.open("a", encoding="utf-8") as file:
-            file.write((HERE / "noira/bench.rs").read_text(encoding="utf-8"))
         main = game / "build/src/main.rs"
         start = main.read_text(encoding="utf-8").split("fn main()")[0]
         sums = " ".join(
             f"if w.has[{part}][row] {{ add(&[{', '.join(f'w.{c}[row]' for c in columns)}]); }}" for part, columns in parts.items()
         )
         frames = 120 if rule == "hits" else 600
-        text = f"fn main() {{\n    game::bench({frames});\n}}\n"
+        bench = (HERE / "noira/bench.rs").read_text(encoding="utf-8").replace("/*SUMS*/", sums)
+        # Like the real main, this one takes the version for AVX2 where the processor has it.
+        wide = bench.replace("pub fn", '#[target_feature(enable = "avx2,popcnt")]\npub fn')
+        for name, text in ("game", bench), ("game8", wide):
+            with (game / f"build/src/{name}.rs").open("a", encoding="utf-8") as file:
+                file.write(text)
+        text = f"""fn main() {{
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("popcnt") {{
+        return unsafe {{ game8::bench({frames}) }};
+    }}
+    game::bench({frames});
+}}
+"""
         main.write_text(start + text, encoding="utf-8")
-        source.write_text(source.read_text(encoding="utf-8").replace("/*SUMS*/", sums), encoding="utf-8")
         run(cargo, "build", "--release", "--quiet", "--manifest-path", game / "build/Cargo.toml", "--target-dir", game / "build/target")
         programs[rule] = game / f"build/target/release/game-{rule}{EXE}"
     version = next(l for l in (HERE.parent / "Cargo.toml").read_text(encoding="utf-8").splitlines() if l.startswith("version"))

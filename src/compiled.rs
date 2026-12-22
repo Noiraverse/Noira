@@ -2,7 +2,7 @@
 //
 // The first part is the same for every game. What the rules became is below it.
 
-use crate::lanes::{F, M};
+use crate::lanes::{F, LANES, M};
 use crate::shared::*;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -70,14 +70,30 @@ fn new_list<T>(items: Vec<T>) -> List<T> {
 fn living<T: Here + Clone>(w: &World, items: &List<T>) -> Vec<T> {
     items.iter().filter(|i| i.here(w)).cloned().collect()
 }
+/// The same as adding `step` to `sum` `times` times.
+fn add_times(mut sum: f32, step: f32, times: f32) -> f32 {
+    // Whole numbers this small are exact, so one step gives the same as many.
+    if sum.fract() == 0.0 && sum.abs() + step.abs() * times <= MAX_WHOLE {
+        // `-0 + 0` would be `0`.
+        return if times == 0.0 { sum } else { sum + step * times };
+    }
+    for _ in 0..times as u32 {
+        sum += step;
+    }
+    sum
+}
+/// Where `add_times` can do it in one step.
+fn small(sum: F, step: F, times: F) -> M {
+    sum.round().and((sum.abs() + step.abs() * times).le(F::all(MAX_WHOLE)))
+}
 fn all_whole(n: F, of: M) -> bool {
     of.but(n.round().and(F::all(0.0).le(n)).and(n.le(F::all(MAX_WHOLE)))).none()
 }
-/// The rows of the targets in four rows, and which of them are still in the game. The row of one that isn't is 0.
+/// The rows of the targets in the next rows, and which of them are still in the game. The row of one that isn't is 0.
 #[inline(always)]
-fn targets(ids: &[u64], column: &[u64], row: usize) -> ([usize; 4], M) {
-    let four = &column[row..row + 4];
-    let rows = [four[0], four[1], four[2], four[3]].map(|id| (Thing(id).row(), id));
+fn targets(ids: &[u64], column: &[u64], row: usize) -> ([usize; LANES], M) {
+    let targets: [u64; LANES] = *column[row..].first_chunk().expect("the loop stops in time");
+    let rows = targets.map(|id| (Thing(id).row(), id));
     let here = rows.map(|(row, id)| ids.get(row) == Some(&id));
     (rows.map(|(row, _)| if row < ids.len() { row } else { 0 }), M::new(here))
 }
@@ -100,6 +116,11 @@ struct Grid {
     /// Where each square's rows start in `rows`.
     first: Vec<u32>,
     rows: Vec<u32>,
+    /// Where those are. One that moved or vanished since is at NaN, which is near nothing. A few more NaNs follow.
+    xs: Vec<f32>,
+    ys: Vec<f32>,
+    /// Where each row is in `rows`, or past the end.
+    place: Vec<u32>,
     /// While it is built: each row and its square.
     found: Vec<(u32, u32)>,
     /// Lists that are free to use again.
@@ -112,18 +133,27 @@ impl Grid {
     fn build(&mut self, within: f32, has: &[bool], placed: &[bool], xs: &[f32], ys: &[f32]) {
         let (has, placed, ys) = (&has[..xs.len()], &placed[..xs.len()], &ys[..xs.len()]);
         let (mut left, mut top, mut right, mut bottom) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        self.found.clear();
+        self.found.resize(xs.len(), (0, 0));
+        let mut count = 0;
         for row in 0..xs.len() {
             let (x, y) = (xs[row], ys[row]);
-            // A thing that is nowhere, or infinitely far away, is near nothing.
-            if has[row] && placed[row] && x.is_finite() && y.is_finite() {
-                (left, right, top, bottom) = (left.min(x), right.max(x), top.min(y), bottom.max(y));
-                self.found.push((row as u32, 0));
-            }
+            // A thing that is nowhere, or infinitely far away, is near nothing. No `if`, because what is in the
+            // rows is often mixed, and then the processor can't guess the way it goes.
+            let real = has[row] & placed[row] & x.is_finite() & y.is_finite();
+            self.found[count] = (row as u32, 0);
+            count += usize::from(real);
+            (left, right) = (if real { left.min(x) } else { left }, if real { right.max(x) } else { right });
+            (top, bottom) = (if real { top.min(y) } else { top }, if real { bottom.max(y) } else { bottom });
         }
+        self.found.truncate(count);
         self.first.clear();
         self.rows.clear();
-        let count = self.found.len();
+        self.place.clear();
+        self.place.resize(xs.len(), u32::MAX);
+        for places in [&mut self.xs, &mut self.ys] {
+            places.clear();
+            places.resize(count + LANES, f32::NAN);
+        }
         if count == 0 {
             (self.wide, self.high) = (0, 0);
             return;
@@ -138,8 +168,8 @@ impl Grid {
         self.first.resize(self.wide * self.high + 1, 0);
         self.rows.resize(count, 0);
         for (row, square) in &mut self.found {
-            let across = ((f64::from(xs[*row as usize]) - self.left) * self.scale) as usize;
-            let down = ((f64::from(ys[*row as usize]) - self.top) * self.scale) as usize;
+            let across = ((f64::from(xs[*row as usize]) - self.left) * self.scale) as i32 as usize;
+            let down = ((f64::from(ys[*row as usize]) - self.top) * self.scale) as i32 as usize;
             *square = (down * self.wide + across) as u32;
             self.first[*square as usize] += 1;
         }
@@ -151,54 +181,142 @@ impl Grid {
         for (row, square) in self.found.iter().rev() {
             let first = &mut self.first[*square as usize];
             *first -= 1;
-            self.rows[*first as usize] = *row;
+            let (at, row) = (*first as usize, *row as usize);
+            self.rows[at] = row as u32;
+            (self.xs[at], self.ys[at]) = (xs[row], ys[row]);
+            self.place[row] = at as u32;
+        }
+    }
+    /// For what is no longer where it was.
+    fn forget(&mut self, row: usize) {
+        if let Some(x) = self.place.get(row).and_then(|at| self.xs.get_mut(*at as usize)) {
+            *x = f32::NAN;
+        }
+    }
+    /// Gives a place in `rows` and which of those from there on are near, one bit each.
+    #[inline(always)]
+    fn search(&self, x: f32, y: f32, within: f32, mut near: impl FnMut(usize, i32)) {
+        if self.rows.is_empty() {
+            return;
+        }
+        // A little wider, because the distance is rounded.
+        let reach = f64::from(within.abs()) * 1.00001 + 1e-18;
+        // The first and the last square. The last is before the first when it is all to one side, or not a number.
+        let squares = |at: f32, start: f64, count: usize| {
+            let square = |at: f64| (at - start) * self.scale;
+            let (from, to) = (square(f64::from(at) - reach), square(f64::from(at) + reach));
+            if to >= 0.0 && from < count as f64 { (from.max(0.0) as i32, (to as i32).min(count as i32 - 1)) } else { (0, -1) }
+        };
+        let ((left, right), (top, bottom)) = (squares(x, self.left, self.wide), squares(y, self.top, self.high));
+        if right < left || bottom < top {
+            return;
+        }
+        let (xs, ys, limit) = (F::all(x), F::all(y), F::all(within * within));
+        for down in top..=bottom {
+            let line = down as usize * self.wide;
+            let to = self.first[line + right as usize + 1] as usize;
+            for at in (self.first[line + left as usize] as usize..to).step_by(LANES) {
+                let (dx, dy) = (F::load(&self.xs, at) - xs, F::load(&self.ys, at) - ys);
+                near(at, (dx * dx + dy * dy).lt(limit).bits() & ((1 << (to - at).min(LANES)) - 1));
+            }
         }
     }
 }
 
 impl World {
+    /// Gets a grid ready for this many searches, when it is worth it.
+    fn has_grid(&mut self, component: usize, within: f32, searches: u32) -> bool {
+        let rows = self.ids.len();
+        if self.grids[component].built == self.moves {
+            // Checking what changed costs more and more. At some point a new grid is cheaper.
+            self.checked += self.changed.len();
+            if self.checked > rows * 2 {
+                self.all_moved();
+            }
+        }
+        let grid = &mut self.grids[component];
+        if grid.asked != self.moves {
+            (grid.asked, grid.before, grid.times) = (self.moves, grid.times, 0);
+        }
+        grid.times = grid.times.saturating_add(searches);
+        if rows >= 64 && grid.times.max(grid.before) > WORTH_A_GRID && grid.built != self.moves {
+            if !self.changed.is_empty() {
+                // A new grid has these in the right squares. Any other grid has to be built again too, but only once.
+                self.all_moved();
+            }
+            let grid = &mut self.grids[component];
+            grid.asked = self.moves;
+            grid.built = self.moves;
+            grid.build(within, &self.has[component], &self.has[POSITION], &self.c0_x, &self.c0_y);
+            return true;
+        }
+        grid.built == self.moves
+    }
+    /// How many `near` finds.
+    fn count_near(&mut self, component: usize, x: f32, y: f32, within: f32) -> usize {
+        if !self.has_grid(component, within, 1) {
+            let found = self.near(component, x, y, within);
+            let count = found.len();
+            self.grids[0].spare.push(found);
+            return count;
+        }
+        let mut count = 0;
+        self.grids[component].search(x, y, within, |_, bits| count += bits.count_ones() as usize);
+        count + self.changed.iter().filter(|row| self.is_near(component, **row as usize, x, y, within)).count()
+    }
+    /// What `count_near` gives for each thing with `of`. This goes from square to square, so that one search needs
+    /// what the last one did, which is far faster than any other order.
+    fn count_all(&mut self, of: usize, component: usize, within: f32) -> Vec<f32> {
+        let rows = self.ids.len();
+        let mut counts = self.counts.pop().unwrap_or_default();
+        counts.clear();
+        counts.resize(rows, 0.0);
+        let mut rest = 0..rows;
+        if of == component && self.has_grid(component, within, rows as u32) {
+            let grid = &self.grids[component];
+            for (at, row) in grid.rows.iter().enumerate() {
+                let mut count = 0;
+                grid.search(grid.xs[at], grid.ys[at], within, |_, bits| count += bits.count_ones());
+                counts[*row as usize] = count as f32;
+            }
+            if self.changed.is_empty() {
+                rest = 0..0;
+            }
+        }
+        for row in rest.filter(|row| self.has[of][*row] && self.has[POSITION][*row]).collect::<Vec<_>>() {
+            counts[row] = self.count_near(component, self.c0_x[row], self.c0_y[row], within) as f32;
+        }
+        counts
+    }
+    #[inline(always)]
+    fn is_near(&self, component: usize, row: usize, x: f32, y: f32, within: f32) -> bool {
+        let (dx, dy) = (self.c0_x[row] - x, self.c0_y[row] - y);
+        self.has[component][row] && self.has[POSITION][row] && dx * dx + dy * dy < within * within
+    }
     /// The rows with a component that are nearer to a place than `within`, in order.
     fn near(&mut self, component: usize, x: f32, y: f32, within: f32) -> Vec<u32> {
         let rows = self.ids.len();
         let limit = within * within;
         let mut found = self.grids[0].spare.pop().unwrap_or_default();
         found.clear();
-        let grid = &mut self.grids[component];
-        if grid.asked != self.moves {
-            (grid.asked, grid.before, grid.times) = (self.moves, grid.times, 0);
-        }
-        grid.times += 1;
-        let (has, placed) = (&self.has[component], &self.has[POSITION]);
-        if rows >= 64 && grid.times.max(grid.before) > WORTH_A_GRID && grid.built != self.moves {
-            grid.build(within, has, placed, &self.c0_x, &self.c0_y);
-            grid.built = self.moves;
-        }
-        let is_near = |row: usize| {
-            let (dx, dy) = (self.c0_x[row] - x, self.c0_y[row] - y);
-            dx * dx + dy * dy < limit
-        };
-        if grid.built == self.moves {
-            // A little wider, because the distance is rounded.
-            let reach = f64::from(within.abs()) * 1.00001 + 1e-18;
-            let squares = |at: f32, start: f64, count: usize| {
-                let square = |at: f64| (at - start) * grid.scale;
-                let (from, to) = (square(f64::from(at) - reach).max(0.0), square(f64::from(at) + reach));
-                // Nothing when it is all to one side, or not a number.
-                if to >= 0.0 && from < count as f64 { from as usize..(to as usize).min(count - 1) + 1 } else { 0..0 }
-            };
-            let across = squares(x, grid.left, grid.wide);
-            for down in squares(y, grid.top, grid.high) {
-                let line = down * grid.wide;
-                let some = grid.first[line + across.start] as usize..grid.first[line + across.end] as usize;
-                let close = |row: &u32| has[*row as usize] && is_near(*row as usize);
-                found.extend(grid.rows[some].iter().copied().filter(close));
-            }
+        if self.has_grid(component, within, 1) {
+            let grid = &self.grids[component];
+            grid.search(x, y, within, |at, mut bits| {
+                while bits != 0 {
+                    found.push(grid.rows[at + bits.trailing_zeros() as usize]);
+                    bits &= bits - 1;
+                }
+            });
+            // These may have left their squares, or never had one.
+            let close = |row: &u32| self.is_near(component, *row as usize, x, y, within);
+            found.extend(self.changed.iter().copied().filter(close));
             found.sort_unstable();
             return found;
         }
+        let (has, placed) = (&self.has[component], &self.has[POSITION]);
         let (xs, ys, limits) = (F::all(x), F::all(y), F::all(limit));
-        for start in (0..rows).step_by(4) {
-            if start + 4 <= rows {
+        for start in (0..rows).step_by(LANES) {
+            if start + LANES <= rows {
                 let (dx, dy) = (F::load(&self.c0_x, start) - xs, F::load(&self.c0_y, start) - ys);
                 let mut near = (dx * dx + dy * dy).lt(limits).bits();
                 while near != 0 {
@@ -209,10 +327,34 @@ impl World {
                     near &= near - 1;
                 }
             } else {
-                found.extend((start..rows).filter(|r| has[*r] && placed[*r] && is_near(*r)).map(|r| r as u32));
+                let close = |row: &usize| self.is_near(component, *row, x, y, within);
+                found.extend((start..rows).filter(close).map(|row| row as u32));
             }
         }
         found
+    }
+
+    /// Say this after a thing moved or was added.
+    #[inline(always)]
+    fn moved(&mut self, row: usize) {
+        if (0..COMPONENTS.len()).any(|c| SEARCHED[c] && self.has[c][row]) && !self.away[row] {
+            self.forget(row);
+            self.away[row] = true;
+            self.changed.push(row as u32);
+        }
+    }
+    #[inline(always)]
+    fn forget(&mut self, row: usize) {
+        for component in (0..COMPONENTS.len()).filter(|c| SEARCHED[*c]) {
+            self.grids[component].forget(row);
+        }
+    }
+    fn all_moved(&mut self) {
+        self.moves += 1;
+        self.checked = 0;
+        for row in self.changed.drain(..) {
+            self.away[row as usize] = false;
+        }
     }
 
     fn all(&self, component: usize) -> List<Thing> {
@@ -237,6 +379,7 @@ impl World {
         if thing.here(self) {
             // Nothing refers to the entity that comes here next yet.
             self.ids[thing.row()] += 1 << 32;
+            self.forget(thing.row());
             self.free.push(thing.row() as u32);
             for component in (0..COMPONENTS.len()).filter(|c| USED[*c]) {
                 self.has[component][thing.row()] = false;
@@ -307,17 +450,17 @@ impl World {
     }
     /// Slows down what would leave its `Clamp`, then moves everything.
     fn motion(&mut self) {
-        self.moves += 1;
+        self.all_moved();
         let (rows, dt) = (self.ids.len(), F::all(DT));
-        for start in (0..rows).step_by(4) {
-            if start + 4 <= rows && (!USED[CLAMP] || M::load(&self.has[CLAMP], start).none()) {
+        for start in (0..rows).step_by(LANES) {
+            if start + LANES <= rows && (!USED[CLAMP] || M::load(&self.has[CLAMP], start).none()) {
                 let moving = M::load(&self.has[POSITION], start).and(M::load(&self.has[VELOCITY], start));
                 let (x, y) = (F::load(&self.c0_x, start), F::load(&self.c0_y, start));
                 let (vx, vy) = (F::load(&self.c1_x, start), F::load(&self.c1_y, start));
                 moving.pick(x + vx * dt, x).store(&mut self.c0_x, start);
                 moving.pick(y + vy * dt, y).store(&mut self.c0_y, start);
             } else {
-                self.move_rows(start..rows.min(start + 4));
+                self.move_rows(start..rows.min(start + LANES));
             }
         }
     }
@@ -335,8 +478,8 @@ impl World {
     }
 }
 
-impl Play for World {
-    fn step(&mut self, input: &[&str]) -> Result<(), Error> {
+impl World {
+    fn play_frame(&mut self, input: &[&str]) -> Result<(), Error> {
         self.pressed.clear();
         for action in input {
             if let Some(name) = action.strip_suffix(":up") {
@@ -356,13 +499,23 @@ impl Play for World {
         self.frame += 1;
         Ok(())
     }
-    fn hash(&self) -> u64 {
+    fn hash_all(&self) -> u64 {
         let mut hash = Hash::new(self.frame, &self.random, &self.free);
         for row in 0..self.ids.len() {
             hash.number((self.ids[row] >> 32) as u32);
             self.hash_row(row, &mut hash);
         }
         hash.0
+    }
+}
+
+impl Play for World {
+    fn step(&mut self, input: &[&str]) -> Result<(), Error> {
+        // Safe because `main` picks the half with AVX2 only where the processor has it.
+        unsafe { self.play_frame(input) }
+    }
+    fn hash(&self) -> u64 {
+        unsafe { self.hash_all() }
     }
     fn texts(&self) -> Vec<(&str, &str)> {
         let shown = SCENE.iter().enumerate().filter(|(row, _)| self.ids[*row] >> 32 == 0 && self.has[TEXT][*row]);

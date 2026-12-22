@@ -4,7 +4,7 @@
 
 use std::fmt::Write;
 
-use crate::ast::Default;
+use crate::ast::{Default, Op};
 use crate::engine::{MOVE, POSITION, VELOCITY};
 use crate::fast::fast;
 use crate::game::{Parts, scene_parts};
@@ -42,21 +42,57 @@ panic = \"abort\"
     let main = format!(
         "#![allow(warnings)]
 mod game;
+#[cfg(target_arch = \"x86_64\")]
+mod game8;
 mod lanes;
+#[cfg(target_arch = \"x86_64\")]
+mod lanes8;
 mod shared;
 
 fn main() -> std::process::ExitCode {{
-    std::process::ExitCode::from(game::main_of_game({source:?}))
+    // Two versions of the same game. This one takes eight entities at a time, where the processor can.
+    #[cfg(target_arch = \"x86_64\")]
+    if std::arch::is_x86_feature_detected!(\"avx2\") && std::arch::is_x86_feature_detected!(\"popcnt\") {{
+        return unsafe {{ game8::main_of_game({source:?}) }}.into();
+    }}
+    game::main_of_game({source:?}).into()
 }}
 "
     );
+    let game = game(rules, scene)?;
+    let lanes = include_str!("lanes.rs");
+    let shared_lanes = lanes.split("// The instructions.").next().unwrap_or_default();
     Ok(vec![
         ("Cargo.toml", manifest),
         ("src/main.rs", main),
         ("src/shared.rs", include_str!("shared.rs").into()),
-        ("src/lanes.rs", include_str!("lanes.rs").into()),
-        ("src/game.rs", game(rules, scene)?),
+        ("src/lanes.rs", lanes.into()),
+        ("src/lanes8.rs", shared_lanes.to_string() + include_str!("lanes8.rs")),
+        ("src/game8.rs", with_avx2(&game)),
+        ("src/game.rs", game),
     ])
+}
+
+/// The same code, for processors with AVX2. Rust wants to be told so at every function.
+pub fn with_avx2(game: &str) -> String {
+    let mut out = String::new();
+    // A trait's functions can't have it, nor what they call. They are small and get it from where they are used.
+    let mut in_trait = false;
+    for line in game.lines() {
+        let code = line.trim_start();
+        if !line.starts_with(' ') {
+            in_trait = line.starts_with("trait ")
+                || line.starts_with("impl Thing ")
+                || line.starts_with("impl") && line.contains(" for ");
+        }
+        let line = if in_trait { line.into() } else { line.replace("#[inline(always)]", "#[inline]") };
+        if !in_trait && (code.starts_with("fn ") || code.starts_with("pub fn ")) {
+            out += "#[target_feature(enable = \"avx2,popcnt\")]\n";
+        }
+        out += &line;
+        out.push('\n');
+    }
+    out.replace("crate::lanes::", "crate::lanes8::")
 }
 
 fn game(rules: &Rules, scene: &[SceneEntity]) -> Result<String, Vec<Error>> {
@@ -129,16 +165,31 @@ pub fn literal(value: &Value) -> String {
         Value::Nothing | Value::List(_) => unreachable!("fields and literals don't hold these"),
     }
 }
-/// Marks the components that something in here spawns.
-fn spawned(body: &[Stmt], used: &mut [bool]) {
+/// When a loop does nothing but add the same whole number to a name each time: the name's slot and that number.
+pub fn only_counts(body: &[Stmt]) -> Option<(usize, f32)> {
+    match body {
+        [Stmt::SetSlot(slot, Some(Op::Add), Expr::Value(Value::Number(step)))] if step.fract() == 0.0 => {
+            Some((*slot, *step))
+        }
+        _ => None,
+    }
+}
+/// Marks the components that something in here spawns, and those it looks for nearby.
+fn spawned(body: &[Stmt], used: &mut [bool], searched: &mut [bool]) {
     for s in body {
         match s {
             Stmt::Spawn(_, inits) => inits.iter().for_each(|init| used[init.component] = true),
             Stmt::If(arms, otherwise) => {
-                arms.iter().for_each(|(_, body)| spawned(body, used));
-                spawned(otherwise, used);
+                arms.iter().for_each(|(_, body)| spawned(body, used, searched));
+                spawned(otherwise, used, searched);
             }
-            Stmt::ForEach { body, .. } | Stmt::ForRange { body, .. } => spawned(body, used),
+            Stmt::ForEach { list, near, body, .. } => {
+                if let (Expr::All(component), Some(_)) = (list, near) {
+                    searched[*component] = true;
+                }
+                spawned(body, used, searched);
+            }
+            Stmt::ForRange { body, .. } => spawned(body, used, searched),
             _ => {}
         }
     }
@@ -204,7 +255,7 @@ impl Compile<'_> {
         }
     }
     /// Whether a line like this can run in here, also through what it calls.
-    fn can(&self, body: &[Stmt], what: fn(&Stmt) -> bool) -> bool {
+    pub fn can(&self, body: &[Stmt], what: fn(&Stmt) -> bool) -> bool {
         let e = |e: &Expr| self.calls(e, what);
         body.iter().any(|s| {
             what(s)
@@ -251,7 +302,8 @@ impl Compile<'_> {
         let names: Vec<&str> = rules.components.iter().map(|c| c.name.as_str()).collect();
         let mut used: Vec<bool> = (0..count).map(|c| parts.iter().any(|p| p[c].is_some())).collect();
         let bodies = [&rules.start, &rules.tick, &rules.late, &rules.functions].into_iter().flatten();
-        bodies.for_each(|f| spawned(&f.body, &mut used));
+        let mut searched = vec![false; count];
+        bodies.for_each(|f| spawned(&f.body, &mut used, &mut searched));
         // The engine gives a velocity to whatever it steers.
         used[VELOCITY] |= used[MOVE];
         let ids: Vec<&str> = scene.iter().map(|e| e.id.as_str()).collect();
@@ -283,6 +335,8 @@ impl Compile<'_> {
             "const COMPONENTS: [&str; {count}] = {names:?};
 /// Whether anything can ever have each of them.
 const USED: [bool; {count}] = {used:?};
+/// Whether a rule looks for things nearby that have it.
+const SEARCHED: [bool; {count}] = {searched:?};
 /// The scene's entities. Their numbers count from 1.
 const SCENE: &[&str] = &{ids:?};
 
@@ -297,8 +351,18 @@ pub struct World {{
     free: Vec<u32>,
     /// An empty text, to share.
     blank: Text,
-    /// Goes up whenever anything moves, or an entity is added.
+    /// How many entities were ever added, and what that was when each row got the one it has.
+    spawned: u64,
+    born: Vec<u64>,
+    /// Goes up whenever many things move. The grids from before that are no use any more.
     moves: u64,
+    /// The rows that moved or were added since, if a search could find them, and whether each row is one of them.
+    changed: Vec<u32>,
+    /// Lists for `count_all` that are free to use again.
+    counts: Vec<Vec<f32>>,
+    /// How many times searches went through one of those.
+    checked: usize,
+    away: Vec<bool>,
     /// For each component, where the things with it are.
     grids: [Grid; {count}],
     /// For each component, whether each row has it.
@@ -315,7 +379,13 @@ impl World {{
             ids: vec![],
             free: vec![],
             blank: Text::from(\"\"),
+            spawned: 0,
+            born: vec![],
             moves: 1,
+            changed: vec![],
+            counts: vec![],
+            checked: 0,
+            away: vec![],
             grids: std::array::from_fn(|_| Grid::default()),
             has: [const {{ Vec::new() }}; {count}],
 {empty}        }};
@@ -323,12 +393,15 @@ impl World {{
     }}
     /// A row for a new entity. What is in its columns counts only once `has` says so.
     fn push(&mut self) -> usize {{
-        self.moves += 1;
+        self.spawned += 1;
         if let Some(row) = self.free.pop() {{
+            self.born[row as usize] = self.spawned;
             row as usize
         }} else {{
             self.ids.push(self.ids.len() as u64 + 1);
             self.has.iter_mut().for_each(|has| has.push(false));
+            self.born.push(self.spawned);
+            self.away.push(false);
 {push}            self.ids.len() - 1
         }}
     }}
@@ -391,7 +464,7 @@ impl World {{
                 self.line(indent + 1, &row);
                 self.line(indent + 1, &format!("w.{column}[row] = value;"));
                 if field.component == POSITION {
-                    self.line(indent + 1, "w.moves += 1;");
+                    self.line(indent + 1, "w.moved(row);");
                 }
                 self.line(indent, "}");
             }
@@ -412,13 +485,18 @@ impl World {{
                 let Kind::List(item) = kind else { unreachable!("the checker lets only lists through") };
                 self.kinds[*slot] = *item;
                 self.line(indent, "{");
-                // What is spawned on the way may take any row, and isn't visited. Then the loop needs a list.
+                // What is spawned on the way may take any row, and isn't visited.
                 let spawn = |s: &Stmt| matches!(s, Stmt::Spawn(..));
                 let spawns = self.can(body, spawn)
                     || near.as_ref().is_some_and(|n| self.calls(&n.thing, spawn) || self.calls(&n.within, spawn));
-                let all = if let Expr::All(component) = list { (!spawns).then_some(*component) } else { None };
+                let all = if let Expr::All(component) = list { Some(*component) } else { None };
                 match all {
-                    Some(_) => self.line(indent + 1, "let rows = w.ids.len();"),
+                    Some(_) => {
+                        self.line(indent + 1, "let rows = w.ids.len();");
+                        if spawns {
+                            self.line(indent + 1, "let started = w.spawned;");
+                        }
+                    }
                     None => {
                         let list = self.expr(list);
                         self.line(indent + 1, &format!("let items = {list};"));
@@ -431,21 +509,29 @@ impl World {{
                     self.line(indent + 1, &format!("let row = w.at({}, thing, {POSITION})?;", at(near.pos)));
                     self.line(indent + 1, "let (x, y, limit) = (w.c0_x[row], w.c0_y[row], within * within);");
                 }
-                // Where things are can't change on the way, so the near ones can all be found first.
-                let moves = |s: &Stmt| matches!(s, Stmt::SetField { at, .. } if at.component == POSITION);
-                let found = near.is_some() && all.is_some() && !self.can(body, moves);
+                // The checker makes sure that none of these move on the way, so the near ones can all be found first.
+                let search = near.is_some() && all.is_some();
+                if let (Some(component), true, Some((sum, step))) = (all, search && !spawns, only_counts(body)) {
+                    self.line(indent + 1, &format!("let n = w.count_near({component}, x, y, within) as f32;"));
+                    self.line(indent + 1, &format!("s{sum} = add_times(s{sum}, {step:?}, n);"));
+                    self.line(indent, "}");
+                    return;
+                }
                 let fast = all.filter(|_| near.is_none()).and_then(|all| fast(self, *slot, all, body));
                 match all {
                     Some(component) => {
-                        if found {
+                        if search {
                             self.line(indent + 1, &format!("let found = w.near({component}, x, y, within);"));
                             self.line(indent + 1, "for row in found.iter().map(|row| *row as usize) {");
                         } else if let Some(fast) = &fast {
-                            self.fast_loop(indent + 1, fast);
+                            self.fast_loop(indent + 1, fast, spawns);
                         } else {
                             self.line(indent + 1, "for row in 0..rows {");
                         }
                         self.line(indent + 2, &format!("if !w.has[{component}][row] {{ continue; }}"));
+                        if spawns {
+                            self.line(indent + 2, "if w.born[row] > started { continue; }");
+                        }
                         self.line(indent + 2, &format!("let mut s{slot} = Thing(w.ids[row]);"));
                     }
                     None => {
@@ -454,7 +540,7 @@ impl World {{
                         self.line(indent + 2, &format!("let mut s{slot} = each.clone();"));
                     }
                 }
-                if near.is_some() && !found {
+                if near.is_some() && !search {
                     self.line(indent + 2, &format!("let row = s{slot}.row();"));
                     self.line(indent + 2, &format!("if !w.has[{POSITION}][row] {{ continue; }}"));
                     self.line(indent + 2, "let (dx, dy) = (w.c0_x[row] - x, w.c0_y[row] - y);");
@@ -465,10 +551,13 @@ impl World {{
                 self.body(indent + 2, body);
                 self.breaks.pop();
                 self.line(indent + 1, "}");
-                if fast.is_some() {
+                if let Some(fast) = &fast {
                     self.line(indent + 1, "}");
+                    for i in 0..fast.counts.len() {
+                        self.line(indent + 1, &format!("w.counts.push(counts{i});"));
+                    }
                 }
-                if found {
+                if search {
                     // Keeps its room for the next search.
                     self.line(indent + 1, "w.grids[0].spare.push(found);");
                 }
@@ -512,6 +601,7 @@ impl World {{
                 }
                 self.line(indent + 1, "let row = w.push();");
                 sets.iter().for_each(|set| self.line(indent + 1, set));
+                self.line(indent + 1, "w.moved(row);");
                 self.line(indent, "}");
             }
             Stmt::Call(call) => {
@@ -531,7 +621,10 @@ impl World {{
     }
 
     /// Starts a loop over the rows that takes four at a time where it can. What follows is for the other rows.
-    fn fast_loop(&mut self, indent: usize, fast: &crate::fast::Fast) {
+    fn fast_loop(&mut self, indent: usize, fast: &crate::fast::Fast, spawns: bool) {
+        for (i, count) in fast.counts.iter().enumerate() {
+            self.line(indent, &format!("let counts{i} = {count};"));
+        }
         self.line(indent, "let mut next = 0;");
         self.line(indent, &format!("'loop{}: while next < rows {{", self.breaks.len()));
         self.line(indent + 1, "let ready = 'ready: {");
@@ -543,16 +636,18 @@ impl World {{
         self.line(indent + 1, "};");
         self.line(indent + 1, &format!("if let Some(({names})) = ready {{"));
         fast.slices.lines().for_each(|line| self.line(indent + 2, line));
-        self.line(indent + 2, "while next + 4 <= rows && 'fast: {");
+        let old = "(w.spawned == started || w.born[next..next + LANES].iter().all(|born| *born <= started)) && ";
+        let old = if spawns { old } else { "" };
+        self.line(indent + 2, &format!("while next + LANES <= rows && {old}'fast: {{"));
         self.line(indent + 3, "let row = next;");
         fast.body.lines().for_each(|line| self.line(indent + 3, line));
-        self.line(indent + 2, "} { next += 4; }");
+        self.line(indent + 2, "} { next += LANES; }");
         if fast.moves {
-            self.line(indent + 2, "w.moves += 1;");
+            self.line(indent + 2, "w.all_moved();");
         }
         self.line(indent + 1, "}");
-        self.line(indent + 1, "let some = next..rows.min(next + 4);");
-        self.line(indent + 1, "next += 4;");
+        self.line(indent + 1, "let some = next..rows.min(next + LANES);");
+        self.line(indent + 1, "next += LANES;");
         self.line(indent + 1, "for row in some {");
     }
 

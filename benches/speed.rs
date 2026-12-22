@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use noira::{check, compile, read_scene};
+use noira::{check, compile, read_scene, with_avx2};
 
 const SCENE: &str = "noir-scene 1\n[player]\nPosition\n";
 
@@ -30,7 +30,7 @@ pub mod bench {
     }
     pub fn tick(w: &mut World) {
         // As if everything had moved since the last frame, so that a grid has to be built again.
-        w.moves += 1;
+        w.all_moved();
         on_tick(w).unwrap();
     }
     pub fn velocities(w: &World) -> (&[f32], &[f32]) {
@@ -61,6 +61,47 @@ on tick
     if shot.life == 0
       destroy(shot)
 ";
+/// A whole game: 10,000 enemies, about 9,500 shots, and sparks where they hit.
+const SHOOTER_RULE: &str = "noira 1
+component Enemy hp=3
+component Shot life:whole=95
+component Spark life:whole=20
+on tick
+  for i in count(all Enemy)..10000
+    spawn
+      Position x=random(0, 4000) y=random(0, 4000)
+      Velocity x=random(-20, 20) y=random(-20, 20)
+      Enemy
+  for i in 0..100
+    spawn
+      Position x=random(0, 4000) y=random(0, 4000)
+      Velocity x=random(-300, 300) y=random(-300, 300)
+      Shot
+  for enemy in all Enemy
+    let far = hypot(player.x - enemy.x, player.y - enemy.y)
+    if far > 4
+      enemy.vx = (player.x - enemy.x) / far * 30
+      enemy.vy = (player.y - enemy.y) / far * 30
+  for shot in all Shot
+    shot.life -= 1
+    if shot.life == 0
+      destroy(shot)
+      continue
+    for enemy in all Enemy near shot within 8
+      enemy.hp -= 1
+      spawn
+        Position x=enemy.x y=enemy.y
+        Velocity x=random(-60, 60) y=random(-60, 60)
+        Spark
+      if enemy.hp <= 0
+        destroy(enemy)
+      destroy(shot)
+      break
+  for spark in all Spark
+    spark.life -= 1
+    if spark.life == 0
+      destroy(spark)
+";
 const TARGET: &str = "w.c8_target[row] = w.ids[1] + s.targets[i] as u64;";
 const SHOTS: &str = "for &(x, y) in &s.shots {
             let row = w.push();
@@ -76,12 +117,15 @@ fn main() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("speed");
     fs::create_dir_all(folder.join("src")).unwrap();
     let scene = read_scene(SCENE).unwrap();
-    for name in ["chase", "follow", "hits", "shots"] {
+    for name in ["chase", "follow", "hits", "shots", "shooter"] {
         let file = fs::read_to_string(format!("examples/{name}/main.noira"));
-        let source = file.unwrap_or(SHOTS_RULE.into());
+        let source = file.unwrap_or(if name == "shots" { SHOTS_RULE } else { SHOOTER_RULE }.into());
         let rules = check(&source, &scene).unwrap();
         for (path, mut text) in compile(&rules, &scene, "speed", "main.noira").unwrap() {
             let mut path = path.to_string();
+            if path == "src/game8.rs" {
+                continue;
+            }
             if path == "src/game.rs" {
                 path = format!("src/{name}.rs");
                 text += BENCH;
@@ -91,6 +135,9 @@ fn main() {
                 if name == "hits" {
                     text = text.replace("//SHOTS", SHOTS).replace("//HP", HP);
                 }
+            }
+            if path == format!("src/{name}.rs") {
+                fs::write(folder.join(format!("src/{name}8.rs")), with_avx2(&text)).unwrap();
             }
             fs::write(folder.join(path), text).unwrap();
         }

@@ -96,12 +96,12 @@ The first three are examples with 10,000 enemies. The numbers are milliseconds p
 
 | Rule | Rust with structs | Rust with columns | Noira, compiled |
 | --- | ---: | ---: | ---: |
-| `chase`: every enemy walks toward the player | 0.027 | 0.027 | 0.015 |
-| `follow`: every enemy walks toward another enemy | 0.036 | 0.033 | 0.037 |
-| `hits`: 1,000 shots look for enemies nearby | 9.4 | 0.088 | 0.12 |
-| `shots`: 100 new ones every frame, 9,500 in all | 0.025 | not written | 0.022 |
+| `chase`: every enemy walks toward the player | 0.027 | 0.027 | 0.007 |
+| `follow`: every enemy walks toward another enemy | 0.036 | 0.033 | 0.028 |
+| `hits`: 1,000 shots look for enemies nearby | 9.3 | 0.086 | 0.19 |
+| `shots`: 100 new ones every frame, 9,500 in all | 0.025 | not written | 0.016 |
 
-Noira is a little slower on `follow`, where it has to look up each target and check that it still exists. It is also slower than the Rust grid on `hits`. Versions 0.0.5 to 0.0.9 of this page said it was faster there, which was wrong: only the Rust version had to build its grid again in every run. The first Rust version keeps each enemy in a struct and, for `hits`, compares every shot with every enemy. The second keeps each field in its own list and uses a grid for `hits`. It has no hand-written SIMD, which could make it faster. Noira works on four entities at a time where a rule allows it, and builds the grid by itself.
+Noira takes more than twice as long as the Rust grid on `hits`. It took 0.12 before version 0.0.14, whose grid costs more to build and pays off when there are more searches, as in a crowd. Versions 0.0.5 to 0.0.9 of this page said it was faster there, which was wrong: only the Rust version had to build its grid again in every run. The first Rust version keeps each enemy in a struct and, for `hits`, compares every shot with every enemy. The second keeps each field in its own list and uses a grid for `hits`. It has no hand-written SIMD, which could make it faster. Noira works on eight entities at a time where a rule allows it, or four on a processor without AVX2, and builds the grid by itself.
 
 These numbers come from one PC with a Ryzen 7 5700X3D, and they cover only the rules, not a whole game. `shots` is the exception: it includes moving everything. `cargo bench` measures them on your machine, and checks that the versions give the same results.
 

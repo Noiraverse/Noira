@@ -3,11 +3,18 @@
 
 #![allow(warnings)]
 mod chase;
+mod chase8;
 mod follow;
+mod follow8;
 mod hits;
+mod hits8;
 mod lanes;
+mod lanes8;
 mod shared;
+mod shooter;
+mod shooter8;
 mod shots;
+mod shots8;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -235,68 +242,98 @@ fn time(mut work: impl FnMut()) -> f64 {
     tries.sort_by(f64::total_cmp);
     tries[tries.len() / 2]
 }
-fn show(rule: &str, n: usize, times: [f64; 3]) {
-    println!("| {rule} | {n} | {:.4} | {:.4} | {:.4} |", times[0], times[1], times[2]);
+fn show(rule: &str, n: usize, times: [f64; 4]) {
+    // Not a number when there is no such version.
+    let times = times.map(|t| if t.is_nan() { "none".into() } else { format!("{t:.4}") });
+    println!("| {rule} | {n} | {} |", times.join(" | "));
 }
 
 fn main() {
-    println!("| Rule | Enemies | Rust, structs | Rust, tuned by hand | Noira |");
-    println!("| --- | ---: | ---: | ---: | ---: |");
+    // Every x86 PC since about 2013 has it, and this one must too.
+    assert!(std::arch::is_x86_feature_detected!("avx2"), "this benchmark needs AVX2");
+    println!("| Rule | Enemies | Rust, structs | Rust, tuned by hand | Noira, 4 at a time | Noira, 8 at a time |");
+    println!("| --- | ---: | ---: | ---: | ---: | ---: |");
     {
         let none = Start { player: (0.0, 0.0), enemies: vec![], targets: vec![], shots: vec![] };
         let (mut a, mut frame, mut c) = (vec![], 0, shots::bench::world(&none));
+        let mut d = unsafe { shots8::bench::world(&none) };
         // Until as many end as begin.
         for _ in 0..200 {
             shots_structs(&mut a, &mut frame);
             shots::bench::step(&mut c);
+            unsafe { shots8::bench::step(&mut d) };
         }
         assert_eq!(a.len() + 1, shots::bench::alive(&c));
+        assert_eq!(a.len() + 1, unsafe { shots8::bench::alive(&d) });
         let structs = time(|| shots_structs(black_box(&mut a), &mut frame));
         let noira = time(|| shots::bench::step(black_box(&mut c)));
-        show("shots, the whole frame", a.len(), [structs, f64::NAN, noira]);
+        let wide = time(|| unsafe { shots8::bench::step(black_box(&mut d)) });
+        show("shots, the whole frame", a.len(), [structs, f64::NAN, noira, wide]);
+        // shortcut: only Noira has this one. `benchmarks/` is where whole games are compared between languages.
+        let (mut c, mut d) = (shooter::bench::world(&none), unsafe { shooter8::bench::world(&none) });
+        for _ in 0..200 {
+            shooter::bench::step(&mut c);
+            unsafe { shooter8::bench::step(&mut d) };
+        }
+        let n = shooter::bench::alive(&c);
+        assert_eq!(n, unsafe { shooter8::bench::alive(&d) });
+        let noira = time(|| shooter::bench::step(black_box(&mut c)));
+        let wide = time(|| unsafe { shooter8::bench::step(black_box(&mut d)) });
+        show("a whole shooter", n, [f64::NAN, f64::NAN, noira, wide]);
     }
     for n in [1_000, 10_000, 100_000] {
         let s = start(n);
         {
             let (mut a, mut b, mut c) = (structs(&s), columns(&s), chase::bench::world(&s));
+            let mut d = unsafe { chase8::bench::world(&s) };
             let times = [
                 time(|| chase_structs(black_box(&mut a), black_box(s.player))),
                 time(|| chase_columns(black_box(&mut b), black_box(s.player))),
                 time(|| chase::bench::tick(black_box(&mut c))),
+                time(|| unsafe { chase8::bench::tick(black_box(&mut d)) }),
             ];
             show("chase", n, times);
             let (vx, vy) = chase::bench::velocities(&c);
+            assert!((vx, vy) == unsafe { chase8::bench::velocities(&d) });
             assert!(a.iter().map(|e| e.vx).eq(vx.iter().copied()) && a.iter().map(|e| e.vy).eq(vy.iter().copied()));
             assert!(b.vx == vx && b.vy == vy);
         }
         {
             let (mut a, mut b, mut c) = (structs(&s), columns(&s), follow::bench::world(&s));
+            let mut d = unsafe { follow8::bench::world(&s) };
             let times = [
                 time(|| follow_structs(black_box(&mut a))),
                 time(|| follow_columns(black_box(&mut b))),
                 time(|| follow::bench::tick(black_box(&mut c))),
+                time(|| unsafe { follow8::bench::tick(black_box(&mut d)) }),
             ];
             show("follow", n, times);
             let (vx, vy) = follow::bench::velocities(&c);
+            assert!((vx, vy) == unsafe { follow8::bench::velocities(&d) });
             assert!(a.iter().map(|e| e.vx).eq(vx.iter().copied()) && a.iter().map(|e| e.vy).eq(vy.iter().copied()));
             assert!(b.vx == vx && b.vy == vy);
         }
         if n <= 10_000 {
             let shots = shots(&s);
             let (mut a, mut b, mut c) = (structs(&s), columns(&s), hits::bench::world(&s));
+            let mut d = unsafe { hits8::bench::world(&s) };
             let (mut first, mut items) = (vec![], vec![]);
             let times = [
                 time(|| hits_structs(black_box(&mut a), black_box(&shots))),
                 time(|| hits_grid(black_box(&mut b), black_box(&shots), &mut first, &mut items)),
                 time(|| hits::bench::tick(black_box(&mut c))),
+                time(|| unsafe { hits8::bench::tick(black_box(&mut d)) }),
             ];
             show("hits", n, times);
             // The number of tries differs, so compare one more round from the start.
             let (mut a, mut b, mut c) = (structs(&s), columns(&s), hits::bench::world(&s));
+            let mut d = unsafe { hits8::bench::world(&s) };
             hits_structs(&mut a, &shots);
             hits_grid(&mut b, &shots, &mut first, &mut items);
             hits::bench::tick(&mut c);
+            unsafe { hits8::bench::tick(&mut d) };
             let hp = hits::bench::hp(&c);
+            assert!(hp == unsafe { hits8::bench::hp(&d) });
             assert!(a.iter().map(|e| e.hp).eq(hp.iter().copied()) && b.hp == hp);
         }
     }

@@ -231,6 +231,115 @@ on tick
       Velocity x=9
       Enemy target=pick(all Enemy)
 ";
+/// Things move, appear and vanish while other things look for them.
+const HITS: &str = "noira 1
+component Enemy hp=3 hits=0
+component Shot life:whole=20
+component Spark life=6
+component Total sum=0
+fn burst(at, n)
+  for i in 0..n
+    spawn
+      Position x=at.x + i y=at.y
+      Velocity x=random(-30, 30) y=9
+      Spark
+fn push(a)
+  a.x += random(-3, 3)
+  a.y -= 0.25
+on start
+  for i in 0..90
+    spawn
+      Position x=random(0, 180) y=random(0, 120)
+      Velocity x=random(-20, 20) y=random(-20, 20)
+      Enemy hp=random(1, 4)
+on tick
+  let t = pick(all Total)
+  for i in 0..6
+    spawn
+      Position x=random(0, 180) y=i * 20
+      Velocity
+      Shot
+  for shot in all Shot
+    shot.x += 3
+    shot.life -= 1
+    for enemy in all Enemy near shot within 9
+      enemy.hp -= 1
+      t.sum = t.sum * 0.9 + enemy.x
+      if enemy.hp <= 0
+        burst(enemy, 2)
+        destroy(enemy)
+        if frame() % 3 == 0 and count(all Enemy) < 100
+          spawn
+            Position x=shot.x + 2 y=shot.y
+            Velocity
+            Enemy hp=1
+      if shot.life < 9
+        destroy(shot)
+        break
+    if shot and shot.life <= 0
+      destroy(shot)
+  for spark in all Spark
+    spark.life -= 0.5
+    if spark.life == 2 and count(all Enemy) < 100
+      spawn
+        Position x=spark.x y=spark.y
+        Velocity
+        Enemy
+    if spark.life < 0
+      destroy(spark)
+on late
+  let t = pick(all Total)
+  let reach = frame() % 4 * 5
+  for a in all Enemy
+    let crowd = 0
+    for b in all Enemy near a within 9
+      crowd += 1
+    let shots = 0.5
+    for shot in all Shot near a within reach
+      shots += -2
+    a.hits += crowd
+    a.vx += shots
+    if crowd > 3
+      a.vy = -a.vy
+  for shot in all Shot
+    let others = 0
+    for b in all Enemy near shot within 20
+      others += 1
+    shot.vx = others
+  for a in all Enemy
+    let crowd = 0
+    for b in all Enemy near a within 9
+      b.hits += 1
+      crowd += 1
+      t.sum = t.sum * 0.9 + b.y
+      if b.hits > 40
+        b.hits = 0
+        let old = pick(all Enemy)
+        burst(b, 1)
+        spawn
+          Position x=a.x y=b.y
+          Velocity
+          Enemy hp=2
+        destroy(old)
+        if not a
+          break
+    if a and crowd > 2
+      push(a)
+  for a in all Enemy near player within 60
+    for spark in all Spark near a within 20
+      a.hp -= 0.125
+      player.x += 0.125
+      t.sum += spark.x
+  if frame() % 9 == 0
+    for b in all Enemy
+      b.x += 0.5
+  if count(all Enemy) < 70
+    for i in 0..25
+      spawn
+        Position x=random(0, 180) y=random(0, 120)
+        Velocity
+        Enemy
+";
 const EVERYTHING_REPLAY: &str = "noir-replay 1
 seed 7
 frames 400
@@ -334,6 +443,8 @@ fn compiled_games_play_the_same() {
 
     let replay = "noir-replay 1\nseed 5\nframes 300\n".to_string();
     twins.push(Twin { source: TURNOVER.into(), scene: EVERYTHING_SCENE.into(), replay });
+    let replay = "noir-replay 1\nseed 7\nframes 60\ninput 3 right\n".to_string();
+    twins.push(Twin { source: HITS.into(), scene: EVERYTHING_SCENE.into(), replay });
 
     let originals = twins.len();
     let changed: usize = std::env::var("NOIRA_TWINS").map_or(40, |n| n.parse().unwrap());
@@ -365,11 +476,13 @@ fn compiled_games_play_the_same() {
         let scene = read_scene(&twin.scene).unwrap();
         let rules = check(&twin.source, &scene).unwrap();
         for (path, text) in compile(&rules, &scene, "twins", "main.noira").unwrap() {
-            let path = if path == "src/game.rs" { format!("src/g{i}.rs") } else { path.into() };
+            let path = path.replace("src/game", &format!("src/g{i}_"));
             fs::write(folder.join(path), text).unwrap();
         }
-        mods += &format!("mod g{i};\n");
-        arms += &format!("        \"{i}\" => g{i}::main_of_game(\"main.noira\"),\n");
+        mods += &format!("mod g{i}_;\n#[cfg(target_arch = \"x86_64\")]\nmod g{i}_8;\n");
+        arms += &format!("        \"{i}\" => g{i}_::main_of_game(\"main.noira\"),\n");
+        arms += "        #[cfg(target_arch = \"x86_64\")]\n";
+        arms += &format!("        \"{i} wide\" => unsafe {{ g{i}_8::main_of_game(\"main.noira\") }},\n");
         let own = folder.join(i.to_string());
         fs::create_dir_all(&own).unwrap();
         for (name, text) in [("main.noira", &twin.source), ("main.scene", &twin.scene), ("exam.replay", &twin.replay)] {
@@ -377,7 +490,7 @@ fn compiled_games_play_the_same() {
         }
     }
     let main = format!(
-        "#![allow(warnings)]\nmod lanes;\nmod shared;\n{mods}\nfn main() -> std::process::ExitCode {{
+        "#![allow(warnings)]\nmod lanes;\n#[cfg(target_arch = \"x86_64\")]\nmod lanes8;\nmod shared;\n{mods}\nfn main() -> std::process::ExitCode {{
     std::process::ExitCode::from(match &*std::env::var(\"TWIN\").unwrap() {{\n{arms}        _ => 99,\n    }})\n}}\n"
     );
     fs::write(folder.join("src/main.rs"), main).unwrap();
@@ -406,13 +519,19 @@ fn compiled_games_play_the_same() {
             (out.status.code(), text(out.stdout), errors)
         };
         let run = play(Command::new(env!("CARGO_BIN_EXE_noira")).arg("run"));
-        let compiled = play(Command::new(&program).env("TWIN", i.to_string()));
+        let mut compiled = vec![play(Command::new(&program).env("TWIN", i.to_string()))];
+        #[cfg(target_arch = "x86_64")]
+        if std::arch::is_x86_feature_detected!("avx2") {
+            compiled.push(play(Command::new(&program).env("TWIN", format!("{i} wide"))));
+        }
         stopped += usize::from(run.0 == Some(1));
         for b in run.1.bytes().chain(run.2.concat().bytes()).filter(|b| *b != b'\r') {
             all = (all ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
         }
-        let first = run.1.lines().zip(compiled.1.lines()).find(|(a, b)| a != b);
-        assert!(run == compiled, "{}: {first:?}\n{:?}\n{:?}", own.display(), run.2, compiled.2);
+        for (which, compiled) in compiled.iter().enumerate() {
+            let first = run.1.lines().zip(compiled.1.lines()).find(|(a, b)| a != b);
+            assert!(run == *compiled, "{} {which}: {first:?}\n{:?}\n{:?}", own.display(), run.2, compiled.2);
+        }
         assert_eq!(run.1.is_empty(), *length == 0 || run.0 == Some(1) && *length == 1, "{}", own.display());
     }
     println!("{} games, {stopped} of them stopped by a mistake", twins.len());

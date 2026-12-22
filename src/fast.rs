@@ -12,13 +12,15 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 use crate::ast::{Default, Op};
-use crate::compile::{Compile, literal};
+use crate::compile::{Compile, literal, only_counts};
 use crate::rules::*;
 
 /// The parts of a fast loop.
 pub struct Fast {
     /// Values that are the same for every entity, worked out once before the loop.
     pub before: Vec<String>,
+    /// How many things are near each entity, found once before the loop.
+    pub counts: Vec<String>,
     /// The columns it uses.
     pub slices: String,
     /// For the four entities that start at `row`. Leaves the block `'fast` with `false` to give up on them.
@@ -51,6 +53,10 @@ struct Lanes<'a> {
     gathered: Vec<FieldAt>,
     reached: Vec<(FieldAt, usize)>,
     before: Vec<String>,
+    counts: Vec<String>,
+    /// What the loop goes over, and whether everything stays where it is on the way.
+    component: usize,
+    still: bool,
     /// How many `if`s the line at hand is inside.
     ifs: usize,
     masks: usize,
@@ -71,6 +77,9 @@ pub fn fast(compile: &Compile, own: usize, component: usize, body: &[Stmt]) -> O
         gathered: vec![],
         reached: vec![],
         before: vec![],
+        counts: vec![],
+        component,
+        still: !compile.can(body, disturbs),
         ifs: 0,
         masks: 0,
         out: String::new(),
@@ -123,9 +132,18 @@ pub fn fast(compile: &Compile, own: usize, component: usize, body: &[Stmt]) -> O
         slices += "let ids = &w.ids[..rows];\n";
     }
     let moves = l.written.iter().any(|f| f.component == crate::engine::POSITION);
-    Some(Fast { before: l.before, slices, body: start + &l.out + &end + "true\n", moves })
+    Some(Fast { before: l.before, counts: l.counts, slices, body: start + &l.out + &end + "true\n", moves })
 }
 
+/// Whether this can change what is near something.
+fn disturbs(s: &Stmt) -> bool {
+    match s {
+        Stmt::Spawn(..) => true,
+        Stmt::SetField { at, .. } => at.component == crate::engine::POSITION,
+        Stmt::Call(Expr::Builtin(_, name, _)) => ["destroy", "clear", "play_again"].contains(&name.as_str()),
+        _ => false,
+    }
+}
 /// Every field that is set in here.
 fn writes(body: &[Stmt], into: &mut Vec<FieldAt>) {
     for s in body {
@@ -244,6 +262,27 @@ impl Lanes<'_> {
                 _ = self.body(otherwise, &rest);
                 self.ifs -= 1;
                 self.out += "}\n";
+            }
+            Stmt::ForEach { list: Expr::All(component), near: Some(near), body, .. } => {
+                // Inside an `if`, counting for everything could be a waste.
+                let (slot, step) = only_counts(body)?;
+                let (true, 0, Who::Own) = (self.still, self.ifs, self.who(&near.thing)?) else { return None };
+                let within = match &near.within {
+                    Expr::Value(value) => literal(value),
+                    Expr::Slot(slot) if !self.values.contains_key(slot) => format!("s{slot}"),
+                    _ => return None,
+                };
+                if self.values.get(&slot) != Some(&Kind::Number) {
+                    return None;
+                }
+                // The plain loop reports a thing that is nowhere.
+                add(&mut self.fields, FieldAt { component: crate::engine::POSITION, field: 0 });
+                let times = self.mask(&format!("F::load(&counts{}, row)", self.counts.len()));
+                self.counts.push(format!("w.count_all({}, {component}, {within})", self.component));
+                let (sum, step) = (format!("s{slot}"), format!("F::all({step:?})"));
+                _ = writeln!(self.out, "let some = {mask}.and(F::all(0.0).lt({times}));");
+                _ = writeln!(self.out, "if !some.but(small({sum}, {step}, {times})).none() {{ break 'fast false; }}");
+                _ = writeln!(self.out, "{sum} = some.pick({sum} + {step} * {times}, {sum});");
             }
             Stmt::Continue => _ = writeln!(self.out, "go = go.but({mask});"),
             _ => return None,

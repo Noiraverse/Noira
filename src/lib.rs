@@ -19,6 +19,8 @@ mod shared;
 
 pub use ast::{Component, Default as FieldDefault, Event, Field};
 pub use compile::compile;
+#[doc(hidden)]
+pub use compile::with_avx2;
 pub use game::Game;
 pub use rules::{Rules, Value};
 pub use run::Host;
