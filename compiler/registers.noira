@@ -28,11 +28,11 @@ fn has_effect(o: Op) -> bool
   let kind = o.kind
   if starts_with(kind, "check_") or starts_with(kind, "set_") or starts_with(kind, "store") or kind == "wide_store" or kind == "wide_end"
     return true
-  return kind == "call" or kind == "copy" or kind == "near_places" or kind == "find_squares" or kind == "count_places" or kind == "find_targets" or kind == "move_along" or kind == "system" or kind == "windows"
+  return kind == "call" or kind == "copy" or kind == "near_places" or kind == "find_squares" or kind == "count_places" or kind == "find_targets" or kind == "pack" or kind == "move_along" or kind == "system" or kind == "windows"
 
 # What `lanes.noira` does. The place in this list is its place in `Fast.lanes`.
 fn lanes() -> [text]
-  return ["near_places", "find_squares", "count_places", "find_targets", "both_bits", "move_along"]
+  return ["near_places", "find_squares", "count_places", "find_targets", "pack", "both_bits", "move_along"]
 
 fn is_lanes(o: Op) -> bool
   return is_in(lanes(), o.kind)
@@ -226,7 +226,7 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
 
 # Whether this op gives a value.
 fn is_sat(o: Op) -> bool
-  return not has_effect(o) or o.kind == "near_places" or o.kind == "count_places" or o.kind == "find_targets" or o.kind == "call" or o.kind == "system" or o.kind == "windows"
+  return not has_effect(o) or o.kind == "near_places" or o.kind == "count_places" or o.kind == "find_targets" or o.kind == "pack" or o.kind == "call" or o.kind == "system" or o.kind == "windows"
 
 # The registers in which this value would save a move.
 fn wished(m: Maker, r: Registers, v: int, phi: int) -> [int]

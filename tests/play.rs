@@ -205,8 +205,8 @@ mod live {
         change(&mut game, &source, &more);
         let without =
             more.replace("[orc]\nPosition x=5 y=60\nEnemy friend=orc\n", "[hat]\nPosition y=3\nEnemy friend=pet\n");
-        let source =
-            source.replace("orc and ", "").replace("frame() == 100", "every(7)").replace("orc.x = 1", "hat.y += 1");
+        // The game can pick this one to destroy too, so it has to ask first.
+        let source = source.replace("orc and frame() == 100", "hat and every(7)").replace("orc.x = 1", "hat.y += 1");
         change(&mut game, &source, &without);
 
         // A change with a mistake says so, and the game goes on.

@@ -58,12 +58,12 @@ fn add_near_places(a: Code)
   put(a, "4c 29 e2 48 ff c2 48 39 ca 7d 59 48 89 ea 48 29 da 48 ff c2 48 39 ca 7d 4b")
   # lea rdx,[rcx-0x1]; and r12,rdx; and r13,rdx; mov rcx,[r11]; lea rdx,[rcx-0x1]; and rdx,rbx; imul rdx,rcx
   put(a, "48 8d 51 ff 49 21 d4 49 21 d5 49 8b 0b 48 8d 51 ff 48 21 da 48 0f af d1")
-  # lea rdx,[rsi+rdx*8]; mov r15,[rdx+r12*8]; cmp r12,r13; jle 275; mov r14,[rdx+rcx*8]; push rdx; call 335
-  put(a, "48 8d 14 d6 4e 8b 3c e2 4d 39 ec 7e 0e 4c 8b 34 ca 52 e8 40 00 00 00")
-  # pop rdx; mov r15,[rdx]; mov r14,[rdx+r13*8+0x8]; call 335; inc rbx; cmp rbx,rbp; jle 234; mov r15,[r11+0x8]
-  put(a, "5a 4c 8b 3a 4e 8b 74 ea 08 e8 32 00 00 00 48 ff c3 48 39 eb 7e c5 4d 8b 7b 08")
-  # jmp 302; xor r15d,r15d; mov r14,[r11+0x10]; call 335
-  put(a, "eb 03 45 31 ff 4d 8b 73 10 e8 18 00 00 00")
+  # lea rdx,[rsi+rdx*4]; movsxd r15,[rdx+r12*4]; cmp r12,r13; jle 275; movsxd r14,[rdx+rcx*4]; push rdx
+  put(a, "48 8d 14 96 4e 63 3c a2 4d 39 ec 7e 0e 4c 63 34 8a 52")
+  # call 335; pop rdx; movsxd r15,[rdx]; movsxd r14,[rdx+r13*4+0x4]; call 335; inc rbx; cmp rbx,rbp; jle 234
+  put(a, "e8 40 00 00 00 5a 4c 63 3a 4e 63 74 aa 04 e8 32 00 00 00 48 ff c3 48 39 eb 7e c5")
+  # mov r15,[r11+0x8]; jmp 302; xor r15d,r15d; mov r14,[r11+0x10]; call 335
+  put(a, "4d 8b 7b 08 eb 03 45 31 ff 4d 8b 73 10 e8 18 00 00 00")
   # cmp [globals + 72], 0
   put(a, "48 83 3d")
   fix(a, "global", 71)
@@ -78,18 +78,18 @@ fn add_near_places(a: Code)
   put(a, "74 54 c4 a1 7c 10 04 bf c5 fc 5c c2 c5 fc 59 c0 c4 81 7c 10 0c b8")
   # vsubps ymm1,ymm1,ymm3; vmulps ymm1,ymm1,ymm1; vaddps ymm0,ymm0,ymm1; vcmpltps ymm0,ymm0,ymm4
   put(a, "c5 f4 5c cb c5 f4 59 c9 c5 fc 58 c1 c5 fc c2 c4 01")
-  # vmovmskps edx,ymm0; test edx,edx; je 428; bsf ecx,edx; add rcx,r15; cmp rcx,r14; jge 428; mov rcx,[r9+rcx*8]
-  put(a, "c5 fc 50 d0 85 d2 74 1d 0f bc ca 4c 01 f9 4c 39 f1 7d 12 49 8b 0c c9")
-  # mov [r10+rax*8],rcx; inc rax; lea ecx,[rdx-0x1]; and edx,ecx; jne 399; add r15,0x8; cmp r15,r14; jl 354; ret
-  put(a, "49 89 0c c2 48 ff c0 8d 4a ff 21 ca 75 e3 49 83 c7 08 4d 39 f7 7c ad c3")
-  # movups xmm0,[rdi+r15*4]; subps xmm0,xmm2; mulps xmm0,xmm0; movups xmm1,[r8+r15*4]; subps xmm1,xmm3
-  put(a, "42 0f 10 04 bf 0f 5c c2 0f 59 c0 43 0f 10 0c b8 0f 5c cb")
-  # mulps xmm1,xmm1; addps xmm0,xmm1; cmpltps xmm0,xmm4; movmskps edx,xmm0; test edx,edx; je 503; bsf ecx,edx
-  put(a, "0f 59 c9 0f 58 c1 0f c2 c4 01 0f 50 d0 85 d2 74 1d 0f bc ca")
-  # add rcx,r15; cmp rcx,r14; jge 503; mov rcx,[r9+rcx*8]; mov [r10+rax*8],rcx; inc rax; lea ecx,[rdx-0x1]
-  put(a, "4c 01 f9 4c 39 f1 7d 12 49 8b 0c c9 49 89 0c c2 48 ff c0 8d 4a ff")
-  # and edx,ecx; jne 474; add r15,0x4; cmp r15,r14; jl 438; ret
-  put(a, "21 ca 75 e3 49 83 c7 04 4d 39 f7 7c b6 c3")
+  # vmovmskps edx,ymm0; test edx,edx; je 428; bsf ecx,edx; add rcx,r15; cmp rcx,r14; jge 428
+  put(a, "c5 fc 50 d0 85 d2 74 1d 0f bc ca 4c 01 f9 4c 39 f1 7d 12")
+  # movsxd rcx,[r9+rcx*4]; mov [r10+rax*8],rcx; inc rax; lea ecx,[rdx-0x1]; and edx,ecx; jne 399; add r15,0x8
+  put(a, "49 63 0c 89 49 89 0c c2 48 ff c0 8d 4a ff 21 ca 75 e3 49 83 c7 08")
+  # cmp r15,r14; jl 354; ret; movups xmm0,[rdi+r15*4]; subps xmm0,xmm2; mulps xmm0,xmm0; movups xmm1,[r8+r15*4]
+  put(a, "4d 39 f7 7c ad c3 42 0f 10 04 bf 0f 5c c2 0f 59 c0 43 0f 10 0c b8")
+  # subps xmm1,xmm3; mulps xmm1,xmm1; addps xmm0,xmm1; cmpltps xmm0,xmm4; movmskps edx,xmm0; test edx,edx
+  put(a, "0f 5c cb 0f 59 c9 0f 58 c1 0f c2 c4 01 0f 50 d0 85 d2")
+  # je 503; bsf ecx,edx; add rcx,r15; cmp rcx,r14; jge 503; movsxd rcx,[r9+rcx*4]; mov [r10+rax*8],rcx; inc rax
+  put(a, "74 1d 0f bc ca 4c 01 f9 4c 39 f1 7d 12 49 63 0c 89 49 89 0c c2 48 ff c0")
+  # lea ecx,[rdx-0x1]; and edx,ecx; jne 474; add r15,0x4; cmp r15,r14; jl 438; ret
+  put(a, "8d 4a ff 21 ca 75 e3 49 83 c7 04 4d 39 f7 7c b6 c3")
 
 # `find_squares(xs, ys, squares, wide, count, scale)`: which square each thing is in. It reads and writes up to 3 items
 # too many.
@@ -98,20 +98,34 @@ fn add_find_squares(a: Code)
   put(a, "0f c6 d2 00 b8 28 6b 6e ce 66 0f 6e d8 0f c6 db 00 b8 28 6b 6e 4e")
   # movd xmm4,eax; shufps xmm4,xmm4,0x0; movd xmm5,r9d; pshufd xmm5,xmm5,0x0; lea eax,[r9-0x1]; movd xmm6,eax
   put(a, "66 0f 6e e0 0f c6 e4 00 66 41 0f 6e e9 66 0f 70 ed 00 41 8d 41 ff 66 0f 6e f0")
-  # pshufd xmm6,xmm6,0x0; xor ecx,ecx; cmp rcx,r10; jge 179; movups xmm0,[rsi+rcx*4]; mulps xmm0,xmm2
-  put(a, "66 0f 70 f6 00 31 c9 4c 39 d1 7d 77 0f 10 04 8e 0f 59 c2")
-  # maxps xmm0,xmm3; minps xmm0,xmm4; cvttps2dq xmm1,xmm0; cvtdq2ps xmm7,xmm1; cmpltps xmm0,xmm7
-  put(a, "0f 5f c3 0f 5d c4 f3 0f 5b c8 0f 5b f9 0f c2 c7 01")
-  # paddd xmm1,xmm0; pand xmm1,xmm6; movups xmm0,[rdi+rcx*4]; mulps xmm0,xmm2; maxps xmm0,xmm3; minps xmm0,xmm4
-  put(a, "66 0f fe c8 66 0f db ce 0f 10 04 8f 0f 59 c2 0f 5f c3 0f 5d c4")
-  # cvttps2dq xmm7,xmm0; movdqa xmm5,xmm7; cvtdq2ps xmm7,xmm7; cmpltps xmm0,xmm7; paddd xmm0,xmm5
-  put(a, "f3 0f 5b f8 66 0f 6f ef 0f 5b ff 0f c2 c7 01 66 0f fe c5")
-  # pand xmm0,xmm6; movd xmm5,r9d; pshufd xmm5,xmm5,0x0; pmaddwd xmm0,xmm5; paddd xmm0,xmm1; pxor xmm7,xmm7
-  put(a, "66 0f db c6 66 41 0f 6e e9 66 0f 70 ed 00 66 0f f5 c5 66 0f fe c1 66 0f ef ff")
-  # movdqa xmm1,xmm0; punpckldq xmm0,xmm7; punpckhdq xmm1,xmm7; movups [r8+rcx*8],xmm0
-  put(a, "66 0f 6f c8 66 0f 62 c7 66 0f 6a cf 41 0f 11 04 c8")
-  # movups [r8+rcx*8+0x10],xmm1; add rcx,0x4; jmp 55; ret
-  put(a, "41 0f 11 4c c8 10 48 83 c1 04 eb 84 c3")
+  # pshufd xmm6,xmm6,0x0; xor ecx,ecx
+  put(a, "66 0f 70 f6 00 31 c9")
+  # cmp [globals + 72], 0
+  put(a, "48 83 3d")
+  fix(a, "global", 71)
+  push(a.code, 0)
+  # je 175; vbroadcastss ymm2,xmm2; vbroadcastss ymm3,xmm3; vbroadcastss ymm4,xmm4; vpbroadcastd ymm5,xmm5
+  put(a, "74 6e c4 e2 7d 18 d2 c4 e2 7d 18 db c4 e2 7d 18 e4 c4 e2 7d 58 ed")
+  # vpbroadcastd ymm6,xmm6; lea rax,[rcx+0x8]; cmp rax,r10; jg 172; vmulps ymm0,ymm2,[rsi+rcx*4]
+  put(a, "c4 e2 7d 58 f6 48 8d 41 08 4c 39 d0 7f 49 c5 ec 59 04 8e")
+  # vmulps ymm1,ymm2,[rdi+rcx*4]; vmaxps ymm0,ymm0,ymm3; vmaxps ymm1,ymm1,ymm3; vminps ymm0,ymm0,ymm4
+  put(a, "c5 ec 59 0c 8f c5 fc 5f c3 c5 f4 5f cb c5 fc 5d c4")
+  # vminps ymm1,ymm1,ymm4; vroundps ymm0,ymm0,0x9; vroundps ymm1,ymm1,0x9; vcvttps2dq ymm0,ymm0
+  put(a, "c5 f4 5d cc c4 e3 7d 08 c0 09 c4 e3 7d 08 c9 09 c5 fe 5b c0")
+  # vcvttps2dq ymm1,ymm1; vpand ymm0,ymm0,ymm6; vpand ymm1,ymm1,ymm6; vpmaddwd ymm1,ymm1,ymm5
+  put(a, "c5 fe 5b c9 c5 fd db c6 c5 f5 db ce c5 f5 f5 cd")
+  # vpaddd ymm0,ymm0,ymm1; vmovdqu [r8+rcx*4],ymm0; mov rcx,rax; jmp 90; vzeroupper; cmp rcx,r10; jge 277
+  put(a, "c5 fd fe c1 c4 c1 7e 7f 04 88 48 89 c1 eb ae c5 f8 77 4c 39 d1 7d 61")
+  # movups xmm0,[rsi+rcx*4]; mulps xmm0,xmm2; maxps xmm0,xmm3; minps xmm0,xmm4; cvttps2dq xmm1,xmm0
+  put(a, "0f 10 04 8e 0f 59 c2 0f 5f c3 0f 5d c4 f3 0f 5b c8")
+  # cvtdq2ps xmm7,xmm1; cmpltps xmm0,xmm7; paddd xmm1,xmm0; pand xmm1,xmm6; movups xmm0,[rdi+rcx*4]
+  put(a, "0f 5b f9 0f c2 c7 01 66 0f fe c8 66 0f db ce 0f 10 04 8f")
+  # mulps xmm0,xmm2; maxps xmm0,xmm3; minps xmm0,xmm4; cvttps2dq xmm7,xmm0; movdqa xmm5,xmm7; cvtdq2ps xmm7,xmm7
+  put(a, "0f 59 c2 0f 5f c3 0f 5d c4 f3 0f 5b f8 66 0f 6f ef 0f 5b ff")
+  # cmpltps xmm0,xmm7; paddd xmm0,xmm5; pand xmm0,xmm6; movd xmm5,r9d; pshufd xmm5,xmm5,0x0; pmaddwd xmm0,xmm5
+  put(a, "0f c2 c7 01 66 0f fe c5 66 0f db c6 66 41 0f 6e e9 66 0f 70 ed 00 66 0f f5 c5")
+  # paddd xmm0,xmm1; movups [r8+rcx*4],xmm0; add rcx,0x4; jmp 175; ret
+  put(a, "66 0f fe c1 41 0f 11 04 88 48 83 c1 04 eb 9a c3")
 
 # `count_places(starts, xs, ys, counts, sizes, from, limit, reach, scale)`: how many things are near each of the things in
 # the squares, from place `from` on. This is `near_places` for one after the other, but only counts. It gives back the
@@ -163,24 +177,24 @@ fn add_count_places(a: Code)
   put(a, "c5 fd fe c1 c5 fd eb c5 c5 fe 7f 84 24 a0 00 00 00 48 89 cd 48 0f af e9 48 ff cd")
   # xor ebx,ebx; movsxd r12,[rsp+rbx*4+0xa0]; test r12,r12; js 791; vbroadcastss ymm5,[rdi+rax*4]
   put(a, "31 db 4c 63 a4 9c a0 00 00 00 4d 85 e4 0f 88 52 01 00 00 c4 e2 7d 18 2c 87")
-  # vbroadcastss ymm6,[r8+rax*4]; xor r11d,r11d; mov r15,[rsi+r12*8]; mov r14,[rsi+r12*8+0x18]; sub r14,r15
-  put(a, "c4 c2 7d 18 34 80 45 31 db 4e 8b 3c e6 4e 8b 74 e6 18 4d 29 fe")
+  # vbroadcastss ymm6,[r8+rax*4]; xor r11d,r11d; movsxd r15,[rsi+r12*4]; movsxd r14,[rsi+r12*4+0xc]; sub r14,r15
+  put(a, "c4 c2 7d 18 34 80 45 31 db 4e 63 3c a6 4e 63 74 a6 0c 4d 29 fe")
   # vmovups ymm0,[rdi+r15*4]; vsubps ymm0,ymm0,ymm5; vmulps ymm0,ymm0,ymm0; vmovups ymm1,[r8+r15*4]
   put(a, "c4 a1 7c 10 04 bf c5 fc 5c c5 c5 fc 59 c0 c4 81 7c 10 0c b8")
   # vsubps ymm1,ymm1,ymm6; vmulps ymm1,ymm1,ymm1; vaddps ymm0,ymm0,ymm1; vcmpltps ymm0,ymm0,ymm2
   put(a, "c5 f4 5c ce c5 f4 59 c9 c5 fc 58 c1 c5 fc c2 c2 01")
   # vmovmskps edx,ymm0; cmp r14,0x8; jg 731; bzhi edx,edx,r14d; popcnt edx,edx; add r11,rdx; add r12,rcx
   put(a, "c5 fc 50 d0 49 83 fe 08 0f 8f c8 00 00 00 c4 e2 08 f5 d2 f3 0f b8 d2 49 01 d3 49 01 cc")
-  # and r12,rbp; mov r15,[rsi+r12*8]; mov r14,[rsi+r12*8+0x18]; sub r14,r15; vmovups ymm0,[rdi+r15*4]
-  put(a, "49 21 ec 4e 8b 3c e6 4e 8b 74 e6 18 4d 29 fe c4 a1 7c 10 04 bf")
+  # and r12,rbp; movsxd r15,[rsi+r12*4]; movsxd r14,[rsi+r12*4+0xc]; sub r14,r15; vmovups ymm0,[rdi+r15*4]
+  put(a, "49 21 ec 4e 63 3c a6 4e 63 74 a6 0c 4d 29 fe c4 a1 7c 10 04 bf")
   # vsubps ymm0,ymm0,ymm5; vmulps ymm0,ymm0,ymm0; vmovups ymm1,[r8+r15*4]; vsubps ymm1,ymm1,ymm6
   put(a, "c5 fc 5c c5 c5 fc 59 c0 c4 81 7c 10 0c b8 c5 f4 5c ce")
   # vmulps ymm1,ymm1,ymm1; vaddps ymm0,ymm0,ymm1; vcmpltps ymm0,ymm0,ymm2; vmovmskps edx,ymm0; cmp r14,0x8
   put(a, "c5 f4 59 c9 c5 fc 58 c1 c5 fc c2 c2 01 c5 fc 50 d0 49 83 fe 08")
-  # jg 751; bzhi edx,edx,r14d; popcnt edx,edx; add r11,rdx; add r12,rcx; and r12,rbp; mov r15,[rsi+r12*8]
-  put(a, "0f 8f 8b 00 00 00 c4 e2 08 f5 d2 f3 0f b8 d2 49 01 d3 49 01 cc 49 21 ec 4e 8b 3c e6")
-  # mov r14,[rsi+r12*8+0x18]; sub r14,r15; vmovups ymm0,[rdi+r15*4]; vsubps ymm0,ymm0,ymm5
-  put(a, "4e 8b 74 e6 18 4d 29 fe c4 a1 7c 10 04 bf c5 fc 5c c5")
+  # jg 751; bzhi edx,edx,r14d; popcnt edx,edx; add r11,rdx; add r12,rcx; and r12,rbp; movsxd r15,[rsi+r12*4]
+  put(a, "0f 8f 8b 00 00 00 c4 e2 08 f5 d2 f3 0f b8 d2 49 01 d3 49 01 cc 49 21 ec 4e 63 3c a6")
+  # movsxd r14,[rsi+r12*4+0xc]; sub r14,r15; vmovups ymm0,[rdi+r15*4]; vsubps ymm0,ymm0,ymm5
+  put(a, "4e 63 74 a6 0c 4d 29 fe c4 a1 7c 10 04 bf c5 fc 5c c5")
   # vmulps ymm0,ymm0,ymm0; vmovups ymm1,[r8+r15*4]; vsubps ymm1,ymm1,ymm6; vmulps ymm1,ymm1,ymm1
   put(a, "c5 fc 59 c0 c4 81 7c 10 0c b8 c5 f4 5c ce c5 f4 59 c9")
   # vaddps ymm0,ymm0,ymm1; vcmpltps ymm0,ymm0,ymm2; vmovmskps edx,ymm0; cmp r14,0x8; jg 771; bzhi edx,edx,r14d
@@ -207,20 +221,20 @@ fn add_count_places(a: Code)
   put(a, "48 c1 fd 20 4c 89 ea 4c 29 e2 48 ff c2 48 39 ca 0f 8d aa 00 00 00 48 89 ea 48 29 da 48 ff c2")
   # cmp rdx,rcx; jge 1103; lea rdx,[rcx-0x1]; and r12,rdx; and r13,rdx; cmp r12,r13; jg 1103; xor r11d,r11d
   put(a, "48 39 ca 0f 8d 98 00 00 00 48 8d 51 ff 49 21 d4 49 21 d5 4d 39 ec 0f 8f 85 00 00 00 45 31 db")
-  # lea rdx,[rcx-0x1]; and rdx,rbx; imul rdx,rcx; lea rdx,[rsi+rdx*8]; mov r15,[rdx+r12*8]
-  put(a, "48 8d 51 ff 48 21 da 48 0f af d1 48 8d 14 d6 4e 8b 3c e2")
-  # mov r14,[rdx+r13*8+0x8]; sub r14,r15; vmovups ymm0,[rdi+r15*4]; vsubps ymm0,ymm0,ymm5; vmulps ymm0,ymm0,ymm0
-  put(a, "4e 8b 74 ea 08 4d 29 fe c4 a1 7c 10 04 bf c5 fc 5c c5 c5 fc 59 c0")
-  # vmovups ymm1,[r8+r15*4]; vsubps ymm1,ymm1,ymm6; vmulps ymm1,ymm1,ymm1; vaddps ymm0,ymm0,ymm1
-  put(a, "c4 81 7c 10 0c b8 c5 f4 5c ce c5 f4 59 c9 c5 fc 58 c1")
-  # vcmpltps ymm0,ymm0,ymm2; vmovmskps edx,ymm0; cmp r14,0x8; jg 1086; bzhi edx,edx,r14d; popcnt edx,edx
-  put(a, "c5 fc c2 c2 01 c5 fc 50 d0 49 83 fe 08 7f 27 c4 e2 08 f5 d2 f3 0f b8 d2")
-  # add r11,rdx; inc rbx; cmp rbx,rbp; jle 973; vcvtsi2ss xmm0,xmm1,r11; vmovss [r9+rax*4],xmm0; inc rax
-  put(a, "49 01 d3 48 ff c3 48 39 eb 7e a2 c4 c1 f2 2a c3 c4 c1 7a 11 04 81 48 ff c0")
-  # jmp 189; popcnt edx,edx; add r11,rdx; add r15,0x8; sub r14,0x8; jmp 1000; vzeroupper; add rsp,0xc0
-  put(a, "e9 7f fc ff ff f3 0f b8 d2 49 01 d3 49 83 c7 08 49 83 ee 08 eb 99 c5 f8 77 48 81 c4 c0 00 00 00")
-  # pop r15; pop r14; pop r13; pop r12; pop rbp; pop rbx; ret
-  put(a, "41 5f 41 5e 41 5d 41 5c 5d 5b c3")
+  # lea rdx,[rcx-0x1]; and rdx,rbx; imul rdx,rcx; lea rdx,[rsi+rdx*4]; movsxd r15,[rdx+r12*4]
+  put(a, "48 8d 51 ff 48 21 da 48 0f af d1 48 8d 14 96 4e 63 3c a2")
+  # movsxd r14,[rdx+r13*4+0x4]; sub r14,r15; vmovups ymm0,[rdi+r15*4]; vsubps ymm0,ymm0,ymm5
+  put(a, "4e 63 74 aa 04 4d 29 fe c4 a1 7c 10 04 bf c5 fc 5c c5")
+  # vmulps ymm0,ymm0,ymm0; vmovups ymm1,[r8+r15*4]; vsubps ymm1,ymm1,ymm6; vmulps ymm1,ymm1,ymm1
+  put(a, "c5 fc 59 c0 c4 81 7c 10 0c b8 c5 f4 5c ce c5 f4 59 c9")
+  # vaddps ymm0,ymm0,ymm1; vcmpltps ymm0,ymm0,ymm2; vmovmskps edx,ymm0; cmp r14,0x8; jg 1086; bzhi edx,edx,r14d
+  put(a, "c5 fc 58 c1 c5 fc c2 c2 01 c5 fc 50 d0 49 83 fe 08 7f 27 c4 e2 08 f5 d2")
+  # popcnt edx,edx; add r11,rdx; inc rbx; cmp rbx,rbp; jle 973; vcvtsi2ss xmm0,xmm1,r11; vmovss [r9+rax*4],xmm0
+  put(a, "f3 0f b8 d2 49 01 d3 48 ff c3 48 39 eb 7e a2 c4 c1 f2 2a c3 c4 c1 7a 11 04 81")
+  # inc rax; jmp 189; popcnt edx,edx; add r11,rdx; add r15,0x8; sub r14,0x8; jmp 1000; vzeroupper
+  put(a, "48 ff c0 e9 7f fc ff ff f3 0f b8 d2 49 01 d3 49 83 c7 08 49 83 ee 08 eb 99 c5 f8 77")
+  # add rsp,0xc0; pop r15; pop r14; pop r13; pop r12; pop rbp; pop rbx; ret
+  put(a, "48 81 c4 c0 00 00 00 41 5f 41 5e 41 5d 41 5c 5d 5b c3")
 
 # `both_bits(a, b, from, to)`: in which of up to 64 places from `from` on, but before `to`, both lists have true. The
 # lowest bit is for the first one. It reads up to 15 items too many.
@@ -231,6 +245,39 @@ fn add_both_bits(a: Code)
   put(a, "f3 0f 6f 04 0e f3 0f 6f 0c 0f 66 0f db c1 66 0f 71 f0 07 66 0f d7 d0 48 d3 e2")
   # or rax,rdx; add ecx,0x10; cmp rcx,r9; jl 25; mov ecx,0x40; sub ecx,r9d; shl rax,cl; shr rax,cl; ret
   put(a, "48 09 d0 83 c1 10 4c 39 c9 7c db b9 40 00 00 00 44 29 c9 48 d3 e0 48 d3 e8 c3")
+
+# `pack(has, placed, items, out, count)`: puts the items of all places below `count` where both lists have true into `out`,
+# one after the other, and gives back how many. When `out` and `items` are the same list, it puts the places there, as
+# ints of 32 bits. It never asks which ones are there, because the processor can't guess that. So it always writes 8, and
+# the next ones go over those that weren't: `out` needs room for 7 more. This gives -1 without AVX2.
+fn add_pack(a: Code)
+  # mov rax,0xffffffffffffffff
+  put(a, "48 c7 c0 ff ff ff ff")
+  # cmp [globals + 72], 0
+  put(a, "48 83 3d")
+  fix(a, "global", 71)
+  push(a.code, 0)
+  # je 143; push rbx; push rbp; lea rbp,[rip+0x76]; xor eax,eax; xor ecx,ecx; mov ebx,0x8; vmovd xmm5,ebx
+  put(a, "74 7e 53 55 48 8d 2d 76 00 00 00 31 c0 31 c9 bb 08 00 00 00 c5 f9 6e eb")
+  # vpbroadcastd ymm5,xmm5; vpxor xmm4,xmm4,xmm4; mov rdx,r10; sub rdx,rcx; jle 138; cmp rdx,rbx; cmovg rdx,rbx
+  put(a, "c4 e2 7d 58 ed c5 d9 ef e4 4c 89 d2 48 29 ca 7e 52 48 39 da 48 0f 4f d3")
+  # vmovq xmm0,[rsi+rcx]; vmovq xmm1,[rdi+rcx]; vpand xmm0,xmm0,xmm1; vpsllw xmm0,xmm0,0x7; vpmovmskb r11d,xmm0
+  put(a, "c5 fa 7e 04 0e c5 fa 7e 0c 0f c5 f9 db c1 c5 f9 71 f0 07 c5 79 d7 d8")
+  # bzhi r11d,r11d,edx; vpmovzxbd ymm2,[rbp+r11*8+0x0]; popcnt r11d,r11d; cmp r8,r9; je 116
+  put(a, "c4 42 68 f5 db c4 a2 7d 31 54 dd 00 f3 45 0f b8 db 4d 39 c8 74 08")
+  # vpermd ymm0,ymm2,[r8+rcx*4]; jmp 120; vpaddd ymm0,ymm2,ymm4; vmovdqu [r9+rax*4],ymm0; add rax,r11
+  put(a, "c4 c2 6d 36 04 88 eb 04 c5 ed fe c4 c4 c1 7e 7f 04 81 4c 01 d8")
+  # vpaddd ymm4,ymm4,ymm5; add rcx,rbx; jmp 48; vzeroupper; pop rbp; pop rbx; ret
+  put(a, "c5 dd fe e5 48 01 d9 eb a6 c5 f8 77 5d 5b c3")
+  # For each byte, the places of its bits that are 1.
+  for bits in 0..256
+    let count = 0
+    for i in 0..8
+      if bit_and(shift_right(bits, i), 1) == 1
+        push(a.code, i)
+        count += 1
+    for i in count..8
+      push(a.code, 0)
 
 # `find_targets(ids, things, has, rows, count, size)`: the row of each of the first `count` things as an int of 32 bits,
 # or -1 for one that isn't in the game. There are `size` ids. It says whether all of those that are here have what `has`

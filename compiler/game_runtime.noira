@@ -610,9 +610,13 @@ fn play_sound(w: World, name: text, volume: number)
 # `count_all`. `count_seen` puts the places that it asks about after the things, `asking` has their rows, and `asked` is
 # what `sizes` would be with them.
 #
-# `placed` says whether `places` is up to date, because most of the time nothing needs it. The `listed` ones are where
-# everything was before it got sorted, and take turns with the others.
-record Squares ready=false ordered=false side=1.0 scale=1.0 sizes:[int] starts:[int] rows:[int] xs:[number] ys:[number] places:[int] squares:[int] found:[int] counts:[number] asking:[int] asked:[int] placed=false listed:[int] listed_xs:[number] listed_ys:[number]
+# `starts`, `rows`, `squares` and `listed` hold ints of 32 bits, for `small`, because so many of them don't fit close to
+# the processor otherwise.
+#
+# `placed` says whether `places` is up to date, because most of the time nothing needs it. `gone` has rows that still have
+# to leave, for the same reason. The `listed` ones are where everything was before it got sorted, and take turns with the
+# others.
+record Squares ready=false ordered=false side=1.0 scale=1.0 sizes:[int] starts:[number] rows:[number] xs:[number] ys:[number] places:[int] squares:[number] found:[int] counts:[number] asking:[int] asked:[int] placed=false gone:[int] listed:[number] listed_xs:[number] listed_ys:[number]
 
 # Say this once everything has moved.
 fn all_moved(w: World)
@@ -627,10 +631,11 @@ fn moved(w: World, row: int)
   for kind in 0..length(w.squares)
     let s = w.squares[kind]
     if s.ready and w.has[kind][row]
+      settle(s)
       leave_squares(s, row)
       let place = s.sizes[2]
       squares_room(s, place + 1)
-      s.rows[place] = row
+      set_small(s.rows, place, row)
       s.xs[place] = w.x[row]
       s.ys[place] = w.y[row]
       while length(s.places) <= row
@@ -645,7 +650,12 @@ fn forget(w: World, row: int)
   for kind in 0..length(w.squares)
     let s = w.squares[kind]
     if s.ready and w.has[kind][row]
-      leave_squares(s, row)
+      push(s.gone, row)
+
+# Every search says this first.
+fn settle(s: Squares)
+  while length(s.gone) > 0
+    leave_squares(s, pop(s.gone))
 
 fn leave_squares(s: Squares, row: int)
   if not s.placed
@@ -653,20 +663,20 @@ fn leave_squares(s: Squares, row: int)
     let size = s.sizes[2]
     # Every row was looked at when this list was made.
     for i in 0..size
-      s.places[trusted(s.rows[trusted(i)])] = i
+      s.places[trusted(small(s.rows, i))] = i
   if row < length(s.places)
     let place = s.places[row]
-    if place < s.sizes[2] and s.rows[place] == row
+    if place < s.sizes[2] and small(s.rows, place) == row
       s.xs[place] = 0.0 / 0.0
 
-# Room for `size` things. The three at the end are for `find_squares`.
+# Room for `size` things. The rest at the end is for `find_squares` and `pack`.
 fn squares_room(s: Squares, size: int)
-  while length(s.rows) < size + 3
-    push(s.rows, 0)
+  while length(s.rows) < size + 8
+    push(s.rows, 0.0)
     push(s.xs, 0.0)
     push(s.ys, 0.0)
   while length(s.found) < size + 3
-    push(s.squares, 0)
+    push(s.squares, 0.0)
     push(s.found, 0)
     push(s.counts, 0.0)
 
@@ -678,15 +688,21 @@ fn list_things(w: World, kind: int)
   squares_room(s, length(has))
   while length(s.places) < length(has)
     push(s.places, 0)
-  let size = 0
+  let size = pack(has, placed, s.rows, s.rows, length(has))
   let from = 0
+  if size < 0
+    size = 0
+  else
+    pack(has, placed, w.x, s.xs, length(has))
+    pack(has, placed, w.y, s.ys, length(has))
+    from = length(has)
   while from < length(has)
     let bits = both_bits(has, placed, from, length(has))
     while bits != 0
       let row = from + lowest_bit(bits)
       bits = bit_and(bits, bits - 1)
       # Every one of these lists was made long enough before the loop.
-      s.rows[trusted(size)] = row
+      set_small(s.rows, size, row)
       s.xs[trusted(size)] = w.x[trusted(row)]
       s.ys[trusted(size)] = w.y[trusted(row)]
       size += 1
@@ -695,6 +711,8 @@ fn list_things(w: World, kind: int)
   s.sizes[1] = 0
   s.sizes[2] = size
   s.placed = false
+  while length(s.gone) > 0
+    pop(s.gone)
   s.ready = true
   s.ordered = true
   w.searched = true
@@ -707,22 +725,23 @@ fn sort_squares(w: World, kind: int, side: number)
   while wide * wide < size and wide < 4096
     wide *= 2
   while length(s.starts) < wide * wide + 2
-    push(s.starts, 0)
+    push(s.starts, 0.0)
   # Counts what is in each square, two places further on. Then each count becomes where the square before it starts, and
   # while that one is filled, it moves on to where it ends.
   let starts = s.starts
   for i in 0..wide * wide + 2
-    starts[i] = 0
+    starts[trusted(i)] = 0.0
   s.side = side
   s.scale = 1.0 / side
   find_squares(s.xs, s.ys, s.squares, wide, size, s.scale)
   # All squares are below `wide * wide`, and all places and rows were in these lists before.
   for i in 0..size
-    starts[trusted(s.squares[trusted(i)] + 2)] += 1
+    let square = small(s.squares, i) + 2
+    set_small(starts, square, small(starts, square) + 1)
   let sum = 0
   for i in 0..wide * wide + 2
-    sum += starts[trusted(i)]
-    starts[trusted(i)] = sum
+    sum += small(starts, i)
+    set_small(starts, i, sum)
   let rows = s.rows
   let xs = s.xs
   let ys = s.ys
@@ -734,10 +753,10 @@ fn sort_squares(w: World, kind: int, side: number)
   s.listed_ys = ys
   squares_room(s, size)
   for i in 0..size
-    let next = s.squares[trusted(i)] + 1
-    let place = starts[trusted(next)]
-    starts[trusted(next)] = place + 1
-    s.rows[trusted(place)] = rows[trusted(i)]
+    let next = small(s.squares, i) + 1
+    let place = small(starts, next)
+    set_small(starts, next, place + 1)
+    set_small(s.rows, place, small(rows, i))
     s.xs[trusted(place)] = xs[trusted(i)]
     s.ys[trusted(place)] = ys[trusted(i)]
   s.sizes[0] = wide
@@ -784,6 +803,7 @@ fn near_rows(w: World, kind: int, x: number, y: number, far: number) -> [int]
 fn search(w: World, kind: int, x: number, y: number, far: number) -> int
   let s = w.squares[kind]
   if s.ready
+    settle(s)
     find_side(w, kind, far)
   else
     list_things(w, kind)
@@ -808,7 +828,9 @@ fn count_all(w: World, kind: int, far: number, which: int) -> [number]
     push(w.tallies, [])
   let counts = w.tallies[which]
   let s = w.squares[kind]
-  if not s.ready
+  if s.ready
+    settle(s)
+  else
     list_things(w, kind)
   let size = s.sizes[2]
   # A few are faster without squares.
@@ -827,7 +849,7 @@ fn count_all(w: World, kind: int, far: number, which: int) -> [number]
       at += 1
   # What came later can have the row of something that left, and then the later one counts.
   for i in 0..size
-    counts[trusted(s.rows[trusted(i)])] = s.counts[trusted(i)]
+    counts[trusted(small(s.rows, i))] = s.counts[trusted(i)]
   return counts
 
 # For each thing with the component `of`, how many of those with `kind` are nearer to it than `far`, as `count_all` does
@@ -857,7 +879,9 @@ fn count_seen(w: World, of: int, kind: int, far: number, which: int) -> [number]
     for i in 0..count
       counts[asking[i]] = 1.0
     return counts
-  if not s.ready
+  if s.ready
+    settle(s)
+  else
     list_things(w, kind)
   if s.sizes[2] > 16
     find_side(w, kind, far)

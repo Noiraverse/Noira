@@ -112,16 +112,16 @@ fn arm_later(a: Code, n: int)
   a.code[at + 1] = a.code[at + 1] + bit_and(n, 63) * 4
   a.code[at + 2] = a.code[at + 2] + shift_right(n, 6)
 
-# Memory. `kind` is 3 for 8 bytes, 2 for a number, 1 for the 8 bytes of a register for numbers, and 0 for one byte.
+# Memory. `kind` is 4 for an int of 32 bits, 3 for 8 bytes, 2 for a number, 1 for the 8 bytes of a register for numbers, and 0 for one byte.
 
 fn arm_memory(a: Code, kind: int, write: bool, reg: int, base: int, more: int)
   let size = arm_size(kind)
   if more >= 0 and more % size == 0 and more / size < 4096
-    let ops = ["39400000", "fd400000", "bd400000", "f9400000", "39000000", "fd000000", "bd000000", "f9000000"]
+    let ops = ["39400000", "fd400000", "bd400000", "f9400000", "b9800000", "39000000", "fd000000", "bd000000", "f9000000", "b9000000"]
     arm_op(a, ops[arm_which(kind, write)], reg, base, 0)
     arm_later(a, more / size)
   else if more >= -256 and more < 256
-    let ops = ["38400000", "fc400000", "bc400000", "f8400000", "38000000", "fc000000", "bc000000", "f8000000"]
+    let ops = ["38400000", "fc400000", "bc400000", "f8400000", "b8800000", "38000000", "fc000000", "bc000000", "f8000000", "b8000000"]
     arm(a, ops[arm_which(kind, write)], bit_and(reg, 31) + base * 32 + bit_and(more, 511) * 4096)
   else
     arm_set_int(a, 14, more)
@@ -130,18 +130,18 @@ fn arm_memory(a: Code, kind: int, write: bool, reg: int, base: int, more: int)
 fn arm_size(kind: int) -> int
   if kind == 0
     return 1
-  if kind == 2
+  if kind == 2 or kind == 4
     return 4
   return 8
 
 fn arm_which(kind: int, write: bool) -> int
   if write
-    return kind + 4
+    return kind + 5
   return kind
 
 # At `base` + `index`, which counts in items when it is `scaled`.
 fn arm_index(a: Code, kind: int, write: bool, reg: int, base: int, index: int, scaled: bool)
-  let ops = ["38606800", "fc606800", "bc606800", "f8606800", "38206800", "fc206800", "bc206800", "f8206800"]
+  let ops = ["38606800", "fc606800", "bc606800", "f8606800", "b8a06800", "38206800", "fc206800", "bc206800", "f8206800", "b8206800"]
   arm_op(a, ops[arm_which(kind, write)], reg, base, index)
   if scaled and kind > 0
     let at = length(a.code) - 3
@@ -389,6 +389,8 @@ fn arm_kind(o: Op, number: bool) -> int
     return 2
   if o.size == 1 or o.kind == "byte" or o.kind == "load_byte" or o.kind == "store_byte"
     return 0
+  if o.size == 4
+    return 4
   return 3
 
 fn arm_write_op(f: Fast, a: Code, v: int)

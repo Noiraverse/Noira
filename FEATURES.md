@@ -43,6 +43,11 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.79
+
+- **Changed:** games built with the compiler in `compiler/` are much faster than before 0.0.61, in most of our benchmarks about as fast as when Rust builds them. This needs an x64 processor with AVX2.
+- **Changed:** that compiler refuses a line with more than 1,000 operators, and says where it is. Before, such a line could stop the compiler with a message about its own code.
+
 ### 0.0.78
 
 - **New:** the compiler in `compiler/` also builds programs for Linux on ARM processors with 64 bits, with `--for linux-arm`, and runs there. They give the same results. Loops and searches don't work on eight things at once there yet, so large games are slower than they could be.

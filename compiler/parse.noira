@@ -56,11 +56,18 @@ record Given file=0 line=0 col=0 name="" value:Expr
 # `line` and `at` say which token comes next. After a mistake there are no tokens any more, so everything that is
 # still being read ends by itself. Only the first mistake counts. The parser for games puts it with the others in
 # `mistakes` and goes on. `calls` has every call that it read. Noira itself can nest as deeply as it wants to.
-record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake mistakes:[Mistake] calls:[Token] made=false
+# `signs` is how many operators the line `signs_line` has so far.
+record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake mistakes:[Mistake] calls:[Token] made=false signs=0 signs_line=0
 
 # How deeply a file can nest, and how long `1 + 1 + 1` can get.
 fn max_depth() -> int
   return 64
+# How long a sum can be. What Noira wrote itself can have several inside each other as one long one.
+fn longest(p: Parser) -> int
+  if p.made
+    return 1000000
+  return max_chain()
+
 fn max_chain() -> int
   return 256
 
@@ -379,7 +386,7 @@ fn read_binary(p: Parser, level: int) -> Expr
       p.depth -= 1
     return out
   let left = read_binary(p, level + 1)
-  for i in 0..max_chain()
+  for i in 0..longest(p)
     let sign = eat_operator(p, level)
     if sign == ""
       return left
@@ -402,7 +409,7 @@ fn read_unary(p: Parser) -> Expr
       push(out.args, Expr())
     return out
   let value = read_atom(p)
-  for i in 0..max_chain()
+  for i in 0..longest(p)
     if eat(p, ".")
       # A field's own place is the useful one: that is where a typo is.
       let name = read_name(p)

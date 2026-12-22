@@ -409,6 +409,13 @@ fn game_binary(p: Parser, level: int) -> Expr
     let sign = eat_operator(p, level)
     if sign == ""
       return left
+    if p.signs_line != p.line
+      p.signs_line = p.line
+      p.signs = 0
+    p.signs += 1
+    if p.signs > 1000
+      fail(p, peek(p), "this line is too long; split it up with `let`.")
+      return left
     let both = new_expr(p, start, sign)
     push(both.args, left)
     push(both.args, game_binary(p, level + 1))

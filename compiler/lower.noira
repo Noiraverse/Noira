@@ -838,6 +838,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
       return lower_lanes(w, m, p, e, args)
     if starts_with(e.name, "wide_")
       return lower_wide(w, m, p, e, args)
+    if e.name == "small" or e.name == "set_small"
+      return lower_small(w, m, p, e, args)
     let v = lower_machine(w, m, p, e.name, args)
     if v != -2
       return v
@@ -952,6 +954,15 @@ fn lower_lanes(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
     wrote(w, m, p, tag_of_list(w, e.args[written].type) + 1)
   return out
 
+fn lower_small(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
+  let tag = tag_of_list(w, e.args[0].type)
+  let items = items_of(w, m, args[0], tag)
+  if e.name == "small"
+    return pure(m, Op(kind="item", args=[items, args[1]], size=4, tag=tag + 1, version=m.parts[m.at].versions[tag + 1]))
+  let out = add_op(m, Op(kind="set_item", args=[items, args[1], args[2]], size=4))
+  wrote(w, m, p, tag + 1)
+  return out
+
 # What `wide.noira` does. None of these leaves its loop, because there could be calls outside.
 fn lower_wide(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
   if e.name == "wide_ready"
@@ -977,11 +988,11 @@ fn lower_wide(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
 fn written_by(e: Expr) -> int
   if e.name == "near_places"
     return 4
-  if e.name == "count_places" or e.name == "find_targets"
+  if e.name == "count_places" or e.name == "find_targets" or e.name == "pack"
     return 3
   if e.name == "find_squares"
     return 2
-  if e.name == "move_along"
+  if e.name == "move_along" or e.name == "set_small"
     return 0
   return -1
 

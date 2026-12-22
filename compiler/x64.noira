@@ -110,8 +110,10 @@ fn compile(program: Program, system: text) -> Code
   set_label(a, own[3])
   add_find_targets(a)
   set_label(a, own[4])
-  add_both_bits(a)
+  add_pack(a)
   set_label(a, own[5])
+  add_both_bits(a)
+  set_label(a, own[6])
   add_move_along(a)
   return a
 
@@ -671,6 +673,9 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     else if o.size == 1
       # movzx
       op_spot(a, 0, false, 4022, to, spot, 0)
+    else if o.size == 4
+      # movsxd
+      op_spot(a, 0, true, 99, to, spot, 0)
     else
       op_spot(a, 0, true, 139, to, spot, 0)
     move(f, a, o.place, to)
@@ -752,12 +757,12 @@ fn write_store(f: Fast, a: Code, o: Op)
       op_spot(a, 0, false, 136, 2, spot, 0)
   else if value.kind == "const" and (value.number or fits_half(value.n))
     # mov [spot], n
-    op_spot(a, 0, not value.number, 199, 0, spot, 4)
+    op_spot(a, 0, o.size == 8, 199, 0, spot, 4)
     add(a.code, value.n, 4)
   else if value.number
     op_spot(a, 243, false, 3857, held(f, a, v, 17) - 16, spot, 0)
   else
-    op_spot(a, 0, true, 137, held(f, a, v, 2), spot, 0)
+    op_spot(a, 0, o.size == 8, 137, held(f, a, v, 2), spot, 0)
 
 fn write_int_op(f: Fast, a: Code, o: Op)
   let kind = o.kind

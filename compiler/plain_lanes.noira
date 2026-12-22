@@ -14,11 +14,11 @@ fn plain_square(at: number, scale: number) -> int
     return whole
   return -1000000000
 
-fn plain_find_squares(xs: [number], ys: [number], squares: [int], wide: int, count: int, scale: number)
+fn plain_find_squares(xs: [number], ys: [number], squares: [number], wide: int, count: int, scale: number)
   for i in 0..count
-    squares[i] = bit_and(plain_square(ys[i], scale), wide - 1) * wide + bit_and(plain_square(xs[i], scale), wide - 1)
+    set_small(squares, i, bit_and(plain_square(ys[i], scale), wide - 1) * wide + bit_and(plain_square(xs[i], scale), wide - 1))
 
-fn plain_near_places(starts: [int], xs: [number], ys: [number], rows: [int], found: [int], sizes: [int], x: number, y: number, limit: number, reach: number, scale: number) -> int
+fn plain_near_places(starts: [number], xs: [number], ys: [number], rows: [number], found: [int], sizes: [int], x: number, y: number, limit: number, reach: number, scale: number) -> int
   let wide = sizes[0]
   let more_x = reach + plain_size(x) * 0.000001
   let more_y = reach + plain_size(y) * 0.000001
@@ -34,25 +34,25 @@ fn plain_near_places(starts: [int], xs: [number], ys: [number], rows: [int], fou
   for down in top..bottom + 1
     let line = bit_and(down, wide - 1) * wide
     if first < end
-      count = plain_near(xs, ys, rows, found, starts[line + first], starts[line + end], x, y, limit, count)
+      count = plain_near(xs, ys, rows, found, small(starts, line + first), small(starts, line + end), x, y, limit, count)
     else
       # They go over the end of the grid.
-      count = plain_near(xs, ys, rows, found, starts[line + first], starts[line + wide], x, y, limit, count)
-      count = plain_near(xs, ys, rows, found, starts[line], starts[line + end], x, y, limit, count)
+      count = plain_near(xs, ys, rows, found, small(starts, line + first), small(starts, line + wide), x, y, limit, count)
+      count = plain_near(xs, ys, rows, found, small(starts, line), small(starts, line + end), x, y, limit, count)
   return plain_near(xs, ys, rows, found, sizes[1], sizes[2], x, y, limit, count)
 
 # Looks at the places from `from` to `to`, and gives back how many it has found so far.
-fn plain_near(xs: [number], ys: [number], rows: [int], found: [int], from: int, to: int, x: number, y: number, limit: number, before: int) -> int
+fn plain_near(xs: [number], ys: [number], rows: [number], found: [int], from: int, to: int, x: number, y: number, limit: number, before: int) -> int
   let count = before
   for i in from..to
     let dx = xs[i] - x
     let dy = ys[i] - y
     if dx * dx + dy * dy < limit
-      found[count] = rows[i]
+      found[count] = small(rows, i)
       count += 1
   return count
 
-fn plain_count_places(starts: [int], xs: [number], ys: [number], counts: [number], sizes: [int], from: int, limit: number, reach: number, scale: number) -> int
+fn plain_count_places(starts: [number], xs: [number], ys: [number], counts: [number], sizes: [int], from: int, limit: number, reach: number, scale: number) -> int
   return from
 
 fn plain_size(n: number) -> number
@@ -72,6 +72,9 @@ fn plain_find_targets(ids: [int], things: [int], has: [bool], rows: [number], co
       rows[i] = number_at(row)
       right = right and has[row]
   return right
+
+fn plain_pack(has: [bool], placed: [bool], items: [number], out: [number], count: int) -> int
+  return -1
 
 # So a program only gets the plain one of each two loops.
 fn plain_wide_ready() -> bool
