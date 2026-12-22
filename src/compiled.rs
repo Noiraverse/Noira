@@ -1,6 +1,6 @@
 // The first part is the same for every game. What the rules became is below it.
 
-use super::lanes::{F, LANES, M, lane_bits, ones};
+use super::lanes::{F, LANES, ORDER, M, lane_bits, ones};
 use super::shared::*;
 use std::rc::Rc;
 
@@ -174,6 +174,17 @@ struct Use {
     before: u32,
     built: u64,
 }
+/// Where the next searches of a loop start, found all at once.
+#[derive(Clone, Copy, Default)]
+struct Batch {
+    /// The `World::stirs` this is right for. 0 is none.
+    stirs: u64,
+    span: usize,
+    starts: [i32; LANES],
+    /// Where the things are that search.
+    xs: [f32; LANES],
+    ys: [f32; LANES],
+}
 /// Building a grid costs about as much as this many searches without one.
 const WORTH_A_GRID: u32 = 4;
 /// A search always tests this many at once, because a test costs less than finding out how many there are.
@@ -195,35 +206,31 @@ impl Grid {
         let (far, big) = (F::all(f32::MAX), F::all(f32::INFINITY));
         let (mut low_x, mut low_y, mut high_x, mut high_y) = (big, big, -big, -big);
         // The ones to look at come first, one after the other. What kinds of things are in the rows is often mixed,
-        // and then the processor can't guess where the next one is. So this asks for 64 rows at once.
-        self.found.resize(rows, (0, 0.0, 0.0));
+        // and then the processor can't guess where the next one is. So this never asks: it always writes as many as
+        // there could be, and the next ones go over those that weren't.
+        self.found.resize(rows + LANES, (0, 0.0, 0.0));
         let mut count = 0;
-        for first in (0..rows).step_by(64) {
-            let mut real = 0u64;
-            for start in (first..rows.min(first + 64)).step_by(LANES) {
-                let (x, y) = if start < whole {
-                    places(start)
-                } else {
-                    let mut at = ([f32::NAN; LANES], [f32::NAN; LANES]);
-                    for i in 0..rows - start {
-                        (at.0[i], at.1[i]) = place(start + i);
-                    }
-                    (F::new(at.0), F::new(at.1))
-                };
-                // A thing that is nowhere, or infinitely far away, is near nothing.
-                let here = M::of(lane_bits(has, start) & lane_bits(placed, start));
-                let here = here.and(x.abs().le(far)).and(y.abs().le(far));
-                real |= (here.bits() as u64) << (start % 64);
-                (low_x, high_x) = (low_x.min(here.pick(x, big)), high_x.max(here.pick(x, -big)));
-                (low_y, high_y) = (low_y.min(here.pick(y, big)), high_y.max(here.pick(y, -big)));
+        for start in (0..rows).step_by(LANES) {
+            let (x, y) = if start < whole {
+                places(start)
+            } else {
+                let mut at = ([f32::NAN; LANES], [f32::NAN; LANES]);
+                for i in 0..rows - start {
+                    (at.0[i], at.1[i]) = place(start + i);
+                }
+                (F::new(at.0), F::new(at.1))
+            };
+            // A thing that is nowhere, or infinitely far away, is near nothing.
+            let here = M::of(lane_bits(has, start) & lane_bits(placed, start));
+            let here = here.and(x.abs().le(far)).and(y.abs().le(far));
+            (low_x, high_x) = (low_x.min(here.pick(x, big)), high_x.max(here.pick(x, -big)));
+            (low_y, high_y) = (low_y.min(here.pick(y, big)), high_y.max(here.pick(y, -big)));
+            let bits = here.bits() as usize;
+            let (x, y, found) = (x.pack(bits).get(), y.pack(bits).get(), &mut self.found[count..count + LANES]);
+            for i in 0..LANES {
+                found[i] = (start as u32 + u32::from(ORDER[bits][i]), x[i], y[i]);
             }
-            while real != 0 {
-                let row = first + real.trailing_zeros() as usize;
-                real &= real - 1;
-                let (x, y) = place(row);
-                self.found[count] = (row as u32, x, y);
-                count += 1;
-            }
+            count += ones(bits as i32) as usize;
         }
         self.last_span.set((f32::NAN, 0));
         self.first.clear();
@@ -300,14 +307,27 @@ impl Grid {
     /// Gives a place in `rows` and which of those from there on are near, one bit each.
     #[inline(always)]
     fn search(&self, x: f32, y: f32, within: f32, near: impl FnMut(usize, i32)) {
+        let span = self.span(within);
+        self.search_from(self.some_starts(F::all(x), F::all(y), within, span)[0], span, x, y, within, near);
+    }
+    /// The same when the first square is known.
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn search_from(&self, start: i32, span: usize, x: f32, y: f32, within: f32, near: impl FnMut(usize, i32)) {
         // For most searches this is a number that Rust knows, and then nothing in them has to be guessed.
-        match self.span(within) {
-            2 => self.lines(self.starts::<2>(F::all(x), F::all(y), within, 2)[0], 2, 2, x, y, within, near),
-            3 => self.lines(self.starts::<3>(F::all(x), F::all(y), within, 3)[0], 3, 3, x, y, within, near),
-            span => {
-                let start = self.starts::<0>(F::all(x), F::all(y), within, span)[0];
-                self.lines(start, span.min(self.wide), span.min(self.high), x, y, within, near);
-            }
+        match span {
+            2 => self.lines(start, 2, 2, x, y, within, near),
+            3 => self.lines(start, 3, 3, x, y, within, near),
+            _ => self.lines(start, span.min(self.wide), span.min(self.high), x, y, within, near),
+        }
+    }
+    /// `starts` for any `span`.
+    #[inline(always)]
+    fn some_starts(&self, x: F, y: F, within: f32, span: usize) -> [i32; LANES] {
+        match span {
+            2 => self.starts::<2>(x, y, within, 2),
+            3 => self.starts::<3>(x, y, within, 3),
+            _ => self.starts::<0>(x, y, within, span),
         }
     }
     /// How many squares a search can touch from side to side.
@@ -486,11 +506,10 @@ impl World {
     #[inline(always)]
     fn each_near(&mut self, component: usize, x: f32, y: f32, within: f32, mut each: impl FnMut(&mut World, usize)) {
         // Mostly the last search left a grid that is still right.
-        let used = &mut self.uses[component];
-        let right = used.built == self.moves && self.forgotten[component].is_empty() && self.changed.is_empty();
         // Safe because both halves of a game run only where their instructions are.
         #[allow(unused_unsafe)]
-        if right {
+        if self.is_right(component) {
+            let used = &mut self.uses[component];
             used.times = used.times.saturating_add(1);
         } else if !unsafe { self.has_grid(component, within, 1) } {
             let found = unsafe { self.near(component, x, y, within) };
@@ -513,6 +532,76 @@ impl World {
                 each(self, row);
             }
         }
+    }
+    /// The rows with a component. No branch in here depends on which those are, so it takes the same time for any mix.
+    fn list(&mut self, component: usize) -> Vec<u32> {
+        let mut list = self.spare.pop().unwrap_or_default();
+        let has = &self.has[component][..self.ids.len().div_ceil(64)];
+        list.resize(has.len() * 64 + 8, 0);
+        let mut count = 0;
+        for (i, word) in has.iter().enumerate() {
+            for (part, bits) in word.to_le_bytes().into_iter().enumerate() {
+                let (first, order, next) = ((i * 64 + part * 8) as u32, ORDER[bits as usize], &mut list[count..count + 8]);
+                for i in 0..8 {
+                    next[i] = first + u32::from(order[i]);
+                }
+                count += ones(bits.into()) as usize;
+            }
+        }
+        list.truncate(count);
+        list
+    }
+    /// Finds out where the first of these rows start to search, if there is a grid. Nothing that searches may move
+    /// until they have.
+    #[inline(always)]
+    fn batch(&mut self, component: usize, within: f32, rows: &[u32]) -> Batch {
+        if !self.is_right(component) {
+            return Batch::default();
+        }
+        let mut batch = Batch { stirs: self.stirs, ..Batch::default() };
+        let count = LANES.min(rows.len());
+        self.uses[component].times = self.uses[component].times.saturating_add(count as u32);
+        for i in 0..count {
+            let row = rows[i] as usize;
+            if !bit(&self.has[POSITION], row) {
+                return Batch::default();
+            }
+            (batch.xs[i], batch.ys[i]) = self.place(row);
+        }
+        let grid = &self.grids[component];
+        batch.span = grid.span(within);
+        batch.starts = grid.some_starts(F::new(batch.xs), F::new(batch.ys), within, batch.span);
+        batch
+    }
+    /// Whether the grid has everything with this component where it is now.
+    #[inline(always)]
+    fn is_right(&self, component: usize) -> bool {
+        self.uses[component].built == self.moves && self.forgotten[component].is_empty() && self.changed.is_empty()
+    }
+    /// `each_near` for number `i` of a batch.
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn each_from(
+        &mut self,
+        batch: &Batch,
+        i: usize,
+        component: usize,
+        x: f32,
+        y: f32,
+        within: f32,
+        mut each: impl FnMut(&mut World, usize),
+    ) {
+        if batch.stirs != self.stirs {
+            return self.each_near(component, x, y, within, each);
+        }
+        // Safe for the same reason as in `each_near`.
+        let grid = unsafe { &*Rc::as_ptr(&self.grids[component]) };
+        grid.search_from(batch.starts[i], batch.span, x, y, within, |at, mut bits| {
+            while bits != 0 {
+                each(self, grid.rows[at + bits.trailing_zeros() as usize] as usize);
+                bits &= bits - 1;
+            }
+        });
     }
     #[inline(always)]
     fn is_near(&self, component: usize, row: usize, x: f32, y: f32, within: f32) -> bool {
@@ -568,6 +657,7 @@ impl World {
             if bit(&self.has[c], row) {
                 searched = true;
                 self.shifts[c] += 1;
+                self.stirs += 1;
             }
         }
         if searched && !self.away[row] {
@@ -583,11 +673,13 @@ impl World {
             // Only if something looks for it again before everything moves.
             if bit(&self.has[component], row) {
                 self.forgotten[component].push(row as u32);
+                self.stirs += 1;
             }
         }
     }
     fn all_moved(&mut self) {
         self.moves += 1;
+        self.stirs += 1;
         self.shifts.iter_mut().for_each(|shifts| *shifts += 1);
         self.forgotten.iter_mut().for_each(Vec::clear);
         self.touched = true;

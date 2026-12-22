@@ -25,6 +25,13 @@ mod lanes {
         #[inline(always)] pub fn abs(self) -> F { F(unsafe { _mm256_andnot_ps(_mm256_set1_ps(-0.0), self.0) }) }
         #[inline(always)] pub fn sqrt(self) -> F { F(unsafe { _mm256_sqrt_ps(self.0) }) }
         #[inline(always)] pub fn floor(self) -> F { F(unsafe { _mm256_floor_ps(self.0) }) }
+        /// Those that the bits are set for, moved to the front. What follows them can be anything.
+        #[inline(always)] pub fn pack(self, bits: usize) -> F {
+            unsafe {
+                let order = _mm256_cvtepu8_epi32(_mm_loadl_epi64(super::ORDER[bits].as_ptr().cast()));
+                F(_mm256_permutevar8x32_ps(self.0, order))
+            }
+        }
         #[inline(always)] pub fn min(self, o: F) -> F { F(unsafe { _mm256_min_ps(self.0, o.0) }) }
         #[inline(always)] pub fn max(self, o: F) -> F { F(unsafe { _mm256_max_ps(self.0, o.0) }) }
         #[inline(always)] pub fn lt(self, o: F) -> M { M(unsafe { _mm256_cmp_ps::<_CMP_LT_OQ>(self.0, o.0) }) }

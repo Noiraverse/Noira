@@ -28,6 +28,23 @@ impl F {
     }
     #[inline(always)] pub fn hypot(self, o: F) -> F { (self * self + o * o).sqrt() }
 }
+/// The places of the bits that are set in a number, one after the other.
+pub static ORDER: [[u8; 8]; 256] = {
+    let mut all = [[0; 8]; 256];
+    let mut bits = 0;
+    while bits < 256 {
+        let (mut place, mut count) = (0, 0);
+        while place < 8 {
+            if bits >> place & 1 == 1 {
+                all[bits][count] = place;
+                count += 1;
+            }
+            place += 1;
+        }
+        bits += 1;
+    }
+    all
+};
 #[rustfmt::skip]
 impl M {
     #[inline(always)] pub fn all(b: bool) -> M { M::new([b; LANES]) }
@@ -55,6 +72,15 @@ pub fn ones(bits: i32) -> u32 {
     // Without its own instruction, looking it up is faster: this has the answer for every four bits.
     let four = |bits: i32| (0x4332_3221_3221_2110u64 >> ((bits & 15) * 4)) as u32 & 7;
     four(bits) + four(bits >> 4)
+}
+#[inline(always)]
+#[allow(dead_code)]
+fn pack(all: [f32; 4], bits: usize) -> [f32; 4] {
+    let (order, mut out) = (ORDER[bits], [0.0; 4]);
+    for i in 0..4 {
+        out[i] = all[order[i] as usize % 4];
+    }
+    out
 }
 #[rustfmt::skip]
 mod signs {
@@ -94,6 +120,8 @@ mod lanes {
         #[inline(always)] pub fn abs(self) -> F { F(unsafe { _mm_andnot_ps(_mm_set1_ps(-0.0), self.0) }) }
         #[inline(always)] pub fn sqrt(self) -> F { F(unsafe { _mm_sqrt_ps(self.0) }) }
         #[inline(always)] pub fn floor(self) -> F { F::new(self.get().map(f32::floor)) }
+        /// Those that the bits are set for, moved to the front. What follows them can be anything.
+        #[inline(always)] pub fn pack(self, bits: usize) -> F { F::new(super::pack(self.get(), bits)) }
         #[inline(always)] pub fn min(self, o: F) -> F { F(unsafe { _mm_min_ps(self.0, o.0) }) }
         #[inline(always)] pub fn max(self, o: F) -> F { F(unsafe { _mm_max_ps(self.0, o.0) }) }
         #[inline(always)] pub fn lt(self, o: F) -> M { M(unsafe { _mm_cmplt_ps(self.0, o.0) }) }
@@ -169,6 +197,7 @@ mod lanes {
             from_fn(|i| down.0[i] as i32 * wide as i32 + self.0[i] as i32)
         }
         #[inline(always)] pub fn floor(self) -> F { F(self.0.map(f32::floor)) }
+        #[inline(always)] pub fn pack(self, bits: usize) -> F { F(super::pack(self.0, bits)) }
         #[inline(always)] pub fn min(self, o: F) -> F { F(from_fn(|i| super::shared::min(self.0[i], o.0[i]))) }
         #[inline(always)] pub fn max(self, o: F) -> F { F(from_fn(|i| super::shared::max(self.0[i], o.0[i]))) }
         #[inline(always)] pub fn lt(self, o: F) -> M { M(from_fn(|i| self.0[i] < o.0[i])) }

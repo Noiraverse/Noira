@@ -478,6 +478,68 @@ on tick
         if other.seen
           other.speed += 0.25
 ";
+/// Loops of different lengths that search around each thing, with everything on the borders of squares or exactly as far
+/// away as the search goes. Some rounds change what the next ones find.
+const EDGES: &str = "noira 1
+component Rock hits=0
+component Ball life=0
+component Dust
+component Log sum=0
+fn note(n)
+  for log in all Log
+    log.sum = log.sum * 0.75 + n
+on tick
+  let count = [0, 1, 7, 8, 9, 63, 64, 65, 500][frame() % 9]
+  clear(all Rock)
+  clear(all Ball)
+  for i in 0..[500, 64, 9, 200, 0][frame() % 5]
+    spawn
+      Position x=i % 20 * 8 y=floor(i / 20) * 8
+      Rock
+    if i % 3 == 0
+      spawn
+        Dust
+  for i in 0..count
+    spawn
+      Position x=i % 25 * 8 - 8 y=floor(i / 25) * 4
+      Velocity x=60
+      Ball life=1 + i % 3
+  for ball in all Ball
+    let hit = 0
+    for rock in all Rock near ball within 8
+      rock.hits += 1
+      hit += 1
+    ball.life -= 1
+    if ball.x == 16 and frame() % 2 == 0
+      for rock in all Rock near ball within 8.000001
+        rock.hits += 0.5
+        hit = 9
+    note(hit)
+    if ball.life <= 0
+      destroy(ball)
+    else if hit == 1 and frame() % 4 == 1
+      spawn
+        Position x=ball.x y=ball.y
+        Rock
+      destroy(pick(all Ball))
+    else if hit == 2 and frame() % 4 == 2
+      destroy(pick(all Rock))
+      if count(all Dust) > 0
+        destroy(pick(all Dust))
+  for rock in all Rock
+    note(rock.hits)
+  for ball in all Ball
+    let hit = false
+    for rock in all Rock near ball within 0.5
+      hit = true
+    if hit
+      ball.x += 0.25
+      note(ball.x)
+    for other in all Ball near ball within 4
+      other.life -= 0.125
+  if count(all Dust) > 300
+    clear(all Dust)
+";
 /// Has too many entities after its first frame, which still has to be played.
 const FULL: &str = "noira 1
 on tick
@@ -541,11 +603,15 @@ pub fn games(changed: usize, random: &mut impl FnMut(usize) -> usize) -> (Vec<Tw
     let replay = "noir-replay 1\nseed 9\nframes 120\ninput 5 right\n".to_string();
     twins.push(Twin { source: SQUARES.into(), scene: format!("{EVERYTHING_SCENE}[far]\nFar\n"), replay });
 
+    let replay = "noir-replay 1\nseed 11\nframes 90\n".to_string();
+    let scene = format!("{EVERYTHING_SCENE}[sums]\nLog\n");
+    twins.push(Twin { source: EDGES.into(), scene, replay });
+
     let originals = twins.len();
     let mut lengths: Vec<u32> = twins.iter().map(|t| frames(t).expect("the examples are right")).collect();
     while twins.len() < originals + changed {
-        // The last four use the most of the language, so they get more turns.
-        let from = &twins[if random(2) == 0 { originals - 1 - random(4) } else { random(originals) }];
+        // The last five use the most of the language, so they get more turns.
+        let from = &twins[if random(2) == 0 { originals - 1 - random(5) } else { random(originals) }];
         let source = change(&from.source, random);
         let twin = Twin { source, scene: from.scene.clone(), replay: from.replay.clone() };
         if let Some(length) = frames(&twin)

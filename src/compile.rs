@@ -128,6 +128,8 @@ pub struct Compile<'a> {
     pub kinds: Vec<Kind>,
     /// What `break` leaves in each loop around the line at hand. A fast loop is two loops in Rust.
     breaks: Vec<String>,
+    /// The `near` loops that start from a batch: the name of what each finds, and of what it searches around.
+    batched: HashMap<usize, usize>,
     /// The names of things that are in the game for certain at the line at hand, with components they have. The row of
     /// name 3 is called `r3`.
     sure: HashMap<usize, Vec<usize>>,
@@ -222,6 +224,8 @@ pub fn shared_fields(count: usize) -> (String, String) {
     born: Vec<u64>,
     /// Goes up whenever many things move. The grids from before that are no use any more.
     moves: u64,
+    /// Goes up whenever a grid stops having everything where it is.
+    stirs: u64,
     /// The rows that moved or were added since, if a search could find them, and whether each row is one of them.
     changed: Vec<u32>,
     /// Lists for `count_all` that are free to use again.
@@ -250,6 +254,7 @@ pub fn shared_fields(count: usize) -> (String, String) {
             spawned: 0,
             born: vec![],
             moves: 1,
+            stirs: 1,
             changed: vec![],
             counts: vec![],
             checked: 0,
@@ -289,6 +294,7 @@ impl<'a> Compile<'a> {
             wanted: vec![],
             kinds: vec![],
             breaks: vec![],
+            batched: HashMap::new(),
             sure: HashMap::new(),
             homes,
             named: vec![],
@@ -615,8 +621,17 @@ impl World {{
                         Expr::Slot(slot) if self.is_sure(&near.thing, self.position()) => format!("r{slot}"),
                         _ => format!("w.at({}, thing, POSITION)?", at(near.pos)),
                     };
-                    self.line(indent + 1, &format!("let row = {row};"));
-                    self.line(indent + 1, "let ((x, y), limit) = (w.place(row), within * within);");
+                    let place = format!("{{ let row = {row}; w.place(row) }}");
+                    let place = match self.batched.get(slot) {
+                        // What is still here is where it was.
+                        Some(own) if self.sure.contains_key(own) => {
+                            format!(
+                                "if batch{slot}.stirs == w.stirs {{ (batch{slot}.xs[i{own}], batch{slot}.ys[i{own}]) }} else {place}"
+                            )
+                        }
+                        _ => place,
+                    };
+                    self.line(indent + 1, &format!("let ((x, y), limit) = ({place}, within * within);"));
                 }
                 // The checker makes sure that none of these move on the way, so the near ones can all be found first.
                 let search = near.is_some() && all.is_some();
@@ -630,7 +645,11 @@ impl World {{
                 if let (Some(component), true) = (all, search && !spawns)
                     && crate::order::any_order(self, *slot, component, body)
                 {
-                    self.line(indent + 1, &format!("w.each_near({component}, x, y, within, |w, r{slot}| {{"));
+                    let head = match self.batched.get(slot) {
+                        Some(own) => format!("w.each_from(&batch{slot}, i{own}, "),
+                        None => "w.each_near(".into(),
+                    };
+                    self.line(indent + 1, &format!("{head}{component}, x, y, within, |w, r{slot}| {{"));
                     self.sure.insert(*slot, vec![component, self.position()]);
                     self.line(indent + 2, &format!("let mut s{slot} = Thing(w.ids[r{slot}]);"));
                     self.body(indent + 2, body);
@@ -645,6 +664,11 @@ impl World {{
                 let moves = |s: &Stmt| matches!(s, Stmt::SetField { at, .. } if at.component == position);
                 let shifts = search && self.homes.is_some() && self.can(body, &moves);
                 let fast = all.filter(|_| near.is_none()).and_then(|all| fast(self, *slot, all, body));
+                let ahead = if all.is_some() && near.is_none() && fast.is_none() && !self.can(body, &moves) {
+                    self.searches(*slot, body)
+                } else {
+                    vec![]
+                };
                 match all {
                     Some(component) => {
                         if shifts {
@@ -668,6 +692,20 @@ impl World {{
                             self.line(indent + 1, "for row in found.iter().map(|row| *row as usize) {");
                         } else if let Some(fast) = &fast {
                             self.fast_loop(indent + 1, fast, spawns);
+                        } else if !ahead.is_empty() {
+                            self.line(indent + 1, &format!("let list = w.list({component});"));
+                            for (inner, ..) in &ahead {
+                                self.line(indent + 1, &format!("let mut batch{inner} = Batch::default();"));
+                                self.batched.insert(*inner, *slot);
+                            }
+                            self.line(indent + 1, "for i in 0..list.len() {");
+                            self.line(indent + 2, &format!("let (row, i{slot}) = (list[i] as usize, i % LANES);"));
+                            self.line(indent + 2, &format!("if i{slot} == 0 {{"));
+                            for (inner, component, within) in &ahead {
+                                let batch = format!("batch{inner} = w.batch({component}, {within}, &list[i..]);");
+                                self.line(indent + 3, &batch);
+                            }
+                            self.line(indent + 2, "}");
                         } else {
                             self.line(indent + 1, "let mut from = 0;");
                             self.line(indent + 1, "loop {");
@@ -675,7 +713,7 @@ impl World {{
                             self.line(indent + 2, "if row == rows { break; }");
                             self.line(indent + 2, "from = row + 1;");
                         }
-                        if search || fast.is_some() {
+                        if search || fast.is_some() || !ahead.is_empty() {
                             self.line(indent + 2, &format!("if !bit(&w.has[{component}], row) {{ continue; }}"));
                         }
                         if spawns {
@@ -710,9 +748,12 @@ impl World {{
                         self.line(indent + 1, &format!("if counts{i}.capacity() > 0 {{ w.counts.push(counts{i}); }}"));
                     }
                 }
+                ahead.iter().for_each(|(inner, ..)| _ = self.batched.remove(inner));
+                // Keeps its room for the next search.
                 if search {
-                    // Keeps its room for the next search.
                     self.line(indent + 1, "w.spare.push(found);");
+                } else if !ahead.is_empty() {
+                    self.line(indent + 1, "w.spare.push(list);");
                 }
                 self.line(indent, "}");
             }
@@ -777,6 +818,36 @@ impl World {{
             }
             Stmt::Continue => self.line(indent, "continue;"),
         }
+    }
+
+    /// The loops in here that do something with each thing near `own`, no matter in which order: the name of what they
+    /// find, its component, and how near.
+    fn searches(&self, own: usize, body: &[Stmt]) -> Vec<(usize, usize, String)> {
+        let mut found = vec![];
+        for s in body {
+            match s {
+                Stmt::SetSlot(slot, ..) if *slot == own => return vec![],
+                Stmt::If(arms, otherwise) => {
+                    arms.iter().for_each(|(_, body)| found.extend(self.searches(own, body)));
+                    found.extend(self.searches(own, otherwise));
+                }
+                // shortcut: only for distances written as a number. Others could be worked out before the loop, if
+                // nothing in it changes them.
+                Stmt::ForEach {
+                    slot,
+                    list: Expr::All(component),
+                    near: Some(Near { thing: Expr::Slot(of), within: Expr::Value(within), .. }),
+                    body,
+                } if *of == own
+                    && only_counts(body).is_none()
+                    && crate::order::any_order(self, *slot, *component, body) =>
+                {
+                    found.push((*slot, *component, literal(within)));
+                }
+                _ => {}
+            }
+        }
+        found
     }
 
     /// Starts a loop over the rows that takes four at a time where it can. What follows is for the other rows.
