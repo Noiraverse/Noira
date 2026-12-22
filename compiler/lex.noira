@@ -1,0 +1,250 @@
+noira 1
+# Splits a program's file into indented lines of tokens. `src/lex.rs` does the same in Rust, and a test compares them.
+
+# The kind is word, int, number, text, color or sign. A number keeps its bits in `value`, and a color its 4 bytes.
+record Token kind="" text="" value=0 line=0 col=0
+
+# `indent` counts levels of two spaces. `line` and `col` are just past the last token.
+record Line indent=0 line=0 col=0 tokens:[Token]
+
+record Mistake line=0 col=0 message=""
+
+record Lexed lines:[Line] mistake:Mistake
+
+# Everything that is known about the line at hand. `text` has no spaces at its end.
+record Reader text="" line=0 at=0 mistake:Mistake
+
+fn lex(source: text) -> Lexed
+  let out = Lexed()
+  let start = 0
+  # Some editors put these three bytes in front of a file.
+  if length(source) >= 3 and source[0] == 239 and source[1] == 187 and source[2] == 191
+    start = 3
+  let number = 0
+  while start < length(source)
+    let end = start
+    while end < length(source) and source[end] != 10
+      end += 1
+    number += 1
+    let last = end
+    while last > start and is_blank(source[last - 1])
+      last -= 1
+    let reader = Reader(text=slice(source, start, last), line=number)
+    read_line(reader, out.lines)
+    if reader.mistake
+      out.mistake = reader.mistake
+      return out
+    start = end + 1
+  return out
+
+# A space, a tab, or what Windows puts before a new line.
+fn is_blank(c: int) -> bool
+  return c == 32 or c == 9 or c == 13
+
+fn read_line(r: Reader, lines: [Line])
+  let size = length(r.text)
+  let spaces = 0
+  while spaces < size and r.text[spaces] == 32
+    spaces += 1
+  if spaces == size or is_comment(r.text, spaces)
+    return
+  for i in 0..size
+    if r.text[i] == 9
+      wrong(r, i, "use spaces, not tabs. Indent with two spaces per level.")
+      return
+  if spaces % 2 != 0
+    wrong(r, spaces, "indent with two spaces per level; this line has " + text(spaces) + ".")
+    return
+  let line = Line(indent=spaces / 2, line=r.line, col=column(r.text, size))
+  r.at = spaces
+  while r.at < size and not is_comment(r.text, r.at)
+    if r.text[r.at] == 32
+      r.at += 1
+      continue
+    read_token(r, line.tokens)
+    if r.mistake
+      return
+  push(lines, line)
+
+# `# ` starts a comment and `#4cb05a` is a color.
+fn is_comment(line: text, at: int) -> bool
+  return line[at] == 35 and (at + 1 == length(line) or line[at + 1] == 32)
+
+# Columns count from 1, and they count characters. In UTF-8 every byte of one but the first is 128 to 191.
+fn column(line: text, at: int) -> int
+  let col = 1
+  for i in 0..at
+    if line[i] < 128 or line[i] > 191
+      col += 1
+  return col
+
+fn wrong(r: Reader, at: int, message: text)
+  r.mistake = Mistake(line=r.line, col=column(r.text, at), message=message)
+
+fn is_digit(c: int) -> bool
+  return c >= 48 and c <= 57
+fn is_letter(c: int) -> bool
+  return c >= 65 and c <= 90 or c >= 97 and c <= 122
+
+fn read_token(r: Reader, tokens: [Token])
+  let start = r.at
+  let c = r.text[start]
+  let token = Token(line=r.line, col=column(r.text, start))
+  if is_letter(c) or c == 95
+    while r.at < length(r.text) and is_in_word(r.text[r.at])
+      r.at += 1
+    token.kind = "word"
+    token.text = slice(r.text, start, r.at)
+  else if is_digit(c)
+    read_number(r, token)
+  else if c == 34
+    read_text(r, token)
+  else if c == 35
+    read_color(r, token)
+  else
+    token.kind = "sign"
+    token.text = sign_at(r.text, start)
+    r.at += length(token.text)
+    if token.text == ""
+      # The whole character, which can be up to 4 bytes.
+      let end = start + 1
+      while end < length(r.text) and r.text[end] >= 128 and r.text[end] <= 191
+        end += 1
+      wrong(r, start, "Noira doesn't use `" + slice(r.text, start, end) + "`.")
+  push(tokens, token)
+
+fn is_in_word(c: int) -> bool
+  return is_letter(c) or is_digit(c) or c == 95
+
+# Longer signs come first, so `<=` isn't read as `<`.
+fn sign_at(line: text, at: int) -> text
+  if at + 2 <= length(line)
+    let two = slice(line, at, at + 2)
+    for sign in ["->", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", ".."]
+      if sign == two
+        return sign
+  let one = slice(line, at, at + 1)
+  for sign in ["?", "+", "-", "*", "/", "%", "<", ">", "=", "(", ")", "[", "]", ",", ".", ":", "!"]
+    if sign == one
+      return sign
+  return ""
+
+fn read_number(r: Reader, token: Token)
+  let start = r.at
+  let digits = 0
+  let dots = 0
+  # How many digits come after the dot, and all of them as one whole number.
+  let after = 0
+  let value = 0
+  while r.at < length(r.text)
+    let c = r.text[r.at]
+    if is_digit(c)
+      digits += 1
+      if digits <= 18
+        value = value * 10 + c - 48
+      if dots > 0
+        after += 1
+    else if c == 46 and r.at + 1 < length(r.text) and is_digit(r.text[r.at + 1])
+      # A dot belongs to the number only before a digit, so `0..4` is a range.
+      dots += 1
+    else
+      break
+    r.at += 1
+  if digits > 18
+    wrong(r, start, "a number has at most 18 digits, and this has " + text(digits) + ".")
+  else if dots > 1
+    wrong(r, start, "`" + slice(r.text, start, r.at) + "` is not a number Noira can hold.")
+  else if dots == 0
+    token.kind = "int"
+    token.value = value
+  else
+    token.kind = "number"
+    token.value = bits_of(value, after)
+
+# The bits of the 32-bit number closest to `digits` with `after` of them behind the dot.
+fn bits_of(digits: int, after: int) -> int
+  if digits == 0
+    return 0
+  let whole = 1
+  for i in 0..after
+    whole *= 10
+  # The number is `part * 2^power` and a rest smaller than that. `part` has to get exactly 24 bits.
+  let power = 0
+  while digits / whole >= 16777216
+    whole *= 2
+    power += 1
+  let part = digits / whole
+  let rest = digits % whole
+  while part < 8388608
+    rest *= 2
+    part *= 2
+    power -= 1
+    if rest >= whole
+      part += 1
+      rest -= whole
+  # Halfway between two numbers, the even one is right.
+  if rest * 2 > whole or rest * 2 == whole and part % 2 == 1
+    part += 1
+    if part == 16777216
+      part = 8388608
+      power += 1
+  return shift_left(power + 150, 23) + part - 8388608
+
+# The bytes for a new line, `"` and `\` are written as numbers, so that this file says itself what they are.
+fn read_text(r: Reader, token: Token)
+  let start = r.at
+  let bytes: [int] = []
+  r.at += 1
+  while true
+    if r.at >= length(r.text)
+      wrong(r, start, "this text has no closing `\"` on its line.")
+      return
+    let c = r.text[r.at]
+    if c == 34
+      break
+    if c == 92
+      let next = 0
+      if r.at + 1 < length(r.text)
+        next = r.text[r.at + 1]
+      if next == 110
+        push(bytes, 10)
+      else if next == 34 or next == 92
+        push(bytes, next)
+      else
+        wrong(r, r.at, "after `\\` in a text comes `n` for a new line, `\"` or `\\`.")
+        return
+      r.at += 2
+    else
+      push(bytes, c)
+      r.at += 1
+  r.at += 1
+  token.kind = "text"
+  token.text = from_bytes(bytes)
+
+# `#rrggbb` or `#rrggbbaa`.
+fn read_color(r: Reader, token: Token)
+  let start = r.at
+  let good = true
+  r.at += 1
+  while r.at < length(r.text) and (is_letter(r.text[r.at]) or is_digit(r.text[r.at]))
+    let digit = hex_digit(r.text[r.at])
+    if digit < 0
+      good = false
+    else
+      token.value = shift_left(token.value, 4) + digit
+    r.at += 1
+  let size = r.at - start - 1
+  if size == 6
+    token.value = token.value * 256 + 255
+  if not good or size != 6 and size != 8
+    wrong(r, start, "put a space after `#` to write a comment. A color has 6 or 8 digits, such as `#ff8800`.")
+  token.kind = "color"
+
+fn hex_digit(c: int) -> int
+  if is_digit(c)
+    return c - 48
+  if c >= 65 and c <= 70
+    return c - 55
+  if c >= 97 and c <= 102
+    return c - 87
+  return -1

@@ -90,6 +90,19 @@ This turns the game into Rust code in a `build` folder next to it, has Cargo com
 
 The tests play every example both ways, along with 40 randomly changed programs, and compare each frame.
 
+## Write a program
+
+A file with `fn main()` is a program instead of a game. It runs once, and has `while`, recursion, records, whole numbers, text functions and files, which games leave out:
+
+```
+noira 1
+fn main()
+  for name in args()
+    print("Hello " + name)
+```
+
+`noira build hello.noira --out hello.exe` builds it. We are using this to write Noira's own compiler in Noira, in [compiler/](https://github.com/kynthesis/Noira/tree/main/compiler). So far that has the first part, which splits a file into tokens. [FEATURES.md](https://github.com/kynthesis/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
+
 ## How it compares
 
 One small game with 10,000 enemies, written in six languages and timed on one PC. Noira is the orange bar and the best result is on top with a gold band.

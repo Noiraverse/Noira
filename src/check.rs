@@ -40,7 +40,7 @@ enum Kind {
 
 /// Built-in functions: name, values taken, value given back.
 /// `n` number, `b` true/false, `t` text, `e` thing, `l` list of things, `i` an item of the first value, `-` nothing.
-const BUILTINS: [(&str, &str, char); 25] = [
+pub const BUILTINS: [(&str, &str, char); 25] = [
     ("abs", "n", 'n'),
     ("add", "en", 'n'),
     ("clear", "l", '-'),

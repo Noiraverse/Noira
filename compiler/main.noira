@@ -1,0 +1,45 @@
+noira 1
+# Noira's compiler, written in Noira. So far it only splits files into tokens.
+use lex
+
+fn main()
+  let words = args()
+  if length(words) < 2 or words[0] != "tokens"
+    print_error("usage: noira tokens FILE...")
+    exit(2)
+  for i in 1..length(words)
+    show_tokens(words[i])
+
+# One token on each line, to compare them with those of the Rust compiler.
+fn show_tokens(path: text)
+  if not exists(path)
+    print_error("can't read " + path)
+    exit(2)
+  let lexed = lex(read_file(path))
+  let out = ["== " + path]
+  if lexed.mistake
+    let m = lexed.mistake
+    push(out, text(m.line) + ":" + text(m.col) + ": " + m.message)
+  else
+    for line in lexed.lines
+      for token in line.tokens
+        push(out, text(token.line) + ":" + text(token.col) + " " + token.kind + " " + shown(token))
+      push(out, text(line.line) + ":" + text(line.col) + " end " + text(line.indent))
+  print(join(out, "\n"))
+
+fn shown(token: Token) -> text
+  if token.kind == "word" or token.kind == "sign"
+    return token.text
+  if token.kind != "text"
+    return text(token.value)
+  let out: [int] = []
+  for i in 0..length(token.text)
+    let c = token.text[i]
+    if c == 10
+      push(out, 92)
+      push(out, 110)
+    else
+      if c == 34 or c == 92
+        push(out, 92)
+      push(out, c)
+  return from_bytes(out)

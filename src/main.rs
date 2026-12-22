@@ -2,11 +2,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use noira::{Game, Rules, SEED, SceneEntity};
+use noira::{Game, Rules, SEED, SceneEntity, Trouble};
 
 const USAGE: &str = "usage: noira check [main.noira]
        noira run [main.noira] [--frames N] [--replay FILE]
-       noira build [main.noira]
+       noira build [main.noira] [--out FILE]
 
 check  Looks for mistakes in a Noira file and the `main.scene` next to it.
 run    Plays the game without a window, 60 frames a second, until you press Ctrl+C.
@@ -17,6 +17,9 @@ run    Plays the game without a window, 60 frames a second, until you press Ctrl
 
 build  Makes a program of the game with Cargo, and prints where it is. The Rust code is in `build` next to
        the game. The program has no window yet. It takes the same two options and gives the same results.
+       A file with `fn main()` isn't a game but a program that runs once. `build` and `check` take those too.
+
+  --out FILE     also copy the program to FILE
 
 Exits with 0 when all went well, 1 when the game has a mistake, 2 when a file can't be read.";
 
@@ -38,8 +41,9 @@ fn command(args: &[String]) -> u8 {
             Some((file, frames, replay)) => run(file.unwrap_or("main.noira"), frames, replay),
             None => usage(),
         },
-        ["build"] => build("main.noira"),
-        ["build", file] if !file.starts_with('-') => build(file),
+        ["build"] => build("main.noira", None),
+        ["build", file] if !file.starts_with('-') => build(file, None),
+        ["build", file, "--out", out] if !file.starts_with('-') => build(file, Some(out)),
         ["help" | "--help" | "-h"] => {
             println!("{USAGE}");
             Ok(())
@@ -101,7 +105,25 @@ fn report(path: &Path, errors: &[noira::Error]) -> u8 {
     1
 }
 
+fn trouble(trouble: Trouble) -> u8 {
+    match trouble {
+        Trouble::Mistakes(lines) => {
+            lines.iter().for_each(|line| eprintln!("{line}"));
+            1
+        }
+        Trouble::Unreadable(line) => {
+            eprintln!("{line}");
+            2
+        }
+    }
+}
+
 fn check(file: &str) -> Result<(), u8> {
+    if noira::is_program(&read(Path::new(file))?) {
+        noira::check_program(Path::new(file)).map_err(trouble)?;
+        println!("{file}: ok");
+        return Ok(());
+    }
     Files::read(file)?.start(SEED)?;
     println!("{file}: ok");
     Ok(())
@@ -128,22 +150,43 @@ fn note_skipped(game: &Game) {
     }
 }
 
-/// Turns the game into a Rust project in `build` next to it, and lets Cargo make a program of that.
-fn build(file: &str) -> Result<(), u8> {
-    let files = Files::read(file)?;
-    note_skipped(&files.start(SEED)?);
-    let (rules, scene) = files.load()?;
-    let folder = files.noira.parent().unwrap_or(Path::new("")).join("build");
-    let failed = |path: &Path, e: std::io::Error| {
-        eprintln!("{}: {e}", path.display());
-        2
+/// Turns the game or program into a Rust project in `build` next to it, and lets Cargo make a program of that.
+fn build(file: &str, out: Option<&str>) -> Result<(), u8> {
+    let path = Path::new(file);
+    let folder = path.with_file_name("build");
+    // In letters that Cargo takes.
+    let plain = |name: &str| name.to_lowercase().replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+    let program = if noira::is_program(&read(path)?) {
+        // Several programs can be in one folder.
+        let name = plain(&path.file_stem().unwrap_or_default().to_string_lossy());
+        let folder = folder.join(&name);
+        let name = "program-".to_string() + &name;
+        cargo(&folder, &name, noira::compile_program(path, &name).map_err(trouble)?)?
+    } else {
+        let files = Files::read(file)?;
+        note_skipped(&files.start(SEED)?);
+        let (rules, scene) = files.load()?;
+        // The program is named after the game's folder.
+        let full = std::path::absolute(&folder).map_err(|e| failed(&folder, e))?;
+        let name = full.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy();
+        let name = "game-".to_string() + &plain(&name);
+        cargo(&folder, &name, noira::compile(&rules, &scene, &name, file).map_err(|e| report(&files.scene, &e))?)?
     };
-    std::fs::create_dir_all(folder.join("src")).map_err(|e| failed(&folder, e))?;
-    // The program is named after the game's folder, in letters that Cargo takes.
-    let full = std::fs::canonicalize(&folder).map_err(|e| failed(&folder, e))?;
-    let name = full.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().to_lowercase();
-    let name = "game-".to_string() + &name.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
-    let project = noira::compile(&rules, &scene, &name, file).map_err(|e| report(&files.scene, &e))?;
+    if let Some(out) = out {
+        std::fs::copy(&program, out).map_err(|e| failed(Path::new(out), e))?;
+    }
+    println!("{}", out.map_or(program, PathBuf::from).display());
+    Ok(())
+}
+
+fn failed(path: &Path, e: std::io::Error) -> u8 {
+    eprintln!("{}: {e}", path.display());
+    2
+}
+
+/// Writes a Cargo project into the folder and builds it. Gives back where the program is.
+fn cargo(folder: &Path, name: &str, project: Vec<(&'static str, String)>) -> Result<PathBuf, u8> {
+    std::fs::create_dir_all(folder.join("src")).map_err(|e| failed(folder, e))?;
     for (path, text) in project {
         let path = folder.join(path);
         std::fs::write(&path, text).map_err(|e| failed(&path, e))?;
@@ -157,13 +200,11 @@ fn build(file: &str) -> Result<(), u8> {
         .status();
     match cargo {
         Ok(status) if status.success() => {
-            let program = target.join("release").join(name + std::env::consts::EXE_SUFFIX);
-            println!("{}", program.display());
-            Ok(())
+            Ok(target.join("release").join(name.to_string() + std::env::consts::EXE_SUFFIX))
         }
         Ok(_) => {
             eprintln!(
-                "Cargo couldn't build the Rust code in {}. That is a mistake in Noira, not in your game.",
+                "Cargo couldn't build the Rust code in {}. That is a mistake in Noira, not in your file.",
                 folder.display()
             );
             Err(1)
