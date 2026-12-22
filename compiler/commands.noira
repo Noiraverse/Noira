@@ -131,13 +131,6 @@ fn write_program(out: text, program: Program, system: text)
   else
     write_bytes(out, exe(program))
 
-# Builds a game for the system that this runs on. Gives back everything that is wrong with it, and then there is no program.
-fn build_game(path: text, out: text) -> [text]
-  let game = read_game(path)
-  if length(game.mistakes) == 0
-    write_program(out, game_program(game), this_system())
-  return game.mistakes
-
 fn source_of(game: ReadGame) -> text
   if game.game
     return write_game(game.game, game.components, game.starts, game.file)

@@ -1,8 +1,6 @@
 noira 1
 # `noira run`: builds a game and starts it. Without a number of frames or a replay, it then watches the two files of the
 # game. When one is saved, it builds a new program, and that goes on from the state of the old one.
-#
-# It uses `build_game` from `main.noira`, which gives back the mistakes.
 use reload
 
 record Files source="" scene="" has_scene=false
@@ -44,7 +42,7 @@ fn play_game(words: [text]) -> int
   let folder = beside(file, "build")
   make_folder(folder)
   let program = folder + "/play-1.exe"
-  if not has_built(file, program)
+  if not has_built(file, program, true)
     return 1
   if timed
     return exit_code(start(program, given, "", ""))
@@ -71,11 +69,25 @@ fn beside(file: text, name: text) -> text
     end -= 1
   return slice(file, 0, end) + name
 
-fn has_built(file: text, program: text) -> bool
-  let mistakes = build_game(file, program)
-  for line in mistakes
-    print_error(line)
-  return length(mistakes) == 0
+# Another noira builds the game, because the memory for that is only free again once a program has ended. It says what is
+# wrong, and `note` is whether to print its notes when nothing is.
+fn has_built(file: text, program: text, note: bool) -> bool
+  let said = program + ".said"
+  let code = exit_code(start(own_path(), ["build", file, "--out", program], "", said))
+  if code != 0 or note
+    for line in split_lines_of(read_file(said))
+      if line != program
+        print_error(line)
+  return code == 0
+
+fn split_lines_of(what: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(what)
+    if what[i] == 10
+      push(out, slice(what, from, i))
+      from = i + 1
+  return out
 
 fn play_on(file: text, program: text, folder: text) -> int
   let scene = beside(file, "main.scene")
@@ -108,7 +120,7 @@ fn play_on(file: text, program: text, folder: text) -> int
     files = now
     # The old program can't be replaced while it runs, so there are two places that take turns.
     let next = folder + "/play-" + text(turn % 2 + 1)
-    if not has_built(file, next + ".exe")
+    if not has_built(file, next + ".exe", false)
       print("Not reloaded. The game goes by the last version that worked.")
       continue
     turn += 1
