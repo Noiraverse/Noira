@@ -42,6 +42,11 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test --no-fail-fast -- --nocapture | tee tests.txt
+      # Noira's compiler, built by its last release and by Rust. Both have to give the same bytes.
+      - name: Build Noira without Rust
+        if: matrix.os == 'windows-latest'
+        shell: cmd
+        run: bootstrap.bat verify
       # The rules as a Rust module, played in the real engine. This names one version of it, so that a change
       # there can't break the tests here.
       - uses: actions/checkout@v7
