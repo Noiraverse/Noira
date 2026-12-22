@@ -18,7 +18,7 @@ fn build() -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let program = folder.join("noira-for-games").with_extension(std::env::consts::EXE_EXTENSION);
     let mut build = Command::new(env!("CARGO_BIN_EXE_noira"));
-    let out = build.args(["build", "compiler/main.noira", "--out"]).arg(&program).output().unwrap();
+    let out = build.args(["build", "compiler/first.noira", "--out"]).arg(&program).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     program
 }

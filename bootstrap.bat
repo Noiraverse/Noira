@@ -8,6 +8,8 @@ rem
 rem The golden rule: never accept a noira.exe unless two unrelated compilers lead to the same bytes from the same
 rem source. Stage 2 = stage 3 alone doesn't show that, because a backdoor can copy itself into every compiler it builds.
 rem
+rem Stage 1 is only compiler\first.noira, which leaves out what stage 0 may not understand yet. The others are all of it.
+rem
 rem Every tool of Windows is named with its folder, so that no other program with its name can take its place.
 setlocal
 cd /d "%~dp0" || exit /b 1
@@ -51,9 +53,9 @@ rem Nothing from an earlier build may be left.
 if exist "%out%" rmdir /s /q "%out%"
 if exist "%out%" exit /b 1
 mkdir "%out%" || exit /b 1
-call :build "%stage0%" stage1 || exit /b 1
-call :build "%out%\stage1.exe" stage2 || exit /b 1
-call :build "%out%\stage2.exe" stage3 || exit /b 1
+call :build "%stage0%" stage1 first || exit /b 1
+call :build "%out%\stage1.exe" stage2 main || exit /b 1
+call :build "%out%\stage2.exe" stage3 main || exit /b 1
 "%tools%\fc.exe" /b "%out%\stage2.exe" "%out%\stage3.exe" >nul
 if errorlevel 1 (
   echo stage 2 and stage 3 differ, so the compiler doesn't build itself correctly. 1>&2
@@ -66,16 +68,16 @@ if "%~1"=="" goto done
 
 if "%~2"=="" (
   echo check 1: built by the Rust compiler
-  cargo run -q -- build compiler\main.noira --out "%out%\check1.exe" >nul
+  cargo run -q -- build compiler\first.noira --out "%out%\check1.exe" >nul
 ) else (
   echo check 1: built by %2
-  %2 build compiler\main.noira --out "%out%\check1.exe" >nul
+  %2 build compiler\first.noira --out "%out%\check1.exe" >nul
 )
 if errorlevel 1 (
   echo can't build check 1. 1>&2
   exit /b 1
 )
-call :build "%out%\check1.exe" check2 || exit /b 1
+call :build "%out%\check1.exe" check2 main || exit /b 1
 "%tools%\fc.exe" /b "%out%\check2.exe" "%out%\stage2.exe" >nul
 if errorlevel 1 (
   echo THE GOLDEN RULE IS BROKEN: stage 0 and the other compiler lead to different bytes from the same source. 1>&2
@@ -92,9 +94,9 @@ exit /b 0
 echo the file `stage0` needs a version, an address and a sha256. 1>&2
 exit /b 1
 
-rem Builds the compiler with the one in %1, as %2.
+rem Builds compiler\%3.noira with the compiler in %1, as %2.
 :build
-%1 build compiler\main.noira --out "%out%\%2.exe" >nul
+%1 build compiler\%3.noira --out "%out%\%2.exe" >nul
 if errorlevel 1 goto build_failed
 if not exist "%out%\%2.exe" goto build_failed
 echo %2: built by %~nx1

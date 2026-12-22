@@ -15,7 +15,7 @@ cargo bench                                        # compiled rules against Rust
 cargo run -- check examples/flappy/main.na
 cargo run -- run examples/flappy/main.na --replay examples/flappy/exam.replay
 cargo run -- build examples/swarm/main.na          # writes a Cargo project to build/ next to the file
-cargo run -- build compiler/main.noira --out target/noira1.exe   # Noira's compiler in Noira
+cargo run -- build compiler/first.noira --out target/noira1.exe   # Noira's compiler in Noira
 bootstrap.bat                                      # the compiler, built by the last version of itself, without Rust
 bootstrap.bat verify                               # also from Rust, and both must give the same bytes
 ```
@@ -38,7 +38,7 @@ The goal is that Noira builds itself, and that Rust goes away. A file with `fn m
 - `compiler/reload.noira` merges a running game with a saved change. It has to do what `Game::reload` does, so change both. `tests/play.rs` compares them on random games.
 - `tests/all.noira` will take the place of `cargo test` once Rust is gone. It runs programs and the example games and compares what they print with the `.out` files. Its first lines say how to start it. For now it needs `sh`, because programs in Noira can't start others in the background yet.
 - **The golden rule:** never accept or publish a `noira.exe` unless two unrelated compilers lead to the same bytes from the same source. Only `bootstrap.bat verify` checks that; stage 2 = stage 3 doesn't.
-- The file `stage0` names the released compiler that everything starts from. Its releases have tags such as `compiler-v0.0.32`. Change `stage0` only after `verify` accepted that version, in a commit of its own. Source in `compiler/` may only use what the compiler in `stage0` understands, so a new feature can be used there one release later.
+- The file `stage0` names the released compiler that everything starts from. Its releases have tags such as `compiler-v0.0.32`. Change `stage0` only after `verify` accepted that version, in a commit of its own. It only builds `compiler/first.noira`, and that builds `compiler/main.noira`. So `first.noira` and every file it uses may only have what the compiler in `stage0` and the one in Rust understand. Files that only `main.noira` uses can have anything that is in `compiler/`.
 - `noira_builds_itself` compares two generations of the compiler, and what programs do when Noira and Rust build them. It only runs on Windows x64. `tests/programs/numbers.noira` takes a word to try 2 million numbers instead of 40,000.
 - The compiler's source spells out bytes as numbers, such as 10 for a new line, so that nothing is known only by a compiled compiler.
 - `FEATURES.md` lists every keyword and built-in function, and a test checks that. Add a section there for a version that changes what people can write.

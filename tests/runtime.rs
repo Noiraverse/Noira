@@ -47,7 +47,7 @@ fn open_compiler() -> &'static Path {
             fs::copy(&file, folder.join(file.file_name().unwrap())).unwrap();
         }
         for (file, from, to) in [
-            ("main.noira", "return check(program)", "return check_with(program, machine())"),
+            ("commands.noira", "return check(program)", "return check_with(program, machine())"),
             ("x64.noira", "if w.first > 0 and add_machine(", "if add_machine("),
         ] {
             let source = fs::read_to_string(folder.join(file)).unwrap();
@@ -55,7 +55,7 @@ fn open_compiler() -> &'static Path {
             fs::write(folder.join(file), source.replace(from, to)).unwrap();
         }
         let program = folder.join("noira").with_extension(std::env::consts::EXE_EXTENSION);
-        build_with(Path::new(env!("CARGO_BIN_EXE_noira")), &folder.join("main.noira"), &program);
+        build_with(Path::new(env!("CARGO_BIN_EXE_noira")), &folder.join("first.noira"), &program);
         program
     })
 }

@@ -20,7 +20,7 @@ fn games_built_by_noira_play_the_same() {
     fs::create_dir_all(&folder).unwrap();
     let rust = env!("CARGO_BIN_EXE_noira");
     let compiler = folder.join("noira1").with_extension(std::env::consts::EXE_EXTENSION);
-    let built = Command::new(rust).args(["build", "compiler/main.noira", "--out"]).arg(&compiler).output().unwrap();
+    let built = Command::new(rust).args(["build", "compiler/first.noira", "--out"]).arg(&compiler).output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     let wine = std::env::var_os("NOIRA_WINE");
     let system = if wine.is_some() || cfg!(windows) { "windows" } else { "linux" };

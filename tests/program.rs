@@ -23,7 +23,7 @@ fn build(file: &str, name: &str) -> PathBuf {
 /// The compiler written in Noira. The tests that need it share one.
 fn compiler() -> &'static Path {
     static COMPILER: OnceLock<PathBuf> = OnceLock::new();
-    COMPILER.get_or_init(|| build("compiler/main.noira", "noira1"))
+    COMPILER.get_or_init(|| build("compiler/first.noira", "noira1"))
 }
 
 /// `NAME.out` has a `$ words` line for each run, and under it what the program prints and its exit code.
@@ -128,7 +128,7 @@ fn wide_numbers_are_exact() {
         assert_eq!(source.matches(from).count(), 1, "{file}");
         fs::write(open.join(file), source.replace(from, to)).unwrap();
     };
-    change("main.noira", "return check(program)", "return check_with(program, machine())");
+    change("commands.noira", "return check(program)", "return check_with(program, machine())");
     change("x64.noira", "if machine and add_machine(", "if add_machine(");
     let open = build_with(compiler(), open.join("main.noira").to_str().unwrap(), "open");
     let out = Command::new(build_with(&open, "tests/programs/f64.noira", "f64")).output().unwrap();
