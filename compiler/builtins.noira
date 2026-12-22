@@ -44,8 +44,14 @@ fn machine() -> [text]
     push(out, f)
   for f in ["f64_of_int:i:i", "f64_of_number:n:i", "f64_to_int:i:i", "f64_to_number:i:n"]
     push(out, f)
-  for f in ["near_places:ssssssnnnnn:i", "find_squares:sssiin:-", "count_places:sssssinnn:i", "both_bits:ssii:i", "lowest_bit:i:i", "move_along:ssssin:-", "trusted:i:i"]
+  for f in ["near_places:ssssssnnnnn:i", "find_squares:sssiin:-", "count_places:sssssinnn:i", "find_targets:ssssii:b", "both_bits:ssii:i", "lowest_bit:i:i", "move_along:ssssin:-", "trusted:i:i"]
     push(out, f)
+  for f in ["add:ww:w", "sub:ww:w", "mul:ww:w", "div:ww:w", "min:ww:w", "max:ww:w", "and:ww:w", "or:ww:w", "xor:ww:w", "not_but:ww:w"]
+    push(out, "wide_" + f)
+  for f in ["equal:ww:w", "differs:ww:w", "less:ww:w", "less_equal:ww:w", "root:w:w", "floor:w:w", "pick:www:w", "all:n:w"]
+    push(out, "wide_" + f)
+  for f in ["load:si:w", "flags:si:w", "gather:sww:w", "store:siw:-", "bits:w:i", "end::-", "ready::b"]
+    push(out, "wide_" + f)
   return out
 
 # Adds a file of the runtime.

@@ -174,6 +174,27 @@ fn add_both_bits(a: Code)
   # or rax,rdx; add ecx,0x10; cmp rcx,r9; jl 25; mov ecx,0x40; sub ecx,r9d; shl rax,cl; shr rax,cl; ret
   put(a, "48 09 d0 83 c1 10 4c 39 c9 7c db b9 40 00 00 00 44 29 c9 48 d3 e0 48 d3 e8 c3")
 
+# `find_targets(ids, things, has, rows, count, size)`: the row of each of the first `count` things as an int of 32 bits,
+# or -1 for one that isn't in the game. There are `size` ids. It says whether all of those that are here have what `has`
+# is about. This needs AVX2, and leaves out up to 3 things at the end.
+fn add_find_targets(a: Code)
+  # sub rsp,0x18; vmovups [rsp],xmm8; vpcmpeqd ymm7,ymm7,ymm7; vpsrlq ymm6,ymm7,0x20; vmovq xmm5,r11
+  put(a, "48 83 ec 18 c5 78 11 04 24 c5 c5 76 ff c5 cd 73 d7 20 c4 c1 f9 6e eb")
+  # vpbroadcastq ymm5,xmm5; vpxor ymm4,ymm4,ymm4; xor ecx,ecx; lea rdx,[rcx+0x4]; cmp rdx,r10; jg 145
+  put(a, "c4 e2 7d 59 ed c5 dd ef e4 31 c9 48 8d 51 04 4c 39 d2 7f 66")
+  # vmovdqu ymm0,[rdi+rcx*8]; vpand ymm1,ymm0,ymm6; vpaddq ymm1,ymm1,ymm7; vpcmpgtq ymm2,ymm5,ymm1
+  put(a, "c5 fe 6f 04 cf c5 fd db ce c5 f5 d4 cf c4 e2 55 37 d1")
+  # vpcmpgtq ymm3,ymm1,ymm7; vpand ymm2,ymm2,ymm3; vmovdqa ymm3,ymm2; vpgatherqq ymm8,[rsi+ymm1*8],ymm3
+  put(a, "c4 e2 75 37 df c5 ed db d3 c5 fd 6f da c4 62 e5 91 04 ce")
+  # vpcmpeqq ymm8,ymm8,ymm0; vpand ymm2,ymm2,ymm8; vpandn ymm3,ymm2,ymm7; vpor ymm1,ymm1,ymm3; vmovdqa ymm3,ymm2
+  put(a, "c4 62 3d 29 c0 c4 c1 6d db d0 c5 ed df df c5 f5 eb cb c5 fd 6f da")
+  # vpgatherqq ymm8,[r8+ymm1],ymm3; vpsllq ymm8,ymm8,0x3f; vpandn ymm8,ymm8,ymm2; vpor ymm4,ymm4,ymm8
+  put(a, "c4 42 e5 91 04 08 c4 c1 3d 73 f0 3f c5 3d df c2 c4 c1 5d eb e0")
+  # vextracti128 xmm3,ymm1,0x1; vshufps xmm1,xmm1,xmm3,0x88; vmovups [r9+rcx*4],xmm1; mov rcx,rdx; jmp 34
+  put(a, "c4 e3 7d 39 cb 01 c5 f0 c6 cb 88 c4 c1 78 11 0c 89 48 89 d1 eb 91")
+  # vmovmskpd edx,ymm4; xor eax,eax; test edx,edx; sete al; vmovups xmm8,[rsp]; add rsp,0x18; vzeroupper; ret
+  put(a, "c5 fd 50 d4 31 c0 85 d2 0f 94 c0 c5 78 10 04 24 48 83 c4 18 c5 f8 77 c3")
+
 # `move_along(xs, speeds, a, b, count, long)`: adds `speed * long` to each x where both `a` and `b` have true.
 fn add_move_along(a: Code)
   # xor ecx,ecx; shufps xmm2,xmm2,0x0

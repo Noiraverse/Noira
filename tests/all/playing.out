@@ -493,3 +493,56 @@ $ noira build main.na --out game.exe
 note: the scene also has Flap, Position.z, which Noira doesn't run yet.
 game.exe
 exit 0
+@ main.scene
+|noir-scene 1
+|view 320 180
+@ main.na
+|noira 1
+|component Enemy speed=30 target:Enemy hp=5 slow=false n=0
+|component Mark
+|
+|on start
+|  for i in 0..203
+|    spawn
+|      Position x=i * 7 - floor(i / 9) * 60 y=i * 3 - floor(i / 7) * 20
+|      Velocity
+|      Enemy hp=1 + i - floor(i / 11) * 11
+|  let enemies = all Enemy
+|  for enemy in all Enemy
+|    enemy.target = enemies[floor(random(0, 203))]
+|
+|on tick
+|  for enemy in all Enemy
+|    enemy.vx = 0
+|    if enemy.slow and enemy.target and enemy.target.hp > 3
+|      enemy.n += 1
+|      continue
+|    if not enemy.target or enemy.target.hp > 9
+|      enemy.vy = -1
+|      if enemy.x > 40
+|        continue
+|      enemy.n += 0.5
+|    if enemy.target
+|      let other = enemy.target
+|      if other.speed > 25
+|        enemy.vx = other.x - enemy.x
+|        enemy.n += other.hp
+|    enemy.vy = enemy.n - floor(enemy.n / 5) * 5
+|
+|on tick
+|  for enemy in all Enemy
+|    enemy.slow = enemy.n > 12 and enemy.y > 20
+|    enemy.speed = 20 + max(0, enemy.x / 20)
+|  if frame() / 7 == floor(frame() / 7)
+|    for enemy in all Enemy
+|      if random(0, 1) < 0.05
+|        destroy(enemy)
+|  if frame() / 11 == floor(frame() / 11)
+|    for i in 0..6
+|      spawn
+|        Position x=i * 10
+|        Velocity
+|        Enemy
+$ noira run main.na --frames 300
+300 frames, hash 25adbd24c035f00c
+exit 0

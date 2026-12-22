@@ -207,6 +207,8 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     let tag = tag_of_list(w, e.args[0].type)
     writes[tag] = true
     writes[tag + 1] = true
+  if e.name == "wide_store"
+    writes[tag_of_list(w, e.args[0].type) + 1] = true
   let written = written_by(e)
   if written >= 0
     writes[tag_of_list(w, e.args[written].type) + 1] = true
@@ -829,6 +831,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if owner or w.free
     if is_in(lanes(), e.name)
       return lower_lanes(w, m, p, e, args)
+    if starts_with(e.name, "wide_")
+      return lower_wide(w, m, p, e, args)
     let v = lower_machine(w, m, p, e.name, args)
     if v != -2
       return v
@@ -943,11 +947,32 @@ fn lower_lanes(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
     wrote(w, m, p, tag_of_list(w, e.args[written].type) + 1)
   return out
 
+# What `wide.noira` does. None of these leaves its loop, because there could be calls outside.
+fn lower_wide(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
+  if e.name == "wide_ready"
+    return read_op(m, "load", false, [pure(m, Op(kind="globals"))], 72, w.own, false)
+  let o = Op(kind=e.name, args=args, number=true, wide=true)
+  if is_in(["wide_load", "wide_flags", "wide_gather", "wide_store"], e.name)
+    let type = e.args[0].type
+    let tag = tag_of_list(w, type)
+    o.args[0] = items_of(w, m, args[0], tag)
+    o.size = size_of_item(type)
+    if e.name == "wide_store"
+      o.number = false
+      o.wide = false
+      let out = add_op(m, o)
+      wrote(w, m, p, tag + 1)
+      return out
+  else if e.name == "wide_bits" or e.name == "wide_end"
+    o.number = false
+    o.wide = false
+  return add_op(m, o)
+
 # Which of its lists something in `lanes.noira` changes, or -1.
 fn written_by(e: Expr) -> int
   if e.name == "near_places"
     return 4
-  if e.name == "count_places"
+  if e.name == "count_places" or e.name == "find_targets"
     return 3
   if e.name == "find_squares"
     return 2

@@ -13,6 +13,7 @@ use game_lex
 use game_parse
 use game_scene
 use game_check
+use game_wide
 
 # `lines` is the program so far, and `indent` how far in the next line is. `count` is for new names. `locals` are the
 # names in reach. `loops` has the list that each loop around the line at hand has to give back, or an empty text.
@@ -641,17 +642,28 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
     line(w, "let " + list + " = near_things(w, " + kind + ", " + spot_code + ")")
     spot_code = ""
   else if every and not near
-    if not has_break(s.body) and not can_do(w, s.body, "spawn", "") and not can_do(w, s.body, "destroy", "")
-      # Nothing comes or goes on the way, so this needs no list.
+    if not has_break(s.body) and not can_do(w, s.body, "spawn", "")
+      # Nothing comes on the way, so this needs no list.
       let has = keep(w, "has", "w.has[" + kind + "]")
       let start = keep(w, "from", "0")
-      let stop = "length(" + has + ")"
-      let lists = has + ", " + has + ", "
-      known.row = open_bits(w, start, stop, "both_bits(" + lists + start + ", " + stop + ")")
+      let stop = keep(w, "stop", "length(" + has + ")")
+      let size = keep(w, "size", "64")
+      open_block(w, "while " + start + " < " + stop)
+      let end = stop
+      if write_wide_loop(w, s, index, start, stop, size)
+        open_block(w, "if " + start + " == " + stop)
+        line(w, "break")
+        w.indent -= 1
+        end = "smaller_int(" + start + " + " + size + ", " + stop + ")"
+      known.row = open_bits(w, start, "both_bits(" + has + ", " + has + ", " + start + ", " + end + ")")
+      if can_do(w, s.body, "destroy", s.name)
+        open_block(w, "if not " + has + "[trusted(" + known.row + ")]")
+        line(w, "continue")
+        w.indent -= 1
       known.thing = keep(w, "at", "w.ids[trusted(" + known.row + ")]")
       write_round(w, s, item, known, "")
       w.indent -= 1
-      line(w, start + " += 64")
+      line(w, start + " += " + size)
       w.indent = depth
       w.known = after_body(w, before, s.body)
       return
@@ -739,10 +751,9 @@ fn own_sets(body: [Stmt]) -> [text]
         push(out, name)
   return out
 
-# Goes through every place that has a 1 in these bits, 64 places at a time. The line after its block has to go on to the
-# next 64. Gives back what the place is called.
-fn open_bits(w: GameWriter, from: text, to: text, get: text) -> text
-  open_block(w, "while " + from + " < " + to)
+# Goes through every place that has a 1 in these bits, which are for the places after `from`. Gives back what the place
+# is called.
+fn open_bits(w: GameWriter, from: text, get: text) -> text
   let bits = keep(w, "bits", get)
   open_block(w, "while " + bits + " != 0")
   let at = keep(w, "row", from + " + lowest_bit(" + bits + ")")

@@ -26,13 +26,13 @@ fn is_loose(o: Op) -> bool
 
 fn has_effect(o: Op) -> bool
   let kind = o.kind
-  if starts_with(kind, "check_") or starts_with(kind, "set_") or starts_with(kind, "store")
+  if starts_with(kind, "check_") or starts_with(kind, "set_") or starts_with(kind, "store") or kind == "wide_store" or kind == "wide_end"
     return true
-  return kind == "call" or kind == "copy" or kind == "near_places" or kind == "find_squares" or kind == "count_places" or kind == "move_along" or kind == "system" or kind == "windows"
+  return kind == "call" or kind == "copy" or kind == "near_places" or kind == "find_squares" or kind == "count_places" or kind == "find_targets" or kind == "move_along" or kind == "system" or kind == "windows"
 
 # What `lanes.noira` does. The place in this list is its place in `Fast.lanes`.
 fn lanes() -> [text]
-  return ["near_places", "find_squares", "count_places", "both_bits", "move_along"]
+  return ["near_places", "find_squares", "count_places", "find_targets", "both_bits", "move_along"]
 
 fn is_lanes(o: Op) -> bool
   return is_in(lanes(), o.kind)
@@ -117,6 +117,16 @@ fn use_value(m: Maker, v: int, at: int, part: Block, weight: number)
 fn give_places(m: Maker, r: Registers) -> Places
   mark_used(m)
   let s = Seat()
+  let numbers = r.numbers
+  for o in m.ops
+    if o.kind == "wide_gather" and length(r.numbers) == length(numbers)
+      # `write_wide` needs one more register for this.
+      r.numbers = slice(numbers, 0, length(numbers) - 1)
+  let out = give_places_with(m, r, s)
+  r.numbers = numbers
+  return out
+
+fn give_places_with(m: Maker, r: Registers, s: Seat) -> Places
   let time = 0
   for at in m.order
     let part = m.parts[at]
@@ -216,7 +226,7 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
 
 # Whether this op gives a value.
 fn is_sat(o: Op) -> bool
-  return not has_effect(o) or o.kind == "near_places" or o.kind == "count_places" or o.kind == "call" or o.kind == "system" or o.kind == "windows"
+  return not has_effect(o) or o.kind == "near_places" or o.kind == "count_places" or o.kind == "find_targets" or o.kind == "call" or o.kind == "system" or o.kind == "windows"
 
 # The registers in which this value would save a move.
 fn wished(m: Maker, r: Registers, v: int, phi: int) -> [int]
@@ -329,7 +339,15 @@ fn give_slots(m: Maker, r: Registers, s: Seat, out: Places)
     let o = m.ops[v]
     if is_sat(o) and o.end > o.start
       let saves = o.place >= 0 and loose[o.place] and calls_before(s, o.end) > calls_before(s, o.start)
-      if o.place < 0 or saves
+      if o.wide and calls_before(s, o.end) > calls_before(s, o.start)
+        print_error("Noira made a mistake of its own: a call would lose half of a wide value.")
+        exit(3)
+      if o.wide and o.place < 0
+        # These are rare, so nothing else gets their slots.
+        o.place = r.slots_from + length(ends)
+        for i in 0..4
+          push(ends, 1000000000)
+      else if o.place < 0 or saves
         let slot = 0
         while slot < length(ends) and ends[slot] >= o.start
           slot += 1

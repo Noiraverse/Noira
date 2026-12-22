@@ -46,6 +46,11 @@ fn smaller_of(a: number, b: number) -> number
     return a
   return b
 
+fn smaller_int(a: int, b: int) -> int
+  if a < b
+    return a
+  return b
+
 fn larger_of(a: number, b: number) -> number
   if a > b
     return a
@@ -808,6 +813,17 @@ fn count_all(w: World, kind: int, far: number, which: int) -> [number]
   for i in 0..size
     counts[trusted(s.rows[trusted(i)])] = s.counts[trusted(i)]
   return counts
+
+# Finds the rows of all these things for `wide_gather`, and says whether every one that is here has this component. The
+# rows go into `tallies` at `which`, with -1 for what isn't here.
+fn find_rows_of(w: World, things: [int], kind: int, which: int) -> bool
+  while length(w.tallies) <= which
+    push(w.tallies, [])
+  let rows = w.tallies[which]
+  let size = length(w.ids)
+  while length(rows) < size
+    push(rows, 0.0)
+  return find_targets(w.ids, things, w.has[kind], rows, size, size)
 
 # `n` after adding `step` this many times.
 fn add_times(n: number, step: number, times: number) -> number

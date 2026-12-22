@@ -13,6 +13,7 @@ use builtins
 use lower
 use code
 use lanes
+use wide
 
 # A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
 # how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
@@ -88,8 +89,10 @@ fn compile(program: Program, system: text) -> Code
   set_label(a, own[2])
   add_count_places(a)
   set_label(a, own[3])
-  add_both_bits(a)
+  add_find_targets(a)
   set_label(a, own[4])
+  add_both_bits(a)
+  set_label(a, own[5])
   add_move_along(a)
   return a
 
@@ -144,6 +147,12 @@ fn op_spot(a: Code, pre: int, wide: bool, op: int, reg: int, spot: Spot, rest: i
   if index < 0
     index = 0
   put_op(a, pre, wide, op, reg, index, spot.base)
+  put_spot(a, reg, spot)
+
+# Which register and memory an instruction is about.
+fn put_spot(a: Code, reg: int, spot: Spot)
+  let low = bit_and(reg, 7) * 8
+  let index = larger_of(spot.index, 0)
   let base = bit_and(spot.base, 7)
   let how = 128
   if spot.more == 0 and base != 5
@@ -590,7 +599,7 @@ fn spot_of(f: Fast, a: Code, o: Op) -> Spot
   if f.ops[o.args[0]].kind == "globals"
     return Spot(global=true, more=o.n)
   let out = Spot(base=held(f, a, o.args[0], 0), more=o.n)
-  if o.kind == "item" or o.kind == "set_item" or o.kind == "byte"
+  if o.kind == "item" or o.kind == "set_item" or o.kind == "byte" or o.wide or o.kind == "wide_store"
     if o.kind != "byte" and o.size == 8
       out.scale = 3
     else if o.size == 4
@@ -609,6 +618,8 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     return
   if starts_with(kind, "check_")
     write_check(f, a, v)
+  else if starts_with(kind, "wide_")
+    write_wide(f, a, o)
   else if kind == "field" or kind == "item" or kind == "load"
     let to = target(f, a, o, -1)
     let spot = spot_of(f, a, o)

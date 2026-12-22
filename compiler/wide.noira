@@ -1,0 +1,138 @@
+noira 1
+# Instructions for x64 processors with AVX2 that work with 8 numbers at once. Such a value has `wide`, and is in a
+# register for numbers or takes four places on the stack. No call may happen while there is one.
+#
+# A condition is 8 numbers too: the highest bit of each says whether it is true there.
+use lex
+use parse
+use check
+use code
+use middle
+use x64
+
+fn write_wide(f: Fast, a: Code, o: Op)
+  let kind = o.kind
+  if kind == "wide_end"
+    # vzeroupper. Without this, older instructions would be slow from here on.
+    put(a, "c5 f8 77")
+    return
+  if kind == "wide_store"
+    # vmovups
+    let from = held_wide(f, a, o.args[2], 16)
+    wide_spot(a, 1, 0, 17, from, 0, spot_of(f, a, o))
+    return
+  if kind == "wide_bits"
+    # vmovmskps
+    let to = target(f, a, o, -1)
+    wide_reg(a, 1, 0, 80, to, 0, held_wide(f, a, o.args[0], 16))
+    move(f, a, o.place, to)
+    return
+  let to = 16
+  if o.place < 32
+    to = o.place
+  if kind == "wide_load"
+    # vmovups
+    wide_spot(a, 1, 0, 16, to, 0, spot_of(f, a, o))
+  else if kind == "wide_flags"
+    # vpmovzxbd to, [spot]; vpslld to, to, 31
+    wide_spot(a, 2, 1, 49, to, 0, spot_of(f, a, o))
+    wide_reg(a, 1, 1, 114, 6, to, to)
+    push(a.code, 31)
+  else if kind == "wide_all"
+    let one = f.ops[o.args[0]]
+    if one.kind == "const" and one.n == 0
+      # vxorps. Any older instruction in here would be very slow.
+      wide_reg(a, 1, 0, 87, to, to, to)
+    else if one.kind == "const"
+      # vbroadcastss to, [fixed]
+      put_wide(a, 2, 1, 24, to, 0, 0, 0)
+      push(a.code, bit_and(to, 7) * 8 + 5)
+      fix(a, "fixed", in_pool(f, a, one.n))
+    else
+      wide_with(f, a, 2, 1, 24, to, 0, o.args[0], 0)
+  else if kind == "wide_root"
+    # vsqrtps
+    wide_reg(a, 1, 0, 81, to, 0, held_wide(f, a, o.args[0], 16))
+  else if kind == "wide_floor"
+    # vroundps
+    wide_reg(a, 3, 1, 8, to, 0, held_wide(f, a, o.args[0], 16))
+    push(a.code, 9)
+  else if kind == "wide_gather"
+    # vxorps xmm0, xmm0, xmm0; vmovups ymm1, condition; vgatherdps ymm0, [items + rows * 4], ymm1. The register for the
+    # rows has to be another one, and `give_places` keeps this one free.
+    let rows = held_wide(f, a, o.args[1], given_away(f))
+    wide_reg(a, 1, 0, 87, 16, 16, 16)
+    wide_with(f, a, 1, 0, 16, 17, 0, o.args[2], 0)
+    wide_spot(a, 2, 1, 146, 16, 17, Spot(base=held(f, a, o.args[0], 0), index=bit_and(rows, 15), scale=2))
+    # vmovups
+    wide_reg(a, 1, 0, 16, to, 0, 16)
+  else if kind == "wide_pick"
+    # vblendvps to, no, yes, condition
+    let condition = held_wide(f, a, o.args[0], 16)
+    let no = held_wide(f, a, o.args[2], 17)
+    wide_with(f, a, 3, 1, 74, to, no, o.args[1], 1)
+    push(a.code, bit_and(condition, 15) * 16)
+  else
+    let left = held_wide(f, a, o.args[0], 16)
+    let compare = compare_number(kind)
+    if compare >= 0
+      # vcmpps
+      wide_with(f, a, 1, 0, 194, to, left, o.args[1], 1)
+      push(a.code, compare)
+    else
+      wide_with(f, a, 1, 0, wide_number(kind), to, left, o.args[1], 0)
+  if o.place >= 32
+    # vmovups
+    wide_spot(a, 1, 0, 17, to, 0, stack_spot(f, o.place))
+
+# vandps, vandnps, vorps, vxorps, vaddps, vmulps, vsubps, vminps, vdivps and vmaxps. `wide_not_but(a, b)` is b where a
+# isn't true.
+fn wide_number(kind: text) -> int
+  let names = ["and", "not_but", "or", "xor", "add", "mul", "", "", "sub", "min", "div", "max"]
+  for i in 0..length(names)
+    if kind == "wide_" + names[i]
+      return 84 + i
+  return -1
+
+fn compare_number(kind: text) -> int
+  let names = ["equal", "less", "less_equal", "", "differs"]
+  for i in 0..length(names)
+    if kind == "wide_" + names[i]
+      return i
+  return -1
+
+# The register that values never get in a function with `wide_gather`.
+fn given_away(f: Fast) -> int
+  return 31
+
+# The register that has this value, or `free` after it went there.
+fn held_wide(f: Fast, a: Code, v: int, free: int) -> int
+  let place = f.ops[v].place
+  if place < 32
+    return place
+  wide_spot(a, 1, 0, 16, free, 0, stack_spot(f, place))
+  return free
+
+# An instruction whose last value can be on the stack. `rest` is how many bytes come after it.
+fn wide_with(f: Fast, a: Code, map: int, pre: int, op: int, reg: int, left: int, v: int, rest: int)
+  let place = f.ops[v].place
+  if place < 32
+    wide_reg(a, map, pre, op, reg, left, place)
+  else
+    wide_spot(a, map, pre, op, reg, left, stack_spot(f, place))
+
+# The start of every instruction: `map` says which group `op` is in, and `pre` stands for a byte in front of it.
+fn put_wide(a: Code, map: int, pre: int, op: int, reg: int, left: int, index: int, base: int)
+  push(a.code, 196)
+  let high = 224 - bit_and(reg, 8) * 16 - bit_and(index, 8) * 8 - bit_and(base, 8) * 4
+  push(a.code, high + map)
+  push(a.code, (15 - bit_and(left, 15)) * 8 + 4 + pre)
+  push(a.code, op)
+
+fn wide_reg(a: Code, map: int, pre: int, op: int, reg: int, left: int, other: int)
+  put_wide(a, map, pre, op, reg, left, 0, other)
+  push(a.code, 192 + bit_and(reg, 7) * 8 + bit_and(other, 7))
+
+fn wide_spot(a: Code, map: int, pre: int, op: int, reg: int, left: int, spot: Spot)
+  put_wide(a, map, pre, op, reg, left, larger_of(spot.index, 0), spot.base)
+  put_spot(a, reg, spot)
