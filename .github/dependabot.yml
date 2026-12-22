@@ -1,0 +1,13 @@
+# Once a month, Dependabot opens one pull request for newer GitHub Actions. Nothing merges by itself.
+#
+# Cargo is left out on purpose. The only crate is libm, and it stays at one exact version: another one may round
+# sin and cos differently. Change it by hand, in Cargo.toml, src/compile.rs and NoirEngine together.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      actions:
+        patterns: ["*"]
