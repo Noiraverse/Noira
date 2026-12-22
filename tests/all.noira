@@ -8,6 +8,9 @@ noira 1
 # Every test is a file such as `tests/programs/stops.out`. It has a line `$ words` for each time that the program next to
 # it runs, then everything it prints and its exit code. In place of a long output, there is `lines 40000 hash` and the
 # hash of it. `--record` writes down what happens now instead of comparing, so look at every change it makes.
+#
+# In the tests of the compiler itself, the first word says what runs: `noira`, or the path of a program that it built. A
+# line `@ main.na` writes a file first, with what comes after the `|` of the lines under it. It stays there for later runs.
 
 record Tests compiler="" folder="" write=false count=0 failed:[text]
 
@@ -28,6 +31,10 @@ fn main()
   for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm"]
     push(games, built(t, "examples/" + name + "/main.na", name))
   compare(t, "tests/all/examples.out", games, "")
+  for name in ["command", "mistakes", "scenes", "values", "stops", "replays", "programs"]
+    let folder = t.folder + "/" + name
+    make_folder(folder)
+    compare(t, "tests/all/" + name + ".out", [], folder)
   let passed = t.count - length(t.failed)
   print(text(passed) + " of " + text(t.count) + " passed")
   if length(t.failed) > 0
@@ -53,23 +60,38 @@ fn compare(t: Tests, file: text, programs: [text], folder: text)
     let line = lines[i]
     let words = words_of(line)
     i += 1
+    if begins(line, "@")
+      let content: [text] = []
+      push(recorded, line)
+      while i < length(lines) and begins(lines[i], "|")
+        push(recorded, lines[i])
+        push(content, slice(lines[i], 1, length(lines[i])) + "\n")
+        i += 1
+      let place = folder + "/" + words[1]
+      make_folder(slice(place, 0, last_slash(place)))
+      write_file(place, join(content, ""))
+      continue
     let expected: [text] = []
-    while i < length(lines) and not begins(lines[i], "$")
+    while i < length(lines) and not begins(lines[i], "$") and not begins(lines[i], "@")
       push(expected, lines[i])
       i += 1
     push(recorded, line)
-    let program = programs[0]
-    let given: [text] = []
-    for j in 1..length(words)
-      push(given, words[j])
-    if length(programs) > 1
-      program = ""
+    let program = ""
+    let first = 2
+    if length(programs) == 1
+      program = programs[0]
+      first = 1
+    else if length(programs) > 1
       for other in programs
         if other == t.folder + "/" + words[1] + ".exe"
           program = other
-      given = []
-      for j in 2..length(words)
-        push(given, words[j])
+    else if words[1] == "noira"
+      program = t.compiler
+    else
+      program = folder + "/" + words[1]
+    let given: [text] = []
+    for j in first..length(words)
+      push(given, words[j])
     # When it couldn't be built, that has failed already.
     if program == ""
       continue
@@ -90,6 +112,30 @@ fn output_of(t: Tests, program: text, given: [text], folder: text, short: bool) 
     out = ["lines " + text(length(out)) + " hash " + hash_of(join(out, "\n"))]
   push(out, "exit " + text(code))
   return out
+
+fn last_slash(path: text) -> int
+  let end = length(path)
+  while end > 0 and path[end - 1] != 47
+    end -= 1
+  return end - 1
+
+fn make_folder(folder: text)
+  if exists(folder)
+    return
+  if exists("/proc/self/exe")
+    run("mkdir", ["-p", folder])
+  else
+    run("cmd", ["/c", "mkdir", with_backslashes(folder)])
+
+# `mkdir` on Windows takes what follows a / as an option.
+fn with_backslashes(path: text) -> text
+  let out: [int] = []
+  for i in 0..length(path)
+    let c = path[i]
+    if c == 47
+      c = 92
+    push(out, c)
+  return from_bytes(out)
 
 fn fail(t: Tests, name: text, expected: text, got: text)
   push(t.failed, name)

@@ -1,0 +1,338 @@
+@ main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=10 y=20
+|Velocity
+|Sprite w=4 h=4
+|[score]
+|Text
+|Counter label="HP " end_at=5 end_text=DONE
+|[orc]
+|Position x=100
+|Enemy hp=7 target=player
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  destroy(player)
+|  player.x = 1
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:5:10: `player` was destroyed, so it can't be used here. Check it first with `if`.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (7 % 4 == 3 and -7 % 4 == -3 and 1 - 2 - 3 == -4 and 2 + 3 * 4 == 14)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (sign(-3) == -1 and sign(0) == 0 and sign(9) == 1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  for e in all Position
+|    e.vx = 1
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:5:7: `orc` has no `Velocity`.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (min(2, 1) == 1 and max(2, 1) == 2 and abs(-2) == 2 and floor(-1.5) == -2)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  orc.n = 1.5
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:7: `n` holds a whole number from 0 to 16777216, and this is 1.5.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (sqrt(9) == 3 and hypot(3, 4) == 5 and sin(0) == 0 and cos(0) == 1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  orc.n -= 2
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:7: `n` holds a whole number from 0 to 16777216, and this is -1.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let inf = 1 / 0
+|  let nan = 0 / 0
+|  if not (inf > 1 and -inf < 1 and nan != nan and min(nan, 1) == 1 and min(1, nan) != 1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let a = [1, 2][2]
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:18: this list has 2 items, counted from 0, and none at 2.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let a = [1, 2][0.5]
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:18: this list has 2 items, counted from 0, and none at 0.5.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (every(1) and frame() == 0 and count(all Enemy) == 1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  clear(all Enemy)
+|  let e = pick(all Enemy)
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:5:11: there is nothing to pick from. Check that `count(...)` is above 0 first.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if not (orc.hp == 7 and orc.n == 1 and orc.target == player and player.y == 20)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  if every(0)
+|    return
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:6: `every` takes a whole number of frames from 1 up, and this is 0.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  for i in 0..1 / 2
+|    return
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:12: a range goes between whole numbers up to 16777216, and one of these is 0.5. `floor` drops the part after the dot.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let l = [[1, 2], [3]]
+|  if not (l[0][1] == 2 and l == [[1, 2], [3]] and l != [[1]])
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+Noira made a mistake of its own. Please report it: game.noira:351:100: can't compare a list `[[number]]` with a list `[[number]]`.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  show(player, "")
+$ noira run main.na --frames 1
+the game stopped in frame 0:
+main.na:4:3: `player` has no `Text`.
+exit 1
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = 0
+|  for i in -2..3
+|    if i == 1
+|      continue
+|    n += i
+|  if not (n == -1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = 0
+|  for i in 3..0
+|    n = 1
+|  if not (n == 0)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  for i in 0..3
+|    spawn
+|      Enemy hp=i
+|  let seen = 0
+|  for e in all Enemy
+|    seen += 1
+|    spawn
+|      Enemy
+|    if seen == 1
+|      destroy(pick([orc]))
+|      clear(all Enemy)
+|  if not (seen == 1 and count(all Enemy) == 0)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash 4295a5769387ebea
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = 0
+|  for e in all Enemy near player within hypot(90, 20)
+|    n = 1
+|  if not (n == 0)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = 0
+|  for e in all Enemy near player within 93
+|    n = 1
+|  if not (n == 1)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash cf0d73b9b467fce3
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  destroy(player)
+|  destroy(player)
+|  if not (not player and not orc.target and orc)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash feca352c0f017f2a
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = add(score, 2)
+|  if not (n == 2 and score.Text.text == "HP 2")
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash b296f13f9f47e76d
+score: HP 2
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let n = add(score, 9)
+|  if not (n == 5 and score.Text.text == "DONE")
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash 1bab3b23344ba08b
+score: DONE
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  spawn
+|    Position x=11 y=20
+|    Sprite w=1 h=1
+|    Enemy hp=0
+|  let e = pick(all Enemy)
+|  for other in all Enemy
+|    if other.hp == 0
+|      e = other
+|  if not (overlap(e, player) and overlap(player, player))
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash 5aeb4d637b98ffbb
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  let r = random(5, 6)
+|  if not (r >= 5 and r < 6)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash 23741fb99fac828c
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Enemy hp=3 n:whole=1 target:Position
+|on tick
+|  destroy(score)
+|  if not (true or add(score, 1) == 0)
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash f2a274101e822ec9
+exit 0

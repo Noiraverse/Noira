@@ -1,0 +1,465 @@
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  print(5)
+$ noira check main.na
+main.na:6:9: expected text, but this is an int. `text(...)` turns it into text.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = 1 + 1.5
+$ noira check main.na
+main.na:6:15: expected an int, but this is a number. `int(...)` drops the part after the dot.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = 1.5 + 1
+$ noira check main.na
+main.na:6:17: expected a number, but this is an int. `number(...)` turns it into one, and `1.0` is a number.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = "a" - "b"
+$ noira check main.na
+main.na:6:11: `-` doesn't work on text.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = [1] == [1]
+$ noira check main.na
+main.na:6:18: can't compare a list `[int]` with a list `[int]`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = []
+$ noira check main.na
+main.na:6:11: nothing says what is in this list. Write `let items: [int] = []`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = none
+$ noira check main.na
+main.na:6:11: nothing says what this is. Write `let node: Node? = none`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a: Nod = 1
+$ noira check main.na
+main.na:6:3: there is no type `Nod`. Did you mean `Node`?
+main.na:6:16: expected a `Nod`, but this is an int.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = [1, "b"]
+$ noira check main.na
+main.na:6:15: expected an int, but this is text.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = Node(valu=1)
+$ noira check main.na
+main.na:6:16: `Node` has no field `valu`. Did you mean `value`? Its fields are value, next, items.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = Node(value=1, value=2)
+$ noira check main.na
+main.na:6:25: `value` is already set here.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = Node().next.value
+$ noira check main.na
+main.na:6:18: this may be empty. Give it a name with `let` and check that with `if`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = Node()
+|  print(text(a.next.value))
+$ noira check main.na
+main.na:7:16: this may be empty. Check it first with `if a.next`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = Node()
+|  give(a.next)
+$ noira check main.na
+main.na:7:10: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = Node()
+|  if a.next
+|    give(a)
+|    give(a.next)
+$ noira check main.na
+main.na:9:12: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = Node()
+|  let b = a
+|  if a.next
+|    b.next = none
+|    give(a.next)
+$ noira check main.na
+main.na:10:12: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a: Node? = Node()
+|  while true
+|    give(a)
+|    a = none
+$ noira check main.na
+main.na:8:10: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  push([1], "a")
+$ noira check main.na
+main.na:6:13: expected an int, but this is text.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  print("a", "b")
+$ noira check main.na
+main.na:6:3: `print` takes 1 value, but this gives it 2.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  prnt("a")
+$ noira check main.na
+main.na:6:3: there is no function `prnt`. Did you mean `print`?
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = print("a")
+$ noira check main.na
+main.na:6:11: this function gives no value back.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  a = 1
+$ noira check main.na
+main.na:6:3: there is no `a` yet. Write `let a = ...` to make it.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = "abc"
+|  a[0] = 1
+$ noira check main.na
+main.na:7:3: text can't be changed. Make a new one with `slice` and `+`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = 1
+|  let a = 2
+$ noira check main.na
+main.na:7:3: there is already a `a` here. Leave out `let` to change it, or pick another name.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  break
+$ noira check main.na
+main.na:6:3: this only works inside a loop.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  return 1
+$ noira check main.na
+main.na:6:3: this function gives nothing back. Write `-> int` or another type after its `)`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  if 1
+|    break
+$ noira check main.na
+main.na:6:6: expected true or false, but this is an int.
+main.na:7:5: this only works inside a loop.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = "b"
+|  print(embed(a))
+$ noira check main.na
+main.na:7:15: `embed` needs the name of a file, written here in quotes.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  print(embed("none.txt"))
+$ noira check main.na
+main.na:6:15: can't read `none.txt`.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  spawn
+$ noira check main.na
+main.na:6:3: `spawn` is a word Noira uses itself; pick another name.
+exit 1
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a = #ff8800
+$ noira check main.na
+main.na:6:11: expected a value, not a color.
+exit 1
+@ main.na
+|noira 1
+|fn main()
+|  main()
+|fn f(n: Nod) -> int
+|  return n.value
+$ noira check main.na
+main.na:4:6: there is no type `Nod`.
+main.na:5:10: there is no record `Nod`.
+exit 1
+@ main.na
+|noira 1
+|record A b=1 b=2
+|fn main()
+|  main()
+$ noira check main.na
+main.na:2:14: `A` already has a field `b`.
+exit 1
+@ main.na
+|noira 1
+|record A b=1
+|record A c=1
+|fn main()
+|  let a = A(b=1)
+$ noira check main.na
+main.na:3:1: there is already a record `A`.
+main.na:5:13: `A` has no field `b`. Its fields are c.
+exit 1
+@ main.na
+|noira 1
+|fn main()
+|  main()
+|fn f() -> int
+|  return
+$ noira check main.na
+main.na:5:3: this function has to return an int.
+exit 1
+@ main.na
+|noira 1
+|fn main()
+|  f()
+|fn f() -> int
+|  if 1 < 2
+|    return 1
+$ noira check main.na
+main.na:4:1: `f` has to return a value, and can end without one.
+exit 1
+@ main.na
+|noira 1
+|on tick
+|  f()
+|fn main()
+|  f()
+$ noira check main.na
+main.na:2:1: only games have this, and a file with `fn main()` is a program.
+exit 1
+@ main.na
+|noira 1
+|record A n:int
+|fn main()
+|  print("")
+$ noira check main.na
+main.na:2:12: give `n` a starting value instead, such as `n=0`.
+exit 1
+@ main.na
+|noira 1
+|fn push()
+|  main()
+|fn main()
+|  push()
+$ noira check main.na
+main.na:2:1: `push` is a built-in function; pick another name.
+main.na:5:3: `push` takes 2 values, but this gives it 0.
+exit 1
+@ main.na
+|noira 1
+|fn main(a: int)
+|  main(1)
+$ noira check main.na
+main.na:2:1: `main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.
+exit 1
+@ main.na
+|noira 1
+|use nowhere
+|fn main()
+|  print("")
+$ noira check main.na
+main.na:2:5: can't use this file. can't read nowhere.na
+exit 2
+@ main.na
+|noira 1
+|record Node value=0 next:Node items:[int]
+|fn give(n: Node) -> int
+|  return n.value
+|fn main()
+|  let a: Node? = Node()
+|  if a and a.next
+|    give(a.next)
+|  if not a or not a.next
+|    return
+|  give(a.next)
+|  a.next = Node()
+|  let b = a.next
+|  give(a.next)
+|  give(a)
+|  give(b)
+$ noira check main.na
+main.na: ok
+exit 0
+@ uses/main.noi
+|noira 1
+|use used
+|fn main()
+|  b()
+$ noira check uses/main.noi
+uses/main.noi:2:5: can't use this file. can't read uses/used.noi
+exit 2
+@ uses/used.na
+|noira 1
+|fn b()
+|  print("b")
+$ noira check uses/main.noi
+uses/main.noi:2:5: can't use this file. can't read uses/used.noi
+exit 2
+@ uses/used.noi
+|noira 1
+|fn b()
+|  print("used")
+$ noira check uses/main.noi
+uses/main.noi: ok
+exit 0
+$ noira build uses/main.noi --out uses.exe
+uses.exe
+exit 0
+$ uses.exe
+used
+exit 0

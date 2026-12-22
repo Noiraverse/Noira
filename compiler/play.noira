@@ -1,6 +1,7 @@
 noira 1
 # `noira run`: builds a game and starts it. Without a number of frames or a replay, it then watches the two files of the
 # game. When one is saved, it builds a new program, and that goes on from the state of the old one.
+use commands
 use reload
 
 record Files source="" scene="" has_scene=false
@@ -39,6 +40,9 @@ fn play_game(words: [text]) -> int
   if not can_read(file)
     print_error("can't read " + file)
     return 2
+  if not is_game(file)
+    print_error(file + ":1:1: this is a program and not a game, because it has `fn main()`. `noira build` turns it into one.")
+    return 1
   let folder = beside(file, "build")
   make_folder(folder)
   let program = folder + "/play-1.exe"

@@ -43,6 +43,11 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.63
+
+- **New:** the compiler in `compiler/` has `help`, and like the one in Rust it takes `main.na` when `check` and `build` get no file. `build` without `--out` puts the program into `build` next to the file. A game is named after its folder, and a program after its file.
+- **Changed:** `run` in that compiler no longer starts files with `fn main()`, which aren't games.
+
 ### 0.0.58
 
 - **New in programs:** `own_path()` is the full path of the program that is running.

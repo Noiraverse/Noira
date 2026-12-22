@@ -1,0 +1,22 @@
+usage: noira check [main.na]
+       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
+       noira build [main.na] [--out FILE] [--for windows|linux]
+
+check  Looks for mistakes in a Noira file and the `main.scene` next to it.
+run    Plays the game without a window, 60 frames a second, until you press Ctrl+C.
+       When you save one of the two files, it picks up the change and plays on.
+
+  --frames N     play N frames as fast as possible, then print a hash of the game and what its texts say
+  --replay FILE  the same, with the input and the number of frames in a NoirEngine replay
+  --hashes       with one of those, print the hash after every frame, to find where two runs start to differ
+
+build  Makes a program of the game in `build` next to it, and prints where it is. The program has no window yet.
+       It takes the same options as `run` and gives the same results.
+       A file with `fn main()` isn't a game but a program that runs once. `build` and `check` take those too.
+
+  --out FILE     put the program there instead
+  --for SYSTEM   make it for `windows` or `linux`, and not for the system this runs on
+
+A Noira file can end in .na, .noi or .noira. Without a name, these look for `main` with each of them in that order.
+
+Exits with 0 when all went well, 1 when the game has a mistake, 2 when a file can't be read.

@@ -1,0 +1,183 @@
+$ noira
+usage: noira check [main.na]
+       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
+       noira build [main.na] [--out FILE] [--for windows|linux]
+
+check  Looks for mistakes in a Noira file and the `main.scene` next to it.
+run    Plays the game without a window, 60 frames a second, until you press Ctrl+C.
+       When you save one of the two files, it picks up the change and plays on.
+
+  --frames N     play N frames as fast as possible, then print a hash of the game and what its texts say
+  --replay FILE  the same, with the input and the number of frames in a NoirEngine replay
+  --hashes       with one of those, print the hash after every frame, to find where two runs start to differ
+
+build  Makes a program of the game in `build` next to it, and prints where it is. The program has no window yet.
+       It takes the same options as `run` and gives the same results.
+       A file with `fn main()` isn't a game but a program that runs once. `build` and `check` take those too.
+
+  --out FILE     put the program there instead
+  --for SYSTEM   make it for `windows` or `linux`, and not for the system this runs on
+
+A Noira file can end in .na, .noi or .noira. Without a name, these look for `main` with each of them in that order.
+
+Exits with 0 when all went well, 1 when the game has a mistake, 2 when a file can't be read.
+exit 2
+$ noira help
+lines 0 hash 0
+exit 0
+$ noira frobnicate
+lines 0 hash 0
+exit 2
+$ noira check
+There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
+exit 2
+$ noira run
+There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
+exit 2
+$ noira build
+There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
+exit 2
+@ alone/main.na
+|noira 1
+|on tick
+|  let a = frame()
+$ noira check alone/main.na
+note: no alone/main.scene here, so no scene ids are known.
+alone/main.na: ok
+exit 0
+$ noira run alone/main.na --frames 2
+note: no alone/main.scene here, so no scene ids are known.
+2 frames, hash 8a3a8972d54719f6
+exit 0
+@ main.noira
+|noira 1
+|on tick
+|  let a = frame()
+$ noira check
+note: no main.scene here, so no scene ids are known.
+main.noira: ok
+exit 0
+@ main.noi
+|noira 1
+|on tick
+|  let a = frame()
+$ noira check
+warning: main.noira is ignored, because main.noi is here too.
+note: no main.scene here, so no scene ids are known.
+main.noi: ok
+exit 0
+@ main.scene
+|[score]
+|Text text="hi"
+|Counter value=2
+|[player]
+|Position
+@ main.na
+|noira 1
+|on tick
+|  player.x += 1
+|  add(score, 1)
+|  if player.x == 4
+|    let a = [1][1]
+$ noira check
+warning: main.noi is ignored, because main.na is here too.
+warning: main.noira is ignored, because main.na is here too.
+main.na: ok
+exit 0
+$ noira check main.noira
+main.noira: ok
+exit 0
+$ noira check main.na main.noi
+lines 0 hash 0
+exit 2
+$ noira check -x
+lines 0 hash 0
+exit 2
+$ noira check gone.na
+can't read gone.na
+exit 2
+$ noira run --frames 3
+warning: main.noi is ignored, because main.na is here too.
+warning: main.noira is ignored, because main.na is here too.
+3 frames, hash 13221dbe694b65ac
+score: 5
+exit 0
+$ noira run main.na --frames 2 --hashes
+0 d0f7d2829ec3ff7d
+1 219f46df066c6470
+score: 4
+exit 0
+$ noira run --frames 9
+warning: main.noi is ignored, because main.na is here too.
+warning: main.noira is ignored, because main.na is here too.
+the game stopped in frame 3:
+main.na:6:17: this list has 1 item, counted from 0, and none at 1.
+exit 1
+$ noira run --hashes
+lines 0 hash 0
+exit 2
+$ noira run --frames
+lines 0 hash 0
+exit 2
+$ noira run --frames x
+lines 0 hash 0
+exit 2
+$ noira run gone.na --frames 1
+can't read gone.na
+exit 2
+$ noira build --for linux
+warning: main.noi is ignored, because main.na is here too.
+warning: main.noira is ignored, because main.na is here too.
+build/command
+exit 0
+$ noira build main.na --for windows
+build/command.exe
+exit 0
+$ noira build --out game.exe
+warning: main.noi is ignored, because main.na is here too.
+warning: main.noira is ignored, because main.na is here too.
+game.exe
+exit 0
+$ game.exe --frames 3
+3 frames, hash 13221dbe694b65ac
+score: 5
+exit 0
+$ game.exe --frames 9
+the game stopped in frame 3:
+main.na:6:17: this list has 1 item, counted from 0, and none at 1.
+exit 1
+$ game.exe --frames
+This game has no window yet. Play it with `--frames N` or `--replay FILE`.
+exit 2
+$ noira build --out
+lines 0 hash 0
+exit 2
+$ noira build main.na --for mac
+lines 0 hash 0
+exit 2
+$ noira build gone.na
+can't read gone.na
+exit 2
+$ noira build main.na --out nowhere/game.exe
+commands.noira:126:5: can't write `nowhere/game.exe`.
+exit 1
+@ hello.na
+|noira 1
+|fn main()
+|  print(join(args(), " and "))
+|  exit(length(args()))
+$ noira check hello.na
+hello.na: ok
+exit 0
+$ noira build hello.na --for linux
+build/hello
+exit 0
+$ noira run hello.na
+hello.na:1:1: this is a program and not a game, because it has `fn main()`. `noira build` turns it into one.
+exit 1
+$ noira build hello.na --out hello.exe
+hello.exe
+exit 0
+$ hello.exe a b
+a and b
+exit 2

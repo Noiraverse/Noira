@@ -6,8 +6,109 @@ use play
 
 fn main()
   let words = args()
-  if length(words) > 0 and words[0] == "run"
+  let what = "help"
+  if length(words) > 0
+    what = words[0]
+  if length(words) == 1 and has(["help", "--help", "-h"], what)
+    print(usage())
+  else if what == "run"
     let code = play_game(slice(words, 1, length(words)))
-    if code >= 0
-      exit(code)
-  do_command(words)
+    if code < 0
+      wrong_words()
+    exit(code)
+  else if what == "check" and length(words) < 3
+    do_command(["check", named_file(slice(words, 1, length(words)))])
+  else if what == "build"
+    build_file(slice(words, 1, length(words)))
+  else if length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source"], what)
+    do_command(words)
+  else
+    wrong_words()
+
+fn wrong_words()
+  print_error(usage())
+  exit(2)
+
+fn usage() -> text
+  let whole = embed("usage.txt")
+  return slice(whole, 0, length(whole) - 1)
+
+# The file in `words`, or the game in this folder when there is none.
+fn named_file(words: [text]) -> text
+  let file = ""
+  if length(words) > 0
+    file = words[0]
+    if slice(file + " ", 0, 1) == "-"
+      wrong_words()
+  else
+    file = main_file()
+    if file == ""
+      exit(2)
+  return file
+
+# `words` are what comes after `noira build`: `[file] [--out FILE] [--for SYSTEM]`.
+fn build_file(words: [text])
+  let named: [text] = []
+  let out = ""
+  let system = ""
+  let i = 0
+  while i < length(words)
+    let word = words[i]
+    let next = ""
+    if i + 1 < length(words)
+      next = words[i + 1]
+    if word == "--out" and out == "" and next != ""
+      out = next
+      i += 2
+    else if word == "--for" and system == "" and has(["windows", "linux"], next)
+      system = next
+      i += 2
+    else if i == 0
+      push(named, word)
+      i += 1
+    else
+      wrong_words()
+  let file = named_file(named)
+  if system == ""
+    system = this_system()
+  # Before anything is made next to a file that isn't there.
+  if out == "" and can_read(file)
+    out = usual_place(file, system)
+  do_command(["build", file, "--out", out, "--for", system])
+
+# Where a program goes when nobody says so: into `build` next to the file. A program is named after its file, because
+# several can be in one folder, and a game after its folder.
+fn usual_place(file: text, system: text) -> text
+  let folder = beside(file, "build")
+  make_folder(folder)
+  let name = slice(file, length(folder_of(file)), length(file) - length(ending_of(file)))
+  if is_game(file)
+    name = name_of_folder(folder_of(file), folder + "/folder.said")
+  let out: [int] = []
+  for i in 0..length(name)
+    let c = name[i]
+    if c >= 65 and c <= 90
+      c += 32
+    if not (c >= 97 and c <= 122 or c >= 48 and c <= 57)
+      c = 45
+    push(out, c)
+  let program = folder + "/" + from_bytes(out)
+  if system == "windows"
+    return program + ".exe"
+  return program
+
+# `folder` can be "" or `..`, so the system is asked for its full path. It says that in the file `said`.
+fn name_of_folder(folder: text, said: text) -> text
+  if this_system() == "linux"
+    exit_code(start("pwd", [], folder, said))
+  else
+    exit_code(start("cmd", ["/c", "cd"], folder, said))
+  let path = split_lines_of(read_file(said))[0]
+  let end = length(path)
+  while end > 0 and (path[end - 1] == 13 or path[end - 1] == 47 or path[end - 1] == 92)
+    end -= 1
+  path = slice(path, 0, end)
+  let name = slice(path, length(folder_of(path)), end)
+  if name == ""
+    return "game"
+  return name
