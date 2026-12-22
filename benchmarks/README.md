@@ -74,7 +74,7 @@ Noira's lead in the third one comes from its grid. The others compare every shot
 python benchmarks/run.py
 ```
 
-You need Python 3 and [Rust](https://rustup.rs). Every other language is tested when its compiler is on the `PATH`, and named at the end when it isn't: `clang` (for C++, C and Nim), `zig`, `odin`, `ldc2` (for D), `nim`, `go`, `dotnet`, `node`, `bun`, `luajit` and `luau`. Microsoft's C++ compiler and Steam's Godot are found where they install themselves. For another Godot, set `GODOT` to its path. Go only works on Windows here, because its own clock is too coarse and the benchmark asks Windows instead.
+You need Python 3 and [Rust](https://rustup.rs). "Noira, own compiler" is the [compiler written in Noira](../compiler), which `bootstrap.bat` builds without Rust. On Linux, put the path of one that is built already in `NOIRA`. Every other language is tested when its compiler is on the `PATH`, and named at the end when it isn't: `clang` (for C++, C and Nim), `zig`, `odin`, `ldc2` (for D), `nim`, `go`, `dotnet`, `node`, `bun`, `luajit` and `luau`. Microsoft's C++ compiler and Steam's Godot are found where they install themselves. For another Godot, set `GODOT` to its path. Go only works on Windows here, because its own clock is too coarse and the benchmark asks Windows instead.
 
 Five rounds take about six minutes, most of it for GDScript, Lua and Noira without compiling. `--rounds 1` is quicker, and `--only noira,rust` tests just those. A full run saves its tables in [results/](results), named after the processor and the version of Noira, so you can compare versions. `python benchmarks/charts.py benchmarks/results/NAME.json` draws the charts from one of them and prints the first table. It exits with 1 if a language doesn't build or gives a different answer.
 
@@ -88,6 +88,8 @@ The plain version is what most people would write first: a list of structs or ob
 
 The tuned version is what an expert would write for speed. Each field has its own list, `hits` and `game` use a grid sorted by place, and languages with SIMD work on four numbers at a time (C# uses as many as the processor allows). A removed shot is replaced by the last one. Each compiler gets its fastest release settings; they are in [run.py](run.py). All programs are built for any 64-bit PC, so none uses newer instructions such as AVX, except where C#, JavaScript and LuaJIT compile for the processor they run on. A Noira program has both kinds of code and picks AVX2 when the processor has it. One extra row shows C++ built for only the processor it runs on.
 
+The games from Noira's own compiler are built by a copy of it whose games time their frames ([bench.noira](noira/bench.noira)). For those from Rust, the script adds [bench.rs](noira/bench.rs) to the project that `noira build` writes. Both time each frame inside the program, like every other language.
+
 The tuned `game` goes furthest, because it's the one Noira has to beat:
 
 - The enemies are sorted again in every frame, so that those close together on the map are close together in memory.
@@ -96,8 +98,9 @@ The tuned `game` goes furthest, because it's the one Noira has to beat:
 - Counting the neighbors and steering happen in the same loop.
 - A shot that hits gets one frame to live, so the loop that ages the shots removes it. Whether anything is dead or touches the player is also tested for four at once.
 - C and C++ do all this for eight at a time when they are built for AVX2. The row for this processor only shows it for C++.
+- With AVX2, C++ keeps the enemies sorted from frame to frame and moves only the few hundred that change square, arrive or die ([kept.h](cpp/kept.h)). That came after 0.0.24, so the numbers above are still from sorting all of them.
 
-We made it in rounds. The first version was C, and measuring each part of a frame showed what to change next. Some ideas came from drafts of what Noira's compiler could write, such as the shared loop and working out four squares at once. Then C++, Rust, Zig and Odin got the same steps. We won't tune these versions any further unless someone finds a mistake, so that new versions of Noira have a fixed target.
+We made it in rounds. The first version was C, and measuring each part of a frame showed what to change next. Some ideas came from drafts of what Noira's compiler could write, such as the shared loop and working out four squares at once. Then C++, Rust, Zig and Odin got the same steps. Later a draft of sorted storage for Noira was faster than C++, so C++ with AVX2 got the same idea. The others stay as they are.
 
 At the end, each program adds up a hash of every entity's exact numbers. Noira, Rust, C++, C, Zig, Odin, D, Nim, Go and C# must give the same hash. TypeScript, Lua, Luau and GDScript count with 64-bit numbers and round differently, so for them the sum of all numbers has to agree to one part in a million.
 

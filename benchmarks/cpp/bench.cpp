@@ -544,6 +544,12 @@ double game_tuned(int frames, Sum& sum) {
     return t;
 }
 
+#if defined(__AVX2__) && defined(__BMI2__)
+#include "kept.h"
+#else
+const auto game_kept = game_tuned;
+#endif
+
 int main(int count, char** args) {
     std::string rule = count > 2 ? args[1] : "", style = count > 2 ? args[2] : "";
     bool tuned = style == "tuned";
@@ -553,7 +559,7 @@ int main(int count, char** args) {
     else if (rule == "follow") t = (tuned ? follow_tuned : follow_plain)(600, sum);
     else if (rule == "hits") t = (tuned ? hits_tuned : hits_plain)(120, sum);
     else if (rule == "spray") t = (tuned ? spray_tuned : spray_plain)(600, sum);
-    else if (rule == "game") t = (tuned ? game_tuned : game_plain)(600, sum);
+    else if (rule == "game") t = (tuned ? game_kept : game_plain)(600, sum);
     else return 2;
     printf("%.6f %08x %.3f\n", t, sum.hash, sum.total);
 }

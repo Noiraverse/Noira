@@ -27,8 +27,10 @@ EXE = ".exe" if os.name == "nt" else ""
 RULES = ["chase", "follow", "hits", "spray"]
 GAME = "game"
 # The game is long to write, so only these have it. Noira without compiling would need seconds for each frame.
-WITH_GAME = ["noira", "rust", "clang", "native", "msvc", "c", "zig", "odin"]
+WITH_GAME = ["noira", "own", "rust", "clang", "native", "msvc", "c", "zig", "odin"]
 STYLES = ["plain", "tuned"]
+# Noira has one way to write a rule, so its times stand in the tables of both styles.
+ONE_VERSION = ["Noira", "Noira, own compiler"]
 # What Noira's bench adds up: the numbers of components, and the columns that count for each.
 MOVING = ["c0_x", "c0_y", "c1_x", "c1_y"]
 NOIRA = {
@@ -109,8 +111,46 @@ def noira():
         run(cargo, "build", "--release", "--quiet", "--manifest-path", game / "build/Cargo.toml", "--target-dir", game / "build/target")
         programs[rule] = game / f"build/target/release/game-{rule}{EXE}"
     version = next(l for l in (HERE.parent / "Cargo.toml").read_text(encoding="utf-8").splitlines() if l.startswith("version"))
-    # Noira has one way to write a rule, and the compiler does the tuning.
     return version.split('"')[1], lambda rule, style: [programs[rule]] if style == "plain" else None
+
+
+def own():
+    """Noira's compiler written in Noira. NOIRA can name one that is built already, which Linux needs."""
+    root = HERE.parent
+    noira = os.environ.get("NOIRA")
+    if not noira:
+        if os.name != "nt":
+            raise FileNotFoundError("NOIRA, the path of a Noira built by itself")
+        run("cmd", "/c", root / "bootstrap.bat")
+        noira = root / "build/bootstrap/stage2.exe"
+    # A copy of the compiler whose games time their frames. What it makes of the rules stays the same.
+    copy = OUT / "own"
+    shutil.rmtree(copy, ignore_errors=True)
+    shutil.copytree(root / "compiler", copy / "compiler")
+
+    def change(name, *changes):
+        file = copy / "compiler" / name
+        text = file.read_text(encoding="utf-8")
+        for old, new in changes:
+            if text.count(old) != 1:
+                raise RuntimeError(f"compiler/{name} no longer has one `{old}`, so run.py has to change too")
+            text = text.replace(old, new)
+        file.write_text(text, encoding="utf-8", newline="\n")
+
+    change("game_live.noira", ("fn run_game(", "fn usual_run_game("))
+    with (copy / "compiler/game_live.noira").open("a", encoding="utf-8", newline="\n") as file:
+        file.write((HERE / "noira/bench.noira").read_text(encoding="utf-8"))
+    # Microseconds are too coarse for a frame that takes six of them.
+    change("windows.noira", ("* 1000000 + load(now) % load(second) * 1000000 /", "* 1000000000 + load(now) % load(second) * 1000000000 /"))
+    change("linux.noira", ("load(now) * 1000000 + load(now + 8) / 1000", "load(now) * 1000000000 + load(now + 8)"))
+    timing = copy / f"noira{EXE}"
+    run(noira, "build", copy / "compiler/main.noira", "--out", timing)
+    programs = {}
+    for rule, parts in NOIRA.items():
+        game = copy / f"{rule}{EXE}"
+        run(timing, "build", HERE / "rules" / rule / "main.na", "--out", game)
+        programs[rule] = [game, 120 if rule == "hits" else 600, *(word for part, columns in parts.items() for word in (part, *columns))]
+    return "", lambda rule, style: programs[rule] if style == "plain" else None
 
 
 def interpreted():
@@ -228,6 +268,7 @@ def godot():
 
 LANGUAGES = {
     "noira": ("Noira", noira),
+    "own": ("Noira, own compiler", own),
     "interpreted": ("Noira, not compiled", interpreted),
     "rust": ("Rust", rust),
     "clang": ("C++ (Clang)", clang),
@@ -302,8 +343,7 @@ def game_table(results):
 
 def table(results, style):
     lines = [f"| Language | {' | '.join(RULES)} |", f"|---|{'---:|' * len(RULES)}"]
-    rows = [(name, r["ms"]) for name, r in results.items() if style in r["ms"]["chase"] or name == "Noira"]
-    # Noira has one version, so it stands in both tables.
+    rows = [(name, r["ms"]) for name, r in results.items() if style in r["ms"]["chase"] or name in ONE_VERSION]
     time = lambda ms, rule: ms[rule].get(style, ms[rule].get("plain"))
     best = {rule: min(time(ms, rule) for _, ms in rows) for rule in RULES}
     rows.sort(key=lambda row: statistics.geometric_mean(time(row[1], rule) / best[rule] for rule in RULES))
@@ -341,6 +381,8 @@ def main():
         commands[name] = command
         if key in WITH_GAME:
             players.add(name)
+    if not commands:
+        sys.exit("\n".join([f"Left out: {name}." for name in left_out] + wrong))
     use_fast_cores()
     # Round by round instead of language by language, so that a busy minute doesn't land on one of them.
     times, answers, slow = {}, {}, set()

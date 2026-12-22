@@ -25,6 +25,8 @@ STYLES = {"tuned": "tuned by hand", "plain": "plain code"}
 SHORT = {"C++ (Clang, only for this processor)": "C++ (Clang, AVX2)"}
 IN_TABLE = ["Noira", "C (Clang)", "C++ (Clang, only for this processor)", "Rust", "Zig", "Odin", "C#", "TypeScript (Node)", "GDScript (Godot)"]
 
+# These have one version, which their compiler tunes, so it is in the charts of both styles.
+ONE_VERSION = ["Noira", "Noira, own compiler"]
 NOIRA = "#f2711c"
 MUTED = ["#9aa0a6", "#a3907c", "#8fa3a0", "#b08c8c", "#9c9a7a", "#7f8fa6", "#a39ab0", "#8c9c88", "#b0a08c"]
 TEXT, GOLD, BADGE = "#8b949e", "#8f7434", "#566270"
@@ -36,8 +38,8 @@ def digits(time):
 
 
 def times(languages, rule, style):
-    """Fastest first. Noira has one version, which its compiler tunes, so it is in both."""
-    found = [(name, r["ms"][rule].get(style, r["ms"][rule].get("plain") if name == "Noira" else None)) for name, r in languages.items()]
+    """Fastest first."""
+    found = [(name, r["ms"][rule].get(style, r["ms"][rule].get("plain") if name in ONE_VERSION else None)) for name, r in languages.items()]
     return sorted(((name, ms) for name, ms in found if ms), key=lambda row: row[1])
 
 
@@ -59,7 +61,7 @@ def chart(title, unit, rows, colors):
         text(wide - 103, 27, 15, "↓ Lower is better", bold + ' text-anchor="middle"', "#ffffff"),
     ]
     for at, (name, ms) in enumerate(rows):
-        y, noira, best = TOP + at * (BAR + GAP), name == "Noira", digits(ms) == digits(least)
+        y, noira, best = TOP + at * (BAR + GAP), name in ONE_VERSION, digits(ms) == digits(least)
         if best:
             svg.append(f'<rect x="4" y="{y - GAP / 2}" width="{wide - 8}" height="{BAR + GAP}" rx="4" fill="{GOLD}" fill-opacity="0.2" stroke="{GOLD}" stroke-opacity="0.8" stroke-width="1.5"/>')
         svg += [
@@ -77,8 +79,8 @@ def main():
         sys.exit(__doc__)
     data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     languages = data["languages"]
-    others = [name for name in languages if name != "Noira"]
-    colors = {"Noira": NOIRA} | {name: MUTED[at % len(MUTED)] for at, name in enumerate(others)}
+    others = [name for name in languages if name not in ONE_VERSION]
+    colors = dict.fromkeys(ONE_VERSION, NOIRA) | {name: MUTED[at % len(MUTED)] for at, name in enumerate(others)}
     processor = data["processor"].replace("(R)", "").replace("(TM)", "")
     OUT.mkdir(exist_ok=True)
     print(f"| ms per frame, ↓ lower is better | {' | '.join(SHORT.get(name, name) for name in IN_TABLE)} |\n|---|{'---:|' * len(IN_TABLE)}")
