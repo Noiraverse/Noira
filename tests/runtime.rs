@@ -48,7 +48,7 @@ fn open_compiler() -> &'static Path {
         }
         for (file, from, to) in [
             ("commands.noira", "return check(program)", "return check_with(program, machine())"),
-            ("x64.noira", "if w.first > 0 and add_machine(", "if add_machine("),
+            ("x64.noira", "if machine and add_machine(", "if add_machine("),
         ] {
             let source = fs::read_to_string(folder.join(file)).unwrap();
             assert_eq!(source.matches(from).count(), 1, "{file}");
