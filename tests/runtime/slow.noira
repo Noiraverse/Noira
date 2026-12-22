@@ -247,15 +247,66 @@ fn lowest_bit(n: int) -> int
     at += 1
   return at
 
-fn near_bits(xs: [number], ys: [number], from: int, to: int, x: number, y: number, limit: number) -> int
-  let out = 0
-  for i in 0..64
-    if from + i < to
-      let dx = xs[from + i] - x
-      let dy = ys[from + i] - y
+fn trusted(i: int) -> int
+  return i
+
+# The row or column of squares for this x or y. A larger number never gives a smaller square, also where this is
+# rounded or cut off. So no search misses anything.
+fn square_of(at: number, scale: number) -> int
+  let n = at * scale
+  if n > 1000000000.0
+    return 1000000000
+  if n > -1000000000.0
+    let whole = int(n)
+    if number(whole) > n
+      return whole - 1
+    return whole
+  return -1000000000
+
+fn find_squares(xs: [number], ys: [number], squares: [int], wide: int, count: int, scale: number)
+  for i in 0..count
+    squares[i] = bit_and(square_of(ys[i], scale), wide - 1) * wide + bit_and(square_of(xs[i], scale), wide - 1)
+
+fn near_places(starts: [int], xs: [number], ys: [number], rows: [int], found: [int], sizes: [int], x: number, y: number, limit: number, reach: number, scale: number) -> int
+  let wide = sizes[0]
+  let more_x = reach + absolute(x) * 0.000001
+  let more_y = reach + absolute(y) * 0.000001
+  let left = square_of(x - more_x, scale)
+  let right = square_of(x + more_x, scale)
+  let top = square_of(y - more_y, scale)
+  let bottom = square_of(y + more_y, scale)
+  let parts: [int] = []
+  if right - left + 1 >= wide or bottom - top + 1 >= wide
+    parts = [0, sizes[2]]
+  else
+    let first = bit_and(left, wide - 1)
+    let end = bit_and(right, wide - 1) + 1
+    for down in top..bottom + 1
+      let line = bit_and(down, wide - 1) * wide
+      if first < end
+        push(parts, starts[line + first])
+      else
+        # They go over the end of the grid.
+        push(parts, starts[line + first])
+        push(parts, starts[line + wide])
+        push(parts, starts[line])
+      push(parts, starts[line + end])
+    push(parts, sizes[1])
+    push(parts, sizes[2])
+  let count = 0
+  for part in 0..length(parts) / 2
+    for i in parts[part * 2]..parts[part * 2 + 1]
+      let dx = xs[i] - x
+      let dy = ys[i] - y
       if dx * dx + dy * dy < limit
-        out = bit_or(out, shift_left(1, i))
-  return out
+        found[count] = rows[i]
+        count += 1
+  return count
+
+fn absolute(n: number) -> number
+  if n < 0.0
+    return -n
+  return n
 
 fn both_bits(a: [bool], b: [bool], from: int, to: int) -> int
   let out = 0
@@ -269,3 +320,6 @@ fn move_along(xs: [number], speeds: [number], a: [bool], b: [bool], count: int, 
   for i in 0..count
     if a[i] and b[i]
       xs[i] += speeds[i] * long
+
+fn count_places(starts: [int], xs: [number], ys: [number], counts: [number], sizes: [int], from: int, limit: number, reach: number, scale: number) -> int
+  return from

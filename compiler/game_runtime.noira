@@ -11,10 +11,11 @@ noira 1
 #
 # These come from the compiler, and only the runtimes have them: `bits` and `number_at` turn a number into its 32 bits
 # and back, `root` is the square root, `truncated` leaves out what is after the dot, and `f64_add` and the like work with
-# 64-bit numbers. `near_bits`, `both_bits` and `move_along` look at many things at once, and give a bit for each place in
-# a list where something is true. `lowest_bit` says which place comes first.
+# 64-bit numbers. `near_places`, `find_squares`, `count_places`, `both_bits` and `move_along` look at many
+# things at once, and `both_bits` gives a bit for each place in a list where something is true. `lowest_bit` says which place comes first.
+# `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 
-record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false lists:[[int]] taken=0 held:[text] pressed:[text] count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text]
+record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -24,7 +25,7 @@ fn new_world(names: [text], seed: int, position: int, x: [number], y: [number]) 
   let w = World(names=names, random=start_random(seed), position=position, x=x, y=y)
   for name in names
     push(w.has, [])
-    push(w.squares, Squares())
+    push(w.squares, Squares(sizes=[0, 0, 0]))
   # 2 / pi in digits of 24 bits.
   w.circle = [10680707, 7228996, 1387004, 2578385, 16069853, 12639074, 9804092, 4427841, 16666979, 11263675, 12935607]
   return w
@@ -445,13 +446,19 @@ fn row_in(thing: int) -> int
 
 fn is_here(w: World, thing: int) -> bool
   let row = row_in(thing)
-  return row >= 0 and row < length(w.ids) and w.ids[row] == thing
+  return row >= 0 and row < length(w.ids) and w.ids[trusted(row)] == thing
 
 # The row of a thing that must have a component.
 fn row_of(w: World, line: int, col: int, thing: int, kind: int) -> int
   let row = row_in(thing)
-  if not is_here(w, thing) or not w.has[kind][row]
+  if not is_here(w, thing) or not w.has[kind][trusted(row)]
     no_row(w, line, col, thing, kind)
+  return row
+
+# The same for a row that has a thing.
+fn row_with(w: World, line: int, col: int, row: int, kind: int) -> int
+  if not w.has[kind][trusted(row)]
+    no_row(w, line, col, w.ids[row], kind)
   return row
 
 fn no_row(w: World, line: int, col: int, thing: int, kind: int)
@@ -516,7 +523,7 @@ fn all_things(w: World, kind: int) -> [int]
   while from < length(has)
     let bits = both_bits(has, has, from, length(has))
     while bits != 0
-      push(out, w.ids[from + lowest_bit(bits)])
+      push(out, w.ids[trusted(from + lowest_bit(bits))])
       bits = bit_and(bits, bits - 1)
     from += 64
   return out
@@ -586,16 +593,17 @@ fn play_sound(w: World, name: text, volume: number)
 # Searching for what is nearby.
 
 # Where the things with one component are, in a grid of squares. The world has no edge, so the grid repeats itself: it has
-# `wide` squares in each direction, and squares that far apart are the same one. What is in square `n` is from
-# `starts[n]` up to `starts[n + 1]` in `rows`, `xs` and `ys`, in the order of the rows. That is for the first `sorted`
-# of all `size` things in there. The others came later, and every search looks at them too.
+# `sizes[0]` squares in each direction, and squares that far apart are the same one. What is in square `n` is from
+# `starts[n]` up to `starts[n + 1]` in `rows`, `xs` and `ys`, in the order of the rows. That is for the first `sizes[1]`
+# of all `sizes[2]` things in there. The others came later, and every search looks at them too.
 #
 # What left has NaN as its x, so no search finds it. `places` says where each row is, if it is in there at all.
 #
-# `ordered` says that all of them are in the order of the rows.
+# `ordered` says that all of them are in the order of the rows. `side` is how wide a square is, and `scale` is 1 / side.
 #
-# A search leaves the parts that it has to look at in `from` and `to`, and `parts` is how many there are.
-record Squares ready=false ordered=false side=1.0 wide=0 size=0 sorted=0 starts:[int] rows:[int] xs:[number] ys:[number] places:[int] squares:[int] parts=0 from:[int] to:[int]
+# A search leaves the rows that it found in `found`, up to the next search for the same component. `counts` is for
+# `count_all`.
+record Squares ready=false ordered=false side=1.0 scale=1.0 sizes:[int] starts:[int] rows:[int] xs:[number] ys:[number] places:[int] squares:[int] found:[int] counts:[number]
 
 # Say this once everything has moved.
 fn all_moved(w: World)
@@ -611,14 +619,15 @@ fn moved(w: World, row: int)
     let s = w.squares[kind]
     if s.ready and w.has[kind][row]
       leave_squares(s, row)
-      squares_room(s, s.size + 1)
-      s.rows[s.size] = row
-      s.xs[s.size] = w.x[row]
-      s.ys[s.size] = w.y[row]
+      let place = s.sizes[2]
+      squares_room(s, place + 1)
+      s.rows[place] = row
+      s.xs[place] = w.x[row]
+      s.ys[place] = w.y[row]
       while length(s.places) <= row
         push(s.places, 0)
-      s.places[row] = s.size
-      s.size += 1
+      s.places[row] = place
+      s.sizes[2] = place + 1
       s.ordered = false
 
 fn forget(w: World, row: int)
@@ -632,28 +641,18 @@ fn forget(w: World, row: int)
 fn leave_squares(s: Squares, row: int)
   if row < length(s.places)
     let place = s.places[row]
-    if place < s.size and s.rows[place] == row
+    if place < s.sizes[2] and s.rows[place] == row
       s.xs[place] = 0.0 / 0.0
 
+# Room for `size` things. The three at the end are for `find_squares`.
 fn squares_room(s: Squares, size: int)
-  while length(s.rows) < size
+  while length(s.rows) < size + 3
     push(s.rows, 0)
     push(s.xs, 0.0)
     push(s.ys, 0.0)
     push(s.squares, 0)
-
-# The row or column of squares for this x or y. A larger number never gives a smaller square, also where this is
-# rounded or cut off. So no search misses anything.
-fn square_of(at: number, scale: number) -> int
-  let n = at * scale
-  if n > 1000000000.0
-    return 1000000000
-  if n > -1000000000.0
-    let whole = truncated(n)
-    if number(whole) > n
-      return whole - 1
-    return whole
-  return -1000000000
+    push(s.found, 0)
+    push(s.counts, 0.0)
 
 # Puts everything into the list, but not into squares yet. That takes about as long as one search without them.
 fn list_things(w: World, kind: int)
@@ -670,15 +669,16 @@ fn list_things(w: World, kind: int)
     while bits != 0
       let row = from + lowest_bit(bits)
       bits = bit_and(bits, bits - 1)
-      s.rows[size] = row
-      s.xs[size] = w.x[row]
-      s.ys[size] = w.y[row]
-      s.places[row] = size
+      # Every one of these lists was made long enough before the loop.
+      s.rows[trusted(size)] = row
+      s.xs[trusted(size)] = w.x[trusted(row)]
+      s.ys[trusted(size)] = w.y[trusted(row)]
+      s.places[trusted(row)] = size
       size += 1
     from += 64
-  s.size = size
-  s.sorted = 0
-  s.wide = 0
+  s.sizes[0] = 0
+  s.sizes[1] = 0
+  s.sizes[2] = size
   s.ready = true
   s.ordered = true
   w.searched = true
@@ -687,7 +687,8 @@ fn sort_squares(w: World, kind: int, side: number)
   let s = w.squares[kind]
   list_things(w, kind)
   let wide = 8
-  while wide * wide < s.size and wide < 4096
+  let size = s.sizes[2]
+  while wide * wide < size and wide < 4096
     wide *= 2
   while length(s.starts) < wide * wide + 2
     push(s.starts, 0)
@@ -696,32 +697,31 @@ fn sort_squares(w: World, kind: int, side: number)
   let starts = s.starts
   for i in 0..wide * wide + 2
     starts[i] = 0
-  let last = wide - 1
-  let scale = 1.0 / side
-  for i in 0..s.size
-    let square = bit_and(square_of(s.ys[i], scale), last) * wide + bit_and(square_of(s.xs[i], scale), last)
-    s.squares[i] = square
-    starts[square + 2] += 1
+  s.side = side
+  s.scale = 1.0 / side
+  find_squares(s.xs, s.ys, s.squares, wide, size, s.scale)
+  # All squares are below `wide * wide`, and all places and rows were in these lists before.
+  for i in 0..size
+    starts[trusted(s.squares[trusted(i)] + 2)] += 1
   let sum = 0
   for i in 0..wide * wide + 2
-    sum += starts[i]
-    starts[i] = sum
-  for i in 0..s.size
-    let square = s.squares[i]
-    let place = starts[square + 1]
-    starts[square + 1] = place + 1
-    s.places[s.rows[i]] = place
-  for i in 0..s.size
-    s.squares[i] = s.rows[i]
-  for i in 0..s.size
-    let row = s.squares[i]
-    let place = s.places[row]
-    s.rows[place] = row
-    s.xs[place] = w.x[row]
-    s.ys[place] = w.y[row]
-  s.side = side
-  s.wide = wide
-  s.sorted = s.size
+    sum += starts[trusted(i)]
+    starts[trusted(i)] = sum
+  for i in 0..size
+    let next = s.squares[trusted(i)] + 1
+    let place = starts[trusted(next)]
+    starts[trusted(next)] = place + 1
+    let row = s.rows[trusted(i)]
+    s.places[trusted(row)] = place
+    s.squares[trusted(i)] = row
+  for i in 0..size
+    let row = s.squares[trusted(i)]
+    let place = s.places[trusted(row)]
+    s.rows[trusted(place)] = row
+    s.xs[trusted(place)] = w.x[trusted(row)]
+    s.ys[trusted(place)] = w.y[trusted(row)]
+  s.sizes[0] = wide
+  s.sizes[1] = size
   s.ordered = false
 
 # How wide squares should be for a search.
@@ -749,90 +749,75 @@ fn is_near(w: World, thing: int, x: number, y: number, far: number) -> bool
   let dy = w.y[row] - y
   return dx * dx + dy * dy < far * far
 
-fn count_near(w: World, kind: int, x: number, y: number, far: number) -> int
-  let s = search(w, kind, x, y, far)
-  let limit = far * far
-  let count = 0
-  for part in 0..s.parts
-    let from = s.from[part]
-    let to = s.to[part]
-    while from < to
-      let bits = near_bits(s.xs, s.ys, from, to, x, y, limit)
-      while bits != 0
-        count += 1
-        bits = bit_and(bits, bits - 1)
-      from += 64
-  return count
-
 fn near_rows(w: World, kind: int, x: number, y: number, far: number) -> [int]
-  let s = search(w, kind, x, y, far)
+  let count = search(w, kind, x, y, far)
+  let s = w.squares[kind]
   let out = take_list(w)
-  let limit = far * far
-  for part in 0..s.parts
-    let from = s.from[part]
-    let to = s.to[part]
-    while from < to
-      let bits = near_bits(s.xs, s.ys, from, to, x, y, limit)
-      while bits != 0
-        push(out, s.rows[from + lowest_bit(bits)])
-        bits = bit_and(bits, bits - 1)
-      from += 64
+  for i in 0..count
+    push(out, s.found[trusted(i)])
   if not s.ordered
     sort_rows(out)
   return out
 
-# Finds the parts of `rows` with everything that can be nearer than `far`. Who asks has to look at how far each is.
-fn search(w: World, kind: int, x: number, y: number, far: number) -> Squares
+# Puts the rows of everything nearer than `far` into `found` of its `Squares`, in any order. Gives back how many.
+fn search(w: World, kind: int, x: number, y: number, far: number) -> int
+  let s = w.squares[kind]
+  if s.ready
+    find_side(w, kind, far)
+  else
+    list_things(w, kind)
+  return near_places(s.starts, s.xs, s.ys, s.rows, s.found, s.sizes, x, y, far * far, reach_for(far), s.scale)
+
+# Sorts the squares if they don't suit a search this far.
+fn find_side(w: World, kind: int, far: number)
+  let s = w.squares[kind]
+  let sizes = s.sizes
+  if sizes[0] == 0 or side_for(far) * 4.0 < s.side or sizes[2] > sizes[1] * 2 + 64
+    # Small searches in large squares would look at far too much, and so would many that came later.
+    sort_squares(w, kind, side_for(far))
+
+# A little further than asked, because distances are rounded.
+fn reach_for(far: number) -> number
+  return positive(far) * 1.0001 + 0.00000000000000001
+
+# For each thing with this component, how many of them are nearer to it than `far`. It counts itself. The numbers go by
+# row. `which` is the place in `tallies` for them, so that a loop can have several of these.
+fn count_all(w: World, kind: int, far: number, which: int) -> [number]
+  while length(w.tallies) <= which
+    push(w.tallies, [])
+  let counts = w.tallies[which]
   let s = w.squares[kind]
   if not s.ready
     list_things(w, kind)
-    look_at_all(s)
-    return s
-  # Small searches in large squares would look at far too much, and so would many that came later.
-  if s.wide == 0 or side_for(far) * 4.0 < s.side or s.size > s.sorted * 2 + 64
-    sort_squares(w, kind, side_for(far))
-  # A little further than asked, because distances are rounded.
-  let reach = positive(far) * 1.0001 + 0.00000000000000001
-  let more_x = reach + positive(x) * 0.000001
-  let more_y = reach + positive(y) * 0.000001
-  let scale = 1.0 / s.side
-  let left = square_of(x - more_x, scale)
-  let right = square_of(x + more_x, scale)
-  let top = square_of(y - more_y, scale)
-  let bottom = square_of(y + more_y, scale)
-  let wide = s.wide
-  if right - left + 1 >= wide or bottom - top + 1 >= wide
-    look_at_all(s)
-    return s
-  s.parts = 0
-  let last = wide - 1
-  let first = bit_and(left, last)
-  let end = bit_and(right, last) + 1
-  for down in top..bottom + 1
-    let line = bit_and(down, last) * wide
-    if first < end
-      add_part(s, s.starts[line + first], s.starts[line + end])
-    else
-      # They go over the end of the grid.
-      add_part(s, s.starts[line + first], s.starts[line + wide])
-      add_part(s, s.starts[line], s.starts[line + end])
-  if s.size > s.sorted
-    add_part(s, s.sorted, s.size)
-  return s
+  let size = s.sizes[2]
+  # A few are faster without squares.
+  if size > 16
+    find_side(w, kind, far)
+  while length(counts) < length(w.ids)
+    push(counts, 0.0)
+  let limit = far * far
+  let reach = reach_for(far)
+  let at = 0
+  while at < size
+    at = count_places(s.starts, s.xs, s.ys, s.counts, s.sizes, at, limit, reach, s.scale)
+    if at < size
+      let count = near_places(s.starts, s.xs, s.ys, s.rows, s.found, s.sizes, s.xs[at], s.ys[at], limit, reach, s.scale)
+      s.counts[at] = number(count)
+      at += 1
+  # What came later can have the row of something that left, and then the later one counts.
+  for i in 0..size
+    counts[trusted(s.rows[trusted(i)])] = s.counts[trusted(i)]
+  return counts
 
-fn look_at_all(s: Squares)
-  s.parts = 0
-  add_part(s, 0, s.size)
-
-fn add_part(s: Squares, from: int, to: int)
-  if from == to
-    return
-  if s.parts == length(s.from)
-    push(s.from, 0)
-    push(s.to, 0)
-  s.from[s.parts] = from
-  s.to[s.parts] = to
-  s.parts += 1
+# `n` after adding `step` this many times.
+fn add_times(n: number, step: number, times: number) -> number
+  # Whole numbers up to 2^23 stay whole. This leaves out -0.
+  if step == 1.0 and bits(n) < 1258291200 and number(truncated(n)) == n
+    return n + times
+  let out = n
+  for i in 0..truncated(times)
+    out += step
+  return out
 
 # Shell's way: like putting cards in order one by one, but first over long distances.
 fn sort_rows(rows: [int])

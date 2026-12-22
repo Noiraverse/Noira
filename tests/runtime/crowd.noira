@@ -102,7 +102,7 @@ fn tick(w: World, g: Game)
           if between(w, 0.0, 1.0) < 0.3
             break
       done(w, near_tags)
-      g.n[row] = g.n[row] * 0.75 + number(count_near(w, 8, g.x[row], g.y[row], 20.0))
+      g.n[row] = g.n[row] * 0.75 + number(search(w, 8, g.x[row], g.y[row], 20.0))
   done(w, items)
   let tags = all_things(w, 9)
   for tag in tags
@@ -145,11 +145,12 @@ fn tick(w: World, g: Game)
     let y = between(w, -90.0, 90.0)
     let friend = pick_item(w, g)
     add_tag(w, g, spawn_at(w, g, x, y), number(w.frame), friend)
+  let crowds = count_all(w, 9, 11.0, 1)
   for row in 0..length(w.ids)
     if w.has[9][row]
       let x = g.x[row]
       let y = g.y[row]
-      g.tag_n[row] += number(count_near(w, 8, x, y, 14.0) + count_near(w, 9, x, y, 11.0))
+      g.tag_n[row] += number(search(w, 8, x, y, 14.0)) + crowds[row]
 
 fn move_all(w: World, g: Game)
   let second = 60.0
@@ -160,15 +161,16 @@ fn move_all(w: World, g: Game)
   all_moved(w)
 
 fn late(w: World, g: Game)
+  let close = count_all(w, 9, 1.5, 0)
   for row in 0..length(w.ids)
     if w.has[9][row]
-      if count_near(w, 9, g.x[row], g.y[row], 1.5) > 1 or count_near(w, 8, g.x[row], g.y[row], 150.0) < 9
+      if close[row] > 1.0 or search(w, 8, g.x[row], g.y[row], 150.0) < 9
         g.tag_n[row] += 0.25
   for row in 0..length(w.ids)
-    if w.has[8][row] and g.placed[row] and count_near(w, 9, g.x[row], g.y[row], 9.0) > 2
+    if w.has[8][row] and g.placed[row] and search(w, 9, g.x[row], g.y[row], 9.0) > 2
       g.x[row] = between(w, -90.0, 90.0)
       moved(w, row)
-      g.n[row] += number(count_near(w, 8, g.x[row], g.y[row], 13.0))
+      g.n[row] += number(search(w, 8, g.x[row], g.y[row], 13.0))
 
 fn hash_all(w: World, g: Game) -> int
   let hash = hash_start(w)

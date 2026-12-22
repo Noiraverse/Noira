@@ -28,13 +28,18 @@ fn has_effect(o: Op) -> bool
   let kind = o.kind
   if starts_with(kind, "check_") or starts_with(kind, "set_") or starts_with(kind, "store")
     return true
-  return kind == "call" or kind == "copy" or kind == "move_along" or kind == "system" or kind == "windows"
+  return kind == "call" or kind == "copy" or kind == "near_places" or kind == "find_squares" or kind == "count_places" or kind == "move_along" or kind == "system" or kind == "windows"
+
+# What `lanes.noira` does. The place in this list is its place in `Fast.lanes`.
+fn lanes() -> [text]
+  return ["near_places", "find_squares", "count_places", "both_bits", "move_along"]
+
+fn is_lanes(o: Op) -> bool
+  return is_in(lanes(), o.kind)
 
 # Whether other registers can have something else after this op.
 fn is_call(o: Op) -> bool
-  if o.kind == "near_bits" or o.kind == "both_bits" or o.kind == "move_along"
-    return true
-  return o.kind == "call" or o.kind == "copy" or o.kind == "same_bytes" or o.kind == "system" or o.kind == "windows"
+  return is_lanes(o) or o.kind == "call" or o.kind == "copy" or o.kind == "same_bytes" or o.kind == "system" or o.kind == "windows"
 
 fn is_compare(o: Op) -> bool
   return o.kind == "eq" or o.kind == "lt" or o.kind == "feq" or o.kind == "flt" or o.kind == "fle"
@@ -211,7 +216,7 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
 
 # Whether this op gives a value.
 fn is_sat(o: Op) -> bool
-  return not has_effect(o) or o.kind == "call" or o.kind == "system" or o.kind == "windows"
+  return not has_effect(o) or o.kind == "near_places" or o.kind == "count_places" or o.kind == "call" or o.kind == "system" or o.kind == "windows"
 
 # The registers in which this value would save a move.
 fn wished(m: Maker, r: Registers, v: int, phi: int) -> [int]

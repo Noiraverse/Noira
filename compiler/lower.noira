@@ -207,8 +207,9 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     let tag = tag_of_list(w, e.args[0].type)
     writes[tag] = true
     writes[tag + 1] = true
-  if e.name == "move_along"
-    writes[tag_of_list(w, e.args[0].type) + 1] = true
+  let written = written_by(e)
+  if written >= 0
+    writes[tag_of_list(w, e.args[written].type) + 1] = true
   if owner
     # Only runtimes have their own memory, and only what reads it doesn't change it.
     if not is_in(["load", "load_byte", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and"], e.name)
@@ -450,7 +451,8 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   let index = value(w, m, p, target.args[1])
   let v = value(w, m, p, right)
   let tag = tag_of_list(w, target.args[0].type)
-  check_item(w, m, "check_index", index, length_of(w, m, holder, tag), target.args[1])
+  if not is_trusted(target.args[1])
+    check_item(w, m, "check_index", index, length_of(w, m, holder, tag), target.args[1])
   if op != ""
     let list = target.args[0].type
     let item = plain("int")
@@ -514,6 +516,9 @@ fn check_item(w: Whole, m: Maker, kind: text, index: int, size: int, at: Expr)
   # A check that has already been made is known to be true.
   pure_check(m, Op(kind=kind, args=[index, size], n=packed_place(at)))
 
+fn is_trusted(index: Expr) -> bool
+  return index.kind == "call" and index.name == "trusted"
+
 fn pure_check(m: Maker, o: Op)
   let hash = hash_check(o)
   let i = m.heads[hash]
@@ -553,7 +558,8 @@ fn value(w: Whole, m: Maker, p: Place, e: Expr) -> int
       check_item(w, m, "check_byte", index, size, e.args[1])
       return pure(m, Op(kind="byte", args=[list, index], n=8))
     let tag = tag_of_list(w, e.args[0].type)
-    check_item(w, m, "check_index", index, length_of(w, m, list, tag), e.args[1])
+    if not is_trusted(e.args[1])
+      check_item(w, m, "check_index", index, length_of(w, m, list, tag), e.args[1])
     let type = e.args[0].type
     if type and type.item
       return item_at(w, m, list, index, tag, type.item)
@@ -821,7 +827,7 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if callee >= 0
     return call_function(w, m, p, callee, args, packed_place(e))
   if owner or w.free
-    if is_in(["near_bits", "both_bits", "move_along"], e.name)
+    if is_in(lanes(), e.name)
       return lower_lanes(w, m, p, e, args)
     let v = lower_machine(w, m, p, e.name, args)
     if v != -2
@@ -932,13 +938,26 @@ fn lower_lanes(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
     else
       push(given, args[i])
   let out = add_op(m, Op(kind=e.name, args=given))
-  if e.name == "move_along"
-    wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)
+  let written = written_by(e)
+  if written >= 0
+    wrote(w, m, p, tag_of_list(w, e.args[written].type) + 1)
   return out
+
+# Which of its lists something in `lanes.noira` changes, or -1.
+fn written_by(e: Expr) -> int
+  if e.name == "near_places"
+    return 4
+  if e.name == "count_places"
+    return 3
+  if e.name == "find_squares"
+    return 2
+  if e.name == "move_along"
+    return 0
+  return -1
 
 # What only runtimes can do. -2 when it is something else.
 fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
-  if name == "address" or name == "text_at"
+  if name == "address" or name == "text_at" or name == "trusted"
     return args[0]
   if name == "bits" or name == "lowest_bit" or name == "f64_to_int" or name == "f64_of_int"
     return one(m, name, false, args[0])

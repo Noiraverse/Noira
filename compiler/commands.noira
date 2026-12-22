@@ -53,7 +53,7 @@ fn do_command(words: [text])
 
 # A game's rules, everything that it can have, and what its scene starts with. Or everything that is wrong with them, as
 # lines that say in which file it is. `note` is for whoever builds it, and doesn't stop anything.
-record ReadGame file="" game:Game components:[Component] starts:[Start] mistakes:[text] note=""
+record ReadGame file="" game:Game components:[Component] starts:[Start] mistakes:[text] note="" skipped=""
 
 fn is_game(path: text) -> bool
   if not exists(path)
@@ -95,11 +95,18 @@ fn read_game(path: text) -> ReadGame
   let starts = read_starts(out.components, engine, entities)
   add_mistakes(out, place, starts.mistakes)
   out.starts = starts.starts
+  let skipped = skipped_parts(out.components, entities)
+  if length(out.mistakes) == 0 and length(skipped) > 0
+    out.skipped = "note: the scene also has " + join(skipped, ", ") + ", which Noira doesn't run yet."
   return out
 
 fn add_mistakes(game: ReadGame, path: text, mistakes: [Mistake])
   for m in mistakes
     push(game.mistakes, path + ":" + said(m))
+
+fn say_skipped(game: ReadGame)
+  if game.skipped != ""
+    print_error(game.skipped)
 
 # Says what is wrong with a game, and stops if anything is.
 fn stop_with(game: ReadGame)
@@ -120,6 +127,7 @@ fn build(path: text, out: text, system: text)
   if is_game(path)
     let game = read_game(path)
     stop_with(game)
+    say_skipped(game)
     write_program(out, game_program(game), system)
   else
     write_program(out, checked(path), system)

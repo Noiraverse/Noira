@@ -173,6 +173,34 @@ fn read_starts(components: [Component], engine: int, entities: [Entity]) -> Star
     push(out.starts, start)
   return out
 
+# The components and fields in the scene that only NoirEngine knows, in order.
+fn skipped_parts(components: [Component], entities: [Entity]) -> [text]
+  let out: [text] = []
+  for entity in entities
+    for part in entity.parts
+      let index = index_of_component(components, part.name)
+      if index < 0
+        put_in_order(out, part.name)
+      else
+        for setting in part.fields
+          let known = false
+          for field in components[index].fields
+            if field.name == setting.name
+              known = true
+          if not known
+            put_in_order(out, part.name + "." + setting.name)
+  return out
+
+fn put_in_order(names: [text], name: text)
+  if is_in(names, name)
+    return
+  push(names, name)
+  let at = length(names) - 1
+  while at > 0 and comes_before(name, names[at - 1])
+    names[at] = names[at - 1]
+    at -= 1
+  names[at] = name
+
 fn index_of_component(components: [Component], name: text) -> int
   for i in 0..length(components)
     if components[i].name == name

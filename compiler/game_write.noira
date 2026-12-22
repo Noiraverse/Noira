@@ -17,14 +17,19 @@ use game_check
 # `lines` is the program so far, and `indent` how far in the next line is. `count` is for new names. `locals` are the
 # names in reach. `loops` has the list that each loop around the line at hand has to give back, or an empty text.
 # `known` are things whose rows have
-# been looked up already. `wanted` are the functions that something calls, and `helpers` the ones for a type of list.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow]
+# been looked up already. `tallies` are the loops that `count_all` did already. `wanted` are the functions that something calls, and `helpers` the ones for a type of list.
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally]
+
+# A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
+# `list` what the program calls the counts.
+record Tally place="" list=""
 
 # A thing that is certain to be in the game here, and to have these components. `row` is the name that has its row.
 record KnownRow thing="" row="" kinds:[int]
 
-# A function that gives one item of a list, which can be `item` or `pick`. `gives` is the type of an item.
-record Helper name="" what="" gives=""
+# A function for one type of list: `item` and `pick` give an item, and `same` compares two of them. `gives` is the type of
+# an item in the program, and `item` in the game.
+record Helper name="" what="" gives="" item:Type
 
 # A name in the game, what it is called in the program, and its type.
 record GameName name="" called="" type:Type
@@ -551,19 +556,19 @@ fn write_set(w: GameWriter, s: Stmt)
   let row = known_row(w, thing, at.index)
   let found = row != ""
   if not found
-    row = "row_of(w, " + place + ", " + thing + ", " + text(at.index) + ")"
+    row = row_code(w, target, thing, at.index)
   if s.op != "="
     if not found
       row = keep(w, "row", row)
     let sign = slice(s.op, 0, length(s.op) - 1)
-    value = keep(w, "value", list + "[" + row + "] " + sign + " " + value)
+    value = keep(w, "value", list + "[trusted(" + row + ")] " + sign + " " + value)
   if whole
     line(w, "check_whole(w, " + place + ", " + quoted(at.name) + ", " + value + ")")
   if s.op == "=" and not found
     row = keep(w, "row", row)
   if not found
     remember(w, thing, row, at.index)
-  line(w, list + "[" + row + "] = " + value)
+  line(w, list + "[trusted(" + row + ")] = " + value)
   if at.index == 0
     line(w, "moved(w, " + row + ")")
 
@@ -600,11 +605,20 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
     w.known = after_body(w, w.known, [Stmt(kind="call", args=[near])])
     let row = known_row(w, middle, 0)
     if row == ""
-      row = keep(w, "row", "row_of(w, " + place_code(near) + ", " + middle + ", 0)")
+      row = keep(w, "row", row_code(w, near, middle, 0))
       remember(w, middle, row, 0)
-    x = keep(w, "x", "g.c0_x[" + row + "]")
-    y = keep(w, "y", "g.c0_y[" + row + "]")
+    for tally in w.tallies
+      if tally.place == place_code(near)
+        let local = find_name(w, s.body[0].args[0].name)
+        if local
+          let times = tally.list + "[trusted(" + row + ")]"
+          line(w, local.called + " = add_times(" + local.called + ", " + code(w, s.body[0].args[1]) + ", " + times + ")")
+        return
+    x = keep(w, "x", "g.c0_x[trusted(" + row + ")]")
+    y = keep(w, "y", "g.c0_y[trusted(" + row + ")]")
     spot_code = x + ", " + y + ", " + far
+  if every and not near
+    count_first(w, s, index)
   let before = w.known
   # In the second round, everything in here has already happened once.
   w.known = after_body(w, w.known, s.body)
@@ -614,19 +628,13 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
     push(known.kinds, 0)
     if any_order(w, s, index)
       # Nobody can tell which one comes first, so this takes them as they lie in the squares.
-      let found = keep(w, "found", "search(w, " + kind + ", " + spot_code + ")")
-      let limit = keep(w, "limit", far + " * " + far)
-      let part = new_name(w, "part")
-      open_block(w, "for " + part + " in 0.." + found + ".parts")
-      let start = keep(w, "from", found + ".from[" + part + "]")
-      let stop = keep(w, "to", found + ".to[" + part + "]")
-      let lists = found + ".xs, " + found + ".ys, "
-      let at = open_bits(w, start, stop, "near_bits(" + lists + start + ", " + stop + ", " + x + ", " + y + ", " + limit + ")")
-      known.row = keep(w, "row", found + ".rows[" + at + "]")
-      known.thing = keep(w, "at", "w.ids[" + known.row + "]")
+      let count = keep(w, "count", "search(w, " + kind + ", " + spot_code + ")")
+      let found = keep(w, "found", "w.squares[" + kind + "].found")
+      let at = new_name(w, "at")
+      open_block(w, "for " + at + " in 0.." + count)
+      known.row = keep(w, "row", found + "[trusted(" + at + ")]")
+      known.thing = keep(w, "at", "w.ids[trusted(" + known.row + ")]")
       write_round(w, s, item, known, "")
-      w.indent -= 1
-      line(w, start + " += 64")
       w.indent = depth
       w.known = after_body(w, before, s.body)
       return
@@ -640,7 +648,7 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
       let stop = "length(" + has + ")"
       let lists = has + ", " + has + ", "
       known.row = open_bits(w, start, stop, "both_bits(" + lists + start + ", " + stop + ")")
-      known.thing = keep(w, "at", "w.ids[" + known.row + "]")
+      known.thing = keep(w, "at", "w.ids[trusted(" + known.row + ")]")
       write_round(w, s, item, known, "")
       w.indent -= 1
       line(w, start + " += 64")
@@ -674,6 +682,62 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
   if every
     line(w, "done(w, " + list + ")")
   w.known = after_body(w, before, s.body)
+
+# Counting what is near for all things together is a lot faster than one by one. This does that for the loops in the body
+# of `s` that only count, when nothing in there changes what is near.
+fn count_first(w: GameWriter, s: Stmt, kind: int)
+  if can_do(w, s.body, "spawn", "") or can_do(w, s.body, "destroy", "") or moves_things(w, s.body)
+    return
+  let sets = own_sets(s.body)
+  if is_in(sets, s.name)
+    return
+  for inner in s.body
+    if inner.kind == "near" and inner.args[0].kind == "all" and only_counts(inner.body)
+      let near = inner.args[1]
+      let far = inner.args[2]
+      let known = far.kind == "number" or far.kind == "name" and not is_in(sets, far.name) and find_name(w, far.name)
+      if known and near.kind == "name" and near.name == s.name and component_index(w, inner.args[0].name) == kind
+        let which = text(length(w.tallies))
+        let list = keep(w, "counts", "count_all(w, " + text(kind) + ", " + code(w, far) + ", " + which + ")")
+        push(w.tallies, Tally(place=place_code(near), list=list))
+
+fn only_counts(body: [Stmt]) -> bool
+  if length(body) != 1 or body[0].kind != "set" or body[0].op != "+="
+    return false
+  return body[0].args[0].kind == "name" and body[0].args[1].kind == "number"
+
+# Whether this puts anything in another place, or calls something that could.
+fn moves_things(w: GameWriter, body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "set" and s.args[0].kind == "field"
+      if field_at(w, s.args[0]).index == 0
+        return true
+    for e in s.args
+      if calls_rule(w, e)
+        return true
+    for arm in s.arms
+      if arm.condition
+        if calls_rule(w, arm.condition)
+          return true
+      if moves_things(w, arm.body)
+        return true
+    if moves_things(w, s.body)
+      return true
+  return false
+
+# Every name that is made or changed in here.
+fn own_sets(body: [Stmt]) -> [text]
+  let out: [text] = []
+  for s in body
+    push(out, s.name)
+    if s.kind == "set" and s.args[0].kind == "name"
+      push(out, s.args[0].name)
+    for name in own_sets(s.body)
+      push(out, name)
+    for arm in s.arms
+      for name in own_sets(arm.body)
+        push(out, name)
+  return out
 
 # Goes through every place that has a 1 in these bits, 64 places at a time. The line after its block has to go on to the
 # next 64. Gives back what the place is called.
@@ -718,6 +782,14 @@ fn known_row(w: GameWriter, thing: text, kind: int) -> text
       if other == kind
         return known.row
   return ""
+
+# The row of a thing that isn't known to have this component. `e` is where the game asks for it. Every row that this
+# gives and every one that is known is in all lists of the game, because those only grow, and all at once.
+fn row_code(w: GameWriter, e: Expr, thing: text, kind: int) -> text
+  let known = known_thing(w, thing)
+  if known
+    return "row_with(w, " + place_code(e) + ", " + known.row + ", " + text(kind) + ")"
+  return "row_of(w, " + place_code(e) + ", " + thing + ", " + text(kind) + ")"
 
 # Lists of what is known are never changed, because other places may still go back to them.
 fn push_known(w: GameWriter, new: KnownRow)
@@ -819,7 +891,7 @@ fn find_rows(w: GameWriter, e: Expr) -> bool
     let at = field_at(w, e)
     let thing = code(w, of)
     if known_row(w, thing, at.index) == ""
-      remember(w, thing, keep(w, "row", "row_of(w, " + place_code(e) + ", " + thing + ", " + text(at.index) + ")"), at.index)
+      remember(w, thing, keep(w, "row", row_code(w, e, thing, at.index)), at.index)
     return true
   for arg in e.args
     if not find_rows(w, arg) or kind == "and" or kind == "or"
@@ -946,13 +1018,13 @@ fn write_spawn(w: GameWriter, s: Stmt)
   for part in s.args
     let index = component_index(w, part.name)
     placed = placed or index == 0
-    line(w, "w.has[" + text(index) + "][" + row + "] = true")
+    line(w, "w.has[" + text(index) + "][trusted(" + row + ")] = true")
     for field in w.components[index].fields
       let value = constant_code(default_of(field))
       for i in 0..length(part.given)
         if part.given[i].name == field.name
           value = values[next + i]
-      line(w, "g." + column_code(w, index, field.name) + "[" + row + "] = " + value)
+      line(w, "g." + column_code(w, index, field.name) + "[trusted(" + row + ")] = " + value)
     next += length(part.given)
   if placed
     line(w, "moved(w, " + row + ")")
@@ -1085,8 +1157,8 @@ fn piece(w: GameWriter, e: Expr) -> Piece
     let thing = code(w, thing_of(w, e))
     let row = known_row(w, thing, at.index)
     if row == ""
-      row = "row_of(w, " + place_code(e) + ", " + thing + ", " + text(at.index) + ")"
-    return Piece(code="g." + column_code(w, at.index, at.name) + "[" + row + "]")
+      row = row_code(w, e, thing, at.index)
+    return Piece(code="g." + column_code(w, at.index, at.name) + "[trusted(" + row + ")]")
   if kind == "index"
     let type = game_kind(w, e.args[0])
     let name = helper(w, "item", type)
@@ -1105,6 +1177,15 @@ fn piece(w: GameWriter, e: Expr) -> Piece
   let left = level
   if level == 2
     left = 3
+    let list = game_kind(w, e.args[0])
+    if e.args[0].kind == "list" and length(e.args[0].args) == 0
+      # An empty list doesn't say what would be in it.
+      list = game_kind(w, e.args[1])
+    if list.kind == "list"
+      let same = helper(w, "same", list) + "(" + code(w, e.args[0]) + ", " + code(w, e.args[1]) + ")"
+      if kind == "=="
+        return Piece(code=same)
+      return Piece(code="not " + same, level=2)
   return Piece(code=inside(piece(w, e.args[0]), left) + " " + kind + " " + inside(piece(w, e.args[1]), level + 1), level=level)
 
 fn call_code(w: GameWriter, e: Expr) -> text
@@ -1195,15 +1276,33 @@ fn helper(w: GameWriter, what: text, list: Type) -> text
   for h in w.helpers
     if h.name == name
       return name
-  push(w.helpers, Helper(name=name, what=what, gives=gives))
+  push(w.helpers, Helper(name=name, what=what, gives=gives, item=item_type(list)))
   return name
 
 fn write_helpers(w: GameWriter)
-  for h in w.helpers
+  let next = 0
+  # A list in a list needs one more, which then comes at the end.
+  while next < length(w.helpers)
+    let h = w.helpers[next]
+    next += 1
     let params = "(w: World, l: int, c: int, items: [" + h.gives + "]"
     if h.what == "item"
       open_function(w, h.name + params + ", index: number) -> " + h.gives)
       line(w, "return items[item_index(w, l, c, length(items), index)]")
+    else if h.what == "same"
+      open_function(w, h.name + "(a: [" + h.gives + "], b: [" + h.gives + "]) -> bool")
+      let different = "a[i] != b[i]"
+      if h.item
+        if h.item.kind == "list"
+          different = "not " + helper(w, "same", h.item) + "(a[i], b[i])"
+      open_block(w, "if length(a) != length(b)")
+      line(w, "return false")
+      w.indent -= 1
+      open_block(w, "for i in 0..length(a)")
+      open_block(w, "if " + different)
+      line(w, "return false")
+      w.indent -= 2
+      line(w, "return true")
     else
       open_function(w, h.name + params + ") -> " + h.gives)
       line(w, "check_some(w, l, c, length(items))")

@@ -17,7 +17,7 @@ use lanes
 # A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
 # how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
 # `stops` are the functions `stop`, `bad_item`, `bad_byte` and `bad_shift`. `pool` has the numbers in `fixed`, and
-# `pool_at` where. `lanes` are the labels of the three functions in `lanes.noira`. The other lists come from the whole program, from `middle.noira` and from `registers.noira`.
+# `pool_at` where. `lanes` are the labels of the functions in `lanes.noira`. The other lists come from the whole program, from `middle.noira` and from `registers.noira`.
 record Fast ops:[Op] parts:[Block] order:[int] words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] slots=0 kept:[int] savers:[int] saved:[int] labels:[int] room=0 out=0 late:[Late] pool:[int] pool_at:[int]
 
 record Late label=0 op=0
@@ -73,17 +73,23 @@ fn compile(program: Program, system: text) -> Code
   for name in ["stop", "bad_item", "bad_byte", "bad_shift"]
     push(stops, function_named(whole, true, name))
   let r = registers()
-  let lanes = [new_label(a), new_label(a), new_label(a)]
-  let first = Fast(words=whole.words, ends=whole.ends, stops=stops, lanes=lanes, takes_ints=r.takes_ints, takes_numbers=r.takes_numbers)
+  let own: [int] = []
+  for name in lanes()
+    push(own, new_label(a))
+  let first = Fast(words=whole.words, ends=whole.ends, stops=stops, lanes=own, takes_ints=r.takes_ints, takes_numbers=r.takes_numbers)
   write_code(next_function(first), a, lower_start(whole, program.files), r)
   for i in 0..length(whole.functions)
     set_label(a, i)
     write_code(next_function(first), a, lower_function(whole, i), r)
-  set_label(a, lanes[0])
-  add_near_bits(a)
-  set_label(a, lanes[1])
+  set_label(a, own[0])
+  add_near_places(a)
+  set_label(a, own[1])
+  add_find_squares(a)
+  set_label(a, own[2])
+  add_count_places(a)
+  set_label(a, own[3])
   add_both_bits(a)
-  set_label(a, lanes[2])
+  set_label(a, own[4])
   add_move_along(a)
   return a
 
@@ -639,14 +645,12 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     write_saves(f, a, o, false)
     if kind == "same_bytes"
       move(f, a, o.place, 0)
-  else if kind == "near_bits" or kind == "both_bits" or kind == "move_along"
+  else if is_lanes(o)
     write_saves(f, a, o, true)
     give_values(f, a, o.args)
     let which = 0
-    if kind == "both_bits"
-      which = 1
-    else if kind == "move_along"
-      which = 2
+    while lanes()[which] != kind
+      which += 1
     # call
     jump(a, "e8", f.lanes[which])
     write_saves(f, a, o, false)

@@ -462,3 +462,34 @@ exit 0
 $ noira run main.na --frames 60 --hashes
 lines 60 hash d5870217e8c1e739
 exit 0
+@ main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=1
+@ main.na
+|noira 1
+|on tick
+|  let l = [[1, 2], [3]]
+|  if not (l == [[1, 2], [3]] and l != [[1]] and [] != l and [player] == [player] and [1, 2] != [1, 3])
+|    let fail = [0][1]
+|  if [["a"]] == [["b"]] or [0 / 0] == [0 / 0] or [1] == [1, 1]
+|    let fail = [0][1]
+$ noira run main.na --frames 1
+1 frame, hash 35ec252e42a8426c
+exit 0
+@ main.scene
+|noir-scene 1
+|view 320 180
+|[player]
+|Position x=10 y=20 z=3
+|Flap
+@ main.na
+|noira 1
+$ noira check main.na
+main.na: ok
+exit 0
+$ noira build main.na --out game.exe
+note: the scene also has Flap, Position.z, which Noira doesn't run yet.
+game.exe
+exit 0
