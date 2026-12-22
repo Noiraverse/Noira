@@ -16,12 +16,12 @@ noira 1
 # Numbers are written as their 32 bits, true as 1, colors as 0xrrggbbaa, and texts with \n and \\ for what a line can't hold.
 
 record State frame=0 random=0 kinds:[Kind] free:[int] names:[Named] things:[Thing]
-record Kind name="" fields:[Field]
+record Kind name="" fields:[StateField]
 # `type` is number, whole, bool, text, color, or the component that a target needs.
-record Field name="" type="" start=""
+record StateField name="" type="" start=""
 record Named name="" thing=0
-record Thing id=0 parts:[Part]
-record Part kind="" values:[text]
+record Thing id=0 parts:[StatePart]
+record StatePart kind="" values:[text]
 
 # What the new game goes on from. The first is how the old game started, the second how it is now, and the third how the
 # new game starts. A value that the game has changed stays. One that is still what it started as follows the new file.
@@ -71,7 +71,7 @@ fn merged(old_start: State, now: State, new_start: State) -> State
         start = placed_values(new_start, out.names, kind, part)
       else if not had
         continue
-      let old_kind = kind_of(old_start, kind.name)
+      let old_kind = kind_named(old_start, kind.name)
       if had and old_kind
         let was = defaults(old_kind)
         if began
@@ -79,7 +79,7 @@ fn merged(old_start: State, now: State, new_start: State) -> State
           if part
             was = placed_values(old_start, now.names, old_kind, part)
         start = merged_values(kind, start, old_kind, was, had.values)
-      push(thing.parts, Part(kind=kind.name, values=start))
+      push(thing.parts, StatePart(kind=kind.name, values=start))
   return out
 
 fn merged_values(kind: Kind, start: [text], old_kind: Kind, was: [text], now: [text]) -> [text]
@@ -95,7 +95,7 @@ fn merged_values(kind: Kind, start: [text], old_kind: Kind, was: [text], now: [t
   return out
 
 # Two values of a field. As numbers, 0 is the same as -0.
-fn is_same(field: Field, a: text, b: text) -> bool
+fn is_same(field: StateField, a: text, b: text) -> bool
   if field.type == "number" or field.type == "whole"
     if is_zero(a) and is_zero(b)
       return true
@@ -113,16 +113,16 @@ fn start_of(start: State, names: [Named], thing: int) -> Thing?
         return start.things[row_of_thing(first.thing)]
   return none
 
-fn placed_parts(start: State, names: [Named], thing: Thing) -> [Part]
-  let out: [Part] = []
+fn placed_parts(start: State, names: [Named], thing: Thing) -> [StatePart]
+  let out: [StatePart] = []
   for part in thing.parts
-    let kind = kind_of(start, part.kind)
+    let kind = kind_named(start, part.kind)
     if kind
-      push(out, Part(kind=part.kind, values=placed_values(start, names, kind, part)))
+      push(out, StatePart(kind=part.kind, values=placed_values(start, names, kind, part)))
   return out
 
 # At the start of a game, targets are the things that a new game has. By now they can be others with the same names.
-fn placed_values(start: State, names: [Named], kind: Kind, part: Part) -> [text]
+fn placed_values(start: State, names: [Named], kind: Kind, part: StatePart) -> [text]
   let out: [text] = []
   for i in 0..length(kind.fields)
     let value = part.values[i]
@@ -136,7 +136,7 @@ fn placed_values(start: State, names: [Named], kind: Kind, part: Part) -> [text]
       push(out, value)
   return out
 
-fn is_target(field: Field) -> bool
+fn is_target(field: StateField) -> bool
   for other in ["number", "whole", "bool", "text", "color"]
     if field.type == other
       return false
@@ -163,13 +163,13 @@ fn named(names: [Named], name: text) -> Named?
       return other
   return none
 
-fn kind_of(state: State, name: text) -> Kind?
+fn kind_named(state: State, name: text) -> Kind?
   for kind in state.kinds
     if kind.name == name
       return kind
   return none
 
-fn part_of(thing: Thing, kind: text) -> Part?
+fn part_of(thing: Thing, kind: text) -> StatePart?
   for part in thing.parts
     if part.kind == kind
       return part
@@ -225,7 +225,7 @@ fn read_state_line(state: State, line: text)
     for i in 0..length(rest)
       if rest[i] == 32
         push(ends, i)
-    let field = Field(name=slice(rest, 0, ends[0]), type=slice(rest, ends[0] + 1, ends[1]))
+    let field = StateField(name=slice(rest, 0, ends[0]), type=slice(rest, ends[0] + 1, ends[1]))
     field.start = slice(rest, ends[1] + 1, length(rest))
     push(state.kinds[length(state.kinds) - 1].fields, field)
   else if word == "free"
@@ -238,7 +238,7 @@ fn read_state_line(state: State, line: text)
   else if word == "thing"
     push(state.things, Thing(id=state_int(rest)))
   else if word == "has"
-    push(state.things[length(state.things) - 1].parts, Part(kind=rest))
+    push(state.things[length(state.things) - 1].parts, StatePart(kind=rest))
   else if word == "="
     let parts = state.things[length(state.things) - 1].parts
     push(parts[length(parts) - 1].values, rest)

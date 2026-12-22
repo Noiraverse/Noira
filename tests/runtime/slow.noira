@@ -88,7 +88,8 @@ fn root(n: number) -> number
 # out what isn't a number, what is infinite and what is too small for all its digits, because the runtime has none.
 
 # `n * 2^power` with the sign, rounded to so many bits. If any bits were lost on the way, the last bit of `n` is set.
-fn round_to(n: int, power: int, count: int) -> [int]
+# Gives back the digits in the lowest 53 bits and the power + 1000 above them, because a list would take memory for good.
+fn round_to(n: int, power: int, count: int) -> int
   while n >= shift_left(1, 61)
     n = bit_or(shift_right(n, 1), bit_and(n, 1))
     power += 1
@@ -104,7 +105,13 @@ fn round_to(n: int, power: int, count: int) -> [int]
   if out == shift_left(1, count)
     out /= 2
     power += 1
-  return [out, power]
+  return shift_left(power + 1000, 53) + out
+
+fn rounded_digits(r: int) -> int
+  return bit_and(r, shift_left(1, 53) - 1)
+
+fn rounded_power(r: int) -> int
+  return bit_and(shift_right(r, 53), 2047) - 1000
 
 fn f64_with(negative: bool, n: int, power: int) -> int
   let sign = 0
@@ -113,7 +120,7 @@ fn f64_with(negative: bool, n: int, power: int) -> int
   if n == 0
     return sign
   let r = round_to(n, power, 53)
-  return sign + shift_left(r[1] + 1075, 52) + r[0] - shift_left(1, 52)
+  return sign + shift_left(rounded_power(r) + 1075, 52) + rounded_digits(r) - shift_left(1, 52)
 
 fn f64_power(n: int) -> int
   return bit_and(shift_right(n, 52), 2047) - 1075
@@ -143,12 +150,12 @@ fn f64_to_number(n: int) -> number
   if f64_digits(n) == 0
     return number_at(bit_and(shift_right(n, 32), 2147483648))
   let r = round_to(f64_digits(n), f64_power(n), 24)
-  let b = shift_left(r[1] + 150, 23) + r[0] - 8388608
+  let b = shift_left(rounded_power(r) + 150, 23) + rounded_digits(r) - 8388608
   if f64_power(n) == 2047 - 1075
     b = 2139095040 + shift_right(bit_and(n, shift_left(1, 52) - 1), 29)
-  else if r[1] < -149
+  else if rounded_power(r) < -149
     # Only for what was a number with 32 bits before, which loses nothing here.
-    b = shift_right(r[0], -149 - r[1])
+    b = shift_right(rounded_digits(r), -149 - rounded_power(r))
   if n < 0
     b += 2147483648
   return number_at(b)

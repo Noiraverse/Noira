@@ -84,6 +84,12 @@ fn counters()
     now = count_value(w)
     let delay = positive(end)
     ticks = again_ticks(ticks, delay, i % 5 == 0 and ticks >= delay)
-    print(text(bits(now)) + " " + text(ended) + " " + count_text(w) + " " + text(bits(ticks)))
+    print(text(shown(now)) + " " + text(ended) + " " + counter_text(w, "") + counter_text(w, [" ", " é "][i % 2]) + " " + text(shown(ticks)))
     if positive(now) == 1.0 / 0.0 or now != now
       now = 5.0
+
+# Which NaN a sum gives differs between processors.
+fn shown(n: number) -> int
+  if n != n
+    return 2143289344
+  return bits(n)

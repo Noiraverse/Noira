@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 use noira::{Game, check, read_scene};
 
@@ -13,18 +14,50 @@ mod shared;
 use shared::*;
 
 /// Builds a program from `tests/runtime/` together with the runtime. Every test has a folder of its own.
+///
+/// On Windows, Noira's own compiler does it, with the processor's instructions that finished games use. Elsewhere it is
+/// the compiler in Rust, which doesn't know those, and `slow.noira` stands in for them.
 fn build(name: &str, test: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("runtime").join(test);
     fs::create_dir_all(&folder).unwrap();
-    for file in [&format!("tests/runtime/{name}.noira"), "tests/runtime/slow.noira", "compiler/game_runtime.noira"] {
-        fs::copy(file, folder.join(Path::new(file).file_name().unwrap())).unwrap();
-    }
-    let program = folder.join(name).with_extension(std::env::consts::EXE_EXTENSION);
+    let exact = cfg!(all(windows, target_arch = "x86_64"));
+    let source = fs::read_to_string(format!("tests/runtime/{name}.noira")).unwrap().replace("\r\n", "\n");
+    assert!(source.contains("\nuse slow\n"));
     let file = folder.join(format!("{name}.noira"));
-    let out = Command::new(env!("CARGO_BIN_EXE_noira")).arg("build").arg(file).arg("--out").arg(&program).output();
-    let out = out.unwrap();
-    assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+    fs::write(&file, if exact { source.replace("\nuse slow\n", "\n") } else { source }).unwrap();
+    for part in ["tests/runtime/slow.noira", "compiler/game_runtime.noira"] {
+        fs::copy(part, folder.join(Path::new(part).file_name().unwrap())).unwrap();
+    }
+    let compiler = if exact { open_compiler() } else { Path::new(env!("CARGO_BIN_EXE_noira")) };
+    let program = folder.join(name).with_extension(std::env::consts::EXE_EXTENSION);
+    build_with(compiler, &file, &program);
     program
+}
+fn build_with(compiler: &Path, file: &Path, program: &Path) {
+    let out = Command::new(compiler).arg("build").arg(file).arg("--out").arg(program).output().unwrap();
+    assert!(out.status.success(), "{}: {}", file.display(), String::from_utf8_lossy(&out.stderr));
+}
+/// Noira's own compiler, changed so that every program may use what only its runtimes can.
+fn open_compiler() -> &'static Path {
+    static COMPILER: OnceLock<PathBuf> = OnceLock::new();
+    COMPILER.get_or_init(|| {
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("runtime").join("open compiler");
+        fs::create_dir_all(&folder).unwrap();
+        for file in fs::read_dir("compiler").unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
+            fs::copy(&file, folder.join(file.file_name().unwrap())).unwrap();
+        }
+        for (file, from, to) in [
+            ("main.noira", "return check(program)", "return check_with(program, machine())"),
+            ("x64.noira", "if w.first > 0 and add_machine(", "if add_machine("),
+        ] {
+            let source = fs::read_to_string(folder.join(file)).unwrap();
+            assert_eq!(source.matches(from).count(), 1, "{file}");
+            fs::write(folder.join(file), source.replace(from, to)).unwrap();
+        }
+        let program = folder.join("noira").with_extension(std::env::consts::EXE_EXTENSION);
+        build_with(Path::new(env!("CARGO_BIN_EXE_noira")), &folder.join("main.noira"), &program);
+        program
+    })
 }
 fn lines(program: &Path, words: &[&str]) -> Vec<String> {
     let out = Command::new(program).args(words).output().unwrap();
@@ -233,7 +266,8 @@ fn counters_are_the_same() {
         let was = now;
         now = to as f32;
         ticks = again(ticks, end.abs(), i % 5 == 0).0;
-        let want = format!("{} {ended} {} {}", bits(now), count_text(to), bits(ticks));
+        let (said, label) = (count_text(to), [" ", " é "][i % 2]);
+        let want = format!("{} {ended} {said}{label}{said} {}", bits(now), bits(ticks));
         assert_eq!(got[i], want, "line {i}: {was} {n} {end}");
         if !now.is_finite() {
             now = 5.0;

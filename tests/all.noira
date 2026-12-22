@@ -1,0 +1,151 @@
+noira 1
+# Noira's tests, without Rust. `noira build tests/all.noira --out all` makes the program, and then
+#
+#   all NOIRA FOLDER [--record]
+#
+# tests that `noira` from the main folder of the repository. What it builds goes into FOLDER, which has to exist.
+#
+# Every test is a file such as `tests/programs/stops.out`. It has a line `$ words` for each time that the program next to
+# it runs, then everything it prints and its exit code. In place of a long output, there is `lines 40000 hash` and the
+# hash of it. `--record` writes down what happens now instead of comparing, so look at every change it makes.
+use starting
+
+record Tests compiler="" folder="" write=false count=0 failed:[text]
+
+fn main()
+  let words = args()
+  let write = length(words) == 3 and words[2] == "--record"
+  if length(words) != 2 and not write
+    print_error("usage: all NOIRA FOLDER [--record]")
+    exit(2)
+  let t = Tests(compiler=words[0], folder=words[1], write=write)
+  # Programs run in the folder, because some write files.
+  for name in ["language", "stops"]
+    let program = built(t, "tests/programs/" + name + ".noira", name)
+    compare(t, "tests/programs/" + name + ".out", [program], t.folder)
+  let numbers = built(t, "tests/programs/numbers.noira", "numbers")
+  compare(t, "tests/all/numbers.out", [numbers], t.folder)
+  let games: [text] = []
+  for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm"]
+    push(games, built(t, "examples/" + name + "/main.na", name))
+  compare(t, "tests/all/examples.out", games, "")
+  let passed = t.count - length(t.failed)
+  print(text(passed) + " of " + text(t.count) + " passed")
+  if length(t.failed) > 0
+    exit(1)
+
+# Builds a file and says where the program is, or gives back "" when it can't be built.
+fn built(t: Tests, file: text, name: text) -> text
+  let program = t.folder + "/" + name + ".exe"
+  let said = t.folder + "/" + name + ".said"
+  let code = exit_code(start(t.compiler, ["build", file, "--out", program], "", said))
+  if code == 0
+    return program
+  t.count += 1
+  fail(t, "build " + file, "", read_file(said) + "exit " + text(code))
+  return ""
+
+# Runs everything in a test. When it has several programs, the first word says which one.
+fn compare(t: Tests, file: text, programs: [text], folder: text)
+  let lines = lines_of(read_file(file))
+  let recorded: [text] = []
+  let i = 0
+  while i < length(lines)
+    let line = lines[i]
+    let words = words_of(line)
+    i += 1
+    let expected: [text] = []
+    while i < length(lines) and not begins(lines[i], "$")
+      push(expected, lines[i])
+      i += 1
+    push(recorded, line)
+    let program = programs[0]
+    let given: [text] = []
+    for j in 1..length(words)
+      push(given, words[j])
+    if length(programs) > 1
+      program = ""
+      for other in programs
+        if other == t.folder + "/" + words[1] + ".exe"
+          program = other
+      given = []
+      for j in 2..length(words)
+        push(given, words[j])
+    # When it couldn't be built, that has failed already.
+    if program == ""
+      continue
+    let got = output_of(t, program, given, folder, length(expected) > 0 and begins(expected[0], "lines "))
+    for part in got
+      push(recorded, part)
+    t.count += 1
+    if not t.write and join(got, "\n") != join(expected, "\n")
+      fail(t, file + " " + line, join(expected, "\n"), join(got, "\n"))
+  if t.write
+    write_file(file, join(recorded, "\n") + "\n")
+
+fn output_of(t: Tests, program: text, given: [text], folder: text, short: bool) -> [text]
+  let said = t.folder + "/said.txt"
+  let code = exit_code(start(program, given, folder, said))
+  let out = lines_of(read_file(said))
+  if short
+    out = ["lines " + text(length(out)) + " hash " + hash_of(join(out, "\n"))]
+  push(out, "exit " + text(code))
+  return out
+
+fn fail(t: Tests, name: text, expected: text, got: text)
+  push(t.failed, name)
+  print("FAILED " + name)
+  let a = lines_of(expected)
+  let b = lines_of(got)
+  let i = 0
+  while i < length(a) and i < length(b) and a[i] == b[i]
+    i += 1
+  if length(a) > 0
+    print("  line " + text(i + 1) + " should be: " + line_at(a, i))
+    print("  and is: " + line_at(b, i))
+  else
+    print(got)
+
+fn line_at(lines: [text], i: int) -> text
+  if i < length(lines)
+    return lines[i]
+  return "(nothing)"
+
+# Without the \r that Windows can put at the end of a line.
+fn lines_of(what: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(what) + 1
+    if i == length(what) and i > from or i < length(what) and what[i] == 10
+      let to = i
+      if to > from and what[to - 1] == 13
+        to -= 1
+      push(out, slice(what, from, to))
+      from = i + 1
+  return out
+
+fn words_of(line: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(line) + 1
+    if i == length(line) or line[i] == 32
+      if i > from
+        push(out, slice(line, from, i))
+      from = i + 1
+  return out
+
+fn begins(what: text, start: text) -> bool
+  return length(what) >= length(start) and slice(what, 0, length(start)) == start
+
+# FNV-1a with 64 bits, as for the state of a game.
+fn hash_of(what: text) -> text
+  let hash = -3750763034362895 * 1000 - 579
+  for i in 0..length(what)
+    hash = (hash + what[i] - bit_and(hash, what[i]) * 2) * 1099511628211
+  let out: [int] = []
+  for i in 0..16
+    let digit = bit_and(shift_right(hash, 60 - i * 4), 15)
+    if digit > 9
+      digit += 39
+    push(out, 48 + digit)
+  return from_bytes(out)
