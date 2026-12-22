@@ -100,7 +100,7 @@ fn column_type(default: &Default) -> &'static str {
         Default::Bool(_) => "bool",
         Default::Text(_) => "Text",
         Default::Color(_) => "Color",
-        Default::Target(_) => "u32",
+        Default::Target(_) => "u64",
     }
 }
 /// A value as it is written in a column.
@@ -111,7 +111,7 @@ pub fn literal(value: &Value) -> String {
         Value::Bool(b) => format!("{b}"),
         Value::Text(t) => format!("Text::from({:?})", &**t),
         Value::Color(c) => format!("{c:?}"),
-        Value::Thing(id) => format!("{id}u32"),
+        Value::Thing(id) => format!("{id}u64"),
         Value::Nothing | Value::List(_) => unreachable!("fields and literals don't hold these"),
     }
 }
@@ -168,31 +168,36 @@ impl Compile<'_> {
             },
         }
     }
-    /// Whether this can change where anything is, also through what it calls.
-    fn moves(&self, body: &[Stmt]) -> bool {
-        let e = |e: &Expr| self.calls_move(e);
-        body.iter().any(|s| match s {
-            Stmt::Let(_, value) | Stmt::SetSlot(_, _, value) | Stmt::Call(value) => e(value),
-            Stmt::SetField { thing, at, value, .. } => at.component == POSITION || e(thing) || e(value),
-            Stmt::If(arms, otherwise) => arms.iter().any(|(c, body)| e(c) || self.moves(body)) || self.moves(otherwise),
-            Stmt::ForEach { list, near, body, .. } => {
-                e(list) || near.as_ref().is_some_and(|n| e(&n.thing) || e(&n.within)) || self.moves(body)
-            }
-            Stmt::ForRange { from, to, body, .. } => e(from) || e(to) || self.moves(body),
-            Stmt::Spawn(inits) => inits.iter().any(|i| i.fields.iter().any(|f| e(&f.2))),
-            Stmt::Return(value) => value.as_ref().is_some_and(e),
-            Stmt::Break | Stmt::Continue => false,
+    /// Whether a line like this can run in here, also through what it calls.
+    fn can(&self, body: &[Stmt], what: fn(&Stmt) -> bool) -> bool {
+        let e = |e: &Expr| self.calls(e, what);
+        body.iter().any(|s| {
+            what(s)
+                || match s {
+                    Stmt::Let(_, value) | Stmt::SetSlot(_, _, value) | Stmt::Call(value) => e(value),
+                    Stmt::SetField { thing, value, .. } => e(thing) || e(value),
+                    Stmt::If(arms, otherwise) => {
+                        arms.iter().any(|(c, body)| e(c) || self.can(body, what)) || self.can(otherwise, what)
+                    }
+                    Stmt::ForEach { list, near, body, .. } => {
+                        let near = near.as_ref().is_some_and(|n| e(&n.thing) || e(&n.within));
+                        near || e(list) || self.can(body, what)
+                    }
+                    Stmt::ForRange { from, to, body, .. } => e(from) || e(to) || self.can(body, what),
+                    Stmt::Spawn(_, inits) => inits.iter().any(|i| i.fields.iter().any(|f| e(&f.2))),
+                    Stmt::Return(value) => value.as_ref().is_some_and(e),
+                    Stmt::Break | Stmt::Continue => false,
+                }
         })
     }
-    fn calls_move(&self, e: &Expr) -> bool {
+    fn calls(&self, e: &Expr, what: fn(&Stmt) -> bool) -> bool {
+        let inside = |e: &Expr| self.calls(e, what);
         match e {
             Expr::Value(_) | Expr::Slot(_) | Expr::Scene(_) | Expr::All(_) => false,
-            Expr::Field(_, inner, _) | Expr::Neg(inner) | Expr::Not(inner) => self.calls_move(inner),
-            Expr::Index(_, a, b) | Expr::Binary(_, a, b) => self.calls_move(a) || self.calls_move(b),
-            Expr::List(_, args) | Expr::Builtin(_, _, args) => args.iter().any(|a| self.calls_move(a)),
-            Expr::Call(_, f, args) => {
-                args.iter().any(|a| self.calls_move(a)) || self.moves(&self.rules.functions[*f].body)
-            }
+            Expr::Field(_, inner, _) | Expr::Neg(inner) | Expr::Not(inner) => inside(inner),
+            Expr::Index(_, a, b) | Expr::Binary(_, a, b) => inside(a) || inside(b),
+            Expr::List(_, args) | Expr::Builtin(_, _, args) => args.iter().any(inside),
+            Expr::Call(_, f, args) => args.iter().any(inside) || self.can(&self.rules.functions[*f].body, what),
         }
     }
 
@@ -212,9 +217,9 @@ impl Compile<'_> {
         let ids: Vec<&str> = scene.iter().map(|e| e.id.as_str()).collect();
         let fields = each(&|at, name| format!("    {name}: Vec<{}>,\n", column_type(self.default(*at))));
         let empty = each(&|_, name| format!("            {name}: vec![],\n"));
-        let push =
-            each(&|at, name| format!("        self.{name}.push({});\n", literal(&starting_value(self.default(*at)))));
-        let keep = each(&|_, name| format!("        keep(&mut self.{name}, &self.dead);\n"));
+        let start = |at: &FieldAt| literal(&starting_value(self.default(*at)));
+        let push = each(&|at, name| format!("            self.{name}.push({});\n", start(at)));
+        let again = each(&|at, name| format!("            self.{name}[row] = {};\n", start(at)));
         let mut hash = String::new();
         for component in 0..count {
             hash += &format!("        if self.has[{component}][row] {{\n            hash.number({component});\n");
@@ -242,17 +247,15 @@ impl Compile<'_> {
 const SCENE: &[&str] = &{ids:?};
 
 pub struct World {{
-    next: u32,
     frame: u32,
     random: Random,
     held: HashSet<String>,
     pressed: HashSet<String>,
-    ids: Vec<u32>,
-    /// Destroyed, and gone once the frame ends.
-    dead: Vec<bool>,
-    /// Whether anything is.
-    dying: bool,
-    /// Goes up whenever anything moves, or gets another row.
+    /// The entity in each row, or the next one there when the row is free.
+    ids: Vec<u64>,
+    /// The free rows. The next entity takes the last one.
+    free: Vec<u32>,
+    /// Goes up whenever anything moves, or an entity is added.
     moves: u64,
     /// For each component, where the things with it are.
     grids: [Grid; {count}],
@@ -263,14 +266,12 @@ pub struct World {{
 impl World {{
     pub fn new(seed: u64) -> World {{
         let mut w = World {{
-            next: 1,
             frame: 0,
             random: Random::new(seed),
             held: HashSet::new(),
             pressed: HashSet::new(),
             ids: vec![],
-            dead: vec![],
-            dying: false,
+            free: vec![],
             moves: 1,
             grids: std::array::from_fn(|_| Grid::default()),
             has: [const {{ Vec::new() }}; {count}],
@@ -278,20 +279,15 @@ impl World {{
 {spawn}        w
     }}
     fn push(&mut self) -> usize {{
-        self.ids.push(self.next);
-        self.next += 1;
-        self.dead.push(false);
         self.moves += 1;
-        self.has.iter_mut().for_each(|has| has.push(false));
-{push}        self.ids.len() - 1
-    }}
-    fn compact(&mut self) {{
-        self.moves += 1;
-        self.dying = false;
-        keep(&mut self.ids, &self.dead);
-        self.has.iter_mut().for_each(|has| keep(has, &self.dead));
-{keep}        self.dead.clear();
-        self.dead.resize(self.ids.len(), false);
+        if let Some(row) = self.free.pop() {{
+            let row = row as usize;
+{again}            row
+        }} else {{
+            self.ids.push(self.ids.len() as u64 + 1);
+            self.has.iter_mut().for_each(|has| has.push(false));
+{push}            self.ids.len() - 1
+        }}
     }}
     fn hash_row(&self, row: usize, hash: &mut Hash) {{
 {hash}    }}
@@ -346,7 +342,7 @@ impl World {{
                         let name = &self.rules.components[field.component].fields[field.field].name;
                         self.line(indent + 1, &format!("whole({}, {name:?}, value)?;", at(*pos)));
                     }
-                    Default::Target(_) => self.line(indent + 1, "let value = value.id;"),
+                    Default::Target(_) => self.line(indent + 1, "let value = value.0;"),
                     _ => {}
                 }
                 self.line(indent + 1, &row);
@@ -373,10 +369,14 @@ impl World {{
                 let Kind::List(item) = kind else { unreachable!("the checker lets only lists through") };
                 self.kinds[*slot] = *item;
                 self.line(indent, "{");
-                match list {
-                    // What is spawned on the way comes after `rows`.
-                    Expr::All(_) => self.line(indent + 1, "let rows = w.ids.len();"),
-                    list => {
+                // What is spawned on the way may take any row, and isn't visited. Then the loop needs a list.
+                let spawn = |s: &Stmt| matches!(s, Stmt::Spawn(..));
+                let spawns = self.can(body, spawn)
+                    || near.as_ref().is_some_and(|n| self.calls(&n.thing, spawn) || self.calls(&n.within, spawn));
+                let all = if let Expr::All(component) = list { (!spawns).then_some(*component) } else { None };
+                match all {
+                    Some(_) => self.line(indent + 1, "let rows = w.ids.len();"),
+                    None => {
                         let list = self.expr(list);
                         self.line(indent + 1, &format!("let items = {list};"));
                     }
@@ -389,15 +389,13 @@ impl World {{
                     self.line(indent + 1, "let (x, y, limit) = (w.c0_x[row], w.c0_y[row], within * within);");
                 }
                 // Where things are can't change on the way, so the near ones can all be found first.
-                let found = near.is_some() && matches!(list, Expr::All(_)) && !self.moves(body);
-                let fast = match list {
-                    Expr::All(component) if near.is_none() => fast(self, *slot, *component, body),
-                    _ => None,
-                };
-                match list {
-                    Expr::All(component) => {
+                let moves = |s: &Stmt| matches!(s, Stmt::SetField { at, .. } if at.component == POSITION);
+                let found = near.is_some() && all.is_some() && !self.can(body, moves);
+                let fast = all.filter(|_| near.is_none()).and_then(|all| fast(self, *slot, all, body));
+                match all {
+                    Some(component) => {
                         if found {
-                            self.line(indent + 1, &format!("let found = w.near({component}, rows, x, y, within);"));
+                            self.line(indent + 1, &format!("let found = w.near({component}, x, y, within);"));
                             self.line(indent + 1, "for row in found.iter().map(|row| *row as usize) {");
                         } else if let Some(fast) = &fast {
                             self.fast_loop(indent + 1, fast);
@@ -405,16 +403,16 @@ impl World {{
                             self.line(indent + 1, "for row in 0..rows {");
                         }
                         self.line(indent + 2, &format!("if !w.has[{component}][row] {{ continue; }}"));
-                        self.line(indent + 2, &format!("let mut s{slot} = Thing {{ id: w.ids[row], row }};"));
+                        self.line(indent + 2, &format!("let mut s{slot} = Thing(w.ids[row]);"));
                     }
-                    _ => {
+                    None => {
                         self.line(indent + 1, "for each in items.iter() {");
                         self.line(indent + 2, "if !each.here(w) { continue; }");
                         self.line(indent + 2, &format!("let mut s{slot} = each.clone();"));
                     }
                 }
                 if near.is_some() && !found {
-                    self.line(indent + 2, &format!("let row = s{slot}.row;"));
+                    self.line(indent + 2, &format!("let row = s{slot}.row();"));
                     self.line(indent + 2, &format!("if !w.has[{POSITION}][row] {{ continue; }}"));
                     self.line(indent + 2, "let (dx, dy) = (w.c0_x[row] - x, w.c0_y[row] - y);");
                     self.line(indent + 2, "if !(dx * dx + dy * dy < limit) { continue; }");
@@ -441,7 +439,7 @@ impl World {{
                 self.body(indent + 1, body);
                 self.line(indent, "}");
             }
-            Stmt::Spawn(inits) => {
+            Stmt::Spawn(_, inits) => {
                 self.line(indent, "{");
                 let mut sets = vec![];
                 for init in inits {
@@ -450,7 +448,7 @@ impl World {{
                         let field = FieldAt { component: init.component, field: *field };
                         let (value, column) = (self.expr(value), self.column(field));
                         self.line(indent + 1, &format!("let {column} = {value};"));
-                        let id = if let Default::Target(_) = self.default(field) { ".id" } else { "" };
+                        let id = if let Default::Target(_) = self.default(field) { ".0" } else { "" };
                         if let Default::Whole(_) = self.default(field) {
                             let name = &self.rules.components[field.component].fields[field.field].name;
                             self.line(indent + 1, &format!("whole({}, {name:?}, {column})?;", at(*pos)));
@@ -510,7 +508,7 @@ impl World {{
         match e {
             Expr::Value(value) => literal(value),
             Expr::Slot(slot) => format!("s{slot}.clone()"),
-            Expr::Scene(i) => format!("w.thing({})", i + 1),
+            Expr::Scene(i) => format!("Thing({})", i + 1),
             Expr::List(kind, items) => {
                 let items: Vec<String> = items.iter().map(|i| self.expr(i)).collect();
                 format!("new_list::<{}>(vec![{}])", rust_type(kind), items.join(", "))
@@ -520,7 +518,7 @@ impl World {{
                 let (thing, column) = (self.expr(thing), self.column(*field));
                 let row = format!("let thing = {thing}; let row = w.at({}, thing, {})?;", at(*pos), field.component);
                 match self.default(*field) {
-                    Default::Target(_) => format!("{{ {row} w.thing(w.{column}[row]) }}"),
+                    Default::Target(_) => format!("{{ {row} Thing(w.{column}[row]) }}"),
                     _ => format!("{{ {row} w.{column}[row].clone() }}"),
                 }
             }
@@ -551,7 +549,9 @@ impl World {{
                     "frame" => "w.frame as f32".into(),
                     "every" => format!("every({pos}, w.frame, a0)?"),
                     "random" => "w.random.between(a0, a1)".into(),
-                    "pick" => format!("let items = living(w, &a0); pick({pos}, &mut w.random, &items)?"),
+                    "pick" => format!(
+                        "let items = living(w, &a0); some({pos}, &items)?; items[w.random.below(items.len())].clone()"
+                    ),
                     "count" => "a0.iter().filter(|i| i.here(w)).count() as f32".into(),
                     "destroy" => "w.destroy(a0)".into(),
                     "clear" => "a0.iter().for_each(|thing| w.destroy(*thing))".into(),

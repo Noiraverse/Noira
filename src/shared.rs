@@ -113,11 +113,12 @@ pub fn item<T: Clone>(pos: Pos, list: &[T], index: f32) -> Result<T, Error> {
     let (size, s) = (list.len(), if list.len() == 1 { "" } else { "s" });
     fail(pos, format!("this list has {size} item{s}, counted from 0, and none at {index}."))
 }
-pub fn pick<T: Clone>(pos: Pos, random: &mut Random, items: &[T]) -> Result<T, Error> {
+/// For `pick`, which needs at least one item.
+pub fn some<T>(pos: Pos, items: &[T]) -> Result<(), Error> {
     if items.is_empty() {
         return fail(pos, "there is nothing to pick from. Check that `count(...)` is above 0 first.");
     }
-    Ok(items[random.next() as usize % items.len()].clone())
+    Ok(())
 }
 /// For a thing that lacks the component a rule asks for. `name` is its id in the scene.
 pub fn missing(pos: Pos, name: Option<&str>, alive: bool, component: &str) -> Error {
@@ -150,6 +151,10 @@ impl Random {
         let mixed = (((old >> 18) ^ old) >> 27) as u32;
         mixed.rotate_right((old >> 59) as u32)
     }
+    /// Any whole number below `count`.
+    pub fn below(&mut self, count: usize) -> usize {
+        self.next() as usize % count
+    }
     /// From `min` up to but not including `max`.
     pub fn between(&mut self, min: f32, max: f32) -> f32 {
         let part = (self.next() >> 8) as f32 / (1 << 24) as f32;
@@ -162,12 +167,13 @@ impl Random {
 pub struct Hash(pub u64);
 
 impl Hash {
-    /// Starts with what isn't in any entity. `next` is the number the next new entity gets.
-    pub fn new(frame: u32, random: &Random, next: u32) -> Hash {
+    /// Starts with what isn't in any entity. `free` are the places that new entities take, the last one first.
+    pub fn new(frame: u32, random: &Random, free: &[u32]) -> Hash {
         let mut hash = Hash(0xcbf2_9ce4_8422_2325);
         hash.number(frame);
         hash.bytes(&random.0.to_le_bytes());
-        hash.number(next);
+        hash.number(free.len() as u32);
+        free.iter().for_each(|place| hash.number(*place));
         hash
     }
     pub fn bytes(&mut self, bytes: &[u8]) {
@@ -206,10 +212,11 @@ impl Hashed for [u8; 4] {
         hash.bytes(self);
     }
 }
-/// The number of a target.
-impl Hashed for u32 {
+/// An entity: its place + 1 in the low half, and how often that place was used before in the high half.
+/// 0 is an empty target.
+impl Hashed for u64 {
     fn add_to(&self, hash: &mut Hash) {
-        hash.number(*self);
+        hash.bytes(&self.to_le_bytes());
     }
 }
 

@@ -27,7 +27,7 @@ on tick
       enemy.vy = 0
 ```
 
-[examples/](https://github.com/kynthesis/Noira/tree/main/examples) has this file, two small games ([Flappy](https://github.com/kynthesis/Noira/blob/main/examples/flappy/main.noira) and [Swarm](https://github.com/kynthesis/Noira/blob/main/examples/swarm/main.noira)) and two more short rules.
+[examples/](https://github.com/kynthesis/Noira/tree/main/examples) has this file, three small games ([Asteroids](https://github.com/kynthesis/Noira/blob/main/examples/asteroids/main.noira), [Flappy](https://github.com/kynthesis/Noira/blob/main/examples/flappy/main.noira) and [Swarm](https://github.com/kynthesis/Noira/blob/main/examples/swarm/main.noira)) and two more short rules.
 
 ## Install
 
@@ -71,8 +71,8 @@ noira run examples/flappy/main.noira --replay examples/flappy/exam.replay
 It prints a hash after every frame, and at the end what each text in the scene says:
 
 ```
-1123 fe28d19543c01153
-1124 b677c2ca2b25c9b3
+1123 6af91da79d9517cc
+1124 ff058efabd128894
 score: SCORE 10
 ```
 
@@ -96,24 +96,28 @@ These are three of the examples with 10,000 enemies, in milliseconds per frame. 
 
 | Rule | Rust with structs | Rust with columns | Noira, compiled |
 | --- | ---: | ---: | ---: |
-| `chase`: every enemy walks toward the player | 0.027 | 0.027 | 0.016 |
-| `follow`: every enemy walks toward another enemy | 0.035 | 0.033 | 0.050 |
-| `hits`: 1,000 shots look for enemies nearby | 9.3 | 0.085 | 0.052 |
+| `chase`: every enemy walks toward the player | 0.027 | 0.027 | 0.015 |
+| `follow`: every enemy walks toward another enemy | 0.035 | 0.033 | 0.037 |
+| `hits`: 1,000 shots look for enemies nearby | 9.3 | 0.088 | 0.044 |
 
-Noira is slower on `follow`, where it has to look up each target and check that it still exists. The first Rust version keeps each enemy in a struct and, for `hits`, compares every shot with every enemy. The second keeps each field in its own list and uses a grid for `hits`. It has no hand-written SIMD, which could make it faster. Noira works on four entities at a time where a rule allows it, and builds the grid by itself.
+Noira is a little slower on `follow`, where it has to look up each target and check that it still exists. The first Rust version keeps each enemy in a struct and, for `hits`, compares every shot with every enemy. The second keeps each field in its own list and uses a grid for `hits`. It has no hand-written SIMD, which could make it faster. Noira works on four entities at a time where a rule allows it, and builds the grid by itself.
 
-These numbers are rough. They come from one PC with a Ryzen 7 5700X3D that was in everyday use at the time, and they cover only the rules, not a whole game. `cargo bench` measures them on your machine, and checks that all three versions give the same results.
+These numbers come from one PC with a Ryzen 7 5700X3D, and they cover only the rules, not a whole game. `cargo bench` measures them on your machine, and checks that all three versions give the same results.
+
+## Use it from Rust
+
+A program can keep the game's state itself and let Noira run only the rules. Implement `noira::Host` for your state, list its components for `check_with`, and call `rules.run(Event::Tick, &mut host)` every frame. NoirEngine will run Noira games this way. The calls can still change between versions.
 
 ## The language so far
 
 - The first line is `noira 1`. Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
 - `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true/false, text or color. `every:whole=90` holds a whole number, and `target:Enemy` refers to another thing that has an `Enemy`. Component names start with a capital letter and all other names with a small one.
 - `on start` runs once. `on tick` runs every frame before physics, and `on late` runs after it.
-- `thing.speed` reads a field. `x y`, `vx vy` and `w h` are short for the fields of `Position`, `Velocity` and `Sprite`. If two components share a field name, write `thing.Enemy.hp`.
+- `thing.speed` reads a field. `x y`, `vx vy` and `w h` are short for the fields of `Position`, `Velocity` and `Sprite`. If two components of a thing share a field name, write `thing.Enemy.hp`.
 - Entities in the scene can be used by their id, like `player` above.
 - `let` makes a name and `=` changes it. There are also `if`, `else if`, `else`, `and`, `or`, `not`, `break`, `continue`, `return` and `fn`.
 - `for enemy in all Enemy` visits every enemy. Add `near shot within 8` to visit only the close ones. `for i in 0..4` counts from 0 to 3.
-- `spawn` makes a new entity from the component lines under it, and `destroy(enemy)` removes one.
+- `spawn` makes a new entity from the component lines under it, and `destroy(enemy)` removes one. A loop that is already running doesn't visit what is spawned inside it.
 - A target starts out empty, and what it refers to can be destroyed. So check it with `if enemy.target` before you use `enemy.target.x`. Noira reports the lines where you didn't.
 
 Noira has no `while` loop and no recursion, so every tick finishes. It has no global variables either: all game state lives in components, where saves and replays can find it.

@@ -9,7 +9,7 @@ const MAX_DEPTH: usize = 64;
 /// The same, for chains such as `1 + 1 + 1`.
 const MAX_CHAIN: usize = 256;
 
-const KEYWORDS: [&str; 20] = [
+pub const KEYWORDS: [&str; 20] = [
     "all",
     "and",
     "break",
@@ -136,13 +136,17 @@ impl Parser<'_> {
             Some(Token::Word(w)) if KEYWORDS.contains(&w.as_str()) => {
                 fail(pos, format!("`{w}` is a word Noira uses itself; pick another name."))
             }
-            Some(Token::Word(w)) => {
-                let w = w.clone();
-                self.at += 1;
-                Ok((pos, w))
-            }
-            _ => fail(pos, format!("expected a name{}.", self.found())),
+            _ => self.field_name(),
         }
+    }
+    /// NoirEngine has fields that are called `on` and the like.
+    fn field_name(&mut self) -> Result<(Pos, String)> {
+        let pos = self.pos();
+        let Some(Token::Word(w)) = self.peek().cloned() else {
+            return fail(pos, format!("expected a name{}.", self.found()));
+        };
+        self.at += 1;
+        Ok((pos, w))
     }
     /// Moves to the next line, once this one has nothing left on it.
     fn next_line(&mut self) -> Result<()> {
@@ -186,7 +190,7 @@ impl Parser<'_> {
         let name = self.name()?.1;
         let mut fields = vec![];
         while self.peek().is_some() {
-            let (pos, name) = self.name()?;
+            let (pos, name) = self.field_name()?;
             let whole = self.eat(":");
             if whole && !self.eat("whole") {
                 fields.push(Field { pos, name, default: Default::Target(self.name()?.1) });
@@ -280,7 +284,7 @@ impl Parser<'_> {
                 let (pos, component) = self.name()?;
                 let mut fields = vec![];
                 while self.peek().is_some() {
-                    let (pos, name) = self.name()?;
+                    let (pos, name) = self.field_name()?;
                     self.need("=")?;
                     fields.push((pos, name, self.expr()?));
                 }
@@ -358,7 +362,7 @@ impl Parser<'_> {
         let mut e = self.atom()?;
         for _ in 0..MAX_CHAIN {
             if self.eat(".") {
-                let field = self.name()?;
+                let field = self.field_name()?;
                 // A field's own position is the useful one: that is where a typo is.
                 e = Expr { pos: field.0, kind: ExprKind::Field(Box::new(e), field.1) };
             } else if self.eat("[") {

@@ -90,6 +90,63 @@ Again action=fire wait=20
 [total]
 Total
 ";
+/// Things come and go in the same tick, so it matters which slot each one gets, and what loops visit.
+const TURNOVER: &str = "noira 1
+component Item n=0 other:Item last=false
+component Log sum=0
+fn make(n)
+  spawn
+    Position x=n y=frame()
+    Velocity x=n
+    Item n=n other=pick(all Item)
+  return n
+fn note(n)
+  for log in all Log
+    log.sum = log.sum * 0.7 + n
+on start
+  spawn
+    Item n=1
+  for i in 0..40
+    make(i)
+on tick
+  for item in all Item
+    if item.n % 5 == frame() % 5
+      destroy(item)
+      make(item_number(1))
+      if frame() % 3 == 0
+        make(item_number(2))
+    else if item.other
+      note(item.other.n)
+      item.last = item.other == item
+  let kept = pick(all Item)
+  destroy(pick(all Item))
+  destroy(pick(all Item))
+  make(7)
+  if kept
+    note(kept.n)
+  for item in all Item near player within make(30) * 3
+    note(item.n)
+    if item.n > 60
+      destroy(item)
+      make(1)
+  if every(50)
+    clear(all Item)
+    make(3)
+    make(4)
+    make(5)
+on late
+  for item in all Item
+    note(item.n)
+    if item.other and item.other.n > item.n
+      item.n += 0.25
+  if count(all Item) > 90
+    for item in all Item
+      if item.n > 20
+        destroy(item)
+fn item_number(n)
+  return count(all Item) % 11 + n
+";
+
 /// Enough things for the grid behind `near`, some of them nowhere or very far away, and loops that take
 /// four at a time over things of different kinds.
 const CROWD: &str = "noira 1
@@ -241,12 +298,15 @@ fn compiled_games_play_the_same() {
         let replay = read("exam.replay").unwrap_or("noir-replay 1\nseed 1\nframes 300\n".into());
         Twin { source: read("main.noira").unwrap(), scene: read("main.scene").unwrap(), replay }
     };
-    let mut twins: Vec<Twin> = ["chase", "flappy", "follow", "hits", "swarm"].map(example).into();
+    let mut twins: Vec<Twin> = ["asteroids", "chase", "flappy", "follow", "hits", "swarm"].map(example).into();
     let scene = EVERYTHING_SCENE.to_string();
     twins.push(Twin { source: EVERYTHING.into(), scene, replay: EVERYTHING_REPLAY.into() });
 
     let replay = "noir-replay 1\nseed 3\nframes 200\ninput 9 right\n".to_string();
     twins.push(Twin { source: CROWD.into(), scene: EVERYTHING_SCENE.into(), replay });
+
+    let replay = "noir-replay 1\nseed 5\nframes 300\n".to_string();
+    twins.push(Twin { source: TURNOVER.into(), scene: EVERYTHING_SCENE.into(), replay });
 
     let originals = twins.len();
     let changed: usize = std::env::var("NOIRA_TWINS").map_or(40, |n| n.parse().unwrap());
@@ -258,8 +318,8 @@ fn compiled_games_play_the_same() {
     };
     let mut lengths: Vec<u32> = twins.iter().map(|t| frames(t).expect("the examples are right")).collect();
     while twins.len() < originals + changed {
-        // The last two use the most of the language, so they get more turns.
-        let from = &twins[if random(2) == 0 { originals - 1 - random(2) } else { random(originals) }];
+        // The last three use the most of the language, so they get more turns.
+        let from = &twins[if random(2) == 0 { originals - 1 - random(3) } else { random(originals) }];
         let source = change(&from.source, &mut random);
         let twin = Twin { source, scene: from.scene.clone(), replay: from.replay.clone() };
         if let Some(length) = frames(&twin)

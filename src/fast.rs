@@ -107,14 +107,14 @@ pub fn fast(compile: &Compile, own: usize, component: usize, body: &[Stmt]) -> O
     }
     for f in &l.targets {
         let name = compile.column(*f);
-        _ = writeln!(start, "let ({name}, {name}_here) = targets(ids, dead, all_{name}, row);");
+        _ = writeln!(start, "let ({name}, {name}_here) = targets(ids, all_{name}, row);");
     }
     for (target, component) in &l.reached {
         let name = compile.column(*target);
         _ = writeln!(start, "let {name}_{component} = {name}_here.and(M::new({name}.map(|row| has{component}[row])));");
     }
     if !l.targets.is_empty() {
-        slices += "let (ids, dead) = (Ids::new(&w.ids), if w.dying { Some(&w.dead[..rows]) } else { None });\n";
+        slices += "let ids = &w.ids[..rows];\n";
     }
     let moves = l.written.iter().any(|f| f.component == crate::engine::POSITION);
     Some(Fast { before: l.before, slices, body: start + &l.out + &end + "true\n", moves })
@@ -237,7 +237,7 @@ impl Lanes<'_> {
                 None if self.values.contains_key(slot) => None,
                 None => (self.compile.kinds[*slot] == Kind::Thing).then(|| Who::Outer(format!("s{slot}"))),
             },
-            Expr::Scene(i) => Some(Who::Outer(format!("w.thing({})", i + 1))),
+            Expr::Scene(i) => Some(Who::Outer(format!("Thing({})", i + 1))),
             Expr::Field(_, thing, at) if matches!(self.compile.default(*at), Default::Target(_)) => {
                 let own = matches!(self.who(thing)?, Who::Own) && !self.written.contains(at);
                 own.then_some(Who::Target(*at))
@@ -303,7 +303,7 @@ impl Lanes<'_> {
                         )
                     }
                     Who::Outer(thing) => self.once(format!(
-                        "{{ let row = {thing}.row; if w.has[{component}].get(row) != Some(&true) {{ break 'ready None; }} F::all(w.{name}[row]) }}"
+                        "{{ let thing = {thing}; let row = thing.row(); if !thing.here(w) || !w.has[{component}][row] {{ break 'ready None; }} F::all(w.{name}[row]) }}"
                     )),
                     Who::Own => unreachable!("returned above"),
                 };

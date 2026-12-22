@@ -3,11 +3,11 @@
 use std::collections::{HashMap, HashSet};
 use std::mem::discriminant;
 
-use crate::ast::{Component, Default};
+use crate::ast::{Component, Default, Event};
 use crate::check::did_you_mean;
 use crate::engine::*;
-use crate::rules::{Function, Rules, Value, starting_value};
-use crate::run::Run;
+use crate::rules::{Rules, Value, starting_value};
+use crate::run::Host;
 use crate::scene::read_value;
 use crate::shared::{DT, Hash, Hashed, Play, Random, clamp};
 use crate::{Error, Pos, SceneEntity};
@@ -15,73 +15,74 @@ use crate::{Error, Pos, SceneEntity};
 /// For each of the rules' components, its field values if the entity has it.
 pub type Parts = Vec<Option<Vec<Value>>>;
 
-#[derive(Clone)]
-pub struct Thing {
-    pub id: u32,
-    /// Destroyed, and gone once the frame ends.
-    pub dead: bool,
-    pub parts: Parts,
+/// A place for an entity, which gets used again as in NoirEngine.
+#[derive(Clone, std::default::Default)]
+struct Slot {
+    /// How many entities have been here and are gone. It tells them apart from the one that is here now.
+    version: u32,
+    /// `None` when nothing is here.
+    parts: Option<Parts>,
 }
 
 #[derive(Clone)]
-pub struct World {
-    /// In the order they were made, which is also the order of their ids.
-    // shortcut: finding all things with a component looks at every entity; the compiler needs a list per component.
-    pub things: Vec<Thing>,
+struct World {
+    // shortcut: finding all things with a component looks at every entity. Compiled games do that faster.
+    slots: Vec<Slot>,
+    /// The empty slots. The next entity takes the last one.
+    free: Vec<u32>,
+    /// How many components the rules know.
+    components: usize,
     /// The entities that came from the scene.
-    pub names: HashMap<String, u32>,
-    pub next: u32,
-    pub frame: u32,
-    pub random: Random,
-    pub held: HashSet<String>,
+    names: HashMap<String, u64>,
+    frame: u32,
+    random: Random,
+    held: HashSet<String>,
     /// Went down this frame.
-    pub pressed: HashSet<String>,
+    pressed: HashSet<String>,
+}
+
+fn thing(slot: usize, version: u32) -> u64 {
+    u64::from(version) << 32 | (slot as u64 + 1)
 }
 
 impl World {
-    pub fn get(&self, id: u32) -> Option<&Thing> {
-        self.things.binary_search_by_key(&id, |t| t.id).ok().map(|i| &self.things[i]).filter(|t| !t.dead)
+    fn slot(&self, id: u64) -> Option<usize> {
+        let slot = (id as u32).checked_sub(1)? as usize;
+        self.slots.get(slot).filter(|s| s.parts.is_some() && s.version == (id >> 32) as u32).map(|_| slot)
     }
-    pub fn get_mut(&mut self, id: u32) -> Option<&mut Thing> {
-        self.things.binary_search_by_key(&id, |t| t.id).ok().map(|i| &mut self.things[i]).filter(|t| !t.dead)
+    fn part(&self, id: u64, component: usize) -> Option<&Vec<Value>> {
+        self.slots[self.slot(id)?].parts.as_ref()?.get(component)?.as_ref()
     }
-    pub fn part(&self, id: u32, component: usize) -> Option<&Vec<Value>> {
-        self.get(id)?.parts[component].as_ref()
+    /// Every entity that is in the game.
+    fn things(&self) -> impl Iterator<Item = (u64, &Parts)> {
+        self.slots.iter().enumerate().filter_map(|(i, s)| Some((thing(i, s.version), s.parts.as_ref()?)))
     }
-    pub fn part_mut(&mut self, id: u32, component: usize) -> Option<&mut Vec<Value>> {
-        self.get_mut(id)?.parts[component].as_mut()
+    fn alive(&mut self) -> impl Iterator<Item = &mut Parts> {
+        self.slots.iter_mut().filter_map(|s| s.parts.as_mut())
     }
-    pub fn all(&self, component: usize) -> impl Iterator<Item = &Thing> {
-        self.things.iter().filter(move |t| !t.dead && t.parts[component].is_some())
-    }
-    pub fn spawn(&mut self, parts: Parts) {
-        self.things.push(Thing { id: self.next, dead: false, parts });
-        self.next += 1;
-    }
-    pub fn show(&mut self, id: u32, text: Value) {
-        if let Some(part) = self.part_mut(id, TEXT) {
-            part[0] = text;
+    fn add(&mut self, parts: Parts) -> u64 {
+        let slot = self.free.pop().map_or(self.slots.len(), |slot| slot as usize);
+        if slot == self.slots.len() {
+            self.slots.push(Slot::default());
         }
+        self.slots[slot].parts = Some(parts);
+        thing(slot, self.slots[slot].version)
     }
-    fn alive(&mut self) -> impl Iterator<Item = &mut Thing> {
-        self.things.iter_mut().filter(|t| !t.dead)
-    }
-
     /// Steers what has a `Move`, by the actions that are held.
     fn steer(&mut self) {
-        let World { things, held, .. } = self;
-        for t in things.iter_mut().filter(|t| !t.dead) {
-            let Some(keys) = &t.parts[MOVE] else { continue };
+        let World { slots, held, .. } = self;
+        for parts in slots.iter_mut().filter_map(|s| s.parts.as_mut()) {
+            let Some(keys) = &parts[MOVE] else { continue };
             let push = |i: usize| f32::from(u8::from(held.contains(keys[i].text())));
             let (x, y) = (push(1) - push(0), push(3) - push(2));
             let speed = keys[4].number();
-            t.parts[VELOCITY] = Some(vec![Value::Number(x * speed), Value::Number(y * speed)]);
+            parts[VELOCITY] = Some(vec![Value::Number(x * speed), Value::Number(y * speed)]);
         }
     }
     /// Slows down what would leave its `Clamp`, so that it ends up on the edge.
     fn clamp(&mut self) {
-        for t in self.alive() {
-            let [Some(p), Some(v), Some(limits)] = pick_parts(&mut t.parts, [POSITION, VELOCITY, CLAMP]) else {
+        for parts in self.alive() {
+            let [Some(p), Some(v), Some(limits)] = pick_parts(parts, [POSITION, VELOCITY, CLAMP]) else {
                 continue;
             };
             for axis in 0..2 {
@@ -91,13 +92,66 @@ impl World {
         }
     }
     fn motion(&mut self) {
-        for t in self.alive() {
-            let [Some(p), Some(v)] = pick_parts(&mut t.parts, [POSITION, VELOCITY]) else { continue };
+        for parts in self.alive() {
+            let [Some(p), Some(v)] = pick_parts(parts, [POSITION, VELOCITY]) else { continue };
             for axis in 0..2 {
                 p[axis] = Value::Number(p[axis].number() + v[axis].number() * DT);
             }
         }
     }
+}
+
+impl Host for World {
+    fn get(&self, thing: u64, component: usize, field: usize) -> Option<Value> {
+        self.part(thing, component)?.get(field).cloned()
+    }
+    fn set(&mut self, thing: u64, component: usize, field: usize, value: Value) -> Result<(), String> {
+        if let Some(slot) = self.slot(thing)
+            && let Some(Some(part)) = self.slots[slot].parts.as_mut().map(|parts| &mut parts[component])
+        {
+            part[field] = value;
+        }
+        Ok(())
+    }
+    fn alive(&self, thing: u64) -> bool {
+        self.slot(thing).is_some()
+    }
+    fn all(&self, component: usize) -> Vec<u64> {
+        self.things().filter(|(_, parts)| parts[component].is_some()).map(|(id, _)| id).collect()
+    }
+    fn spawn(&mut self, parts: Vec<(usize, Vec<Value>)>) -> Result<(), String> {
+        let mut all = vec![None; self.components];
+        parts.into_iter().for_each(|(component, values)| all[component] = Some(values));
+        self.add(all);
+        Ok(())
+    }
+    fn destroy(&mut self, thing: u64) {
+        if let Some(slot) = self.slot(thing) {
+            self.slots[slot].parts = None;
+            self.slots[slot].version += 1;
+            self.free.push(slot as u32);
+        }
+    }
+    fn named(&self, id: &str) -> u64 {
+        self.names[id]
+    }
+    fn held(&self, action: &str) -> bool {
+        self.held.contains(action)
+    }
+    fn pressed(&self, action: &str) -> bool {
+        self.pressed.contains(action)
+    }
+    fn frame(&self) -> u32 {
+        self.frame
+    }
+    fn random(&mut self, low: f32, high: f32) -> f32 {
+        self.random.between(low, high)
+    }
+    fn pick(&mut self, count: usize) -> usize {
+        self.random.below(count)
+    }
+    /// There is no sound without a window.
+    fn play(&mut self, _: &str, _: f32) {}
 }
 
 fn pick_parts<const N: usize>(parts: &mut Parts, which: [usize; N]) -> [Option<&mut Vec<Value>>; N] {
@@ -117,15 +171,16 @@ impl Game {
         let names = first_names(&scene);
         let parts = scene_parts(&rules, &scene)?;
         let mut world = World {
-            things: vec![],
+            slots: vec![],
+            free: vec![],
+            components: rules.components.len(),
             names,
-            next: 1,
             frame: 0,
             random: Random::new(seed),
             held: HashSet::new(),
             pressed: HashSet::new(),
         };
-        parts.into_iter().for_each(|p| world.spawn(p));
+        parts.into_iter().for_each(|p| _ = world.add(p));
         Ok(Game { rules, scene, world, seed })
     }
 
@@ -151,56 +206,57 @@ impl Game {
             }
         }
         if self.world.frame == 0 {
-            self.handle(|r| &r.start)?;
+            self.rules.run(Event::Start, &mut self.world)?;
         }
         self.world.steer();
-        self.handle(|r| &r.tick)?;
+        self.rules.run(Event::Tick, &mut self.world)?;
         self.world.clamp();
         self.world.motion();
-        self.handle(|r| &r.late)?;
+        self.rules.run(Event::Late, &mut self.world)?;
         self.world.frame += 1;
-        self.world.things.retain(|t| !t.dead);
         Ok(())
     }
-    fn handle(&mut self, handlers: fn(&Rules) -> &Vec<Function>) -> Result<(), Error> {
-        let Game { rules, world, .. } = self;
-        let things = rules.ids.iter().map(|id| world.names[id]).collect();
-        let mut run = Run { rules, world, things, depth: 0 };
-        handlers(rules).iter().try_for_each(|f| run.call(f, vec![]).map(drop))
-    }
-
     /// Swaps in changed rules or a changed scene and keeps the game going.
     ///
     /// A value the game has changed stays. One that is still what it started as follows the new file.
     pub fn reload(&mut self, rules: Rules, scene: Vec<SceneEntity>) -> Result<(), Vec<Error>> {
-        let mut next = self.world.next;
-        let names: HashMap<String, u32> = scene
-            .iter()
-            .map(|e| {
-                let id = self.world.names.get(&e.id).copied().unwrap_or_else(|| {
-                    next += 1;
-                    next - 1
-                });
-                (e.id.clone(), id)
-            })
-            .collect();
+        // What is new in the scene gets 0 until it has a slot.
+        let known = |e: &SceneEntity| self.world.names.get(&e.id).copied();
+        let mut names: HashMap<String, u64> = scene.iter().map(|e| (e.id.clone(), known(e).unwrap_or(0))).collect();
+        // A target is stored as a slot, so the new ones need theirs before anything can refer to them.
+        let mut world = self.world.clone();
+        world.components = rules.components.len();
+        let gone: Vec<u64> = world.names.iter().filter(|(id, _)| !names.contains_key(*id)).map(|(_, t)| *t).collect();
+        let mut gone: Vec<u64> = gone.into_iter().filter(|t| world.slot(*t).is_some()).collect();
+        gone.sort_by_key(|t| *t as u32);
+        gone.into_iter().for_each(|t| world.destroy(t));
+        for e in &scene {
+            if known(e).is_none() {
+                names.insert(e.id.clone(), world.add(vec![]));
+            }
+        }
         let old_start =
             by_id(&self.scene, &self.world.names, starting_parts(&self.rules, &self.scene, &self.world.names)?);
         let new_start = by_id(&scene, &names, starting_parts(&rules, &scene, &names)?);
         let came_from: Vec<Option<usize>> =
             rules.components.iter().map(|c| self.rules.components.iter().position(|o| o.name == c.name)).collect();
 
-        self.world.things.retain(|t| !old_start.contains_key(&t.id) || new_start.contains_key(&t.id));
-        for t in &mut self.world.things {
+        let new: HashSet<u64> = scene.iter().filter(|e| known(e).is_none()).map(|e| names[&e.id]).collect();
+        for (i, slot) in world.slots.iter_mut().enumerate() {
+            let (id, Some(parts)) = (thing(i, slot.version), slot.parts.as_mut()) else { continue };
+            if new.contains(&id) {
+                *parts = new_start[&id].clone();
+                continue;
+            }
             let merge = |(component, old_index): (usize, &Option<usize>)| {
                 let new = &rules.components[component];
-                let old = old_index.and_then(|i| Some((i, &self.rules.components[i], t.parts[i].as_ref()?)));
-                let start = match new_start.get(&t.id) {
-                    Some(parts) => parts[component].clone()?,
+                let old = old_index.and_then(|i| Some((i, &self.rules.components[i], parts[i].as_ref()?)));
+                let start = match new_start.get(&id) {
+                    Some(start) => start[component].clone()?,
                     None => old.map(|_| defaults(new))?,
                 };
                 let Some((old_index, old, now)) = old else { return Some(start) };
-                let old_started = old_start.get(&t.id).and_then(|parts| parts[old_index].clone());
+                let old_started = old_start.get(&id).and_then(|start| start[old_index].clone());
                 let old_started = old_started.unwrap_or_else(|| defaults(old));
                 let value = |(field, start): (&crate::ast::Field, Value)| {
                     let same = |f: &crate::ast::Field| f.name == field.name && same_type(&f.default, &field.default);
@@ -211,13 +267,10 @@ impl Game {
                 };
                 Some(new.fields.iter().zip(start).map(value).collect())
             };
-            t.parts = came_from.iter().enumerate().map(merge).collect();
+            *parts = came_from.iter().enumerate().map(merge).collect();
         }
-        let first_new = self.world.next;
-        for e in scene.iter().filter(|e| names[&e.id] >= first_new) {
-            self.world.spawn(new_start[&names[&e.id]].clone());
-        }
-        self.world.names = names;
+        world.names = names;
+        self.world = world;
         self.rules = rules;
         self.scene = scene;
         Ok(())
@@ -225,10 +278,10 @@ impl Game {
 
     /// A number that differs when any part of the game's state differs.
     pub fn hash(&self) -> u64 {
-        let mut hash = Hash::new(self.world.frame, &self.world.random, self.world.next);
-        for t in &self.world.things {
-            hash.number(t.id);
-            for (component, part) in t.parts.iter().enumerate() {
+        let mut hash = Hash::new(self.world.frame, &self.world.random, &self.world.free);
+        for slot in &self.world.slots {
+            hash.number(slot.version);
+            for (component, part) in slot.parts.iter().flatten().enumerate() {
                 let Some(part) = part else { continue };
                 hash.number(component as u32);
                 part.iter().for_each(|v| v.add_to(&mut hash));
@@ -236,7 +289,7 @@ impl Game {
         }
         hash.0
     }
-    /// The whole state as text, laid out like NoirEngine's `World::dump`. Entities have Noira's own numbers.
+    /// The whole state as text, exactly as NoirEngine's `World::dump` gives it.
     pub fn dump(&self) -> String {
         let mut out = format!(
             "frame {}\nseed {}\nrng {:016x} {:016x}\n",
@@ -245,9 +298,9 @@ impl Game {
             self.world.random.0,
             Random::STEP
         );
-        let ids: HashMap<u32, &String> = self.world.names.iter().map(|(name, id)| (*id, name)).collect();
-        for t in &self.world.things {
-            out += &format!("entity {}\n", t.id);
+        let ids: HashMap<u64, &String> = self.world.names.iter().map(|(name, id)| (*id, name)).collect();
+        for (id, all) in self.world.things() {
+            out += &format!("entity {}\n", place(id));
             let part = |(c, part): (&Component, &Option<Vec<Value>>)| {
                 // The engine leaves out an empty font.
                 let shown =
@@ -258,8 +311,8 @@ impl Game {
                 let all = if fields.is_empty() { String::new() } else { format!(" {{ {} }}", fields.join(", ")) };
                 Some(format!("  {0} {0}{all}\n", c.name))
             };
-            let mut parts: Vec<String> = self.rules.components.iter().zip(&t.parts).filter_map(part).collect();
-            parts.extend(ids.get(&t.id).map(|name| format!("  Name Name({name:?})\n")));
+            let mut parts: Vec<String> = self.rules.components.iter().zip(all).filter_map(part).collect();
+            parts.extend(ids.get(&id).map(|name| format!("  Name Name({name:?})\n")));
             parts.sort();
             out += &parts.concat();
         }
@@ -270,7 +323,7 @@ impl Game {
     }
     /// How many entities there are.
     pub fn entities(&self) -> usize {
-        self.world.things.len()
+        self.world.things().count()
     }
     /// The scene's entities that show a text, and what it says now.
     pub fn texts(&self) -> Vec<(&str, &str)> {
@@ -295,6 +348,11 @@ impl Game {
     }
 }
 
+/// An entity as NoirEngine names it: its slot, and how often that was used before.
+fn place(id: u64) -> String {
+    format!("{}v{}", id as u32 - 1, id >> 32)
+}
+
 fn field_text(default: &Default, value: &Value) -> String {
     match value {
         Value::Number(n) if matches!(default, Default::Whole(_)) => format!("{n}"),
@@ -302,7 +360,8 @@ fn field_text(default: &Default, value: &Value) -> String {
         Value::Bool(b) => format!("{b}"),
         Value::Text(t) => format!("{t:?}"),
         Value::Color(c) => format!("{c:?}"),
-        Value::Thing(id) => format!("{id}"),
+        Value::Thing(0) => "none".into(),
+        Value::Thing(id) => place(*id),
         Value::Nothing | Value::List(_) => unreachable!("fields don't hold these"),
     }
 }
@@ -318,7 +377,7 @@ fn defaults(component: &Component) -> Vec<Value> {
     component.fields.iter().map(|f| starting_value(&f.default)).collect()
 }
 
-fn by_id(scene: &[SceneEntity], names: &HashMap<String, u32>, parts: Vec<Parts>) -> HashMap<u32, Parts> {
+fn by_id(scene: &[SceneEntity], names: &HashMap<String, u64>, parts: Vec<Parts>) -> HashMap<u64, Parts> {
     scene.iter().map(|e| names[&e.id]).zip(parts).collect()
 }
 
@@ -348,8 +407,8 @@ impl Hashed for Value {
 }
 
 /// The numbers the scene's entities get when a game starts.
-fn first_names(scene: &[SceneEntity]) -> HashMap<String, u32> {
-    scene.iter().zip(1..).map(|(e, id)| (e.id.clone(), id)).collect()
+fn first_names(scene: &[SceneEntity]) -> HashMap<String, u64> {
+    scene.iter().enumerate().map(|(i, e)| (e.id.clone(), thing(i, 0))).collect()
 }
 /// What each entity in the scene has when a game starts.
 pub fn scene_parts(rules: &Rules, scene: &[SceneEntity]) -> Result<Vec<Parts>, Vec<Error>> {
@@ -360,7 +419,7 @@ pub fn scene_parts(rules: &Rules, scene: &[SceneEntity]) -> Result<Vec<Parts>, V
 fn starting_parts(
     rules: &Rules,
     scene: &[SceneEntity],
-    names: &HashMap<String, u32>,
+    names: &HashMap<String, u64>,
 ) -> Result<Vec<Parts>, Vec<Error>> {
     let (mut all, mut errors) = (vec![], vec![]);
     let target = |id: &str, component: &str| {

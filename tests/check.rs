@@ -28,7 +28,7 @@ fn errors(body: &str) -> Vec<String> {
 #[test]
 fn examples_pass() {
     let examples = examples();
-    assert_eq!(examples.len(), 5);
+    assert_eq!(examples.len(), 6);
     for (name, source, scene) in examples {
         if let Err(e) = check(&source, &scene) {
             panic!("{name}: {e:?}");

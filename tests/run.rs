@@ -1,7 +1,7 @@
 use std::fs;
 use std::process::Command;
 
-use noira::{Game, check, read_replay, read_scene};
+use noira::{Event, Game, Host, Value, check, check_with, declared, read_replay, read_scene};
 
 const SCENE: &str = "noir-scene 1
 view 320 180
@@ -144,7 +144,9 @@ fn example(name: &str) -> (String, String) {
 /// The replays were recorded with the Rust versions of these games in NoirEngine, and must end the same way here.
 #[test]
 fn recorded_games_end_as_they_did_in_noirengine() {
-    for (name, id, text) in [("flappy", "score", "SCORE 10"), ("swarm", "banner", "WAVE CLEAR")] {
+    for (name, id, text) in
+        [("flappy", "score", "SCORE 10"), ("swarm", "banner", "WAVE CLEAR"), ("asteroids", "banner", "FIELD CLEAR")]
+    {
         let (source, scene) = example(name);
         let replay = read_replay(&fs::read_to_string(format!("examples/{name}/exam.replay")).unwrap()).unwrap();
         let play = |reload_every: Option<u32>| {
@@ -264,64 +266,17 @@ fn the_command_prints_a_hash_for_each_frame() {
     assert_eq!(run(&["run", flappy, "--frames"]).0, 2);
 }
 
-/// Turns Noira's entity numbers into NoirEngine's, which uses the place of the last removed entity again.
-#[derive(Default)]
-struct Slots {
-    of: std::collections::BTreeMap<u32, usize>,
-    last: std::collections::BTreeMap<u32, String>,
-    free: Vec<usize>,
-    versions: Vec<u32>,
-    seen: u32,
-}
-
-impl Slots {
-    fn dump(&mut self, dump: &str) -> String {
-        let mut parts = dump.split("entity ");
-        let head = parts.next().unwrap();
-        let bodies: Vec<(u32, &str)> =
-            parts.map(|p| p.split_once('\n').map(|(id, body)| (id.parse().unwrap(), body)).unwrap()).collect();
-        // Both games spawn before they remove.
-        for (id, _) in &bodies {
-            if *id > self.seen {
-                self.seen = *id;
-                let slot = self.free.pop().unwrap_or_else(|| {
-                    self.versions.push(0);
-                    self.versions.len() - 1
-                });
-                self.of.insert(*id, slot);
-            }
-        }
-        // The engine's loops go by place, so that is the order things are removed in.
-        // A shot that hits comes right after the alien it hit.
-        let mut left: Vec<(u32, usize)> = self.of.iter().map(|(id, slot)| (*id, *slot)).collect();
-        left.retain(|(id, _)| bodies.iter().all(|b| b.0 != *id));
-        let was = |id: &u32, what: &str| self.last.get(id).is_some_and(|body| body.contains(what));
-        let shot = left.iter().find(|(id, _)| was(id, "Shot { up: true }")).map(|l| l.1);
-        left.sort_by_key(|(id, slot)| if was(id, "Alien") { (shot.unwrap_or(*slot), 0) } else { (*slot, 1) });
-        for (id, slot) in left {
-            self.of.remove(&id);
-            self.versions[slot] += 1;
-            self.free.push(slot);
-        }
-        self.last = bodies.iter().map(|(id, body)| (*id, body.to_string())).collect();
-        let mut placed: Vec<(usize, &str)> = bodies.iter().map(|(id, body)| (self.of[id], *body)).collect();
-        placed.sort();
-        let entity = |(slot, body): &(usize, &str)| format!("entity {slot}v{}\n{body}", self.versions[*slot]);
-        head.to_string() + &placed.iter().map(entity).collect::<String>()
-    }
-}
-
 #[test]
 fn recorded_games_match_noirengines_checkpoints() {
-    for (name, count) in [("flappy", 18), ("swarm", 22)] {
+    for (name, count) in [("flappy", 18), ("swarm", 22), ("asteroids", 11)] {
         let (source, scene) = example(name);
         let text = fs::read_to_string(format!("examples/{name}/exam.replay")).unwrap();
         let replay = read_replay(&text).unwrap();
         let mut game = game(&source, &scene);
-        let (mut slots, mut matched) = (Slots::default(), 0);
+        let mut matched = 0;
         for frame in 0..replay.frames {
             game.step(&replay.at(frame)).unwrap();
-            let dump = slots.dump(&game.dump());
+            let dump = game.dump();
             let hash =
                 dump.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
             if let Some(line) = text.lines().find(|l| l.starts_with(&format!("checkpoint {} ", frame + 1))) {
@@ -331,4 +286,159 @@ fn recorded_games_match_noirengines_checkpoints() {
         }
         assert_eq!(matched, count, "{name}");
     }
+}
+
+/// Slots are used as in NoirEngine: the last one that was freed comes first, and loops go by slot.
+#[test]
+fn entities_go_by_slot() {
+    let source = "noira 1
+component Item n=0
+component Log said=\"\"
+fn make(n)
+  spawn
+    Item n=n
+fn note(n)
+  add(log, n)
+  log.said = log.Text.text
+on start
+  for i in 0..5
+    make(i)
+on tick
+  let old = pick(all Item)
+  for item in all Item
+    if item.n == 1 or item.n == 3
+      destroy(item)
+      make(item_number())
+  for item in all Item
+    note(item.n)
+  if old
+    note(1000)
+fn item_number()
+  return 10 + count(all Item)
+";
+    let scene = "noir-scene 1\n[log]\nText\nCounter\nLog\n";
+    let mut game = game(source, scene);
+    game.step(&[]).unwrap();
+    // Items 1 and 3 were in slots 2 and 4. A new one takes the slot at once, and the running loop skips it.
+    let items: Vec<String> = game
+        .dump()
+        .split("entity ")
+        .filter_map(|e| Some(format!("{} {}", e.split_once('\n')?.0, e.split_once("Item { n: ")?.1.split_once(' ')?.0)))
+        .collect();
+    assert_eq!(items, ["1v0 0.0", "2v1 14.0", "3v0 2.0", "4v1 14.0", "5v0 4.0"]);
+}
+
+/// A host with one entity that keeps numbers only, and refuses negative ones.
+struct Tiny {
+    speed: f32,
+    spawned: usize,
+}
+impl Host for Tiny {
+    fn get(&self, thing: u64, component: usize, field: usize) -> Option<Value> {
+        ((thing, component, field) == (7, 0, 0)).then_some(Value::Number(self.speed))
+    }
+    fn set(&mut self, _: u64, _: usize, _: usize, value: Value) -> Result<(), String> {
+        let Value::Number(n) = value else { return Err("not a number".into()) };
+        if n < 0.0 {
+            return Err(format!("a speed can't be {n}."));
+        }
+        self.speed = n;
+        Ok(())
+    }
+    fn alive(&self, thing: u64) -> bool {
+        thing == 7
+    }
+    fn all(&self, component: usize) -> Vec<u64> {
+        if component == 0 { vec![7] } else { vec![] }
+    }
+    fn spawn(&mut self, parts: Vec<(usize, Vec<Value>)>) -> Result<(), String> {
+        self.spawned += 1;
+        if parts.len() > 1 { Err("only one component fits.".into()) } else { Ok(()) }
+    }
+    fn destroy(&mut self, _: u64) {}
+    fn named(&self, _: &str) -> u64 {
+        7
+    }
+    fn held(&self, _: &str) -> bool {
+        false
+    }
+    fn pressed(&self, _: &str) -> bool {
+        false
+    }
+    fn frame(&self) -> u32 {
+        0
+    }
+    fn random(&mut self, low: f32, _: f32) -> f32 {
+        low
+    }
+    fn pick(&mut self, _: usize) -> usize {
+        0
+    }
+    fn play(&mut self, _: &str, _: f32) {}
+}
+
+#[test]
+fn rules_run_on_another_programs_state() {
+    let scene = read_scene("noir-scene 1\n[car]\nEngine\n").unwrap();
+    let source = "noira 1
+component Wheel size=2
+on start
+  for e in all Engine
+    e.Engine.speed += 5
+  spawn
+    Wheel size=3
+on tick
+  car.Engine.speed -= 20
+on late
+  spawn
+    Wheel
+    Engine
+";
+    assert_eq!(declared(source).unwrap()[0].name, "Wheel");
+    let rules = check_with(source, &scene, &[], "component Engine speed=1\n").unwrap();
+    assert_eq!(rules.components().iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Engine", "Wheel"]);
+    assert_eq!(rules.own_components().len(), 1);
+    let mut tiny = Tiny { speed: 1.0, spawned: 0 };
+    rules.run(Event::Start, &mut tiny).unwrap();
+    assert_eq!((tiny.speed, tiny.spawned), (6.0, 1));
+    assert_eq!(rules.run(Event::Tick, &mut tiny).unwrap_err().to_string(), "9:14: a speed can't be -14.");
+    assert_eq!(rules.run(Event::Late, &mut tiny).unwrap_err().to_string(), "11:3: only one component fits.");
+}
+
+#[test]
+fn engine_components_can_use_any_field_name() {
+    let mut scene = read_scene("noir-scene 1\n[fire]\nEmitter on=false\nSize x=2\nMotor\n").unwrap();
+    let engine = "component Emitter on=true rate=5\ncomponent Size x=1\ncomponent Motor speed=3\n";
+    let first = |source: &str, scene: &[_], others: &[_]| match check_with(source, scene, others, engine) {
+        Ok(_) => "fine".into(),
+        Err(errors) => errors[0].to_string(),
+    };
+    let source = "noira 1
+on tick
+  fire.on = not fire.Emitter.on
+  fire.rate += 1
+  spawn
+    Emitter on=false
+";
+    assert_eq!(first(source, &scene, &[]), "fine");
+    assert_eq!(
+        first("noira 1\ncomponent Own on=true\n", &scene, &[]),
+        "2:15: `on` is a word Noira uses itself; pick another name."
+    );
+    assert!(first("noira 1\non tick\n  fire.x = 1\n", &scene, &[]).contains("has no field `x`"));
+
+    // What a thing can have also comes from other scenes, but their ids aren't names.
+    let source = "noira 1\ncomponent Rock speed=1\non tick\n  for r in all Rock\n    r.speed += 1\n";
+    let others = read_scene("noir-scene 1\n[boulder]\nRock\nMotor\n").unwrap();
+    assert_eq!(first(source, &scene, &[]), "fine");
+    let both = "5:7: `.speed` could be `.Rock.speed` or `.Motor.speed`. Write the one you mean.";
+    assert_eq!(first(source, &scene, &others), both);
+    let named = first("noira 1\non tick\n  boulder.speed = 1\n", &scene, &others);
+    assert!(named.contains("there is no `boulder` here or in the scene"), "{named}");
+
+    // The engine gives no line numbers, so an error names the entity.
+    scene[0].components.push(others[0].components[0].clone());
+    scene[0].components.iter_mut().for_each(|c| c.line = 0);
+    let which = first(source, &scene, &[]);
+    assert!(which.contains("`.Motor.speed` (`fire` in the scene)"), "{which}");
 }

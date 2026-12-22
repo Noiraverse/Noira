@@ -17,9 +17,11 @@ mod run;
 mod scene;
 mod shared;
 
+pub use ast::{Component, Default as FieldDefault, Event, Field};
 pub use compile::compile;
 pub use game::Game;
-pub use rules::Rules;
+pub use rules::{Rules, Value};
+pub use run::Host;
 pub use scene::{SceneComponent, SceneEntity, read_scene};
 pub use shared::{Error, Play, Pos, Replay, SEED, load_replay, play, read_options, read_replay};
 
@@ -29,9 +31,36 @@ use shared::fail;
 ///
 /// Syntax errors stop at the first one. After that, every mistake is reported at once.
 pub fn check(source: &str, scene: &[SceneEntity]) -> Result<Rules, Vec<Error>> {
+    check_program(source, scene, &[], engine::components())
+}
+
+/// The same for a [`Host`] with other components than [`Game`] has. `components` holds a line for each, such as
+/// `component Position x=0 y=0`, and the host is asked for them in that order.
+///
+/// `others` are entities from other scenes, such as levels. They tell which components a thing can have, but rules
+/// can't use their ids.
+pub fn check_with(
+    source: &str,
+    scene: &[SceneEntity],
+    others: &[SceneEntity],
+    components: &str,
+) -> Result<Rules, Vec<Error>> {
+    check_program(source, scene, others, declared(&format!("noira 1\n{components}")).map_err(|e| vec![e])?)
+}
+
+/// The components that a Noira file declares, without checking the rest of it.
+pub fn declared(source: &str) -> Result<Vec<Component>, Error> {
+    Ok(parse::parse(&lex::lex(source)?)?.components)
+}
+
+fn check_program(
+    source: &str,
+    scene: &[SceneEntity],
+    others: &[SceneEntity],
+    mut components: Vec<Component>,
+) -> Result<Rules, Vec<Error>> {
     let program = lex::lex(source).and_then(|lines| parse::parse(&lines)).map_err(|e| vec![e])?;
-    let mut components = engine::components();
-    let checked = check::check(&program, &components, scene)?;
+    let checked = check::check(&program, &components, scene, others)?;
     components.extend(program.components.iter().cloned());
     Ok(rules::lower(&program, components, &checked, scene))
 }

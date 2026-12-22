@@ -5,9 +5,8 @@
 
 use std::rc::Rc;
 
+use crate::ast::Event;
 use crate::ast::{Default, Op};
-use crate::engine::*;
-use crate::game::World;
 use crate::rules::*;
 use crate::shared;
 use crate::{Error, Pos, fail};
@@ -23,7 +22,7 @@ impl Value {
     pub fn text(&self) -> &str {
         if let Value::Text(t) = self { t } else { unreachable!("{CHECKED}") }
     }
-    fn thing(&self) -> u32 {
+    fn thing(&self) -> u64 {
         if let Value::Thing(id) = self { *id } else { unreachable!("{CHECKED}") }
     }
     fn list(&self) -> &Rc<Vec<Value>> {
@@ -39,20 +38,64 @@ enum Flow {
     Return(Value),
 }
 
-pub struct Run<'a> {
-    pub rules: &'a Rules,
-    pub world: &'a mut World,
+/// What keeps a game's state while its rules run: Noira's own [`Game`](crate::Game), or NoirEngine.
+///
+/// Components and fields are counted as in [`Rules::components`]. An entity is any number but 0. The rules see a
+/// change at once: a new entity is in `all`, and a destroyed one is nowhere.
+pub trait Host {
+    /// `None` when the entity is gone or lacks the component.
+    fn get(&self, thing: u64, component: usize, field: usize) -> Option<Value>;
+    /// Only for what `get` finds. An error says what is wrong with the value, and stops the rules there.
+    fn set(&mut self, thing: u64, component: usize, field: usize, value: Value) -> std::result::Result<(), String>;
+    fn alive(&self, thing: u64) -> bool;
+    /// Every entity with the component, in the order that loops visit them.
+    fn all(&self, component: usize) -> Vec<u64>;
+    /// Makes an entity of components and all their values. Errors are as for `set`.
+    fn spawn(&mut self, parts: Vec<(usize, Vec<Value>)>) -> std::result::Result<(), String>;
+    fn destroy(&mut self, thing: u64);
+    /// The entity with this id in the scene.
+    fn named(&self, id: &str) -> u64;
+    fn held(&self, action: &str) -> bool;
+    /// Whether the action went down in this frame.
+    fn pressed(&self, action: &str) -> bool;
+    fn frame(&self) -> u32;
+    /// From `low` up to but not including `high`.
+    fn random(&mut self, low: f32, high: f32) -> f32;
+    /// Any whole number below `count`, which is never 0.
+    fn pick(&mut self, count: usize) -> usize;
+    fn play(&mut self, sound: &str, volume: f32);
+}
+
+impl Rules {
+    /// Runs everything under `on start`, `on tick` or `on late`. The host moves things and counts frames itself.
+    ///
+    /// The deepest rules need about 200 MB of stack; ordinary ones fit in any thread.
+    pub fn run(&self, event: Event, host: &mut impl Host) -> Result<()> {
+        let things = self.ids.iter().map(|id| host.named(id)).collect();
+        let mut run = Run { rules: self, host, things, depth: 0 };
+        let handlers = match event {
+            Event::Start => &self.start,
+            Event::Tick => &self.tick,
+            Event::Late => &self.late,
+        };
+        handlers.iter().try_for_each(|f| run.call(f, vec![]).map(drop))
+    }
+}
+
+struct Run<'a, H> {
+    rules: &'a Rules,
+    host: &'a mut H,
     /// The entity for each of `Rules::ids`.
-    pub things: Vec<u32>,
+    things: Vec<u64>,
     /// How many expressions are being worked out inside each other, through calls too.
-    pub depth: usize,
+    depth: usize,
 }
 
 /// Keeps the deepest game well within the stack `noira run` has. No sensible rule comes close.
 const MAX_DEPTH: usize = 10_000;
 
-impl Run<'_> {
-    pub fn call(&mut self, f: &Function, mut slots: Vec<Value>) -> Result<Value> {
+impl<H: Host> Run<'_, H> {
+    fn call(&mut self, f: &Function, mut slots: Vec<Value>) -> Result<Value> {
         slots.resize(f.slots, Value::Nothing);
         Ok(if let Flow::Return(value) = self.body(&f.body, &mut slots)? { value } else { Value::Nothing })
     }
@@ -84,7 +127,7 @@ impl Run<'_> {
                 }
                 self.fits(*pos, *at, &value)?;
                 self.field(*pos, id, *at)?;
-                self.world.part_mut(id, at.component).expect("read just above")[at.field] = value;
+                self.set(*pos, id, *at, value)?;
             }
             Stmt::If(arms, otherwise) => {
                 for (condition, body) in arms {
@@ -100,18 +143,22 @@ impl Run<'_> {
                     Some(near) => {
                         let id = self.eval(&near.thing, slots)?.thing();
                         let r = self.eval(&near.within, slots)?.number();
-                        let center = |field| self.field(near.pos, id, FieldAt { component: POSITION, field });
-                        Some((center(0)?.number(), center(1)?.number(), r * r))
+                        let [x, y] = self.rules.known.position;
+                        let (x, y) = (self.field(near.pos, id, x)?.number(), self.field(near.pos, id, y)?.number());
+                        Some((x, y, r * r))
                     }
                     None => None,
                 };
                 for item in list.list().iter() {
                     if let Value::Thing(id) = item {
                         // It may have been destroyed since the loop started.
-                        let Some(thing) = self.world.get(*id) else { continue };
+                        if !self.host.alive(*id) {
+                            continue;
+                        }
                         if let Some((x, y, limit)) = near {
-                            let Some(p) = &thing.parts[POSITION] else { continue };
-                            let (dx, dy) = (p[0].number() - x, p[1].number() - y);
+                            let place = self.rules.known.position.map(|at| self.host.get(*id, at.component, at.field));
+                            let [Some(px), Some(py)] = place else { continue };
+                            let (dx, dy) = (px.number() - x, py.number() - y);
                             let close = dx * dx + dy * dy < limit;
                             if !close {
                                 continue;
@@ -137,8 +184,8 @@ impl Run<'_> {
                     }
                 }
             }
-            Stmt::Spawn(inits) => {
-                let mut parts = vec![None; self.rules.components.len()];
+            Stmt::Spawn(pos, inits) => {
+                let mut parts = vec![];
                 for init in inits {
                     let fields = &self.rules.components[init.component].fields;
                     let mut values: Vec<Value> = fields.iter().map(|f| starting_value(&f.default)).collect();
@@ -147,9 +194,9 @@ impl Run<'_> {
                         self.fits(*pos, FieldAt { component: init.component, field: *field }, &value)?;
                         values[*field] = value;
                     }
-                    parts[init.component] = Some(values);
+                    parts.push((init.component, values));
                 }
-                self.world.spawn(parts);
+                self.host.spawn(parts).or_else(|message| fail(*pos, message))?;
             }
             Stmt::Call(call) => _ = self.eval(call, slots)?,
             Stmt::Return(value) => {
@@ -164,16 +211,17 @@ impl Run<'_> {
         Ok(Flow::Next)
     }
 
-    fn part(&self, pos: Pos, id: u32, component: usize) -> Result<&Vec<Value>> {
-        if let Some(part) = self.world.part(id, component) {
-            return Ok(part);
-        }
-        let name = self.world.names.iter().find(|(_, named)| **named == id).map(|(name, _)| name.as_str());
-        let alive = self.world.get(id).is_some();
-        Err(shared::missing(pos, name, alive, &self.rules.components[component].name))
+    fn missing(&self, pos: Pos, id: u64, component: usize) -> Error {
+        let name = self.things.iter().position(|thing| *thing == id).map(|i| self.rules.ids[i].as_str());
+        // NoirEngine always has the components that Noira's own functions need. Another host may not.
+        let component = self.rules.components.get(component).map_or("such component", |c| &c.name);
+        shared::missing(pos, name, self.host.alive(id), component)
     }
-    fn field(&self, pos: Pos, id: u32, at: FieldAt) -> Result<&Value> {
-        Ok(&self.part(pos, id, at.component)?[at.field])
+    fn field(&self, pos: Pos, id: u64, at: FieldAt) -> Result<Value> {
+        self.host.get(id, at.component, at.field).ok_or_else(|| self.missing(pos, id, at.component))
+    }
+    fn set(&mut self, pos: Pos, id: u64, at: FieldAt, value: Value) -> Result<()> {
+        self.host.set(id, at.component, at.field, value).or_else(|message| fail(pos, message))
     }
     /// A `whole` field takes only whole numbers.
     fn fits(&self, pos: Pos, at: FieldAt, value: &Value) -> Result<()> {
@@ -188,7 +236,7 @@ impl Run<'_> {
     fn truth(&mut self, e: &Expr, slots: &mut [Value]) -> Result<bool> {
         Ok(match self.eval(e, slots)? {
             Value::Bool(b) => b,
-            Value::Thing(id) => self.world.get(id).is_some(),
+            Value::Thing(id) => self.host.alive(id),
             _ => unreachable!("{CHECKED}"),
         })
     }
@@ -202,11 +250,11 @@ impl Run<'_> {
                 Value::List(Rc::new(items.iter().map(|i| self.eval(i, slots)).collect::<Result<_>>()?))
             }
             Expr::All(component) => {
-                Value::List(Rc::new(self.world.all(*component).map(|t| Value::Thing(t.id)).collect()))
+                Value::List(Rc::new(self.host.all(*component).into_iter().map(Value::Thing).collect()))
             }
             Expr::Field(pos, thing, at) => {
                 let id = self.eval(thing, slots)?.thing();
-                self.field(*pos, id, *at)?.clone()
+                self.field(*pos, id, *at)?
             }
             Expr::Index(pos, list, index) => {
                 let list = self.eval(list, slots)?;
@@ -251,13 +299,8 @@ impl Run<'_> {
 
     /// The items of a list, without the things that were destroyed since it was made.
     fn living<'l>(&self, list: &'l Value) -> Vec<&'l Value> {
-        let here = |v: &&Value| if let Value::Thing(id) = v { self.world.get(*id).is_some() } else { true };
+        let here = |v: &&Value| if let Value::Thing(id) = v { self.host.alive(*id) } else { true };
         list.list().iter().filter(here).collect()
-    }
-    fn destroy(&mut self, id: u32) {
-        if let Some(thing) = self.world.get_mut(id) {
-            thing.dead = true;
-        }
     }
     fn builtin(&mut self, pos: Pos, name: &str, args: &[Value]) -> Result<Value> {
         let n = |i: usize| args[i].number();
@@ -271,34 +314,36 @@ impl Run<'_> {
             "min" => Value::Number(shared::min(n(0), n(1))),
             "max" => Value::Number(shared::max(n(0), n(1))),
             "sign" => Value::Number(shared::sign(n(0))),
-            "frame" => Value::Number(self.world.frame as f32),
-            "every" => Value::Bool(shared::every(pos, self.world.frame, n(0))?),
-            "random" => Value::Number(self.world.random.between(n(0), n(1))),
+            "frame" => Value::Number(self.host.frame() as f32),
+            "every" => Value::Bool(shared::every(pos, self.host.frame(), n(0))?),
+            "random" => Value::Number(self.host.random(n(0), n(1))),
             "pick" => {
                 let items: Vec<Value> = self.living(&args[0]).into_iter().cloned().collect();
-                shared::pick(pos, &mut self.world.random, &items)?
+                shared::some(pos, &items)?;
+                items[self.host.pick(items.len())].clone()
             }
             "count" => Value::Number(self.living(&args[0]).len() as f32),
             "destroy" => {
-                self.destroy(args[0].thing());
+                self.host.destroy(args[0].thing());
                 Value::Nothing
             }
             "clear" => {
-                args[0].list().iter().for_each(|thing| self.destroy(thing.thing()));
+                args[0].list().iter().for_each(|thing| self.host.destroy(thing.thing()));
                 Value::Nothing
             }
-            "held" => Value::Bool(self.world.held.contains(args[0].text())),
-            "pressed" => Value::Bool(self.world.pressed.contains(args[0].text())),
+            "held" => Value::Bool(self.host.held(args[0].text())),
+            "pressed" => Value::Bool(self.host.pressed(args[0].text())),
             "overlap" => {
-                let shape = |i: usize| {
-                    let (p, s) = (self.part(pos, args[i].thing(), POSITION)?, self.part(pos, args[i].thing(), SPRITE)?);
-                    Ok([p[0].number(), p[1].number(), s[0].number(), s[1].number()])
+                let shape = |i: usize| -> Result<[f32; 4]> {
+                    let ([x, y], [w, h]) = (self.rules.known.position, self.rules.known.size);
+                    let field = |at| Ok(self.field(pos, args[i].thing(), at)?.number());
+                    Ok([field(x)?, field(y)?, field(w)?, field(h)?])
                 };
                 Value::Bool(shared::overlap(shape(0)?, shape(1)?))
             }
             "add" => {
                 let id = args[0].thing();
-                let now = self.part(pos, id, COUNTER)?[0].number();
+                let now = self.field(pos, id, self.rules.known.counter[0])?.number();
                 self.set_counter(pos, id, now + n(1))?
             }
             "set" => self.set_counter(pos, args[0].thing(), n(1))?,
@@ -308,44 +353,62 @@ impl Run<'_> {
             }
             "stop" => {
                 self.show(pos, &args[0], &args[1])?;
-                for thing in self.world.things.iter_mut() {
-                    if let Some(v) = &mut thing.parts[VELOCITY] {
-                        *v = vec![Value::Number(0.0), Value::Number(0.0)];
+                for at in self.rules.known.velocity {
+                    for id in self.host.all(at.component) {
+                        self.set(pos, id, at, Value::Number(0.0))?;
                     }
                 }
                 Value::Nothing
             }
-            // There is no sound without a window.
-            "play" => Value::Nothing,
-            "play_again" => Value::Bool(self.play_again()),
+            "play" => {
+                self.host.play(args[0].text(), n(1));
+                Value::Nothing
+            }
+            "play_again" => Value::Bool(self.play_again(pos)?),
             _ => unreachable!("the checker knows every built-in function"),
         })
     }
     fn show(&mut self, pos: Pos, thing: &Value, text: &Value) -> Result<()> {
-        self.part(pos, thing.thing(), TEXT)?;
-        self.world.show(thing.thing(), text.clone());
+        self.field(pos, thing.thing(), self.rules.known.text)?;
+        self.set(pos, thing.thing(), self.rules.known.text, text.clone())
+    }
+    /// Shows a text if the thing can show one.
+    fn write(&mut self, pos: Pos, id: u64, text: Value) -> Result<()> {
+        let at = self.rules.known.text;
+        if self.host.get(id, at.component, at.field).is_some() {
+            self.set(pos, id, at, text)?;
+        }
         Ok(())
     }
     /// A counter that would pass its `end_at` stops there, and shows `end_text`.
-    fn set_counter(&mut self, pos: Pos, id: u32, to: f32) -> Result<Value> {
-        let part = self.part(pos, id, COUNTER)?;
-        let (to, ended) = shared::counter(part[0].number(), to, part[2].number());
-        let text = if ended { part[3].clone() } else { format!("{}{to}", part[1].text()).into() };
-        self.world.part_mut(id, COUNTER).expect("read just above")[0] = Value::Number(to);
-        self.world.show(id, text);
+    fn set_counter(&mut self, pos: Pos, id: u64, to: f32) -> Result<Value> {
+        let [value, label, end_at, end_text] = self.rules.known.counter;
+        let (now, end) = (self.field(pos, id, value)?.number(), self.field(pos, id, end_at)?.number());
+        let (to, ended) = shared::counter(now, to, end);
+        let text = if ended {
+            self.field(pos, id, end_text)?
+        } else {
+            format!("{}{to}", self.field(pos, id, label)?.text()).into()
+        };
+        self.set(pos, id, value, Value::Number(to))?;
+        self.write(pos, id, text)?;
         Ok(Value::Number(to))
     }
     /// True on the frame the player asks for another round, through the scene's `Again`.
-    fn play_again(&mut self) -> bool {
-        let Some(id) = self.world.all(AGAIN).next().map(|t| t.id) else { return false };
-        let again = self.world.part(id, AGAIN).expect("just found");
-        let (wait, ticks) = (again[2].number(), again[3].number());
-        let mut actions = again[0].text().split_whitespace();
-        let (ticks, asked) = shared::again(ticks, wait, actions.any(|a| self.world.pressed.contains(a)));
-        let text = if ticks >= wait { again[1].clone() } else { String::new().into() };
-        self.world.part_mut(id, AGAIN).expect("just found")[3] = Value::Number(ticks);
-        self.world.show(id, text);
-        asked
+    fn play_again(&mut self, pos: Pos) -> Result<bool> {
+        let fields = self.rules.known.again;
+        let Some(id) = self.host.all(fields[0].component).first().copied() else { return Ok(false) };
+        let [Some(action), Some(text), Some(wait), Some(ticks)] =
+            fields.map(|at| self.host.get(id, at.component, at.field))
+        else {
+            return Ok(false);
+        };
+        let pressed = action.text().split_whitespace().any(|a| self.host.pressed(a));
+        let (ticks, asked) = shared::again(ticks.number(), wait.number(), pressed);
+        let text = if ticks >= wait.number() { text } else { String::new().into() };
+        self.set(pos, id, fields[3], Value::Number(ticks))?;
+        self.write(pos, id, text)?;
+        Ok(asked)
     }
 }
 

@@ -18,10 +18,7 @@ component Clamp min_x=-340282350000000000000000000000000000000 max_x=34028235000
 // Where each one sits in the list above, and so in every program's list.
 pub const POSITION: usize = 0;
 pub const VELOCITY: usize = 1;
-pub const SPRITE: usize = 2;
 pub const TEXT: usize = 3;
-pub const COUNTER: usize = 4;
-pub const AGAIN: usize = 5;
 pub const MOVE: usize = 6;
 pub const CLAMP: usize = 7;
 /// How many there are. A program's own components come after them.

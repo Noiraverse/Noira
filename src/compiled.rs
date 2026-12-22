@@ -11,15 +11,14 @@ type Text = Rc<str>;
 type Color = [u8; 4];
 type List<T> = Rc<Vec<T>>;
 
-/// An entity: its number, and its row in the columns. A row stays the same until the frame ends.
-#[derive(Clone, Copy)]
-pub struct Thing {
-    id: u32,
-    row: usize,
-}
-impl PartialEq for Thing {
-    fn eq(&self, other: &Thing) -> bool {
-        self.id == other.id
+/// An entity: its row + 1 in the low half, and how often that row was used before in the high half.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Thing(u64);
+impl Thing {
+    /// Far past the last row for an empty target.
+    #[inline(always)]
+    fn row(self) -> usize {
+        (self.0 as u32).wrapping_sub(1) as usize
     }
 }
 
@@ -35,7 +34,7 @@ impl Here for Color {}
 impl<T> Here for List<T> {}
 impl Here for Thing {
     fn here(&self, w: &World) -> bool {
-        w.dead.get(self.row) == Some(&false)
+        w.ids.get(self.row()) == Some(&self.0)
     }
 }
 trait Truth {
@@ -71,51 +70,16 @@ fn new_list<T>(items: Vec<T>) -> List<T> {
 fn living<T: Here + Clone>(w: &World, items: &List<T>) -> Vec<T> {
     items.iter().filter(|i| i.here(w)).cloned().collect()
 }
-fn keep<T>(column: &mut Vec<T>, dead: &[bool]) {
-    let mut row = 0;
-    column.retain(|_| {
-        row += 1;
-        !dead[row - 1]
-    });
-}
-
 fn all_whole(n: F, of: M) -> bool {
     of.but(M::new(n.get().map(is_whole_field))).none()
 }
 /// The rows of the targets in four rows, and which of them are still in the game. The row of one that isn't is 0.
 #[inline(always)]
-fn targets(ids: Ids, dead: Option<&[bool]>, column: &[u32], row: usize) -> ([usize; 4], M) {
+fn targets(ids: &[u64], column: &[u64], row: usize) -> ([usize; 4], M) {
     let four = &column[row..row + 4];
-    let rows = [four[0], four[1], four[2], four[3]].map(|id| ids.row(id));
-    let here = rows.map(|row| row != usize::MAX && dead.is_none_or(|dead| !dead[row]));
-    (rows.map(|row| if row == usize::MAX { 0 } else { row }), M::new(here))
-}
-
-/// The entities' numbers, to find their rows by.
-#[derive(Clone, Copy)]
-struct Ids<'a> {
-    ids: &'a [u32],
-    /// The first number, when none is missing after it.
-    first: Option<u32>,
-}
-impl Ids<'_> {
-    #[inline(always)]
-    fn new(ids: &[u32]) -> Ids<'_> {
-        // Numbers only go up. So when the first and the last fit the count, there are no gaps.
-        let whole = |(first, last): (&u32, &u32)| ((last - first) as usize + 1 == ids.len()).then_some(*first);
-        Ids { ids, first: ids.first().zip(ids.last()).and_then(whole) }
-    }
-    // shortcut: once things are destroyed, this searches for the row; keep a table of rows if that shows up in a game.
-    #[inline(always)]
-    fn row(self, id: u32) -> usize {
-        match self.first {
-            Some(first) => {
-                let row = id.wrapping_sub(first) as usize;
-                if row < self.ids.len() { row } else { usize::MAX }
-            }
-            None => self.ids.binary_search(&id).unwrap_or(usize::MAX),
-        }
-    }
+    let rows = [four[0], four[1], four[2], four[3]].map(|id| (Thing(id).row(), id));
+    let here = rows.map(|(row, id)| ids.get(row) == Some(&id));
+    (rows.map(|(row, _)| if row < ids.len() { row } else { 0 }), M::new(here))
 }
 
 /// Where things are, so that a search looks only at the squares around it.
@@ -185,8 +149,9 @@ impl Grid {
 }
 
 impl World {
-    /// The rows below `rows` with a component that are nearer to a place than `within`, in order.
-    fn near(&mut self, component: usize, rows: usize, x: f32, y: f32, within: f32) -> Vec<u32> {
+    /// The rows with a component that are nearer to a place than `within`, in order.
+    fn near(&mut self, component: usize, x: f32, y: f32, within: f32) -> Vec<u32> {
+        let rows = self.ids.len();
         let limit = within * within;
         let mut found = self.grids[0].spare.pop().unwrap_or_default();
         found.clear();
@@ -217,7 +182,7 @@ impl World {
             for down in squares(y, grid.top, grid.high) {
                 let line = down * grid.wide;
                 let some = grid.first[line + across.start] as usize..grid.first[line + across.end] as usize;
-                let close = |row: &u32| (*row as usize) < rows && has[*row as usize] && is_near(*row as usize);
+                let close = |row: &u32| has[*row as usize] && is_near(*row as usize);
                 found.extend(grid.rows[some].iter().copied().filter(close));
             }
             found.sort_unstable();
@@ -242,32 +207,30 @@ impl World {
         found
     }
 
-    #[inline(always)]
-    fn thing(&self, id: u32) -> Thing {
-        Thing { id, row: Ids::new(&self.ids).row(id) }
-    }
     fn all(&self, component: usize) -> List<Thing> {
         let rows = (0..self.ids.len()).filter(|row| self.has[component][*row]);
-        Rc::new(rows.map(|row| Thing { id: self.ids[row], row }).collect())
+        Rc::new(rows.map(|row| Thing(self.ids[row])).collect())
     }
     /// The row of a thing that must have a component.
     #[inline(always)]
     fn at(&self, pos: Pos, thing: Thing, component: usize) -> Result<usize, Error> {
-        if self.has[component].get(thing.row) == Some(&true) {
-            return Ok(thing.row);
+        let row = thing.row();
+        if self.ids.get(row) == Some(&thing.0) && self.has[component][row] {
+            return Ok(row);
         }
         Err(self.missing(pos, thing, component))
     }
     #[cold]
     fn missing(&self, pos: Pos, thing: Thing, component: usize) -> Error {
-        let name = SCENE.get((thing.id as usize).wrapping_sub(1)).copied();
+        let name = SCENE.get((thing.0 as usize).wrapping_sub(1)).copied();
         missing(pos, name, thing.here(self), COMPONENTS[component])
     }
     fn destroy(&mut self, thing: Thing) {
         if thing.here(self) {
-            self.dead[thing.row] = true;
-            self.dying = true;
-            self.has.iter_mut().for_each(|has| has[thing.row] = false);
+            // Nothing refers to the entity that comes here next yet.
+            self.ids[thing.row()] += 1 << 32;
+            self.free.push(thing.row() as u32);
+            self.has.iter_mut().for_each(|has| has[thing.row()] = false);
         }
     }
 
@@ -380,25 +343,19 @@ impl Play for World {
         self.motion();
         on_late(self)?;
         self.frame += 1;
-        if self.dying {
-            self.compact();
-        }
         Ok(())
     }
     fn hash(&self) -> u64 {
-        let mut hash = Hash::new(self.frame, &self.random, self.next);
+        let mut hash = Hash::new(self.frame, &self.random, &self.free);
         for row in 0..self.ids.len() {
-            hash.number(self.ids[row]);
+            hash.number((self.ids[row] >> 32) as u32);
             self.hash_row(row, &mut hash);
         }
         hash.0
     }
     fn texts(&self) -> Vec<(&str, &str)> {
-        let shown = (1..).zip(SCENE).map(|(id, name)| (name, self.thing(id)));
-        shown
-            .filter(|(_, t)| self.has[TEXT].get(t.row) == Some(&true))
-            .map(|(name, t)| (*name, &*self.c3_text[t.row]))
-            .collect()
+        let shown = SCENE.iter().enumerate().filter(|(row, _)| self.ids[*row] >> 32 == 0 && self.has[TEXT][*row]);
+        shown.map(|(row, name)| (*name, &*self.c3_text[row])).collect()
     }
 }
 

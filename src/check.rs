@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::*;
 use crate::engine::SHORT;
+use crate::parse::KEYWORDS;
 use crate::rules::{self, Checked};
 use crate::{Error, Pos, SceneEntity, fail};
 
@@ -110,12 +111,13 @@ pub fn check(
     program: &Program,
     engine: &[Component],
     scene: &[SceneEntity],
+    others: &[SceneEntity],
 ) -> std::result::Result<Checked, Vec<Error>> {
     let mut c = Checker {
         engine,
         components: HashMap::new(),
         scene,
-        shapes: scene.iter().map(|e| e.components.iter().map(|c| c.name.as_str()).collect()).collect(),
+        shapes: scene.iter().chain(others).map(|e| e.components.iter().map(|c| c.name.as_str()).collect()).collect(),
         functions: HashMap::new(),
         vars: vec![],
         locals: vec![],
@@ -343,6 +345,9 @@ impl<'a> Checker<'a> {
             let mut fields: Vec<(&str, Type)> = vec![];
             for f in &c.fields {
                 self.small(f.pos, "field", &f.name);
+                if KEYWORDS.contains(&f.name.as_str()) && !self.is_engines(&c.name) {
+                    self.error(f.pos, format!("`{}` is a word Noira uses itself; pick another name.", f.name));
+                }
                 if fields.iter().any(|(n, _)| *n == f.name) {
                     self.error(f.pos, format!("`{}` already has a field `{}`.", c.name, f.name));
                     continue;
@@ -568,8 +573,13 @@ impl<'a> Checker<'a> {
             Kind::Has(c) => c != component && e.components.iter().any(|other| other.name == *c),
             Kind::Id(id) => e.id == *id,
         });
-        let line = entity.flat_map(|e| &e.components).find(|c| c.name == component).map(|c| c.line);
-        line.map_or(String::new(), |line| format!(" (line {line} of the scene)"))
+        let mut found = entity.flat_map(|e| e.components.iter().map(move |c| (e, c)));
+        match found.find(|(_, c)| c.name == component) {
+            // NoirEngine puts scenes together from several files, and then gives no lines.
+            Some((e, c)) if c.line == 0 => format!(" (`{}` in the scene)", e.id),
+            Some((_, c)) => format!(" (line {} of the scene)", c.line),
+            None => String::new(),
+        }
     }
     /// The fields `thing.name` can reach: short name, component, name in the component, and type.
     fn short_fields(&self, kind: &Kind) -> Vec<(&'a str, &'a str, &'a str, Type)> {
@@ -583,10 +593,29 @@ impl<'a> Checker<'a> {
         }
         found
     }
+    /// The engine fields without a short name of their own. An `x` that isn't a place or a speed must be written out.
+    fn engine_fields(&self, kind: &Kind) -> Vec<(&'a str, &'a str, &'a str, Type)> {
+        let short = |name: &str| name == "z" || SHORT.iter().any(|s| s.0 == name);
+        let engines = self.components_of(kind).into_iter().filter(|c| self.is_engines(c));
+        engines
+            .flat_map(|c| self.components[c].iter().map(move |(name, t)| (*name, c, *name, t.clone())))
+            .filter(|f| !short(f.0))
+            .collect()
+    }
     /// The component, field and type that `thing.name` means.
     fn short_field(&self, pos: Pos, kind: &Kind, name: &str) -> Result<(&'a str, &'a str, Type)> {
         let fields = self.short_fields(kind);
-        let hits: Vec<_> = fields.iter().filter(|f| f.0 == name).collect();
+        let mut hits: Vec<_> = fields.iter().filter(|f| f.0 == name).collect();
+        // The engine's other fields. When a thing could be anything, the program's own fields come first.
+        let engines = self.engine_fields(kind);
+        let sure = match kind {
+            Kind::Any => false,
+            Kind::Has(c) => self.shapes.iter().any(|s| s.contains(&c.as_str())),
+            Kind::Id(_) => true,
+        };
+        if sure || hits.is_empty() {
+            hits.extend(engines.iter().filter(|f| f.0 == name));
+        }
         match hits[..] {
             [(_, component, field, t)] => return Ok((component, field, t.clone())),
             [] => {}
@@ -599,7 +628,7 @@ impl<'a> Checker<'a> {
         let mut names: Vec<&str> = fields.iter().map(|f| f.0).collect();
         names.sort();
         names.dedup();
-        let hint = did_you_mean(name, names.iter().copied());
+        let hint = did_you_mean(name, names.iter().copied().chain(engines.iter().map(|f| f.0)));
         let who = match kind {
             Kind::Any => return fail(pos, format!("no component has a field `{name}`.{hint}")),
             Kind::Has(c) => format!("a thing with `{c}`"),

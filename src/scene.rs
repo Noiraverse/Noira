@@ -106,7 +106,7 @@ fn words(line: &str) -> Result<Vec<String>, String> {
 
 /// Reads a scene value for a field that starts out as `default`.
 /// `target` gives the entity with an id, if it has the component the field asks for.
-pub fn read_value(text: &str, default: &Default, target: impl Fn(&str, &str) -> Option<u32>) -> Result<Value, String> {
+pub fn read_value(text: &str, default: &Default, target: impl Fn(&str, &str) -> Option<u64>) -> Result<Value, String> {
     let number = || text.parse::<f32>().ok().filter(|n| n.is_finite());
     let (value, expected) = match default {
         Default::Number(_) => (number().map(Value::Number), "a number".to_string()),

@@ -37,7 +37,7 @@ pub mod bench {
     //HP
 }
 ";
-const TARGET: &str = "w.c8_target[row] = w.ids[1] + s.targets[i] as u32;";
+const TARGET: &str = "w.c8_target[row] = w.ids[1] + s.targets[i] as u64;";
 const SHOTS: &str = "for &(x, y) in &s.shots {
             let row = w.push();
             (w.c0_x[row], w.c0_y[row]) = (x, y);

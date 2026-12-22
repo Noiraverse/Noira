@@ -14,8 +14,8 @@ pub enum Value {
     Bool(bool),
     Text(Rc<str>),
     Color([u8; 4]),
-    /// An entity's number. 0 is an empty target.
-    Thing(u32),
+    /// An entity, in the form its [`Host`] gives it. 0 is an empty target.
+    Thing(u64),
     List(Rc<Vec<Value>>),
 }
 
@@ -35,12 +35,56 @@ pub enum Kind {
 pub struct Rules {
     /// NoirEngine's components, then the program's own.
     pub components: Vec<ast::Component>,
+    /// How many of them are NoirEngine's.
+    pub engine: usize,
+    pub known: Known,
     /// The scene ids that `Expr::Scene` counts in.
     pub ids: Vec<String>,
     pub start: Vec<Function>,
     pub tick: Vec<Function>,
     pub late: Vec<Function>,
     pub functions: Vec<Function>,
+}
+
+/// Where the fields are that Noira's own functions use. A place past the end when there is no such component.
+#[derive(Debug)]
+pub struct Known {
+    pub position: [FieldAt; 2],
+    pub velocity: [FieldAt; 2],
+    pub size: [FieldAt; 2],
+    pub text: FieldAt,
+    /// `value`, `label`, `end_at` and `end_text`.
+    pub counter: [FieldAt; 4],
+    /// `action`, `text`, `wait` and `ticks`.
+    pub again: [FieldAt; 4],
+}
+impl Known {
+    fn new(components: &[ast::Component]) -> Known {
+        let at = |component: &str, field: &str| {
+            let found = components.iter().position(|c| c.name == component);
+            let field = found.and_then(|c| components[c].fields.iter().position(|f| f.name == field));
+            FieldAt { component: found.unwrap_or(usize::MAX), field: field.unwrap_or(usize::MAX) }
+        };
+        Known {
+            position: ["x", "y"].map(|f| at("Position", f)),
+            velocity: ["x", "y"].map(|f| at("Velocity", f)),
+            size: ["w", "h"].map(|f| at("Sprite", f)),
+            text: at("Text", "text"),
+            counter: ["value", "label", "end_at", "end_text"].map(|f| at("Counter", f)),
+            again: ["action", "text", "wait", "ticks"].map(|f| at("Again", f)),
+        }
+    }
+}
+
+impl Rules {
+    /// Every component, in the order that a [`Host`] is asked for them.
+    pub fn components(&self) -> &[ast::Component] {
+        &self.components
+    }
+    /// The ones that the program declares.
+    pub fn own_components(&self) -> &[ast::Component] {
+        &self.components[self.engine..]
+    }
 }
 
 #[derive(Debug)]
@@ -67,7 +111,7 @@ pub enum Stmt {
     If(Vec<(Expr, Vec<Stmt>)>, Vec<Stmt>),
     ForEach { slot: usize, list: Expr, near: Option<Near>, body: Vec<Stmt> },
     ForRange { pos: Pos, slot: usize, from: Expr, to: Expr, body: Vec<Stmt> },
-    Spawn(Vec<Init>),
+    Spawn(Pos, Vec<Init>),
     Call(Expr),
     Return(Option<Expr>),
     Break,
@@ -126,7 +170,9 @@ pub fn lower(
     scene: &[SceneEntity],
 ) -> Rules {
     let ids = scene.iter().map(|e| e.id.clone()).collect();
-    let mut rules = Rules { components, ids, start: vec![], tick: vec![], late: vec![], functions: vec![] };
+    let (engine, known) = (components.len() - program.components.len(), Known::new(&components));
+    let mut rules =
+        Rules { components, engine, known, ids, start: vec![], tick: vec![], late: vec![], functions: vec![] };
     let mut l = Lower { rules: &rules, program, checked, locals: vec![], slots: 0 };
     let functions = program.functions.iter();
     let functions = functions.map(|f| l.function(&f.params, checked.functions[&f.name].clone(), &f.body)).collect();
@@ -235,6 +281,7 @@ impl<'a> Lower<'a> {
                 Stmt::ForRange { pos, slot, from, to, body }
             }
             StmtKind::Spawn(inits) => Stmt::Spawn(
+                s.pos,
                 inits
                     .iter()
                     .map(|init| {
