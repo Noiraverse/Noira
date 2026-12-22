@@ -44,6 +44,13 @@ mod lanes {
                 M(_mm256_castsi256_ps(_mm256_cmpgt_epi32(_mm256_cvtepu8_epi32(bytes), _mm256_setzero_si256())))
             }
         }
+        /// One for each of the lowest bits.
+        #[inline(always)] pub fn of(bits: i32) -> M {
+            unsafe {
+                let each = _mm256_setr_epi32(1, 2, 4, 8, 16, 32, 64, 128);
+                M(_mm256_castsi256_ps(_mm256_cmpeq_epi32(_mm256_and_si256(_mm256_set1_epi32(bits), each), each)))
+            }
+        }
         #[inline(always)] pub fn bits(self) -> i32 { unsafe { _mm256_movemask_ps(self.0) } }
         #[inline(always)] pub fn and(self, o: M) -> M { M(unsafe { _mm256_and_ps(self.0, o.0) }) }
         #[inline(always)] pub fn or(self, o: M) -> M { M(unsafe { _mm256_or_ps(self.0, o.0) }) }

@@ -1,10 +1,7 @@
-// Made by `noira build` from a Noira file. Change that file and build again; changes here are lost.
-//
 // The first part is the same for every game. What the rules became is below it.
 
-use crate::lanes::{F, LANES, M};
-use crate::shared::*;
-use std::collections::HashSet;
+use super::lanes::{F, LANES, M, lane_bits};
+use super::shared::*;
 use std::rc::Rc;
 
 type Text = Rc<str>;
@@ -52,17 +49,16 @@ impl Truth for Thing {
     }
 }
 
-const POSITION: usize = 0;
-const VELOCITY: usize = 1;
-const SPRITE: usize = 2;
-const TEXT: usize = 3;
-const COUNTER: usize = 4;
-const AGAIN: usize = 5;
-const MOVE: usize = 6;
-const CLAMP: usize = 7;
-
 const fn pos(line: usize, col: usize) -> Pos {
     Pos { line, col }
+}
+/// Whether a row has a component, by the bits of that component.
+#[inline(always)]
+fn bit(has: &[u64], row: usize) -> bool {
+    has[row / 64] >> (row % 64) & 1 == 1
+}
+fn mark(has: &mut [u64], row: usize) {
+    has[row / 64] |= 1 << (row % 64);
 }
 fn new_list<T>(items: Vec<T>) -> List<T> {
     Rc::new(items)
@@ -130,16 +126,17 @@ struct Grid {
 const WORTH_A_GRID: u32 = 4;
 
 impl Grid {
-    fn build(&mut self, within: f32, has: &[bool], placed: &[bool], xs: &[f32], ys: &[f32]) {
-        let (has, placed, ys) = (&has[..xs.len()], &placed[..xs.len()], &ys[..xs.len()]);
+    /// `place` says where a row is.
+    #[inline(always)]
+    fn build(&mut self, within: f32, rows: usize, has: &[u64], placed: &[u64], place: impl Fn(usize) -> (f32, f32)) {
         let (mut left, mut top, mut right, mut bottom) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        self.found.resize(xs.len(), (0, 0));
+        self.found.resize(rows, (0, 0));
         let mut count = 0;
-        for row in 0..xs.len() {
-            let (x, y) = (xs[row], ys[row]);
+        for row in 0..rows {
+            let (x, y) = place(row);
             // A thing that is nowhere, or infinitely far away, is near nothing. No `if`, because what is in the
             // rows is often mixed, and then the processor can't guess the way it goes.
-            let real = has[row] & placed[row] & x.is_finite() & y.is_finite();
+            let real = bit(has, row) & bit(placed, row) & x.is_finite() & y.is_finite();
             self.found[count] = (row as u32, 0);
             count += usize::from(real);
             (left, right) = (if real { left.min(x) } else { left }, if real { right.max(x) } else { right });
@@ -149,7 +146,7 @@ impl Grid {
         self.first.clear();
         self.rows.clear();
         self.place.clear();
-        self.place.resize(xs.len(), u32::MAX);
+        self.place.resize(rows, u32::MAX);
         for places in [&mut self.xs, &mut self.ys] {
             places.clear();
             places.resize(count + LANES, f32::NAN);
@@ -168,8 +165,9 @@ impl Grid {
         self.first.resize(self.wide * self.high + 1, 0);
         self.rows.resize(count, 0);
         for (row, square) in &mut self.found {
-            let across = ((f64::from(xs[*row as usize]) - self.left) * self.scale) as i32 as usize;
-            let down = ((f64::from(ys[*row as usize]) - self.top) * self.scale) as i32 as usize;
+            let (x, y) = place(*row as usize);
+            let across = ((f64::from(x) - self.left) * self.scale) as i32 as usize;
+            let down = ((f64::from(y) - self.top) * self.scale) as i32 as usize;
             *square = (down * self.wide + across) as u32;
             self.first[*square as usize] += 1;
         }
@@ -183,7 +181,7 @@ impl Grid {
             *first -= 1;
             let (at, row) = (*first as usize, *row as usize);
             self.rows[at] = row as u32;
-            (self.xs[at], self.ys[at]) = (xs[row], ys[row]);
+            (self.xs[at], self.ys[at]) = place(row);
             self.place[row] = at as u32;
         }
     }
@@ -244,10 +242,11 @@ impl World {
                 // A new grid has these in the right squares. Any other grid has to be built again too, but only once.
                 self.all_moved();
             }
-            let grid = &mut self.grids[component];
+            let mut grid = std::mem::take(&mut self.grids[component]);
             grid.asked = self.moves;
             grid.built = self.moves;
-            grid.build(within, &self.has[component], &self.has[POSITION], &self.c0_x, &self.c0_y);
+            grid.build(within, rows, &self.has[component], &self.has[POSITION], |row| self.place(row));
+            self.grids[component] = grid;
             return true;
         }
         grid.built == self.moves
@@ -283,15 +282,17 @@ impl World {
                 rest = 0..0;
             }
         }
-        for row in rest.filter(|row| self.has[of][*row] && self.has[POSITION][*row]).collect::<Vec<_>>() {
-            counts[row] = self.count_near(component, self.c0_x[row], self.c0_y[row], within) as f32;
+        for row in rest.filter(|row| bit(&self.has[of], *row) && bit(&self.has[POSITION], *row)).collect::<Vec<_>>() {
+            let (x, y) = self.place(row);
+            counts[row] = self.count_near(component, x, y, within) as f32;
         }
         counts
     }
     #[inline(always)]
     fn is_near(&self, component: usize, row: usize, x: f32, y: f32, within: f32) -> bool {
-        let (dx, dy) = (self.c0_x[row] - x, self.c0_y[row] - y);
-        self.has[component][row] && self.has[POSITION][row] && dx * dx + dy * dy < within * within
+        let (at_x, at_y) = self.place(row);
+        let (dx, dy) = (at_x - x, at_y - y);
+        bit(&self.has[component], row) && bit(&self.has[POSITION], row) && dx * dx + dy * dy < within * within
     }
     /// The rows with a component that are nearer to a place than `within`, in order.
     fn near(&mut self, component: usize, x: f32, y: f32, within: f32) -> Vec<u32> {
@@ -317,13 +318,12 @@ impl World {
         let (xs, ys, limits) = (F::all(x), F::all(y), F::all(limit));
         for start in (0..rows).step_by(LANES) {
             if start + LANES <= rows {
-                let (dx, dy) = (F::load(&self.c0_x, start) - xs, F::load(&self.c0_y, start) - ys);
-                let mut near = (dx * dx + dy * dy).lt(limits).bits();
+                let (at_x, at_y) = self.places(start);
+                let (dx, dy) = (at_x - xs, at_y - ys);
+                let here = M::of(lane_bits(has, start) & lane_bits(placed, start));
+                let mut near = here.and((dx * dx + dy * dy).lt(limits)).bits();
                 while near != 0 {
-                    let row = start + near.trailing_zeros() as usize;
-                    if has[row] && placed[row] {
-                        found.push(row as u32);
-                    }
+                    found.push((start + near.trailing_zeros() as usize) as u32);
                     near &= near - 1;
                 }
             } else {
@@ -337,11 +337,19 @@ impl World {
     /// Say this after a thing moved or was added.
     #[inline(always)]
     fn moved(&mut self, row: usize) {
-        if (0..COMPONENTS.len()).any(|c| SEARCHED[c] && self.has[c][row]) && !self.away[row] {
+        let mut searched = false;
+        for c in (0..COMPONENTS.len()).filter(|c| SEARCHED[*c]) {
+            if bit(&self.has[c], row) {
+                searched = true;
+                self.shifts[c] += 1;
+            }
+        }
+        if searched && !self.away[row] {
             self.forget(row);
             self.away[row] = true;
             self.changed.push(row as u32);
         }
+        self.touched = true;
     }
     #[inline(always)]
     fn forget(&mut self, row: usize) {
@@ -351,6 +359,8 @@ impl World {
     }
     fn all_moved(&mut self) {
         self.moves += 1;
+        self.shifts.iter_mut().for_each(|shifts| *shifts += 1);
+        self.touched = true;
         self.checked = 0;
         for row in self.changed.drain(..) {
             self.away[row as usize] = false;
@@ -358,45 +368,58 @@ impl World {
     }
 
     fn all(&self, component: usize) -> List<Thing> {
-        let rows = (0..self.ids.len()).filter(|row| self.has[component][*row]);
+        let rows = (0..self.ids.len()).filter(|row| bit(&self.has[component], *row));
         Rc::new(rows.map(|row| Thing(self.ids[row])).collect())
     }
     /// The row of a thing that must have a component.
     #[inline(always)]
     fn at(&self, pos: Pos, thing: Thing, component: usize) -> Result<usize, Error> {
         let row = thing.row();
-        if self.ids.get(row) == Some(&thing.0) && self.has[component][row] {
+        if self.ids.get(row) == Some(&thing.0) && bit(&self.has[component], row) {
             return Ok(row);
         }
         Err(self.missing(pos, thing, component))
     }
-    #[cold]
-    fn missing(&self, pos: Pos, thing: Thing, component: usize) -> Error {
-        let name = SCENE.get((thing.0 as usize).wrapping_sub(1)).copied();
-        missing(pos, name, thing.here(self), COMPONENTS[component])
+    /// A row for a new entity. What is in its columns counts only once `has` says so.
+    fn push(&mut self) -> usize {
+        self.spawned += 1;
+        let row = self.free.pop().map_or(self.ids.len(), |row| row as usize);
+        if row == self.ids.len() {
+            self.ids.push(0);
+            if row == self.born.len() {
+                self.grow(row + 64);
+            }
+        }
+        self.ids[row] |= row as u64 + 1;
+        self.born[row] = self.spawned;
+        row
     }
     fn destroy(&mut self, thing: Thing) {
         if thing.here(self) {
-            // Nothing refers to the entity that comes here next yet.
-            self.ids[thing.row()] += 1 << 32;
-            self.forget(thing.row());
-            self.free.push(thing.row() as u32);
+            let row = thing.row();
+            self.gone(thing);
+            // Only a row in use has its own number in the low half.
+            self.ids[row] = (thing.0 >> 32).wrapping_add(1) << 32;
+            self.forget(row);
+            self.free.push(row as u32);
             for component in (0..COMPONENTS.len()).filter(|c| USED[*c]) {
-                self.has[component][thing.row()] = false;
+                self.has[component][row / 64] &= !(1 << (row % 64));
             }
+            self.touched = true;
         }
     }
 
     fn overlap(&self, pos: Pos, a: Thing, b: Thing) -> Result<bool, Error> {
         let shape = |thing| -> Result<[f32; 4], Error> {
             let (p, s) = (self.at(pos, thing, POSITION)?, self.at(pos, thing, SPRITE)?);
-            Ok([self.c0_x[p], self.c0_y[p], self.c2_w[s], self.c2_h[s]])
+            let ((x, y), (w, h)) = (self.place(p), self.size(s));
+            Ok([x, y, w, h])
         };
         Ok(overlap(shape(a)?, shape(b)?))
     }
     fn write(&mut self, row: usize, text: Text) {
-        if self.has[TEXT][row] {
-            self.c3_text[row] = text;
+        if bit(&self.has[TEXT], row) {
+            self.set_text(row, text);
         }
     }
     fn show(&mut self, pos: Pos, thing: Thing, text: Text) -> Result<(), Error> {
@@ -406,140 +429,28 @@ impl World {
     }
     fn stop(&mut self, pos: Pos, thing: Thing, text: Text) -> Result<(), Error> {
         self.show(pos, thing, text)?;
-        self.c1_x.fill(0.0);
-        self.c1_y.fill(0.0);
+        self.halt();
         Ok(())
     }
     fn add(&mut self, pos: Pos, thing: Thing, n: f32) -> Result<f32, Error> {
         let row = self.at(pos, thing, COUNTER)?;
-        self.set(pos, thing, self.c4_value[row] + n)
+        self.set(pos, thing, self.value(row) + n)
     }
     fn set(&mut self, pos: Pos, thing: Thing, to: f32) -> Result<f32, Error> {
         let row = self.at(pos, thing, COUNTER)?;
-        let (to, ended) = counter(self.c4_value[row], to, self.c4_end_at[row]);
-        self.c4_value[row] = to;
-        let text = if ended { self.c4_end_text[row].clone() } else { format!("{}{to}", self.c4_label[row]).into() };
+        let (to, ended) = counter(self.value(row), to, self.end_at(row));
+        self.set_value(row, to);
+        let text = if ended { self.end_text(row) } else { format!("{}{to}", self.label(row)).into() };
         self.write(row, text);
         Ok(to)
     }
     fn play_again(&mut self) -> bool {
-        let Some(row) = self.has[AGAIN].iter().position(|has| *has) else { return false };
-        let pressed = self.c5_action[row].split_whitespace().any(|a| self.pressed.contains(a));
-        let (ticks, asked) = again(self.c5_ticks[row], self.c5_wait[row], pressed);
-        self.c5_ticks[row] = ticks;
-        let text = if ticks >= self.c5_wait[row] { self.c5_text[row].clone() } else { "".into() };
+        let Some(row) = (0..self.ids.len()).find(|row| bit(&self.has[AGAIN], *row)) else { return false };
+        let pressed = self.again_action(row).split_whitespace().any(|a| self.pressed(a));
+        let (ticks, asked) = again(self.again_ticks(row), self.again_wait(row), pressed);
+        self.set_again_ticks(row, ticks);
+        let text = if ticks >= self.again_wait(row) { self.again_text(row) } else { "".into() };
         self.write(row, text);
         asked
     }
-
-    /// Steers what has a `Move`, by the actions that are held.
-    fn steer(&mut self) {
-        let rows = if USED[MOVE] { self.ids.len() } else { 0 };
-        for row in 0..rows {
-            if self.has[MOVE][row] {
-                let push = |action: &Text| f32::from(u8::from(self.held.contains(&**action)));
-                let (x, y) = (
-                    push(&self.c6_right[row]) - push(&self.c6_left[row]),
-                    push(&self.c6_down[row]) - push(&self.c6_up[row]),
-                );
-                self.has[VELOCITY][row] = true;
-                self.c1_x[row] = x * self.c6_speed[row];
-                self.c1_y[row] = y * self.c6_speed[row];
-            }
-        }
-    }
-    /// Slows down what would leave its `Clamp`, then moves everything.
-    fn motion(&mut self) {
-        self.all_moved();
-        let (rows, dt) = (self.ids.len(), F::all(DT));
-        for start in (0..rows).step_by(LANES) {
-            if start + LANES <= rows && (!USED[CLAMP] || M::load(&self.has[CLAMP], start).none()) {
-                let moving = M::load(&self.has[POSITION], start).and(M::load(&self.has[VELOCITY], start));
-                let (x, y) = (F::load(&self.c0_x, start), F::load(&self.c0_y, start));
-                let (vx, vy) = (F::load(&self.c1_x, start), F::load(&self.c1_y, start));
-                moving.pick(x + vx * dt, x).store(&mut self.c0_x, start);
-                moving.pick(y + vy * dt, y).store(&mut self.c0_y, start);
-            } else {
-                self.move_rows(start..rows.min(start + LANES));
-            }
-        }
-    }
-    fn move_rows(&mut self, rows: std::ops::Range<usize>) {
-        for row in rows {
-            if self.has[POSITION][row] && self.has[VELOCITY][row] {
-                if self.has[CLAMP][row] {
-                    self.c1_x[row] = clamp(self.c0_x[row], self.c1_x[row], self.c7_min_x[row], self.c7_max_x[row]);
-                    self.c1_y[row] = clamp(self.c0_y[row], self.c1_y[row], self.c7_min_y[row], self.c7_max_y[row]);
-                }
-                self.c0_x[row] += self.c1_x[row] * DT;
-                self.c0_y[row] += self.c1_y[row] * DT;
-            }
-        }
-    }
 }
-
-impl World {
-    fn play_frame(&mut self, input: &[&str]) -> Result<(), Error> {
-        self.pressed.clear();
-        for action in input {
-            if let Some(name) = action.strip_suffix(":up") {
-                self.held.remove(name);
-            } else {
-                self.held.insert(action.to_string());
-                self.pressed.insert(action.to_string());
-            }
-        }
-        if self.frame == 0 {
-            on_start(self)?;
-        }
-        self.steer();
-        on_tick(self)?;
-        self.motion();
-        on_late(self)?;
-        self.frame += 1;
-        Ok(())
-    }
-    fn hash_all(&self) -> u64 {
-        let mut hash = Hash::new(self.frame, &self.random, &self.free);
-        for row in 0..self.ids.len() {
-            hash.number((self.ids[row] >> 32) as u32);
-            self.hash_row(row, &mut hash);
-        }
-        hash.0
-    }
-}
-
-impl Play for World {
-    fn step(&mut self, input: &[&str]) -> Result<(), Error> {
-        // Safe because `main` picks the half with AVX2 only where the processor has it.
-        unsafe { self.play_frame(input) }
-    }
-    fn hash(&self) -> u64 {
-        unsafe { self.hash_all() }
-    }
-    fn texts(&self) -> Vec<(&str, &str)> {
-        let shown = SCENE.iter().enumerate().filter(|(row, _)| self.ids[*row] >> 32 == 0 && self.has[TEXT][*row]);
-        shown.map(|(row, name)| (*name, &*self.c3_text[row])).collect()
-    }
-}
-
-/// All of a compiled game's `main`.
-pub fn main_of_game(file: &str) -> u8 {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let options = read_options(&args).filter(|o| o.0.is_none() && (o.1.is_some() || o.2.is_some()));
-    let Some((_, frames, replay)) = options else {
-        eprintln!("This game has no window yet. Play it with `--frames N` or `--replay FILE`.");
-        return 2;
-    };
-    let replay = match load_replay(replay) {
-        Ok(replay) => replay,
-        Err(code) => return code,
-    };
-    let mut game = World::new(replay.as_ref().map_or(SEED, |r| r.seed));
-    let frames = frames.or(replay.as_ref().map(|r| r.frames)).unwrap_or(0);
-    play(&mut game, file, frames, replay.as_ref())
-}
-
-// The game itself.
-

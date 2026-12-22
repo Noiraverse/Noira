@@ -74,7 +74,7 @@ def noira():
         main = game / "build/src/main.rs"
         start = main.read_text(encoding="utf-8").split("fn main()")[0]
         sums = " ".join(
-            f"if w.has[{part}][row] {{ add(&[{', '.join(f'w.{c}[row]' for c in columns)}]); }}" for part, columns in parts.items()
+            f"if bit(&w.has[{part}], row) {{ add(&[{', '.join(f'w.{c}[row]' for c in columns)}]); }}" for part, columns in parts.items()
         )
         frames = 120 if rule == "hits" else 600
         bench = (HERE / "noira/bench.rs").read_text(encoding="utf-8").replace("/*SUMS*/", sums)

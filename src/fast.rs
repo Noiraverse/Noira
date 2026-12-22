@@ -65,6 +65,7 @@ struct Lanes<'a> {
 
 /// `None` when the loop has to go one by one.
 pub fn fast(compile: &Compile, own: usize, component: usize, body: &[Stmt]) -> Option<Fast> {
+    let position = compile.position();
     let mut written = vec![];
     writes(body, &mut written);
     let mut l = Lanes {
@@ -79,7 +80,7 @@ pub fn fast(compile: &Compile, own: usize, component: usize, body: &[Stmt]) -> O
         before: vec![],
         counts: vec![],
         component,
-        still: !compile.can(body, disturbs),
+        still: !compile.can(body, &|s| disturbs(s, position)),
         ifs: 0,
         masks: 0,
         out: String::new(),
@@ -88,37 +89,42 @@ pub fn fast(compile: &Compile, own: usize, component: usize, body: &[Stmt]) -> O
 
     // The columns as plain slices, so that Rust sees they don't overlap.
     let mut slices = String::new();
-    let mut start = format!("let on = M::load(has{component}, row);\nif on.none() {{ break 'fast true; }}\n");
+    let mut start = format!("let these = lane_bits(has{component}, row);\nif these == 0 {{ break 'fast true; }}\n");
     let mut needed: Vec<usize> = l.fields.iter().chain(&l.targets).map(|f| f.component).collect();
     needed.sort_unstable();
     needed.dedup();
     for c in needed.iter().filter(|c| **c != component) {
-        _ = writeln!(start, "if !on.but(M::load(has{c}, row)).none() {{ break 'fast false; }}");
+        _ = writeln!(start, "if these & !lane_bits(has{c}, row) != 0 {{ break 'fast false; }}");
     }
+    start += "let on = M::of(these);\n";
     needed.push(component);
     needed.extend(l.reached.iter().map(|r| r.1));
     needed.sort_unstable();
     needed.dedup();
     for c in needed {
-        _ = writeln!(slices, "let has{c} = &w.has[{c}][..rows];");
+        _ = writeln!(slices, "let has{c} = &w.has[{c}][..];");
     }
     if continues(body) {
         start += "let mut go = on;\n";
     }
-    let mut end = String::new();
+    let (mut end, mut changed) = (String::new(), vec![]);
     for f in &l.fields {
-        let (name, of) = (compile.column(*f), if compile.is_bool(*f) { "M" } else { "F" });
-        _ = writeln!(start, "let mut {name} = {of}::load(all_{name}, row);");
+        let (name, vec) = (compile.column(*f), compile.vec(*f));
+        _ = writeln!(start, "let mut {name} = {};", compile.lanes(*f, &format!("all_{vec}")));
         if l.written.contains(f) {
-            _ = writeln!(slices, "let all_{name} = &mut w.{name}[..rows];");
-            _ = writeln!(end, "{name}.store(all_{name}, row);");
+            _ = writeln!(end, "{}", compile.store(*f, &format!("all_{vec}"), &name));
+            changed.push(vec);
         }
     }
     let mut read = l.gathered.clone();
     l.fields.iter().filter(|f| !l.written.contains(f)).chain(&l.targets).for_each(|f| add(&mut read, *f));
-    for f in read {
-        let name = compile.column(f);
-        _ = writeln!(slices, "let all_{name} = &w.{name}[..rows];");
+    // Several fields can be in one of these.
+    let mut read: Vec<String> = read.iter().map(|f| compile.vec(*f)).chain(changed.iter().cloned()).collect();
+    read.sort_unstable();
+    read.dedup();
+    for vec in read {
+        let of = if changed.contains(&vec) { "&mut " } else { "&" };
+        _ = writeln!(slices, "let all_{vec} = {of}w.{vec}[..rows];");
     }
     for f in &l.targets {
         let name = compile.column(*f);
@@ -126,20 +132,23 @@ pub fn fast(compile: &Compile, own: usize, component: usize, body: &[Stmt]) -> O
     }
     for (target, component) in &l.reached {
         let name = compile.column(*target);
-        _ = writeln!(start, "let {name}_{component} = {name}_here.and(M::new({name}.map(|row| has{component}[row])));");
+        _ = writeln!(
+            start,
+            "let {name}_{component} = {name}_here.and(M::new({name}.map(|row| bit(has{component}, row))));"
+        );
     }
     if !l.targets.is_empty() {
         slices += "let ids = &w.ids[..rows];\n";
     }
-    let moves = l.written.iter().any(|f| f.component == crate::engine::POSITION);
+    let moves = l.written.iter().any(|f| f.component == position);
     Some(Fast { before: l.before, counts: l.counts, slices, body: start + &l.out + &end + "true\n", moves })
 }
 
 /// Whether this can change what is near something.
-fn disturbs(s: &Stmt) -> bool {
+fn disturbs(s: &Stmt, position: usize) -> bool {
     match s {
         Stmt::Spawn(..) => true,
-        Stmt::SetField { at, .. } => at.component == crate::engine::POSITION,
+        Stmt::SetField { at, .. } => at.component == position,
         Stmt::Call(Expr::Builtin(_, name, _)) => ["destroy", "clear", "play_again"].contains(&name.as_str()),
         _ => false,
     }
@@ -234,6 +243,9 @@ impl Lanes<'_> {
                     Default::Bool(_) => Kind::Bool,
                     _ => return None,
                 };
+                if !self.compile.is_open(*at) {
+                    return None;
+                }
                 let (value, _) = self.value(value, mask)?;
                 add(&mut self.fields, *at);
                 let name = self.compile.column(*at);
@@ -276,7 +288,7 @@ impl Lanes<'_> {
                     return None;
                 }
                 // The plain loop reports a thing that is nowhere.
-                add(&mut self.fields, FieldAt { component: crate::engine::POSITION, field: 0 });
+                add(&mut self.fields, self.compile.rules.known.position[0]);
                 let times = self.mask(&format!("F::load(&counts{}, row)", self.counts.len()));
                 self.counts.push(format!("w.count_all({}, {component}, {within})", self.component));
                 let (sum, step) = (format!("s{slot}"), format!("F::all({step:?})"));
@@ -297,7 +309,7 @@ impl Lanes<'_> {
                 None if self.values.contains_key(slot) => None,
                 None => (self.compile.kinds[*slot] == Kind::Thing).then(|| Who::Outer(format!("s{slot}"))),
             },
-            Expr::Scene(i) => Some(Who::Outer(format!("Thing({})", i + 1))),
+            Expr::Scene(i) => Some(Who::Outer(self.compile.scene(*i))),
             Expr::Field(_, thing, at) if matches!(self.compile.default(*at), Default::Target(_)) => {
                 let own = matches!(self.who(thing)?, Who::Own) && !self.written.contains(at);
                 own.then_some(Who::Target(*at))
@@ -341,6 +353,9 @@ impl Lanes<'_> {
                     _ => return None,
                 };
                 let who = self.who(thing)?;
+                if !self.compile.is_open(*at) {
+                    return None;
+                }
                 if let Who::Own = who {
                     add(&mut self.fields, *at);
                     return Some((name, kind));
@@ -358,12 +373,14 @@ impl Lanes<'_> {
                             self.reached.push((target, component));
                         }
                         let rows = self.compile.column(target);
+                        let item = self.compile.item(*at, &format!("all_{}", self.compile.vec(*at)), "row");
                         format!(
-                            "{{ if !{mask}.but({rows}_{component}).none() {{ break 'fast false; }} F::new({rows}.map(|row| all_{name}[row])) }}"
+                            "{{ if !{mask}.but({rows}_{component}).none() {{ break 'fast false; }} F::new({rows}.map(|row| {item})) }}"
                         )
                     }
                     Who::Outer(thing) => self.once(format!(
-                        "{{ let thing = {thing}; let row = thing.row(); if !thing.here(w) || !w.has[{component}][row] {{ break 'ready None; }} F::all(w.{name}[row]) }}"
+                        "{{ let thing = {thing}; let row = thing.row(); if !thing.here(w) || !bit(&w.has[{component}], row) {{ break 'ready None; }} F::all({}) }}",
+                        self.compile.get(*at, "w", "row")
                     )),
                     Who::Own => unreachable!("returned above"),
                 };
@@ -394,7 +411,7 @@ impl Lanes<'_> {
                 let code = match name.as_str() {
                     "abs" | "floor" | "sqrt" | "sin" | "cos" | "sign" => format!("{}.{name}()", args[0]),
                     "hypot" | "min" | "max" => format!("{}.{name}({})", args[0], args[1]),
-                    "frame" => self.once("F::all(w.frame as f32)".into()),
+                    "frame" => self.once("F::all(w.frame() as f32)".into()),
                     _ => return None,
                 };
                 (code, Kind::Number)

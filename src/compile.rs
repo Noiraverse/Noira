@@ -5,9 +5,10 @@
 use std::fmt::Write;
 
 use crate::ast::{Default, Op};
-use crate::engine::{MOVE, POSITION, VELOCITY};
+use crate::engine::{CLAMP, MOVE};
 use crate::fast::fast;
 use crate::game::{Parts, scene_parts};
+use crate::module::Home;
 use crate::rules::*;
 use crate::{Error, Pos, SceneEntity};
 
@@ -59,18 +60,35 @@ fn main() -> std::process::ExitCode {{
 }}
 "
     );
-    let game = game(rules, scene)?;
-    let lanes = include_str!("lanes.rs");
-    let shared_lanes = lanes.split("// The instructions.").next().unwrap_or_default();
+    let parts = scene_parts(rules, scene)?;
+    let mut c = Compile::new(rules, None);
+    c.out = format!(
+        "// Made by `noira build` from a Noira file. Change that file and build again; changes here are lost.
+//
+{}{}
+// The game itself.
+",
+        include_str!("compiled.rs"),
+        include_str!("alone.rs")
+    );
+    c.world(scene, &parts);
+    c.rules();
+    let game = c.out;
     Ok(vec![
         ("Cargo.toml", manifest),
         ("src/main.rs", main),
         ("src/shared.rs", include_str!("shared.rs").into()),
-        ("src/lanes.rs", lanes.into()),
-        ("src/lanes8.rs", shared_lanes.to_string() + include_str!("lanes8.rs")),
+        ("src/lanes.rs", include_str!("lanes.rs").into()),
+        ("src/lanes8.rs", lanes8()),
         ("src/game8.rs", with_avx2(&game)),
         ("src/game.rs", game),
     ])
+}
+
+/// `lanes.rs` with other instructions.
+pub fn lanes8() -> String {
+    let shared = include_str!("lanes.rs").split("// The instructions.").next().unwrap_or_default();
+    shared.to_string() + include_str!("lanes8.rs")
 }
 
 /// The same code, for processors with AVX2. Rust wants to be told so at every function.
@@ -92,45 +110,22 @@ pub fn with_avx2(game: &str) -> String {
         out += &line;
         out.push('\n');
     }
-    out.replace("crate::lanes::", "crate::lanes8::")
-}
-
-fn game(rules: &Rules, scene: &[SceneEntity]) -> Result<String, Vec<Error>> {
-    let parts = scene_parts(rules, scene)?;
-    let mut c = Compile {
-        rules,
-        out: String::from(include_str!("compiled.rs")),
-        wanted: vec![],
-        kinds: vec![],
-        breaks: vec![],
-    };
-    c.world(scene, &parts);
-    for (name, handlers) in [("on_start", &rules.start), ("on_tick", &rules.tick), ("on_late", &rules.late)] {
-        // The braces keep each handler's names apart, but a `return` must end only its own handler.
-        for (i, h) in handlers.iter().enumerate() {
-            c.function(&format!("{name}{i}"), h);
-        }
-        let calls: String = (0..handlers.len()).map(|i| format!("    {name}{i}(w)?;\n")).collect();
-        c.line(0, &format!("fn {name}(w: &mut World) -> Result<(), Error> {{\n{calls}    Ok(())\n}}"));
-    }
-    // Only what is called: a function nobody calls may have parameters whose type nothing tells.
-    let mut next = 0;
-    while let Some(&f) = c.wanted.get(next) {
-        c.function(&format!("f{f}"), &rules.functions[f]);
-        next += 1;
-    }
-    Ok(c.out)
+    out.replace("super::lanes::", "super::lanes8::")
 }
 
 pub struct Compile<'a> {
-    rules: &'a Rules,
-    out: String,
+    pub rules: &'a Rules,
+    pub out: String,
     /// The functions called so far.
     wanted: Vec<usize>,
     /// What each name of the function at hand holds.
     pub kinds: Vec<Kind>,
     /// What `break` leaves in each loop around the line at hand. A fast loop is two loops in Rust.
     breaks: Vec<String>,
+    /// Where each component is, for rules that run inside NoirEngine.
+    pub homes: Option<Vec<Home>>,
+    /// The scene's entities that those rules mean by their ids.
+    pub named: Vec<usize>,
 }
 
 fn rust_type(kind: &Kind) -> String {
@@ -144,13 +139,23 @@ fn rust_type(kind: &Kind) -> String {
         Kind::List(item) => format!("List<{}>", rust_type(item)),
     }
 }
-fn column_type(default: &Default) -> &'static str {
+pub fn column_type(default: &Default) -> &'static str {
     match default {
         Default::Number(_) | Default::Whole(_) => "f32",
         Default::Bool(_) => "bool",
         Default::Text(_) => "Text",
         Default::Color(_) => "Color",
         Default::Target(_) => "u64",
+    }
+}
+/// Something to fill new rows of a column with.
+pub fn blank(default: &Default) -> &'static str {
+    match default {
+        Default::Number(_) | Default::Whole(_) => "0.0",
+        Default::Bool(_) => "false",
+        Default::Text(_) => "blank.clone()",
+        Default::Color(_) => "[0; 4]",
+        Default::Target(_) => "0",
     }
 }
 /// A value as it is written in a column.
@@ -175,7 +180,7 @@ pub fn only_counts(body: &[Stmt]) -> Option<(usize, f32)> {
     }
 }
 /// Marks the components that something in here spawns, and those it looks for nearby.
-fn spawned(body: &[Stmt], used: &mut [bool], searched: &mut [bool]) {
+pub fn spawned(body: &[Stmt], used: &mut [bool], searched: &mut [bool]) {
     for s in body {
         match s {
             Stmt::Spawn(_, inits) => inits.iter().for_each(|init| used[init.component] = true),
@@ -194,12 +199,88 @@ fn spawned(body: &[Stmt], used: &mut [bool], searched: &mut [bool]) {
         }
     }
 }
+/// The fields that every compiled game's `World` has, and what they start as.
+pub fn shared_fields(count: usize) -> (String, String) {
+    let fields = format!(
+        "    /// The entity in each row. Of a free row, the low half is 0 and the high half how often it was used.
+    ids: Vec<u64>,
+    /// The free rows. The next entity takes the last one.
+    free: Vec<u32>,
+    /// An empty text, to share.
+    blank: Text,
+    /// How many entities were ever added, and what that was when each row got the one it has.
+    spawned: u64,
+    born: Vec<u64>,
+    /// Goes up whenever many things move. The grids from before that are no use any more.
+    moves: u64,
+    /// The rows that moved or were added since, if a search could find them, and whether each row is one of them.
+    changed: Vec<u32>,
+    /// Lists for `count_all` that are free to use again.
+    counts: Vec<Vec<f32>>,
+    /// How many times searches went through one of those.
+    checked: usize,
+    away: Vec<bool>,
+    /// For each component, where the things with it are.
+    grids: [Grid; {count}],
+    /// For each component, a bit for each row, which says whether that has it.
+    has: [Vec<u64>; {count}],
+    /// For each component that rules search for, how often a thing with it moved.
+    shifts: [u64; {count}],
+    /// Whether anything moved, came or went.
+    touched: bool,
+"
+    );
+    let empty = format!(
+        "            ids: vec![],
+            free: vec![],
+            blank: Text::from(\"\"),
+            spawned: 0,
+            born: vec![],
+            moves: 1,
+            changed: vec![],
+            counts: vec![],
+            checked: 0,
+            away: vec![],
+            grids: std::array::from_fn(|_| Grid::default()),
+            has: [const {{ Vec::new() }}; {count}],
+            shifts: [0; {count}],
+            touched: false,
+"
+    );
+    (fields, empty)
+}
 fn at(pos: Pos) -> String {
     format!("pos({}, {})", pos.line, pos.col)
 }
 
-impl Compile<'_> {
-    fn line(&mut self, indent: usize, text: &str) {
+impl<'a> Compile<'a> {
+    pub fn new(rules: &'a Rules, homes: Option<Vec<Home>>) -> Compile<'a> {
+        Compile { rules, out: String::new(), wanted: vec![], kinds: vec![], breaks: vec![], homes, named: vec![] }
+    }
+    /// Every rule, and the functions they use.
+    pub fn rules(&mut self) {
+        let rules = self.rules;
+        for (name, handlers) in [("on_start", &rules.start), ("on_tick", &rules.tick), ("on_late", &rules.late)] {
+            // The braces keep each handler's names apart, but a `return` must end only its own handler.
+            for (i, h) in handlers.iter().enumerate() {
+                self.function(&format!("{name}{i}"), h);
+            }
+            let calls: String = (0..handlers.len()).map(|i| format!("    {name}{i}(w)?;\n")).collect();
+            self.line(0, &format!("fn {name}(w: &mut World) -> Result<(), Error> {{\n{calls}    Ok(())\n}}"));
+        }
+        // Only what is called: a function nobody calls may have parameters whose type nothing tells.
+        let mut next = 0;
+        while let Some(&f) = self.wanted.get(next) {
+            self.function(&format!("f{f}"), &rules.functions[f]);
+            next += 1;
+        }
+    }
+    /// The component `Position`.
+    pub fn position(&self) -> usize {
+        self.rules.known.position[0].component
+    }
+
+    pub fn line(&mut self, indent: usize, text: &str) {
         _ = writeln!(self.out, "{}{text}", "    ".repeat(indent));
     }
     pub fn column(&self, at: FieldAt) -> String {
@@ -208,10 +289,11 @@ impl Compile<'_> {
     pub fn default(&self, at: FieldAt) -> &Default {
         &self.rules.components[at.component].fields[at.field].default
     }
-    /// What the field starts as, in code where the game is called `world`.
-    fn start(&self, at: FieldAt, world: &str) -> String {
+    /// What the field starts as.
+    fn start(&self, at: FieldAt) -> String {
         match self.default(at) {
-            Default::Text(text) if text.is_empty() => format!("{world}.blank.clone()"),
+            Default::Text(text) if text.is_empty() => "w.blank.clone()".into(),
+            Default::Target(_) => "Thing(0)".into(),
             default => literal(&starting_value(default)),
         }
     }
@@ -255,7 +337,7 @@ impl Compile<'_> {
         }
     }
     /// Whether a line like this can run in here, also through what it calls.
-    pub fn can(&self, body: &[Stmt], what: fn(&Stmt) -> bool) -> bool {
+    pub fn can(&self, body: &[Stmt], what: &dyn Fn(&Stmt) -> bool) -> bool {
         let e = |e: &Expr| self.calls(e, what);
         body.iter().any(|s| {
             what(s)
@@ -276,7 +358,7 @@ impl Compile<'_> {
                 }
         })
     }
-    fn calls(&self, e: &Expr, what: fn(&Stmt) -> bool) -> bool {
+    fn calls(&self, e: &Expr, what: &dyn Fn(&Stmt) -> bool) -> bool {
         let inside = |e: &Expr| self.calls(e, what);
         match e {
             Expr::Value(_) | Expr::Slot(_) | Expr::Scene(_) | Expr::All(_) => false,
@@ -290,7 +372,7 @@ impl Compile<'_> {
     /// The columns, and what goes over all of them.
     fn world(&mut self, scene: &[SceneEntity], parts: &[Parts]) {
         let rules = self.rules;
-        let count = rules.components.len();
+        let (count, velocity) = (rules.components.len(), rules.known.velocity[0].component);
         let columns: Vec<(FieldAt, String)> = (0..count)
             .flat_map(|component| (0..rules.components[component].fields.len()).map(move |f| (component, f)))
             .map(|(component, field)| FieldAt { component, field })
@@ -299,20 +381,19 @@ impl Compile<'_> {
         let each = |line: &dyn Fn(&FieldAt, &str) -> String| -> String {
             columns.iter().map(|(at, name)| line(at, name)).collect()
         };
-        let names: Vec<&str> = rules.components.iter().map(|c| c.name.as_str()).collect();
         let mut used: Vec<bool> = (0..count).map(|c| parts.iter().any(|p| p[c].is_some())).collect();
         let bodies = [&rules.start, &rules.tick, &rules.late, &rules.functions].into_iter().flatten();
         let mut searched = vec![false; count];
         bodies.for_each(|f| spawned(&f.body, &mut used, &mut searched));
         // The engine gives a velocity to whatever it steers.
-        used[VELOCITY] |= used[MOVE];
+        used[velocity] |= used[MOVE];
         let ids: Vec<&str> = scene.iter().map(|e| e.id.as_str()).collect();
         let fields = each(&|at, name| format!("    {name}: Vec<{}>,\n", column_type(self.default(*at))));
         let empty = each(&|_, name| format!("            {name}: vec![],\n"));
-        let push = each(&|at, name| format!("            self.{name}.push({});\n", self.start(*at, "self")));
+        let grow = each(&|at, name| format!("        self.{name}.resize(rows, {});\n", blank(self.default(*at))));
         let mut hash = String::new();
         for component in 0..count {
-            hash += &format!("        if self.has[{component}][row] {{\n            hash.number({component});\n");
+            hash += &format!("        if bit(&self.has[{component}], row) {{\n            hash.number({component});\n");
             for (_, name) in columns.iter().filter(|(at, _)| at.component == component) {
                 hash += &format!("            self.{name}[row].add_to(hash);\n");
             }
@@ -324,19 +405,18 @@ impl Compile<'_> {
             spawn += "        let row = w.push();\n";
             for (component, values) in thing.iter().enumerate() {
                 let Some(values) = values else { continue };
-                spawn += &format!("        w.has[{component}][row] = true;\n");
+                spawn += &format!("        mark(&mut w.has[{component}], row);\n");
                 for (field, value) in values.iter().enumerate() {
                     let name = self.column(FieldAt { component, field });
                     spawn += &format!("        w.{name}[row] = {};\n", literal(value));
                 }
             }
         }
+        let (consts, access) = (self.consts(&used, &searched), self.access());
+        let (shared, shared_empty) = shared_fields(count);
         let world = format!(
-            "const COMPONENTS: [&str; {count}] = {names:?};
-/// Whether anything can ever have each of them.
-const USED: [bool; {count}] = {used:?};
-/// Whether a rule looks for things nearby that have it.
-const SEARCHED: [bool; {count}] = {searched:?};
+            "{consts}const MOVE: usize = {MOVE};
+const CLAMP: usize = {CLAMP};
 /// The scene's entities. Their numbers count from 1.
 const SCENE: &[&str] = &{ids:?};
 
@@ -345,29 +425,7 @@ pub struct World {{
     random: Random,
     held: HashSet<String>,
     pressed: HashSet<String>,
-    /// The entity in each row, or the next one there when the row is free.
-    ids: Vec<u64>,
-    /// The free rows. The next entity takes the last one.
-    free: Vec<u32>,
-    /// An empty text, to share.
-    blank: Text,
-    /// How many entities were ever added, and what that was when each row got the one it has.
-    spawned: u64,
-    born: Vec<u64>,
-    /// Goes up whenever many things move. The grids from before that are no use any more.
-    moves: u64,
-    /// The rows that moved or were added since, if a search could find them, and whether each row is one of them.
-    changed: Vec<u32>,
-    /// Lists for `count_all` that are free to use again.
-    counts: Vec<Vec<f32>>,
-    /// How many times searches went through one of those.
-    checked: usize,
-    away: Vec<bool>,
-    /// For each component, where the things with it are.
-    grids: [Grid; {count}],
-    /// For each component, whether each row has it.
-    has: [Vec<bool>; {count}],
-{fields}}}
+{shared}{fields}}}
 
 impl World {{
     pub fn new(seed: u64) -> World {{
@@ -376,39 +434,20 @@ impl World {{
             random: Random::new(seed),
             held: HashSet::new(),
             pressed: HashSet::new(),
-            ids: vec![],
-            free: vec![],
-            blank: Text::from(\"\"),
-            spawned: 0,
-            born: vec![],
-            moves: 1,
-            changed: vec![],
-            counts: vec![],
-            checked: 0,
-            away: vec![],
-            grids: std::array::from_fn(|_| Grid::default()),
-            has: [const {{ Vec::new() }}; {count}],
-{empty}        }};
+{shared_empty}{empty}        }};
 {spawn}        w
     }}
-    /// A row for a new entity. What is in its columns counts only once `has` says so.
-    fn push(&mut self) -> usize {{
-        self.spawned += 1;
-        if let Some(row) = self.free.pop() {{
-            self.born[row as usize] = self.spawned;
-            row as usize
-        }} else {{
-            self.ids.push(self.ids.len() as u64 + 1);
-            self.has.iter_mut().for_each(|has| has.push(false));
-            self.born.push(self.spawned);
-            self.away.push(false);
-{push}            self.ids.len() - 1
-        }}
-    }}
+    /// Makes room for this many rows.
+    fn grow(&mut self, rows: usize) {{
+        let blank = self.blank.clone();
+        self.born.resize(rows, 0);
+        self.away.resize(rows, false);
+        self.has.iter_mut().for_each(|has| has.resize(rows / 64, 0));
+{grow}    }}
     fn hash_row(&self, row: usize, hash: &mut Hash) {{
 {hash}    }}
 }}
-"
+{access}"
         );
         self.out += &world;
     }
@@ -444,26 +483,21 @@ impl World {{
                 );
             }
             Stmt::SetField { pos, thing, at: field, op, value } => {
-                let (thing, value, column) = (self.expr(thing), self.expr(value), self.column(*field));
+                let (thing, value) = (self.expr(thing), self.expr(value));
                 let row = format!("let row = w.at({}, thing, {})?;", at(*pos), field.component);
                 self.line(indent, "{");
                 self.line(indent + 1, &format!("let thing = {thing};"));
                 self.line(indent + 1, &format!("let value = {value};"));
                 if let Some(op) = op {
                     self.line(indent + 1, &row);
-                    self.line(indent + 1, &format!("let value = w.{column}[row] {} value;", op.sign()));
+                    self.line(indent + 1, &format!("let value = {};", self.changed(*field, *op)));
                 }
-                match self.default(*field) {
-                    Default::Whole(_) => {
-                        let name = &self.rules.components[field.component].fields[field.field].name;
-                        self.line(indent + 1, &format!("whole({}, {name:?}, value)?;", at(*pos)));
-                    }
-                    Default::Target(_) => self.line(indent + 1, "let value = value.0;"),
-                    _ => {}
+                if let Default::Whole(_) = self.default(*field) {
+                    self.line(indent + 1, &format!("whole({}, {:?}, value)?;", at(*pos), self.field_name(*field)));
                 }
                 self.line(indent + 1, &row);
-                self.line(indent + 1, &format!("w.{column}[row] = value;"));
-                if field.component == POSITION {
+                self.line(indent + 1, &self.set(&at(*pos), *field, "w", "row", "value"));
+                if field.component == self.position() {
                     self.line(indent + 1, "w.moved(row);");
                 }
                 self.line(indent, "}");
@@ -487,8 +521,8 @@ impl World {{
                 self.line(indent, "{");
                 // What is spawned on the way may take any row, and isn't visited.
                 let spawn = |s: &Stmt| matches!(s, Stmt::Spawn(..));
-                let spawns = self.can(body, spawn)
-                    || near.as_ref().is_some_and(|n| self.calls(&n.thing, spawn) || self.calls(&n.within, spawn));
+                let spawns = self.can(body, &spawn)
+                    || near.as_ref().is_some_and(|n| self.calls(&n.thing, &spawn) || self.calls(&n.within, &spawn));
                 let all = if let Expr::All(component) = list { Some(*component) } else { None };
                 match all {
                     Some(_) => {
@@ -506,8 +540,8 @@ impl World {{
                     let (thing, within) = (self.expr(&near.thing), self.expr(&near.within));
                     self.line(indent + 1, &format!("let thing = {thing};"));
                     self.line(indent + 1, &format!("let within = {within};"));
-                    self.line(indent + 1, &format!("let row = w.at({}, thing, {POSITION})?;", at(near.pos)));
-                    self.line(indent + 1, "let (x, y, limit) = (w.c0_x[row], w.c0_y[row], within * within);");
+                    self.line(indent + 1, &format!("let row = w.at({}, thing, POSITION)?;", at(near.pos)));
+                    self.line(indent + 1, "let ((x, y), limit) = (w.place(row), within * within);");
                 }
                 // The checker makes sure that none of these move on the way, so the near ones can all be found first.
                 let search = near.is_some() && all.is_some();
@@ -517,10 +551,31 @@ impl World {{
                     self.line(indent, "}");
                     return;
                 }
+                // Inside the engine, things can have components together that the checker never saw. Then one that is
+                // searched for may move on the way.
+                let position = self.position();
+                let moves = |s: &Stmt| matches!(s, Stmt::SetField { at, .. } if at.component == position);
+                let shifts = search && self.homes.is_some() && self.can(body, &moves);
                 let fast = all.filter(|_| near.is_none()).and_then(|all| fast(self, *slot, all, body));
                 match all {
                     Some(component) => {
-                        if search {
+                        if shifts {
+                            for line in [
+                                &format!("let mut found = w.near({component}, x, y, within);"),
+                                &format!("let (mut shifts, mut next, mut last) = (w.shifts[{component}], 0, None);"),
+                                "loop {",
+                                &format!("    if w.shifts[{component}] != shifts {{"),
+                                &format!("        shifts = w.shifts[{component}];"),
+                                &format!("        found = w.near({component}, x, y, within);"),
+                                "        next = found.partition_point(|row| Some(*row) <= last);",
+                                "    }",
+                                "    let Some(&row) = found.get(next) else { break };",
+                                "    (last, next) = (Some(row), next + 1);",
+                                "    let row = row as usize;",
+                            ] {
+                                self.line(indent + 1, line);
+                            }
+                        } else if search {
                             self.line(indent + 1, &format!("let found = w.near({component}, x, y, within);"));
                             self.line(indent + 1, "for row in found.iter().map(|row| *row as usize) {");
                         } else if let Some(fast) = &fast {
@@ -528,7 +583,7 @@ impl World {{
                         } else {
                             self.line(indent + 1, "for row in 0..rows {");
                         }
-                        self.line(indent + 2, &format!("if !w.has[{component}][row] {{ continue; }}"));
+                        self.line(indent + 2, &format!("if !bit(&w.has[{component}], row) {{ continue; }}"));
                         if spawns {
                             self.line(indent + 2, "if w.born[row] > started { continue; }");
                         }
@@ -542,8 +597,8 @@ impl World {{
                 }
                 if near.is_some() && !search {
                     self.line(indent + 2, &format!("let row = s{slot}.row();"));
-                    self.line(indent + 2, &format!("if !w.has[{POSITION}][row] {{ continue; }}"));
-                    self.line(indent + 2, "let (dx, dy) = (w.c0_x[row] - x, w.c0_y[row] - y);");
+                    self.line(indent + 2, "if !bit(&w.has[POSITION], row) { continue; }");
+                    self.line(indent + 2, "let (dx, dy) = { let at = w.place(row); (at.0 - x, at.1 - y) };");
                     self.line(indent + 2, "if !(dx * dx + dy * dy < limit) { continue; }");
                 }
                 let label = if fast.is_some() { format!(" 'loop{}", self.breaks.len()) } else { String::new() };
@@ -576,27 +631,32 @@ impl World {{
                 self.breaks.pop();
                 self.line(indent, "}");
             }
-            Stmt::Spawn(_, inits) => {
+            Stmt::Spawn(pos, inits) => {
                 self.line(indent, "{");
                 let mut sets = vec![];
                 for init in inits {
-                    sets.push(format!("w.has[{}][row] = true;", init.component));
+                    let component = init.component;
+                    let fields =
+                        (0..self.rules.components[component].fields.len()).map(|field| FieldAt { component, field });
                     for (pos, field, value) in &init.fields {
-                        let field = FieldAt { component: init.component, field: *field };
-                        let (value, column) = (self.expr(value), self.column(field));
-                        self.line(indent + 1, &format!("let {column} = {value};"));
-                        let id = if let Default::Target(_) = self.default(field) { ".0" } else { "" };
+                        let field = FieldAt { component, field: *field };
+                        let (value, name) = (self.expr(value), self.column(field));
+                        self.line(indent + 1, &format!("let {name} = {value};"));
                         if let Default::Whole(_) = self.default(field) {
-                            let name = &self.rules.components[field.component].fields[field.field].name;
-                            self.line(indent + 1, &format!("whole({}, {name:?}, {column})?;", at(*pos)));
+                            let check = format!("whole({}, {:?}, {name})?;", at(*pos), self.field_name(field));
+                            self.line(indent + 1, &check);
                         }
-                        sets.push(format!("w.{column}[row] = {column}{id};"));
                     }
-                    for field in 0..self.rules.components[init.component].fields.len() {
-                        let field = FieldAt { component: init.component, field };
-                        if init.fields.iter().all(|f| f.1 != field.field) {
-                            sets.push(format!("w.{}[row] = {};", self.column(field), self.start(field, "w")));
-                        }
+                    sets.push(format!("mark(&mut w.has[{component}], row);"));
+                    let given = |field: FieldAt| init.fields.iter().any(|f| f.1 == field.field);
+                    let value = |field| if given(field) { self.column(field) } else { self.start(field) };
+                    if self.home(component) == Home::Engine {
+                        let value = |f| format!("({:?}, {})", self.field_name(f), self.data(f, &value(f)));
+                        let values: Vec<String> = fields.map(value).collect();
+                        sets.push(format!("let values = [{}];", values.join(", ")));
+                        sets.push(format!("w.insert({}, {component}, row, &values)?;", at(*pos)));
+                    } else {
+                        sets.extend(fields.map(|f| self.set(&at(*pos), f, "w", "row", &value(f))));
                     }
                 }
                 self.line(indent + 1, "let row = w.push();");
@@ -660,19 +720,15 @@ impl World {{
         match e {
             Expr::Value(value) => literal(value),
             Expr::Slot(slot) => format!("s{slot}.clone()"),
-            Expr::Scene(i) => format!("Thing({})", i + 1),
+            Expr::Scene(i) => self.scene(*i),
             Expr::List(kind, items) => {
                 let items: Vec<String> = items.iter().map(|i| self.expr(i)).collect();
                 format!("new_list::<{}>(vec![{}])", rust_type(kind), items.join(", "))
             }
             Expr::All(component) => format!("w.all({component})"),
             Expr::Field(pos, thing, field) => {
-                let (thing, column) = (self.expr(thing), self.column(*field));
-                let row = format!("let thing = {thing}; let row = w.at({}, thing, {})?;", at(*pos), field.component);
-                match self.default(*field) {
-                    Default::Target(_) => format!("{{ {row} Thing(w.{column}[row]) }}"),
-                    _ => format!("{{ {row} w.{column}[row].clone() }}"),
-                }
+                let (thing, get) = (self.expr(thing), self.get(*field, "w", "row"));
+                format!("{{ let thing = {thing}; let row = w.at({}, thing, {})?; {get} }}", at(*pos), field.component)
             }
             Expr::Index(pos, list, index) => {
                 let (list, index) = (self.expr(list), self.expr(index));
@@ -698,18 +754,18 @@ impl World {{
                 let call = match name.as_str() {
                     "abs" | "floor" | "sqrt" => format!("a0.{name}()"),
                     "hypot" | "min" | "max" | "sign" | "sin" | "cos" => format!("{name}({})", &names[2..]),
-                    "frame" => "w.frame as f32".into(),
-                    "every" => format!("every({pos}, w.frame, a0)?"),
-                    "random" => "w.random.between(a0, a1)".into(),
-                    "pick" => format!(
-                        "let items = living(w, &a0); some({pos}, &items)?; items[w.random.below(items.len())].clone()"
-                    ),
+                    "frame" => "w.frame() as f32".into(),
+                    "every" => format!("every({pos}, w.frame(), a0)?"),
+                    "random" => "w.between(a0, a1)".into(),
+                    "pick" => {
+                        format!("let items = living(w, &a0); some({pos}, &items)?; items[w.below(items.len())].clone()")
+                    }
                     "count" => "a0.iter().filter(|i| i.here(w)).count() as f32".into(),
                     "destroy" => "w.destroy(a0)".into(),
                     "clear" => "a0.iter().for_each(|thing| w.destroy(*thing))".into(),
-                    "held" | "pressed" => format!("w.{name}.contains(&*a0)"),
+                    "held" | "pressed" => format!("w.{name}(&a0)"),
                     "overlap" | "add" | "set" | "show" | "stop" => format!("w.{name}({pos}{names})?"),
-                    "play" => "()".into(),
+                    "play" => "w.play(&a0, a1)".into(),
                     "play_again" => "w.play_again()".into(),
                     _ => unreachable!("the checker knows every built-in function"),
                 };

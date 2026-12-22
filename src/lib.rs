@@ -11,6 +11,7 @@ mod engine;
 mod fast;
 mod game;
 mod lex;
+mod module;
 mod parse;
 mod rules;
 mod run;
@@ -22,6 +23,7 @@ pub use compile::compile;
 #[doc(hidden)]
 pub use compile::with_avx2;
 pub use game::Game;
+pub use module::compile_module;
 pub use rules::{Rules, Value};
 pub use run::Host;
 pub use scene::{SceneComponent, SceneEntity, read_scene};

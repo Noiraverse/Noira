@@ -20,9 +20,10 @@ pub mod bench {
         for (i, &(x, y)) in s.enemies.iter().enumerate() {
             let row = w.push();
             (w.c0_x[row], w.c0_y[row]) = (x, y);
-            w.has[POSITION][row] = true;
-            w.has[VELOCITY][row] = true;
-            w.has[8][row] = true;
+            mark(&mut w.has[POSITION], row);
+            mark(&mut w.has[VELOCITY], row);
+            mark(&mut w.has[8], row);
+            //ENEMY
             //TARGET
         }
         //SHOTS
@@ -34,7 +35,7 @@ pub mod bench {
         on_tick(w).unwrap();
     }
     pub fn velocities(w: &World) -> (&[f32], &[f32]) {
-        (&w.c1_x[1..], &w.c1_y[1..])
+        (&w.c1_x[1..w.ids.len()], &w.c1_y[1..w.ids.len()])
     }
     /// A frame with everything around the rules, and how many are left with how much life.
     pub fn step(w: &mut World) {
@@ -102,15 +103,18 @@ on tick
     if spark.life == 0
       destroy(spark)
 ";
+const SPEED: &str = "w.c8_speed[row] = 30.0;";
+const LIFE: &str = "w.c8_hp[row] = 100.0;";
 const TARGET: &str = "w.c8_target[row] = w.ids[1] + s.targets[i] as u64;";
 const SHOTS: &str = "for &(x, y) in &s.shots {
             let row = w.push();
             (w.c0_x[row], w.c0_y[row]) = (x, y);
-            w.has[POSITION][row] = true;
-            w.has[9][row] = true;
+            mark(&mut w.has[POSITION], row);
+            mark(&mut w.has[9], row);
+            w.c9_damage[row] = 1.0;
         }";
 const HP: &str = "pub fn hp(w: &World) -> &[f32] {
-        &w.c8_hp[1..=w.has[8].iter().filter(|h| **h).count()]
+        &w.c8_hp[1..=w.has[8].iter().map(|bits| bits.count_ones() as usize).sum::<usize>()]
     }";
 
 fn main() {
@@ -129,11 +133,14 @@ fn main() {
             if path == "src/game.rs" {
                 path = format!("src/{name}.rs");
                 text += BENCH;
+                if ["chase", "follow"].contains(&name) {
+                    text = text.replace("//ENEMY", SPEED);
+                }
                 if name == "follow" {
                     text = text.replace("//TARGET", TARGET);
                 }
                 if name == "hits" {
-                    text = text.replace("//SHOTS", SHOTS).replace("//HP", HP);
+                    text = text.replace("//ENEMY", LIFE).replace("//SHOTS", SHOTS).replace("//HP", HP);
                 }
             }
             if path == format!("src/{name}.rs") {

@@ -124,9 +124,9 @@ The first three are examples with 10,000 enemies. The numbers are milliseconds p
 | Rule | Rust with structs | Rust with columns | Noira, compiled |
 | --- | ---: | ---: | ---: |
 | `chase`: every enemy walks toward the player | 0.027 | 0.027 | 0.007 |
-| `follow`: every enemy walks toward another enemy | 0.036 | 0.033 | 0.028 |
-| `hits`: 1,000 shots look for enemies nearby | 9.3 | 0.086 | 0.19 |
-| `shots`: 100 new ones every frame, 9,500 in all | 0.025 | not written | 0.016 |
+| `follow`: every enemy walks toward another enemy | 0.036 | 0.033 | 0.031 |
+| `hits`: 1,000 shots look for enemies nearby | 9.3 | 0.086 | 0.21 |
+| `shots`: 100 new ones every frame, 9,500 in all | 0.025 | not written | 0.017 |
 
 Noira takes more than twice as long as the Rust grid on `hits`. It took 0.12 before version 0.0.14, whose grid costs more to build and pays off when there are more searches, as in a crowd. Versions 0.0.5 to 0.0.9 of this page said it was faster there, which was wrong: only the Rust version had to build its grid again in every run. The first Rust version keeps each enemy in a struct and, for `hits`, compares every shot with every enemy. The second keeps each field in its own list and uses a grid for `hits`. It has no hand-written SIMD, which could make it faster. Noira works on eight entities at a time where a rule allows it, or four on a processor without AVX2, and builds the grid by itself.
 
@@ -134,7 +134,9 @@ These numbers come from one PC with a Ryzen 7 5700X3D, and they cover only the r
 
 ## Use it from Rust
 
-A program can keep the game's state itself and let Noira run only the rules. Implement `noira::Host` for your state, list its components for `check_with`, and call `rules.run(Event::Tick, &mut host)` every frame. NoirEngine will run Noira games this way. The calls can still change between versions.
+A program can keep the game's state itself and let Noira run only the rules. Implement `noira::Host` for your state, list its components for `check_with`, and call `rules.run(Event::Tick, &mut host)` every frame. NoirEngine runs Noira games this way while you work on them. The calls can still change between versions.
+
+For an exported game, `noira::compile_module(&rules)` turns the rules into a Rust module with `start`, `tick` and `late`. They work directly on the entities in NoirEngine's memory, so nothing is copied. With 10,000 enemies walking to the player, one frame of the rules took 0.022 ms this way on the PC above, against 12 ms when NoirEngine runs the same file live. NoirEngine doesn't call this function yet. Compiled rules can't use components that a game adds in Rust. If they stop at a mistake, the changes they made before it in that frame stay.
 
 [The comparison](https://github.com/kynthesis/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/kynthesis/Noira/tree/main/exam) scores each version of Noira on 42 checks.
 
@@ -154,11 +156,11 @@ Noira has no `while` loop and no recursion, so every tick finishes. It has no gl
 
 ## What's next
 
-1. Run Noira games inside NoirEngine, with drawing and sound.
+1. Use the compiled rules when NoirEngine exports a game.
 2. Test many more random programs, and compare the hashes between Windows, macOS, Linux, the web and Android.
 3. Settle the syntax, so that a game file that works keeps working.
 
-For now, Noira knows only these components of the engine: `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp`. It names any others in the scene and leaves them out.
+Outside NoirEngine, Noira knows only these components of the engine: `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp`. It names any others in the scene and leaves them out.
 
 ## License
 

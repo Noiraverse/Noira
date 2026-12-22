@@ -1,6 +1,6 @@
 //! Four or eight numbers at a time, for compiled games. Each operation gives exactly what it gives for one number.
 
-use crate::shared;
+use super::shared;
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
 pub use lanes::{F, M};
@@ -40,6 +40,11 @@ impl M {
     #[inline(always)] pub fn not(self) -> M { M::all(true).but(self) }
     #[inline(always)] pub fn choose(self, a: M, b: M) -> M { self.and(a).or(b.but(self)) }
     #[inline(always)] pub fn same(self, o: M) -> M { self.and(o).or(self.not().but(o)) }
+}
+/// The bits of the rows that start at `row`, which is a multiple of `LANES`.
+#[inline(always)]
+pub fn lane_bits(bits: &[u64], row: usize) -> i32 {
+    (bits[row / 64] >> (row % 64)) as i32 & ((1 << LANES) - 1)
 }
 #[rustfmt::skip]
 mod signs {
@@ -99,6 +104,13 @@ mod lanes {
                 M(_mm_castsi128_ps(_mm_cmpgt_epi32(wide, zero)))
             }
         }
+        /// One for each of the lowest bits.
+        #[inline(always)] pub fn of(bits: i32) -> M {
+            unsafe {
+                let each = _mm_setr_epi32(1, 2, 4, 8);
+                M(_mm_castsi128_ps(_mm_cmpeq_epi32(_mm_and_si128(_mm_set1_epi32(bits), each), each)))
+            }
+        }
         #[inline(always)] pub fn bits(self) -> i32 { unsafe { _mm_movemask_ps(self.0) } }
         #[inline(always)] pub fn and(self, o: M) -> M { M(unsafe { _mm_and_ps(self.0, o.0) }) }
         #[inline(always)] pub fn or(self, o: M) -> M { M(unsafe { _mm_or_ps(self.0, o.0) }) }
@@ -136,8 +148,8 @@ mod lanes {
         #[inline(always)] pub fn abs(self) -> F { F(self.0.map(f32::abs)) }
         #[inline(always)] pub fn sqrt(self) -> F { F(self.0.map(f32::sqrt)) }
         #[inline(always)] pub fn floor(self) -> F { F(self.0.map(f32::floor)) }
-        #[inline(always)] pub fn min(self, o: F) -> F { F(from_fn(|i| crate::shared::min(self.0[i], o.0[i]))) }
-        #[inline(always)] pub fn max(self, o: F) -> F { F(from_fn(|i| crate::shared::max(self.0[i], o.0[i]))) }
+        #[inline(always)] pub fn min(self, o: F) -> F { F(from_fn(|i| super::shared::min(self.0[i], o.0[i]))) }
+        #[inline(always)] pub fn max(self, o: F) -> F { F(from_fn(|i| super::shared::max(self.0[i], o.0[i]))) }
         #[inline(always)] pub fn lt(self, o: F) -> M { M(from_fn(|i| self.0[i] < o.0[i])) }
         #[inline(always)] pub fn le(self, o: F) -> M { M(from_fn(|i| self.0[i] <= o.0[i])) }
         #[inline(always)] pub fn eq(self, o: F) -> M { M(from_fn(|i| self.0[i] == o.0[i])) }
@@ -146,6 +158,7 @@ mod lanes {
     #[rustfmt::skip]
     impl M {
         #[inline(always)] pub fn new(m: [bool; 4]) -> M { M(m) }
+        #[inline(always)] pub fn of(bits: i32) -> M { M(from_fn(|i| bits >> i & 1 == 1)) }
         #[inline(always)] pub fn bits(self) -> i32 { (0..4).map(|i| i32::from(self.0[i]) << i).sum() }
         #[inline(always)] pub fn and(self, o: M) -> M { M(from_fn(|i| self.0[i] && o.0[i])) }
         #[inline(always)] pub fn or(self, o: M) -> M { M(from_fn(|i| self.0[i] || o.0[i])) }
