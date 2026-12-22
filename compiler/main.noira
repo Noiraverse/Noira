@@ -2,6 +2,12 @@ noira 1
 # Noira's compiler, written in Noira. It checks and builds games and programs. `first.noira` builds it, so this file and
 # those that only it uses can have what is new in Noira right away.
 use commands
+use play
 
 fn main()
-  do_command(args())
+  let words = args()
+  if length(words) > 0 and words[0] == "run"
+    let code = play_game(slice(words, 1, length(words)))
+    if code >= 0
+      exit(code)
+  do_command(words)

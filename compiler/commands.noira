@@ -30,7 +30,7 @@ fn do_command(words: [text])
   # These are for the tests, which compare what they print with the Rust compiler.
   let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source"], words[0])
   if not known
-    print_error("usage: noira check FILE\n       noira build FILE --out PROGRAM [--for windows|linux]")
+    print_error("usage: noira check FILE\n       noira run [FILE] [--frames N] [--replay FILE] [--hashes]\n       noira build FILE --out PROGRAM [--for windows|linux]")
     exit(2)
   for i in 1..length(words)
     print("== " + words[i])
@@ -146,9 +146,9 @@ fn source_of(game: ReadGame) -> text
 # The program that plays a game, together with the runtime for games.
 fn game_program(game: ReadGame) -> Program
   let program = Program(made=true)
-  let sources = [source_of(game), embed("game_runtime.noira")]
-  let names = ["game.noira", "game_runtime.noira"]
-  for i in 0..2
+  let sources = [source_of(game), embed("game_runtime.noira"), embed("game_live.noira")]
+  let names = ["game.noira", "game_runtime.noira", "game_live.noira"]
+  for i in 0..length(names)
     push(program.files, names[i])
     let lexed = lex(sources[i])
     let mistake = lexed.mistake

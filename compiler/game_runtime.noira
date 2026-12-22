@@ -12,8 +12,11 @@ noira 1
 # These come from the compiler, and only the runtimes have them: `bits` and `number_at` turn a number into its 32 bits
 # and back, `root` is the square root, and `f64_add` and the like work with 64-bit numbers.
 
-record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] lists:[[int]] taken=0 held:[text] pressed:[text] count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text]
+record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] lists:[[int]] taken=0 held:[text] pressed:[text] count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text]
 
+# `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
+# can give a thing from the scene any row, so rules have to look there for it.
+#
 # `names` are the components, and `position` says which of them is Position. `x` and `y` are its two fields.
 fn new_world(names: [text], seed: int, position: int, x: [number], y: [number]) -> World
   let w = World(names=names, random=start_random(seed), position=position, x=x, y=y)
@@ -384,7 +387,14 @@ fn hash_shown(hash: int) -> text
 
 # Mistakes while a game plays. Each of these stops the game when something is wrong, and gives nothing back then.
 
+# While `noira run` watches the files, it starts the game again once the mistake is gone. `live` is where the two leave
+# each other files.
 fn stop_game(w: World, line: int, col: int, message: text)
+  if w.live != ""
+    print_error(w.file + ":" + text(line) + ":" + text(col) + ": " + message)
+    print("The game waits in frame " + text(w.frame) + " until you fix this.")
+    write_file(w.live + ".stopped", text(w.frame))
+    exit(1)
   print_error("the game stopped in frame " + text(w.frame) + ":")
   print_error(w.file + ":" + text(line) + ":" + text(col) + ": " + message)
   exit(1)
@@ -441,8 +451,9 @@ fn row_of(w: World, line: int, col: int, thing: int, kind: int) -> int
   if is_here(w, thing) and w.has[kind][row]
     return row
   let who = "this thing"
-  if thing > 0 and thing <= length(w.scene)
-    who = "`" + w.scene[thing - 1] + "`"
+  for i in 0..length(w.named)
+    if w.named[i] == thing
+      who = "`" + w.scene[i] + "`"
   if is_here(w, thing)
     stop_game(w, line, col, who + " has no `" + w.names[kind] + "`.")
   stop_game(w, line, col, who + " was destroyed, so it can't be used here. Check it first with `if`.")

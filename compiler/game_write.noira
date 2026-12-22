@@ -37,6 +37,7 @@ fn write_game(game: Game, components: [Component], starts: [Start], file: text) 
   line(w, "noira 1")
   line(w, "# Made by Noira from a game. Change that and build it again; changes here are lost.")
   line(w, "use game_runtime")
+  line(w, "use game_live")
   write_columns(w)
   write_main(w, starts, file)
   write_frame(w, starts)
@@ -172,55 +173,82 @@ fn write_columns(w: GameWriter)
   # Makes a row for a new thing, when it isn't one that was used before.
   open_function(w, "add_row(w: World, g: Game) -> int")
   line(w, "let row = new_row(w)")
+  line(w, "grow_game(g, row)")
+  line(w, "return row")
+  open_function(w, "grow_game(g: Game, row: int)")
   open_block(w, "if row == length(g.c0_x)")
   for i in 0..length(w.components)
     for field in w.components[i].fields
       line(w, "push(g." + column_code(w, i, field.name) + ", " + constant_code(default_of(field)) + ")")
-  w.indent -= 1
-  line(w, "return row")
+  write_states(w)
+
+# For `game_live.noira`, which saves and loads states: what each column is, and its value in a row as text.
+fn write_states(w: GameWriter)
+  let columns: [text] = []
+  let read: [text] = []
+  let write: [text] = []
+  for i in 0..length(w.components)
+    for field in w.components[i].fields
+      let place = "g." + column_code(w, i, field.name) + "[row]"
+      let start = default_of(field)
+      let kind = type_in_field(field).kind
+      let shown = text(start.value)
+      let value = "text(" + place + ")"
+      let back = "signed_int(value)"
+      if kind == "number"
+        value = "text(bits(" + place + "))"
+        back = "number_at(signed_int(value))"
+      else if kind == "bool"
+        value = "bit_of(" + place + ")"
+        back = "value == \"1\""
+      else if kind == "text"
+        shown = start.name
+        value = place
+        back = "value"
+      push(columns, text(i) + " " + field.name + " " + type_word(field) + " " + shown)
+      push(read, value)
+      push(write, place + " = " + back)
+  open_function(w, "columns() -> [text]")
+  line(w, "return " + quoted_list(columns))
+  open_function(w, "field_text(g: Game, column: int, row: int) -> text")
+  for i in 0..length(read)
+    open_block(w, "if column == " + text(i))
+    line(w, "return " + read[i])
+    w.indent -= 1
+  line(w, "return \"\"")
+  open_function(w, "set_field(g: Game, column: int, row: int, value: text)")
+  for i in 0..length(write)
+    open_block(w, "if column == " + text(i))
+    line(w, write[i])
+    w.indent -= 1
+
+# What a state calls the type of a field. A target goes by the component that it needs.
+fn type_word(field: Field) -> text
+  let type = field.type
+  if not type
+    return "number"
+  if type.kind == "target"
+    return type.name
+  return type.kind
 
 fn write_main(w: GameWriter, starts: [Start], file: text)
   open_function(w, "main()")
-  line(w, "let options = read_options(args())")
-  open_block(w, "if not options.right or options.file != \"\" or options.frames == -1 and options.replay == \"\"")
-  line(w, "print_error(\"This game has no window yet. Play it with `--frames N` or `--replay FILE`.\")")
-  line(w, "exit(2)")
-  w.indent -= 1
-  line(w, "let replay = Replay()")
-  open_block(w, "if options.replay != \"\"")
-  line(w, "replay = load_replay(options.replay)")
-  w.indent -= 1
-  line(w, "let frames = options.frames")
-  open_block(w, "if frames == -1")
-  line(w, "frames = replay.frames")
-  w.indent -= 1
   line(w, "let g = Game()")
   let names: [text] = []
   for c in w.components
     push(names, c.name)
-  line(w, "let w = new_world(" + quoted_list(names) + ", replay.seed, 0, g.c0_x, g.c0_y)")
+  line(w, "let w = new_world(" + quoted_list(names) + ", 0, 0, g.c0_x, g.c0_y)")
   line(w, "w.file = " + quoted(file))
   for i in 0..length(starts)
     line(w, "start_" + text(i) + "(w, g)")
-  open_block(w, "for frame in 0..frames")
-  line(w, "play_input(w, replay)")
-  line(w, "play_frame(w, g)")
-  open_block(w, "if options.hashes")
-  line(w, "print_hash(frame, hash_all(w, g))")
-  w.indent -= 2
-  open_block(w, "if not options.hashes")
-  line(w, "print_last(frames, hash_all(w, g))")
-  w.indent -= 1
-  # Only what still is what the scene made has a number this small.
-  open_block(w, "for i in 0..length(w.scene)")
-  open_block(w, "if w.ids[i] == i + 1 and w.has[3][i]")
-  line(w, "print(w.scene[i] + \": \" + g.c3_text[i])")
+  line(w, "run_game(w, g)")
   for i in 0..length(starts)
     let start = starts[i]
     open_function(w, "start_" + text(i) + "(w: World, g: Game)")
     line(w, "let row = add_row(w, g)")
     if start.entity
       line(w, "push(w.scene, " + quoted(start.entity.id) + ")")
+      line(w, "push(w.named, row + 1)")
     for part in start.parts
       line(w, "w.has[" + text(part.index) + "][row] = true")
       let fields = w.components[part.index].fields
@@ -335,7 +363,7 @@ fn write_known(w: GameWriter)
   line(w, "g.c3_text[row] = g.c4_end_text[row]")
   w.indent -= 1
   open_block(w, "else if w.has[3][row]")
-  line(w, "g.c3_text[row] = g.c4_label[row] + count_text(w)")
+  line(w, "g.c3_text[row] = counter_text(w, g.c4_label[row])")
   w.indent -= 1
   line(w, "g.c4_value[row] = count_value(w)")
   line(w, "return g.c4_value[row]")
@@ -701,7 +729,7 @@ fn piece(w: GameWriter, e: Expr) -> Piece
       return Piece(code=local.called)
     for i in 0..length(w.entities)
       if w.entities[i].id == e.name
-        return Piece(code=text(i + 1))
+        return Piece(code="w.named[" + text(i) + "]")
   if kind == "list"
     let items: [text] = []
     for arg in e.args

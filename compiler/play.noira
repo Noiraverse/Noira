@@ -1,0 +1,167 @@
+noira 1
+# `noira run`: builds a game and starts it. Without a number of frames or a replay, it then watches the two files of the
+# game. When one is saved, it builds a new program, and that goes on from the state of the old one.
+#
+# It uses `build_game` from `main.noira`, which gives back the mistakes.
+use reload
+
+record Files source="" scene="" has_scene=false
+
+# A game that plays in the background. `live` is where it and noira leave each other files.
+record Playing handle=0 program="" live=""
+
+# `words` are what comes after `noira run`: `[file] [--frames N] [--replay FILE] [--hashes]`. Gives back the exit code, or
+# -1 when they are anything else.
+fn play_game(words: [text]) -> int
+  let file = ""
+  let given: [text] = []
+  let i = 0
+  while i < length(words)
+    let word = words[i]
+    i += 1
+    if word == "--hashes" and not has(given, word)
+      push(given, word)
+    else if (word == "--frames" or word == "--replay") and not has(given, word) and i < length(words)
+      if word == "--frames" and not is_count(words[i])
+        return -1
+      push(given, word)
+      push(given, words[i])
+      i += 1
+    else if file == "" and slice(word + " ", 0, 1) != "-"
+      file = word
+    else
+      return -1
+  let timed = has(given, "--frames") or has(given, "--replay")
+  if length(given) > 0 and not timed
+    return -1
+  if file == ""
+    file = main_file()
+  if file == ""
+    return 2
+  if not can_read(file)
+    print_error("can't read " + file)
+    return 2
+  let folder = beside(file, "build")
+  make_folder(folder)
+  let program = folder + "/play-1.exe"
+  if not has_built(file, program)
+    return 1
+  if timed
+    return exit_code(start(program, given, "", ""))
+  return play_on(file, program, folder)
+
+fn is_count(what: text) -> bool
+  for i in 0..length(what)
+    if what[i] < 48 or what[i] > 57
+      return false
+  return length(what) > 0 and length(what) < 11
+
+fn make_folder(folder: text)
+  if exists(folder)
+    return
+  if this_system() == "linux"
+    run("mkdir", [folder])
+  else
+    run("cmd", ["/c", "mkdir", folder])
+
+# A file in the same folder as another.
+fn beside(file: text, name: text) -> text
+  let end = length(file)
+  while end > 0 and file[end - 1] != 47 and file[end - 1] != 92
+    end -= 1
+  return slice(file, 0, end) + name
+
+fn has_built(file: text, program: text) -> bool
+  let mistakes = build_game(file, program)
+  for line in mistakes
+    print_error(line)
+  return length(mistakes) == 0
+
+fn play_on(file: text, program: text, folder: text) -> int
+  let scene = beside(file, "main.scene")
+  let files = read_files(file, scene)
+  let changed = changed_at(file)
+  let scene_changed = changed_at(scene)
+  print(file + ": running. Save it to change the game while it plays; press Ctrl+C to stop.")
+  let turn = 1
+  let playing = started(program, folder + "/play-1", "")
+  let scene_gone = false
+  while true
+    sleep(250000)
+    if finished(playing.handle) and not exists_text(playing.live + ".stopped")
+      # It didn't stop by a mistake in its rules, so there is nothing to wait for.
+      return exit_code(playing.handle)
+    if changed_at(file) == changed and changed_at(scene) == scene_changed
+      continue
+    # A file that is being saved can be missing or locked for a moment, so wait for it.
+    if not can_read(file) or exists(scene) and not can_read(scene)
+      continue
+    if files.has_scene and not exists(scene) and not scene_gone
+      scene_gone = true
+      continue
+    changed = changed_at(file)
+    scene_changed = changed_at(scene)
+    scene_gone = false
+    let now = read_files(file, scene)
+    if now.source == files.source and now.scene == files.scene and now.has_scene == files.has_scene
+      continue
+    files = now
+    # The old program can't be replaced while it runs, so there are two places that take turns.
+    let next = folder + "/play-" + text(turn % 2 + 1)
+    if not has_built(file, next + ".exe")
+      print("Not reloaded. The game goes by the last version that worked.")
+      continue
+    turn += 1
+    playing = handed_over(playing, next)
+
+fn read_files(file: text, scene: text) -> Files
+  let out = Files(source=read_file(file), has_scene=exists(scene))
+  if out.has_scene
+    out.scene = read_file(scene)
+  return out
+
+fn exists_text(path: text) -> bool
+  return exists(path) and length(read_file(path)) > 0
+
+# Starts a game that plays on until it is asked for its state. `state` is the file that it goes on from, or "".
+fn started(program: text, live: text, state: text) -> Playing
+  # What an earlier game left here.
+  write_file(live + ".ask", "")
+  write_file(live + ".stopped", "")
+  # How the game starts is needed when it is changed.
+  exit_code(start(program, ["--frames", "0", "--save", live + ".start"], "", live + ".said"))
+  let given = ["--live", live]
+  if state != ""
+    given = ["--live", live, "--load", state]
+  return Playing(handle=start(program, given, "", ""), program=program, live=live)
+
+# Stops a game and starts a new version of it in the same state.
+fn handed_over(old: Playing, next: text) -> Playing
+  write_file(old.live + ".ask", "state")
+  exit_code(old.handle)
+  if exists_text(old.live + ".stopped")
+    # It stopped in the middle of a frame. So its state is worked out again from the last one that it wrote down.
+    let state = read_state(read_file(old.live + ".saved"))
+    let frames = state_int(read_file(old.live + ".stopped")) - state.frame
+    let given = ["--load", old.live + ".saved", "--frames", text(frames), "--save", old.live + ".state"]
+    exit_code(start(old.program, given, "", old.live + ".said"))
+  exit_code(start(next + ".exe", ["--frames", "0", "--save", next + ".start"], "", next + ".said"))
+  let old_start = read_state(read_file(old.live + ".start"))
+  let now = read_state(read_file(old.live + ".state"))
+  let state = merged(old_start, now, read_state(read_file(next + ".start")))
+  write_file(next + ".load", state_text(state))
+  print("Reloaded in frame " + text(state.frame) + ".")
+  return started(next + ".exe", next, next + ".load")
+
+# The game in this folder, or "" when there is none.
+fn main_file() -> text
+  let out = ""
+  for name in ["main.na", "main.noi", "main.noira"]
+    if exists(name)
+      if out == ""
+        out = name
+      else
+        print_error("warning: " + name + " is ignored, because " + out + " is here too.")
+  if out == ""
+    print_error("There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.")
+  return out
