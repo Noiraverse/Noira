@@ -104,6 +104,60 @@ fn noira_builds_itself() {
     });
 }
 
+/// Only the runtime may use numbers with 64 bits, so this first makes a compiler that lets every program use them.
+#[test]
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn wide_numbers_are_exact() {
+    let open = folder("open compiler");
+    for file in fs::read_dir("compiler").unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
+        fs::copy(&file, open.join(file.file_name().unwrap())).unwrap();
+    }
+    let change = |file: &str, from: &str, to: &str| {
+        let source = fs::read_to_string(open.join(file)).unwrap();
+        assert_eq!(source.matches(from).count(), 1, "{file}");
+        fs::write(open.join(file), source.replace(from, to)).unwrap();
+    };
+    change("main.noira", "return check(program)", "return check_with(program, machine())");
+    change("x64.noira", "if w.first > 0 and add_machine(", "if add_machine(");
+    let open = build_with(compiler(), open.join("main.noira").to_str().unwrap(), "open");
+    let out = Command::new(build_with(&open, "tests/programs/f64.noira", "f64")).output().unwrap();
+    let got = String::from_utf8(out.stdout).unwrap();
+
+    let show = |n: f64| if n.is_nan() { "NaN".into() } else { n.to_bits().cast_signed().to_string() };
+    let odd = [1.0, -1.0, 0.0, -0.0, f64::INFINITY, f64::from_bits(1), f64::MAX].map(f64::to_bits);
+    let (mut state, mut expected) = (1u64, vec![]);
+    for i in 0..4000 {
+        let [a, b] = [0, 1].map(|_| {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let bits = state >> 32 << 32 | state.wrapping_mul(3) >> 32;
+            f64::from_bits(match state >> 40 & 7 {
+                0 => odd[(state >> 44 & 1023) as usize % odd.len()],
+                1..=3 => bits,
+                _ => bits & !(0x7ff << 52) | (1015 + (state >> 50 & 15)) << 52,
+            })
+        });
+        expected.push([a + b, a - b, a * b].map(show).join(" "));
+        #[allow(clippy::float_cmp)]
+        expected.push(format!("{} {} {}", show(a / b), a < b, a == b));
+        // The processor gives the smallest int for everything that is too large.
+        let fits = (-2f64.powi(63)..2f64.powi(63)).contains(&a);
+        let int = if fits { a as i64 } else { i64::MIN };
+        expected.push(format!("{} {} {int}", show(a.to_bits().cast_signed() as f64), a as f32));
+        let n = a as f32;
+        expected.push(format!("{} {} {}", show(n.into()), n.sqrt(), (i as f32).sqrt()));
+    }
+    let first = got.lines().zip(&expected).enumerate().find(|(_, (a, b))| a != b);
+    assert!(
+        got.lines().eq(expected.iter()),
+        "{first:?} {} {}",
+        got.lines().count(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Other programs can't use them.
+    let refused = Command::new(compiler()).args(["check", "tests/programs/f64.noira"]).output().unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+}
+
 /// The golden rule. `bootstrap.bat` must accept an honest compiler, and refuse one that was changed or that hides a
 /// backdoor. The one with the backdoor does no harm, and is only made in a temporary folder.
 #[test]

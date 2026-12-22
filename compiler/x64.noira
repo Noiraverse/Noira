@@ -48,7 +48,11 @@ fn windows() -> [text]
 # The other functions that only the runtime has.
 fn machine() -> [text]
   let out = ["address:s:i", "bits:n:i", "copy:iii:-", "globals::i", "load:i:i", "load_byte:i:i", "number_at:i:n"]
-  for f in ["same_bytes:iii:b", "store:ii:-", "store_byte:ii:-", "text_at:i:t", "truncated:n:i"]
+  for f in ["root:n:n", "same_bytes:iii:b", "store:ii:-", "store_byte:ii:-", "text_at:i:t", "truncated:n:i"]
+    push(out, f)
+  for f in ["f64_add:ii:i", "f64_divide:ii:i", "f64_less:ii:b", "f64_multiply:ii:i", "f64_same:ii:b", "f64_subtract:ii:i"]
+    push(out, f)
+  for f in ["f64_of_int:i:i", "f64_of_number:n:i", "f64_to_int:i:i", "f64_to_number:i:n"]
     push(out, f)
   return out
 
@@ -852,9 +856,49 @@ fn add_machine(w: Writer, a: Code, name: text) -> bool
   else if name == "truncated"
     # pop rax; movd xmm0, eax; cvttss2si rax, xmm0
     put(a, "58 66 0f 6e c0 f3 48 0f 2c c0")
+  else if name == "root"
+    # pop rax; movd xmm0, eax; sqrtss xmm0, xmm0; movd eax, xmm0
+    put(a, "58 66 0f 6e c0 f3 0f 51 c0 66 0f 7e c0")
+  else if name == "f64_of_int"
+    # pop rax; cvtsi2sd xmm0, rax; movq rax, xmm0
+    put(a, "58 f2 48 0f 2a c0 66 48 0f 7e c0")
+  else if name == "f64_of_number"
+    # pop rax; movd xmm0, eax; cvtss2sd xmm0, xmm0; movq rax, xmm0
+    put(a, "58 66 0f 6e c0 f3 0f 5a c0 66 48 0f 7e c0")
+  else if name == "f64_to_int"
+    # pop rax; movq xmm0, rax; cvttsd2si rax, xmm0
+    put(a, "58 66 48 0f 6e c0 f2 48 0f 2c c0")
+  else if name == "f64_to_number"
+    # pop rax; movq xmm0, rax; cvtsd2ss xmm0, xmm0; movd eax, xmm0
+    put(a, "58 66 48 0f 6e c0 f2 0f 5a c0 66 0f 7e c0")
+  else if length(name) > 4 and slice(name, 0, 4) == "f64_"
+    add_f64_operation(a, name)
   else
     return add_windows(w, a, name)
   return true
+
+fn add_f64_operation(a: Code, name: text)
+  # pop rcx; pop rax; movq xmm0, rax; movq xmm1, rcx
+  put(a, "59 58 66 48 0f 6e c0 66 48 0f 6e c9")
+  if name == "f64_less"
+    # ucomisd xmm1, xmm0; seta al; movzx eax, al. The order makes it false for what is not a number.
+    put(a, "66 0f 2e c8 0f 97 c0 0f b6 c0")
+    return
+  if name == "f64_same"
+    # ucomisd xmm0, xmm1; setnp cl; sete al; and al, cl; movzx eax, al
+    put(a, "66 0f 2e c1 0f 9b c1 0f 94 c0 20 c8 0f b6 c0")
+    return
+  # addsd, subsd, mulsd or divsd xmm0, xmm1
+  if name == "f64_add"
+    put(a, "f2 0f 58 c1")
+  else if name == "f64_subtract"
+    put(a, "f2 0f 5c c1")
+  else if name == "f64_multiply"
+    put(a, "f2 0f 59 c1")
+  else
+    put(a, "f2 0f 5e c1")
+  # movq rax, xmm0
+  put(a, "66 48 0f 7e c0")
 
 # Windows wants the first four values in registers and the others on the stack, above room for those four, and the
 # stack at a multiple of 16.
