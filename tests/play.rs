@@ -156,8 +156,9 @@ fn a_reload_gives_the_same_state() {
                 Game::new(rules, scene, 1).unwrap().state()
             };
             for (part, state) in [("old", started(&now)), ("now", game.state()), ("new", started(&next))] {
-                let file = folder.join(format!("{round}-{turn}-{part}"));
-                fs::write(&file, state).unwrap();
+                // Windows only takes short commands, so these are names without the folder.
+                let file = format!("{round}-{turn}-{part}");
+                fs::write(folder.join(&file), state).unwrap();
                 files.push(file);
             }
             let (rules, scene) = load(&next);
@@ -166,11 +167,11 @@ fn a_reload_gives_the_same_state() {
             now = next;
         }
     }
-    let out = Command::new(program).args(&files).output().unwrap();
+    let out = Command::new(program).args(&files).current_dir(&folder).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     for (files, want) in files.chunks(3).zip(&wants) {
-        let got = fs::read_to_string(format!("{}.merged", files[0].display())).unwrap();
+        let got = fs::read_to_string(folder.join(format!("{}.merged", files[0]))).unwrap();
         let first = got.lines().zip(want.lines()).enumerate().find(|(_, (a, b))| a != b);
-        assert!(got == *want, "{}: {first:?}", files[0].display());
+        assert!(got == *want, "{}: {first:?}", files[0]);
     }
 }
