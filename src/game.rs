@@ -363,6 +363,45 @@ impl Game {
         }
         out
     }
+    /// The whole state in the form that `compiler/reload.noira` describes, for the tests of that file.
+    #[doc(hidden)]
+    pub fn state(&self) -> String {
+        let line = |value: &Value| match value {
+            Value::Number(n) => n.to_bits().to_string(),
+            Value::Bool(b) => u8::from(*b).to_string(),
+            Value::Text(t) => t.replace('\\', "\\\\").replace('\n', "\\n"),
+            Value::Color(c) => u32::from_be_bytes(*c).to_string(),
+            Value::Thing(id) => id.cast_signed().to_string(),
+            Value::Nothing | Value::List(_) => unreachable!("fields don't hold these"),
+        };
+        let w = &self.world;
+        let mut out = format!("noira-state 1\nframe {}\nrandom {}\n", w.frame, w.random.0.cast_signed());
+        for c in &self.rules.components {
+            out += &format!("component {}\n", c.name);
+            for f in &c.fields {
+                let kind = match &f.default {
+                    Default::Number(_) => "number",
+                    Default::Whole(_) => "whole",
+                    Default::Bool(_) => "bool",
+                    Default::Text(_) => "text",
+                    Default::Color(_) => "color",
+                    Default::Target(component) => component,
+                };
+                out += &format!("field {} {kind} {}\n", f.name, line(&starting_value(&f.default)));
+            }
+        }
+        w.free.iter().for_each(|slot| out += &format!("free {slot}\n"));
+        self.scene.iter().for_each(|e| out += &format!("name {} {}\n", e.id, w.names[&e.id].cast_signed()));
+        for (slot, version) in w.versions.iter().enumerate() {
+            let id = if w.ids[slot] == 0 { u64::from(*version) << 32 } else { w.ids[slot] };
+            out += &format!("thing {}\n", id.cast_signed());
+            for (component, part) in present(w.parts(slot)) {
+                out += &format!("has {}\n", self.rules.components[component].name);
+                part.iter().for_each(|value| out += &format!("= {}\n", line(value)));
+            }
+        }
+        out
+    }
     pub fn frame(&self) -> u32 {
         self.world.frame
     }
