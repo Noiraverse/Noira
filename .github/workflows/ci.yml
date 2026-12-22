@@ -93,17 +93,26 @@ jobs:
       - run: bootstrap.bat
       - run: build\bootstrap\stage2.exe build tests/all.noira --out build/all.exe
       - run: build\all.exe build/bootstrap/stage2.exe build/tests
-      # There is no release for Linux, so the other job starts from this one.
+      # There is no release for Linux, so the other jobs start from these.
       - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-linux --for linux
+      - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-linux-arm --for linux-arm
       - uses: actions/upload-artifact@v7
         with:
           name: noira-linux
-          path: build/noira-linux
+          path: build/noira-linux*
 
   linux-without-rust:
-    name: without Rust (Linux)
+    name: without Rust (${{ matrix.system }})
     needs: windows-without-rust
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: linux
+            os: ubuntu-latest
+          - system: linux-arm
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -115,11 +124,11 @@ jobs:
         with:
           name: noira-linux
           path: build
-      - run: chmod +x build/noira-linux
+      - run: chmod +x build/noira-${{ matrix.system }}
       - name: Build Noira with itself
         run: |
-          build/noira-linux build compiler/main.noira --out build/noira
-          cmp build/noira-linux build/noira
+          build/noira-${{ matrix.system }} build compiler/main.noira --out build/noira
+          cmp build/noira-${{ matrix.system }} build/noira
       - run: build/noira build tests/all.noira --out build/all
       - run: build/all build/noira build/tests
 

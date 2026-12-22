@@ -67,7 +67,7 @@ fn is_count(what: text) -> bool
 fn make_folder(folder: text)
   if exists(folder)
     return
-  if this_system() == "linux"
+  if this_system() != "windows"
     run("mkdir", [folder])
   else
     # `mkdir` there takes what follows a `/` as an option.

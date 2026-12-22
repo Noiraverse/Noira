@@ -1,5 +1,6 @@
 noira 1
-# Turns the form in `middle.noira` into instructions for x64 processors.
+# Turns the form in `middle.noira` into instructions for x64 processors. What is the same for any processor is here too,
+# and goes on in `arm64.noira` when it is for ARM.
 #
 # rax, rcx, rdx, xmm0 and xmm1 are free for every op to use. The others hold values, as `registers.noira` says. A
 # function gets its first ints in rsi, rdi and r8 to r11, its first numbers in xmm2 to xmm7, and the rest on the stack.
@@ -14,6 +15,7 @@ use lower
 use code
 use lanes
 use wide
+use arm64
 
 # A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
 # how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
@@ -47,41 +49,58 @@ fn given_from() -> int
 fn given_to() -> int
   return 2000000
 
-# The whole program, for "windows" or "linux". It starts at the first byte of the code.
+# The whole program, for "windows", "linux" or "linux-arm". It starts at the first byte of the code.
 fn compile(program: Program, system: text) -> Code
   let runtime = Program()
   add_runtime(program, runtime, "runtime.noira", embed("runtime.noira"))
   let more = machine()
-  if system == "linux"
+  let a = Code(arm=system == "linux-arm")
+  if system != "windows"
     add_runtime(program, runtime, "linux.noira", embed("linux.noira"))
     push(more, "system:iiiiiii:i")
+    if a.arm
+      add_runtime(program, runtime, "linux_arm64.noira", embed("linux_arm64.noira"))
+      add_runtime(program, runtime, "plain_lanes.noira", embed("plain_lanes.noira"))
+    else
+      add_runtime(program, runtime, "linux_x64.noira", embed("linux_x64.noira"))
   else
     add_runtime(program, runtime, "windows.noira", embed("windows.noira"))
     for f in windows()
       push(more, f)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
-  let a = Code()
   let whole = new_whole(program, runtime)
   for f in whole.functions
     new_label(a)
-  if system == "linux"
+  if a.arm
+    add_arm_start(a)
+  else if system == "linux"
     add_linux_start(a)
     # push rax, so that the stack is as if this had been called
     put(a, "50")
-  add_question(a)
+  if not a.arm
+    add_question(a)
   let stops: [int] = []
   for name in ["stop", "bad_item", "bad_byte", "bad_shift"]
     push(stops, function_named(whole, true, name))
   let r = registers()
+  if a.arm
+    r = arm_registers()
   let own: [int] = []
   for name in lanes()
+    push(own, new_label(a))
+  if a.arm
+    # For `copy` and `same_bytes`.
+    push(own, new_label(a))
     push(own, new_label(a))
   let first = Fast(words=whole.words, ends=whole.ends, stops=stops, lanes=own, takes_ints=r.takes_ints, takes_numbers=r.takes_numbers)
   write_code(next_function(first), a, lower_start(whole, program.files), r)
   for i in 0..length(whole.functions)
     set_label(a, i)
     write_code(next_function(first), a, lower_function(whole, i), r)
+  if a.arm
+    add_arm_lanes(a, own)
+    return a
   set_label(a, own[0])
   add_near_places(a)
   set_label(a, own[1])
@@ -245,6 +264,9 @@ fn set_loose(f: Fast, a: Code, reg: int, v: int)
 
 # From one place to another. A value that nothing needs has no place, or -1. Registers for numbers only get values from the stack or from each other.
 fn move(f: Fast, a: Code, to: int, from: int)
+  if a.arm
+    arm_move(f, a, to, from)
+    return
   if to == from or to < 0
     return
   if to < 16
@@ -271,6 +293,9 @@ fn place_of(f: Fast, v: int) -> int
 
 # Puts a value in this register or on the stack.
 fn bring(f: Fast, a: Code, to: int, v: int)
+  if a.arm
+    arm_bring(f, a, to, v)
+    return
   let o = f.ops[v]
   if not is_loose(o)
     move(f, a, to, o.place)
@@ -291,6 +316,14 @@ fn held(f: Fast, a: Code, v: int, free: int) -> int
     return place
   bring(f, a, free, v)
   return free
+
+# The first register that every op can use. A function also gives its value back in it.
+fn free_place(a: Code, number: bool) -> int
+  if a.arm and number
+    return 62
+  if a.arm or number
+    return 16
+  return 0
 
 # Moves values as if all moves happened at once.
 fn move_all(f: Fast, a: Code, moves: [Move])
@@ -317,9 +350,7 @@ fn move_all(f: Fast, a: Code, moves: [Move])
     else
       # They go around in a circle, so one of them waits in a free register.
       let from = left[0].from
-      let free = 0
-      if f.ops[left[0].value].number
-        free = 16
+      let free = free_place(a, f.ops[left[0].value].number)
       move(f, a, free, from)
       for m in left
         if m.from == from
@@ -345,32 +376,17 @@ fn write_code(f: Fast, a: Code, m: Maker, r: Registers)
         f.out = larger_of(f.out, on_stack(f, o) * 8)
       else if o.used and o.kind == "windows"
         f.out = larger_of(f.out, larger_of(4, length(o.args)) * 8)
-  let numbers = length(f.kept) - kept_ints(f)
-  f.room = f.out + (f.slots + numbers) * 8
-  # The address to go back to and the registers that are kept are above it.
-  if (f.room + (kept_ints(f) + 1) * 8) % 16 != 0
-    f.room += 8
-  for kept in f.kept
-    if kept < 16
-      # push
-      put_op(a, 0, false, 80 + bit_and(kept, 7), 0, 0, kept)
-  let rest = f.room
-  # Windows only makes the stack longer when the next page of it is used, so no page can be left out.
-  while rest > 4096
-    # sub rsp, 4096; test [rsp], eax
-    put_int(a, "48 81 ec", 4096)
-    put(a, "85 04 24")
-    rest -= 4096
-  if rest > 0
-    move_stack(a, 5, rest)
-  save_numbers(f, a, 3857)
+  if a.arm
+    arm_enter(f, a)
+  else
+    enter(f, a)
   let moves: [Move] = []
   for v in f.parts[0].ops
     let o = f.ops[v]
     if o.kind == "param" and o.used
       let from = param_place(m, r, v)
-      if from >= slots_from()
-        from += given_from() - slots_from()
+      if from >= r.slots_from
+        from += given_from() - r.slots_from
       push(moves, Move(to=o.place, from=from, value=v))
   move_all(f, a, moves)
   # What never goes on comes after everything else.
@@ -395,6 +411,27 @@ fn write_code(f: Fast, a: Code, m: Maker, r: Registers)
     set_label(a, late.label)
     write_late(f, a, late.op)
 
+fn enter(f: Fast, a: Code)
+  let numbers = length(f.kept) - kept_ints(f)
+  f.room = f.out + (f.slots + numbers) * 8
+  # The address to go back to and the registers that are kept are above it.
+  if (f.room + (kept_ints(f) + 1) * 8) % 16 != 0
+    f.room += 8
+  for kept in f.kept
+    if kept < 16
+      # push
+      put_op(a, 0, false, 80 + bit_and(kept, 7), 0, 0, kept)
+  let rest = f.room
+  # Windows only makes the stack longer when the next page of it is used, so no page can be left out.
+  while rest > 4096
+    # sub rsp, 4096; test [rsp], eax
+    put_int(a, "48 81 ec", 4096)
+    put(a, "85 04 24")
+    rest -= 4096
+  if rest > 0
+    move_stack(a, 5, rest)
+  save_numbers(f, a, 3857)
+
 fn larger_of(a: int, b: int) -> int
   if a > b
     return a
@@ -418,6 +455,9 @@ fn save_numbers(f: Fast, a: Code, op: int)
       at += 8
 
 fn write_return(f: Fast, a: Code)
+  if a.arm
+    arm_return(f, a)
+    return
   save_numbers(f, a, 3856)
   if f.room > 0
     move_stack(a, 0, f.room)
@@ -465,10 +505,7 @@ fn write_end(f: Fast, a: Code, at: int, next: int, again: bool)
   let part = f.parts[at]
   if part.how == "return"
     if part.by >= 0
-      if f.ops[part.by].number
-        bring(f, a, 16, part.by)
-      else
-        bring(f, a, 0, part.by)
+      bring(f, a, free_place(a, f.ops[part.by].number), part.by)
     write_return(f, a)
   else if part.how == "jump"
     move_all(f, a, moves_to(f, at))
@@ -520,6 +557,9 @@ fn opposite(condition: int) -> int
   return condition - 1
 
 fn write_branch(f: Fast, a: Code, by: int, yes: int, no: int, next: int)
+  if a.arm
+    arm_branch(f, a, by, yes, no, next)
+    return
   let o = f.ops[by]
   let condition = write_compare(f, a, by)
   if o.kind == "feq"
@@ -612,6 +652,9 @@ fn spot_of(f: Fast, a: Code, o: Op) -> Spot
   return out
 
 fn write_op(f: Fast, a: Code, v: int, at: int)
+  if a.arm
+    arm_write_op(f, a, v)
+    return
   let o = f.ops[v]
   let kind = o.kind
   if is_loose(o) or kind == "phi" or kind == "param"

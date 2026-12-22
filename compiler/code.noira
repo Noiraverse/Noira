@@ -5,12 +5,15 @@ use parse
 use check
 
 # `labels` has places in the code, or -1 before they are known. `fixes` are the places that need one. `fixed` has what
-# never changes, such as `texts`.
-record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant]
+# never changes, such as `texts`. `arm` says that it is for ARM processors and not for x64.
+record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false
 
 # The 4 bytes at `at` become the distance to a label, or to a place in `fixed`, among the addresses of the functions of
 # Windows, or among the globals.
-record Fix at=0 kind="" to=0
+#
+# On ARM, `how` says how that goes into the instruction at `at`: 26 and 19 are jumps with that many bits, 1 is the page
+# of 4096 bytes that a place is on, and 2 is where it is on that page.
+record Fix at=0 kind="" to=0 how=0
 
 record Constant what="" at=0
 
@@ -54,8 +57,15 @@ fn new_label(a: Code) -> int
 fn set_label(a: Code, label: int)
   a.labels[label] = length(a.code)
 
-# A jump or call to a label.
+# A jump, which is `e9`, or a call, which is `e8`.
 fn jump(a: Code, bytes: text, label: int)
+  if a.arm
+    push(a.fixes, Fix(at=length(a.code), kind="label", to=label, how=26))
+    if bytes == "e8"
+      put(a, "00 00 00 94")
+    else
+      put(a, "00 00 00 14")
+    return
   put(a, bytes)
   fix(a, "label", label)
 
@@ -70,9 +80,31 @@ fn place_labels(a: Code, code_at: int, fixed_at: int, windows_at: int, globals_a
       to = fixed_at + f.to
     else if f.kind == "windows"
       to = windows_at + f.to * 8
-    let far = to - (code_at + f.at + 4)
-    for i in 0..4
-      a.code[f.at + i] = bit_and(shift_right(far, i * 8), 255)
+    if f.how > 0
+      place_in_arm(a, f, code_at + f.at, to)
+    else
+      let far = to - (code_at + f.at + 4)
+      for i in 0..4
+        a.code[f.at + i] = bit_and(shift_right(far, i * 8), 255)
+
+fn place_in_arm(a: Code, f: Fix, from: int, to: int)
+  let more = 0
+  let far = (to - from) / 4
+  if f.how == 26
+    more = bit_and(far, 67108863)
+  else if f.how == 19
+    # shortcut: this only reaches 1 MB, so one function can't have more code than that. A jump over a jump would do.
+    if far >= 262144 or far < -262144
+      print_error("a function of this program is too large for an ARM processor.")
+      exit(1)
+    more = bit_and(far, 524287) * 32
+  else if f.how == 1
+    far = shift_right(to, 12) - shift_right(from, 12)
+    more = bit_and(far, 3) * 536870912 + bit_and(shift_right(far, 2), 524287) * 32
+  else
+    more = bit_and(to, 4095) * 1024
+  for i in 0..4
+    a.code[f.at + i] = bit_or(a.code[f.at + i], bit_and(shift_right(more, i * 8), 255))
 
 # Where a text is in `fixed`.
 fn constant(a: Code, what: text) -> int

@@ -829,6 +829,11 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if callee >= 0
     return call_function(w, m, p, callee, args, packed_place(e))
   if owner or w.free
+    if is_in(lanes(), e.name) or e.name == "wide_ready"
+      # Some processors have these as usual functions, in `plain_lanes.noira`.
+      let plain = function_named(w, true, "plain_" + e.name)
+      if plain >= 0
+        return call_function(w, m, p, plain, args, packed_place(e))
     if is_in(lanes(), e.name)
       return lower_lanes(w, m, p, e, args)
     if starts_with(e.name, "wide_")

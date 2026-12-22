@@ -60,7 +60,7 @@ fn build_file(words: [text])
     if word == "--out" and out == "" and next != ""
       out = next
       i += 2
-    else if word == "--for" and system == "" and has(["windows", "linux"], next)
+    else if word == "--for" and system == "" and has(systems(), next)
       system = next
       i += 2
     else if i == 0
@@ -103,7 +103,7 @@ fn usual_place(file: text, system: text) -> text
 
 # `folder` can be "" or `..`, so the system is asked for its full path. It says that in the file `said`.
 fn name_of_folder(folder: text, said: text) -> text
-  if this_system() == "linux"
+  if this_system() != "windows"
     exit_code(start("pwd", [], folder, said))
   else
     exit_code(start("cmd", ["/c", "cd"], folder, said))

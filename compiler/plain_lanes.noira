@@ -1,0 +1,78 @@
+noira 1
+# What `lanes.noira` does for x64, in plain Noira, for processors that have no instructions for it yet. The runtime gets
+# these, and `lower.noira` calls them for the functions without `plain_` in front.
+
+# The row or column of squares for this x or y, as in `tests/runtime/slow.noira`.
+fn plain_square(at: number, scale: number) -> int
+  let n = at * scale
+  if n > 1000000000.0
+    return 1000000000
+  if n > -1000000000.0
+    let whole = truncated(n)
+    if number(whole) > n
+      return whole - 1
+    return whole
+  return -1000000000
+
+fn plain_find_squares(xs: [number], ys: [number], squares: [int], wide: int, count: int, scale: number)
+  for i in 0..count
+    squares[i] = bit_and(plain_square(ys[i], scale), wide - 1) * wide + bit_and(plain_square(xs[i], scale), wide - 1)
+
+fn plain_near_places(starts: [int], xs: [number], ys: [number], rows: [int], found: [int], sizes: [int], x: number, y: number, limit: number, reach: number, scale: number) -> int
+  let wide = sizes[0]
+  let more_x = reach + plain_size(x) * 0.000001
+  let more_y = reach + plain_size(y) * 0.000001
+  let left = plain_square(x - more_x, scale)
+  let right = plain_square(x + more_x, scale)
+  let top = plain_square(y - more_y, scale)
+  let bottom = plain_square(y + more_y, scale)
+  let count = 0
+  if right - left + 1 >= wide or bottom - top + 1 >= wide
+    return plain_near(xs, ys, rows, found, 0, sizes[2], x, y, limit, count)
+  let first = bit_and(left, wide - 1)
+  let end = bit_and(right, wide - 1) + 1
+  for down in top..bottom + 1
+    let line = bit_and(down, wide - 1) * wide
+    if first < end
+      count = plain_near(xs, ys, rows, found, starts[line + first], starts[line + end], x, y, limit, count)
+    else
+      # They go over the end of the grid.
+      count = plain_near(xs, ys, rows, found, starts[line + first], starts[line + wide], x, y, limit, count)
+      count = plain_near(xs, ys, rows, found, starts[line], starts[line + end], x, y, limit, count)
+  return plain_near(xs, ys, rows, found, sizes[1], sizes[2], x, y, limit, count)
+
+# Looks at the places from `from` to `to`, and gives back how many it has found so far.
+fn plain_near(xs: [number], ys: [number], rows: [int], found: [int], from: int, to: int, x: number, y: number, limit: number, before: int) -> int
+  let count = before
+  for i in from..to
+    let dx = xs[i] - x
+    let dy = ys[i] - y
+    if dx * dx + dy * dy < limit
+      found[count] = rows[i]
+      count += 1
+  return count
+
+fn plain_count_places(starts: [int], xs: [number], ys: [number], counts: [number], sizes: [int], from: int, limit: number, reach: number, scale: number) -> int
+  return from
+
+fn plain_size(n: number) -> number
+  if n < 0.0
+    return -n
+  return n
+
+fn plain_find_targets(ids: [int], things: [int], has: [bool], rows: [number], count: int, size: int) -> bool
+  let right = true
+  for i in 0..count
+    let row = bit_and(things[i], 4294967295) - 1
+    if row < 0 or row >= size
+      rows[i] = number_at(4294967295)
+    else if ids[row] != things[i]
+      rows[i] = number_at(4294967295)
+    else
+      rows[i] = number_at(row)
+      right = right and has[row]
+  return right
+
+# So a program only gets the plain one of each two loops.
+fn plain_wide_ready() -> bool
+  return false

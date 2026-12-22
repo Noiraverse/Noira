@@ -1,8 +1,13 @@
 noira 1
-# What programs need from Linux, for x64 processors. `windows.noira` has the same for Windows.
+# What programs need from Linux. `windows.noira` has the same for Windows. The numbers of what Linux can do depend on the
+# processor, so they are in `linux_x64.noira` and `linux_arm64.noira`. Each is called as Linux calls it, with `_call`.
 #
 # Only this file has `system`, which asks Linux for something: the number of what it should do, then six values. A
 # mistake comes back as a number from -4095 to -1. https://man7.org/linux/man-pages/man2/syscalls.2.html
+
+# Says that a path without a `/` in front starts in the current folder.
+fn here() -> int
+  return -100
 
 # Asks again when a signal came in between, which is mistake 4.
 fn ask(what: int, a: int, b: int, c: int, d: int) -> int
@@ -14,10 +19,10 @@ fn ask(what: int, a: int, b: int, c: int, d: int) -> int
 
 fn more_memory(size: int) -> int
   # Memory that can be read and written, and that nobody else sees.
-  let at = system(9, 0, size, 3, 34, -1, 0)
+  let at = system(mmap_call(), 0, size, 3, 34, -1, 0)
   if at < 0 and at > -4096
     let message = "out of memory\n"
-    ask(1, 2, address(message) + 8, length(message), 0)
+    ask(write_call(), 2, address(message) + 8, length(message), 0)
     quit(101)
   return at
 
@@ -42,7 +47,7 @@ fn write_all(file: int, what: text) -> bool
   let from = address(what) + 8
   let left = length(what)
   while left > 0
-    let done = ask(1, file, from, left, 0)
+    let done = ask(write_call(), file, from, left, 0)
     if done <= 0
       return false
     from += done
@@ -56,25 +61,25 @@ fn print_error_text(what: text)
   write_all(2, what + "\n")
 
 fn quit(code: int)
-  system(231, code, 0, 0, 0, 0, 0)
+  system(exit_group_call(), code, 0, 0, 0, 0, 0)
 
 # Files.
 
 fn is_there(path: text) -> bool
-  return not has_zero(path) and ask(21, ended(path), 0, 0, 0) == 0
+  return not has_zero(path) and ask(faccessat_call(), here(), ended(path), 0, 0) == 0
 
 # Below 0 when it can't be opened. Programs that this one starts don't get the file.
 fn open(path: text, how: int) -> int
   if has_zero(path)
     return -1
   # A new file can be read and written by everybody, except for what the user doesn't want.
-  return ask(2, ended(path), how + 524288, 438, 0)
+  return ask(openat_call(), here(), ended(path), how + 524288, 438)
 
 # Some files don't say how large they are, so this reads until nothing comes.
 fn read_text(path: text, at: int) -> text
   let file = open(path, 0)
   let about = alloc(144)
-  if file < 0 or ask(5, file, about, 0, 0) < 0
+  if file < 0 or ask(fstat_call(), file, about, 0, 0) < 0
     stop(at, "can't read `" + path + "`.")
   let room = load(about + 48) + 1
   let out = new_text(room)
@@ -85,11 +90,11 @@ fn read_text(path: text, at: int) -> text
       copy(out + 8, larger + 8, done)
       out = larger
       room = load(out)
-    let got = ask(0, file, out + 8 + done, room - done, 0)
+    let got = ask(read_call(), file, out + 8 + done, room - done, 0)
     if got < 0
       stop(at, "can't read `" + path + "`.")
     if got == 0
-      system(3, file, 0, 0, 0, 0, 0)
+      system(close_call(), file, 0, 0, 0, 0, 0)
       store(out, done)
       return text_at(out)
     done += got
@@ -100,7 +105,7 @@ fn write_text(path: text, what: text, at: int)
   let file = open(path, 577)
   if file < 0 or not write_all(file, what)
     stop(at, "can't write `" + path + "`.")
-  system(3, file, 0, 0, 0, 0, 0)
+  system(close_call(), file, 0, 0, 0, 0, 0)
 
 # Programs.
 
@@ -116,7 +121,7 @@ fn words() -> [text]
 fn path_of_this() -> text
   # As long as a path can be, with a 0 at the end.
   let out = alloc(4097)
-  ask(89, ended("/proc/self/exe"), out, 4096, 0)
+  ask(readlinkat_call(), here(), ended("/proc/self/exe"), out, 4096)
   return text_of_ended(out)
 
 fn environment() -> int
@@ -152,9 +157,9 @@ fn find_program(program: text) -> text
 # A usual file, which this user can run.
 fn can_run(path: text) -> bool
   let about = alloc(144)
-  if ask(21, ended(path), 1, 0, 0) != 0 or ask(4, ended(path), about, 0, 0) != 0
+  if ask(faccessat_call(), here(), ended(path), 1, 0) != 0 or ask(newfstatat_call(), here(), ended(path), about, 0) != 0
     return false
-  return bit_and(load(about + 24), 61440) == 32768
+  return bit_and(load(about + place_of_mode()), 61440) == 32768
 
 # With `tied`, the program ends when this one does.
 fn launch(program: text, given: [text], folder: text, output: text, tied: bool, at: int) -> int
@@ -173,9 +178,9 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
     stop(at, "can't run `" + program + "`.")
   if folder != "" and path[0] != 47
     # It is meant from here, not from its new folder.
-    let here = alloc(4096)
-    ask(79, here, 4096, 0, 0)
-    path = text_of_ended(here) + "/" + path
+    let folder_now = alloc(4096)
+    ask(getcwd_call(), folder_now, 4096, 0, 0)
+    path = text_of_ended(folder_now) + "/" + path
   let into = -1
   if output != ""
     into = open(output, 577)
@@ -186,27 +191,27 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
   let others = environment()
   let result = globals() + 24
   store(result, 0)
-  let me = system(39, 0, 0, 0, 0, 0, 0)
+  let me = system(getpid_call(), 0, 0, 0, 0, 0, 0)
   # From here on there are two of this program, and the first one waits until the second becomes the other program or
-  # ends. They share their memory, so the second one can say here that it didn't work.
-  let child = system(58, 0, 0, 0, 0, 0, 0)
+  # ends. They share their memory and stack, so the second one can say here that it didn't work.
+  let child = system(clone_call(), 16657, 0, 0, 0, 0, 0)
   if child == 0
     if tied
       # Linux ends it with signal 9 then.
-      system(157, 1, 9, 0, 0, 0, 0)
+      system(prctl_call(), 1, 9, 0, 0, 0, 0)
       # This program can have ended just before that, and then the new one has another parent.
-      if system(110, 0, 0, 0, 0, 0, 0) != me
-        system(60, 127, 0, 0, 0, 0, 0)
+      if system(getppid_call(), 0, 0, 0, 0, 0, 0) != me
+        system(exit_call(), 127, 0, 0, 0, 0, 0)
     if into >= 0
-      system(33, into, 1, 0, 0, 0, 0)
-      system(33, into, 2, 0, 0, 0, 0)
+      system(dup3_call(), into, 1, 0, 0, 0, 0)
+      system(dup3_call(), into, 2, 0, 0, 0, 0)
     if folder != ""
-      store(result, system(80, where, 0, 0, 0, 0, 0))
+      store(result, system(chdir_call(), where, 0, 0, 0, 0, 0))
     if load(result) == 0
-      store(result, system(59, file, list, others, 0, 0, 0))
-    system(60, 127, 0, 0, 0, 0, 0)
+      store(result, system(execve_call(), file, list, others, 0, 0, 0))
+    system(exit_call(), 127, 0, 0, 0, 0, 0)
   if into >= 0
-    system(3, into, 0, 0, 0, 0, 0)
+    system(close_call(), into, 0, 0, 0, 0, 0)
   if child < 0 or load(result) != 0
     stop(at, "can't run `" + program + "`.")
   give_back(from, end)
@@ -220,7 +225,7 @@ fn look_for_end(started: int, wait_for_it: bool)
     how = 0
   let result = globals() + 24
   store(result, 0)
-  if ask(61, load(started), result, how, 0) == 0
+  if ask(wait4_call(), load(started), result, how, 0) == 0
     return
   let code = load(result)
   store(started + 8, 1)
@@ -230,7 +235,7 @@ fn look_for_end(started: int, wait_for_it: bool)
     store(started + 16, -1)
 
 fn end_now(started: int)
-  system(62, load(started), 9, 0, 0, 0, 0)
+  system(kill_call(), load(started), 9, 0, 0, 0, 0)
 
 # Files that change.
 
@@ -240,7 +245,7 @@ fn time_of_change(path: text) -> int
   let end = load(globals() + 8)
   let about = alloc(144)
   let time = -1
-  if not has_zero(path) and ask(4, ended(path), about, 0, 0) == 0
+  if not has_zero(path) and ask(newfstatat_call(), here(), ended(path), about, 0) == 0
     time = load(about + 88) * 1000000000 + load(about + 96)
   give_back(from, end)
   return time
@@ -253,8 +258,8 @@ fn is_readable(path: text) -> bool
   if file < 0
     return false
   # Linux opens a folder, and only says no when it is read.
-  let fine = ask(0, file, globals() + 24, 0, 0) == 0
-  system(3, file, 0, 0, 0, 0, 0)
+  let fine = ask(read_call(), file, globals() + 24, 0, 0) == 0
+  system(close_call(), file, 0, 0, 0, 0, 0)
   return fine
 
 # Time.
@@ -262,7 +267,7 @@ fn is_readable(path: text) -> bool
 fn microseconds() -> int
   # Seconds and nanoseconds.
   let now = globals() + 24
-  system(228, 1, now, 0, 0, 0, 0)
+  system(clock_gettime_call(), 1, now, 0, 0, 0, 0)
   return load(now) * 1000000 + load(now + 8) / 1000
 
 fn rest_for(time: int)
@@ -272,5 +277,5 @@ fn rest_for(time: int)
   let left = alloc(16)
   store(left, time / 1000000)
   store(left + 8, time % 1000000 * 1000)
-  while system(35, left, left, 0, 0, 0, 0) == -4
+  while system(nanosleep_call(), left, left, 0, 0, 0, 0) == -4
     left = left
