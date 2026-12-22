@@ -341,13 +341,20 @@ impl Grid {
             return;
         }
         let (xs, ys, limit) = (F::all(x), F::all(y), F::all(within * within));
+        // One check for all lines. After it the ones below can't fail: `build` lets no square start past the last
+        // row, and puts `AT_ONCE` places after that one.
+        let last = start as usize + (down - 1) * self.wide + across;
+        assert!(last < self.first.len() && self.xs.len() == self.rows.len() + AT_ONCE && self.ys.len() == self.xs.len());
         for line in 0..down {
             let line = start as usize + line * self.wide;
-            let (mut at, to) = (self.first[line] as usize, self.first[line + across] as usize);
+            let first = |square: usize| unsafe { *self.first.get_unchecked(square) } as usize;
+            let (mut at, to) = (first(line), first(line + across));
+            debug_assert!(at <= to && to <= self.rows.len());
             loop {
                 let mut bits = 0;
                 for i in (0..AT_ONCE).step_by(LANES) {
-                    let (dx, dy) = (F::load(&self.xs, at + i) - xs, F::load(&self.ys, at + i) - ys);
+                    let load = |places: &[f32]| unsafe { *places.as_ptr().add(at + i).cast::<[f32; LANES]>() };
+                    let (dx, dy) = (F::new(load(&self.xs)) - xs, F::new(load(&self.ys)) - ys);
                     bits |= (dx * dx + dy * dy).lt(limit).bits() << i;
                 }
                 near(at, bits & ((1 << (to - at).min(AT_ONCE)) - 1));
