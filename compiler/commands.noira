@@ -14,6 +14,7 @@ use game_write
 use game_plan
 use elf
 use macho
+use wasm
 
 fn do_command(words: [text])
   if length(words) == 2 and words[0] == "check"
@@ -32,7 +33,7 @@ fn do_command(words: [text])
   # These are for the tests, which compare what they print with the Rust compiler.
   let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source", "game-plan"], words[0])
   if not known
-    print_error("usage: noira check FILE\n       noira run [FILE] [--frames N] [--replay FILE] [--hashes]\n       noira build FILE --out PROGRAM [--for windows|linux|linux-arm|mac]")
+    print_error("usage: noira check FILE\n       noira run [FILE] [--frames N] [--replay FILE] [--hashes]\n       noira build FILE --out PROGRAM [--for windows|linux|linux-arm|mac|web]")
     exit(2)
   for i in 1..length(words)
     print("== " + words[i])
@@ -120,7 +121,7 @@ fn stop_with(game: ReadGame)
 
 # What it can build for.
 fn systems() -> [text]
-  return ["windows", "linux", "linux-arm", "mac"]
+  return ["windows", "linux", "linux-arm", "mac", "web"]
 
 # The system that this compiler runs on. Only Linux has the first file, which is the compiler itself. It says for which
 # processor it is.
@@ -145,7 +146,9 @@ fn build(path: text, out: text, system: text)
   print(out)
 
 fn write_program(out: text, program: Program, system: text)
-  if system != "windows"
+  if system == "web"
+    write_bytes(out, wasm(program))
+  else if system != "windows"
     if this_system() == "mac"
       # A Mac remembers the signature of a file that it ran, so new bytes in the same file would not run.
       run("rm", ["-f", out])

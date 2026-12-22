@@ -829,7 +829,7 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if callee >= 0
     return call_function(w, m, p, callee, args, packed_place(e))
   if owner or w.free
-    if is_in(lanes(), e.name) or e.name == "wide_ready" or e.name == "system"
+    if is_in(lanes(), e.name) or is_in(["wide_ready", "system", "same_bytes"], e.name)
       # Some processors have these as usual functions, in `plain_lanes.noira`.
       let plain = function_named(w, true, "plain_" + e.name)
       if plain >= 0
@@ -1018,13 +1018,18 @@ fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
     return add_op(m, Op(kind="same_bytes", args=args))
   let kind = ""
   let n = 0
-  if name == "store" or name == "store_byte" or name == "copy" or name == "system"
+  if name == "store" or name == "store_byte" or name == "copy" or name == "system" or name == "more_pages"
     kind = name
   else if starts_with(name, "win_") or starts_with(name, "mac_")
     kind = "windows"
     let list = windows()
     if starts_with(name, "mac_")
       list = mac()
+    while not starts_with(list[n], name + ":")
+      n += 1
+  else if starts_with(name, "web_")
+    kind = "web"
+    let list = web()
     while not starts_with(list[n], name + ":")
       n += 1
   else

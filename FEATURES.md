@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.82
+
+- **New:** the compiler in `compiler/` also builds programs and games as WebAssembly, with `--for web`. They give the same results, and the compiler runs that way too. Nothing works on eight things at once there yet, so large games are slower. There are no other programs to start there, and calls inside each other may run out of room before there are 10,000.
+
 ### 0.0.79
 
 - **Changed:** games built with the compiler in `compiler/` are much faster than before 0.0.61, in most of our benchmarks about as fast as when Rust builds them. This needs an x64 processor with AVX2.

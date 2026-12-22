@@ -1,0 +1,738 @@
+noira 1
+# Writes a program as WebAssembly, for browsers and everything else that runs that: https://webassembly.github.io/spec/core/
+#
+# It asks for files, time and output in the way of WASI: https://github.com/WebAssembly/WASI/blob/main/legacy/preview1/docs.md
+# `web.noira` does the asking. A browser has no WASI of its own, so a page has to bring the few functions in `web`.
+#
+# There are no registers and no jumps to just any place. Every value gets a variable of the function, which are called
+# locals. Jumps only go to the start of a loop or to the end of a block around them, so the parts of a function have to
+# be put inside each other. How that works is in "Beyond Relooper" by Norman Ramsey: a part goes inside the one that
+# every way to it comes through, and in front of the end of a block when there are several ways.
+use lex
+use parse
+use check
+use middle
+use lower
+use registers
+use builtins
+use code
+use x64
+use pe
+
+# A function on its way. `code` has its bytes without the locals. `locals` says where the value of each op is, and
+# `turns` when each part comes. `open` is what is around the place at hand, the innermost last: the part that comes
+# after a block, or the first part of a loop as a number below 0, or 0 for an `if`, all counted from 1. `todo` is what
+# comes next, the last one first. `shared` has the texts of all functions, and the lists from `words` to `stops` are
+# about the whole program: `gives` says which functions give a value, and `stops` are `stop`, `bad_item`, `bad_byte` and
+# `bad_shift`.
+record Web code:[int] ops:[Op] parts:[Block] shared:Code words:[text] ends:[bool] gives:[bool] stops:[int] locals:[int] turns:[int] ways:[int] heads:[bool] inside:[[int]] open:[int] todo:[Todo]
+
+# `part` for a part, `go` for a way from one to another, `else` and `end`.
+record Todo what="" from=0 to=0
+
+# Memory begins with 64 bytes that nothing uses, because 0 stands for `none`. Then come the globals, and what never changes.
+fn web_globals() -> int
+  return 64
+
+fn web_fixed() -> int
+  return 64 + round_up(globals_size(), 16)
+
+# Numbers.
+
+# In groups of 7 bits, the lowest first. The highest bit of each byte says that more follow. `signed` ones keep their sign.
+fn add_leb(out: [int], n: int, signed: bool)
+  let rest = n
+  while true
+    let low = bit_and(rest, 127)
+    rest = shift_right(rest, 7)
+    let last = rest == 0
+    if signed
+      last = rest == 0 and low < 64 or rest == -1 and low >= 64
+    if last
+      push(out, low)
+      return
+    push(out, low + 128)
+
+fn put_name(out: [int], name: text)
+  add_leb(out, length(name), false)
+  for i in 0..length(name)
+    push(out, name[i])
+
+fn put_all(out: [int], more: [int])
+  for n in more
+    push(out, n)
+
+# What has its size in front.
+fn add_sized(out: [int], more: [int])
+  add_leb(out, length(more), false)
+  put_all(out, more)
+
+fn add_section(out: [int], number: int, more: [int])
+  push(out, number)
+  add_sized(out, more)
+
+# The kinds of values.
+fn web_int() -> int
+  return 126
+
+fn web_number() -> int
+  return 125
+
+fn web_type(number: bool) -> int
+  if number
+    return web_number()
+  return web_int()
+
+# The place of a type of functions in `types`, which gets it if it is new.
+fn web_function_type(types: [[int]], takes: [int], gives: [int]) -> int
+  let new = [96]
+  add_sized(new, takes)
+  add_sized(new, gives)
+  for i in 0..length(types)
+    if same_ints(types[i], new)
+      return i
+  push(types, new)
+  return length(types) - 1
+
+fn same_ints(a: [int], b: [int]) -> bool
+  if length(a) != length(b)
+    return false
+  for i in 0..length(a)
+    if a[i] != b[i]
+      return false
+  return true
+
+# The whole program.
+
+fn wasm(program: Program) -> [int]
+  let runtime = Program()
+  add_runtime(program, runtime, "runtime.noira", embed("runtime.noira"))
+  add_runtime(program, runtime, "web.noira", embed("web.noira"))
+  add_runtime(program, runtime, "plain_lanes.noira", embed("plain_lanes.noira"))
+  let more = machine()
+  push(more, "more_pages:i:i")
+  for f in web()
+    push(more, f)
+  for m in check_with(runtime, more)
+    runtime_mistake(program, m)
+  let whole = new_whole(program, runtime)
+  let a = Code()
+  let types: [[int]] = []
+  let asked: [int] = []
+  add_leb(asked, length(web()), false)
+  for i in 0..length(web())
+    let name = web_name(i)
+    put_name(asked, "wasi_snapshot_preview1")
+    put_name(asked, name)
+    push(asked, 0)
+    let gives: [int] = []
+    if name != "proc_exit"
+      push(gives, 127)
+    add_leb(asked, web_function_type(types, web_takes(i), gives), false)
+  let count = length(whole.functions)
+  let all_give: [bool] = []
+  for f in whole.functions
+    push(all_give, gives_value(f))
+  let stops: [int] = []
+  for name in ["stop", "bad_item", "bad_byte", "bad_shift"]
+    push(stops, function_named(whole, true, name))
+  let kinds: [int] = []
+  let codes: [int] = []
+  add_leb(kinds, count + 1, false)
+  add_leb(codes, count + 1, false)
+  # The start comes last, because `lower.noira` counts the functions from 0.
+  for i in 0..count
+    let takes: [int] = []
+    for p in whole.functions[i].params
+      push(takes, web_type(is_number(p.type)))
+    let gives: [int] = []
+    if gives_value(whole.functions[i])
+      push(gives, web_type(is_number(whole.functions[i].gives)))
+    add_leb(kinds, web_function_type(types, takes, gives), false)
+    add_sized(codes, web_function(whole, a, all_give, stops, lower_function(whole, i), length(takes)))
+  add_leb(kinds, web_function_type(types, [], []), false)
+  add_sized(codes, web_function(whole, a, all_give, stops, lower_start(whole, program.files), 0))
+  # Zero, `asm` and version 1.
+  let out: [int] = []
+  add(out, 1836278016, 4)
+  add(out, 1, 4)
+  let list: [int] = []
+  add_leb(list, length(types), false)
+  for type in types
+    put_all(list, type)
+  add_section(out, 1, list)
+  add_section(out, 2, asked)
+  add_section(out, 3, kinds)
+  # One memory, which starts with room for what never changes. A page has 65536 bytes.
+  let pages = [1, 0]
+  add_leb(pages, (web_fixed() + length(a.fixed)) / 65536 + 1, false)
+  add_section(out, 5, pages)
+  # WASI wants these two names.
+  let names = [2]
+  put_name(names, "memory")
+  push(names, 2)
+  push(names, 0)
+  put_name(names, "_start")
+  push(names, 0)
+  add_leb(names, length(web()) + count, false)
+  add_section(out, 7, names)
+  add_section(out, 10, codes)
+  # i32.const, end
+  let fixed = [1, 0, 65]
+  add_leb(fixed, web_fixed(), true)
+  push(fixed, 11)
+  add_sized(fixed, a.fixed)
+  add_section(out, 11, fixed)
+  return out
+
+fn gives_value(f: Function) -> bool
+  let type = f.gives
+  if type
+    return type.kind != "" and type.kind != "nothing"
+  return false
+
+fn web_name(i: int) -> text
+  let line = web()[i]
+  let end = 0
+  while line[end] != 58
+    end += 1
+  return slice(line, 4, end)
+
+# Everything is an int of 32 bits, except for a few with 64.
+fn web_takes(i: int) -> [int]
+  let line = web()[i]
+  let out: [int] = []
+  let at = length(web_name(i)) + 5
+  while line[at] != 58
+    push(out, 127)
+    at += 1
+  if web_name(i) == "clock_time_get"
+    out[1] = 126
+  if web_name(i) == "path_open"
+    out[5] = 126
+    out[6] = 126
+  return out
+
+# Functions.
+
+fn web_function(whole: Whole, a: Code, gives: [bool], stops: [int], m: Maker, takes: int) -> [int]
+  mark_used(m)
+  let w = Web(ops=m.ops, parts=m.parts, shared=a, words=whole.words, ends=whole.ends, gives=gives, stops=stops)
+  let out: [int] = []
+  # What the function gets has the first places, and the ints come before the numbers.
+  let ints = 0
+  let numbers = 0
+  for o in m.ops
+    push(w.locals, -1)
+  for number in [false, true]
+    for at in m.order
+      for v in m.parts[at].ops
+        let o = m.ops[v]
+        if o.kind == "param"
+          w.locals[v] = o.n
+        else if o.used and not is_loose(o) and o.number == number
+          w.locals[v] = takes + ints + numbers
+          if number
+            numbers += 1
+          else
+            ints += 1
+  add_leb(out, 2, false)
+  add_leb(out, ints, false)
+  push(out, web_int())
+  add_leb(out, numbers, false)
+  push(out, web_number())
+  find_blocks(w, m)
+  push(w.todo, Todo(what="part", to=m.order[0]))
+  while length(w.todo) > 0
+    let next = pop(w.todo)
+    if next.what == "part"
+      web_part(w, next.to)
+    else if next.what == "go"
+      web_go(w, next.from, next.to)
+    else if next.what == "else"
+      push(w.code, 5)
+    else
+      pop(w.open)
+      push(w.code, 11)
+  # unreachable, end. Every way through a function ends with `return` or a jump.
+  push(w.code, 0)
+  push(w.code, 11)
+  put_all(out, w.code)
+  return out
+
+# Finds where loops start, and which parts several ways lead to. Those are `inside` the part above them.
+fn find_blocks(w: Web, m: Maker)
+  for p in w.parts
+    push(w.turns, -1)
+    push(w.ways, 0)
+    push(w.heads, false)
+    push(w.inside, [])
+  for i in 0..length(m.order)
+    w.turns[m.order[i]] = i
+  for at in m.order
+    let part = w.parts[at]
+    if part.how == "jump" or part.how == "branch"
+      count_way(w, at, part.yes)
+    if part.how == "branch"
+      count_way(w, at, part.no)
+  for at in m.order
+    if w.ways[at] > 1
+      push(w.inside[w.parts[at].above], at)
+
+fn count_way(w: Web, from: int, to: int)
+  if w.turns[to] <= w.turns[from]
+    w.heads[to] = true
+  else
+    w.ways[to] = w.ways[to] + 1
+
+fn web_part(w: Web, at: int)
+  if w.heads[at]
+    # loop
+    push(w.code, 3)
+    push(w.code, 64)
+    push(w.open, -1 - at)
+    push(w.todo, Todo(what="end"))
+  let after = w.inside[at]
+  # Everything up to the part that comes next is in a block, so the last one has the outermost.
+  for i in 0..length(after)
+    let to = after[length(after) - 1 - i]
+    push(w.code, 2)
+    push(w.code, 64)
+    push(w.open, to + 1)
+    push(w.todo, Todo(what="part", to=to))
+    push(w.todo, Todo(what="end"))
+  let part = w.parts[at]
+  for v in part.ops
+    if w.ops[v].used
+      web_op(w, v)
+  if part.how == "jump"
+    web_go(w, at, part.yes)
+  else if part.how == "branch"
+    web_condition(w, part.by)
+    # if
+    push(w.code, 4)
+    push(w.code, 64)
+    push(w.open, 0)
+    push(w.todo, Todo(what="end"))
+    push(w.todo, Todo(what="go", from=at, to=part.no))
+    push(w.todo, Todo(what="else"))
+    web_go(w, at, part.yes)
+  else if part.how == "return"
+    if part.by >= 0
+      get(w, part.by)
+    push(w.code, 15)
+  else
+    # unreachable
+    push(w.code, 0)
+
+fn web_go(w: Web, from: int, to: int)
+  let which = 0
+  let part = w.parts[to]
+  for i in 0..length(part.from)
+    if part.from[i] == from
+      which = i
+  # All values are read before any of them changes.
+  let set: [int] = []
+  for v in part.ops
+    let o = w.ops[v]
+    if o.kind == "phi" and o.used and o.args[which] != v
+      get(w, o.args[which])
+      push(set, v)
+  while length(set) > 0
+    set_local(w, pop(set))
+  let what = 0
+  if w.turns[to] <= w.turns[from]
+    what = -1 - to
+  else if w.ways[to] > 1
+    what = to + 1
+  if what == 0
+    push(w.todo, Todo(what="part", to=to))
+    return
+  let far = 0
+  while w.open[length(w.open) - 1 - far] != what
+    far += 1
+  # br
+  push(w.code, 12)
+  add_leb(w.code, far, false)
+
+# Values.
+
+# Puts a value on the stack.
+fn get(w: Web, v: int)
+  let o = w.ops[v]
+  if o.kind == "words"
+    put_text(w, w.words[o.n])
+  else if o.kind == "globals"
+    put_long(w, web_globals())
+  else if o.kind == "const" and o.number
+    # f32.const
+    push(w.code, 67)
+    add(w.code, o.n, 4)
+  else if o.kind == "const"
+    put_long(w, o.n)
+  else
+    # local.get
+    push(w.code, 32)
+    add_leb(w.code, w.locals[v], false)
+
+fn put_text(w: Web, what: text)
+  let shared = w.shared
+  if shared
+    put_long(w, web_fixed() + constant(shared, what))
+
+fn set_local(w: Web, v: int)
+  # local.set
+  push(w.code, 33)
+  add_leb(w.code, w.locals[v], false)
+
+# i64.const
+fn put_long(w: Web, n: int)
+  push(w.code, 66)
+  add_leb(w.code, n, true)
+
+# i32.const
+fn put_short(w: Web, n: int)
+  push(w.code, 65)
+  add_leb(w.code, n, true)
+
+# An int as 32 bits.
+fn get_short(w: Web, v: int)
+  let o = w.ops[v]
+  if o.kind == "const" and not o.number and o.n >= 0 and o.n < 2147483648
+    put_short(w, o.n)
+  else
+    get(w, v)
+    # i32.wrap_i64
+    push(w.code, 167)
+
+# Puts 1 or 0 on the stack, as 32 bits.
+fn web_condition(w: Web, v: int)
+  let o = w.ops[v]
+  if o.kind == "eq" and w.ops[o.args[1]].kind == "const" and w.ops[o.args[1]].n == 0
+    get(w, o.args[0])
+    # i64.eqz
+    push(w.code, 80)
+  else if is_compare(o)
+    get(w, o.args[0])
+    get(w, o.args[1])
+    push(w.code, web_code(o.kind))
+  else
+    get_short(w, v)
+
+# The instructions that take two values, or one.
+fn web_code(kind: text) -> int
+  let names = ["eq", "lt", "feq", "flt", "fle", "add", "sub", "mul", "div", "rem", "and", "or", "shl", "sar"]
+  let codes = [81, 83, 91, 93, 95, 124, 125, 126, 127, 129, 131, 132, 134, 135]
+  for i in 0..length(names)
+    if names[i] == kind
+      return codes[i]
+  let more = ["fadd", "fsub", "fmul", "fdiv", "f64_add", "f64_subtract", "f64_multiply", "f64_divide", "f64_same", "f64_less", "fneg", "root", "lowest_bit", "number_of"]
+  let others = [146, 147, 148, 149, 160, 161, 162, 163, 97, 99, 140, 145, 122, 180]
+  for i in 0..length(more)
+    if more[i] == kind
+      return others[i]
+  print_error("Noira made a mistake of its own: WebAssembly doesn't have `" + kind + "`.")
+  exit(3)
+  return 0
+
+# Memory. Puts the address on the stack and gives back what the instruction adds to it.
+fn web_address(w: Web, o: Op) -> int
+  let more = o.n
+  if o.kind == "item" or o.kind == "set_item" or o.kind == "byte"
+    let size = o.size
+    if o.kind == "byte"
+      size = 1
+    let index = w.ops[o.args[1]]
+    if index.kind == "const" and index.n >= 0 and index.n < 1000000
+      more += index.n * size
+      get_short(w, o.args[0])
+    else
+      get_short(w, o.args[0])
+      get_short(w, o.args[1])
+      if size > 1
+        # i32.shl
+        put_short(w, power_of_two(size))
+        push(w.code, 116)
+      # i32.add
+      push(w.code, 106)
+  else
+    get_short(w, o.args[0])
+  if more < 0
+    put_short(w, more)
+    push(w.code, 106)
+    return 0
+  return more
+
+# How memory is read or written: f32, 8 bits, 32 bits or i64.
+fn web_memory(w: Web, o: Op, number: bool, write: bool, more: int)
+  let codes = [42, 49, 52, 41]
+  if write
+    codes = [56, 60, 62, 55]
+  let which = 3
+  if number
+    which = 0
+  else if o.size == 1 or o.kind == "byte" or o.kind == "load_byte" or o.kind == "store_byte"
+    which = 1
+  else if o.size == 4
+    which = 2
+  push(w.code, codes[which])
+  # Any address will do.
+  push(w.code, 0)
+  add_leb(w.code, more, false)
+
+# The value of an op, or what it does.
+fn web_op(w: Web, v: int)
+  let o = w.ops[v]
+  let kind = o.kind
+  if is_loose(o) or kind == "phi" or kind == "param"
+    return
+  if starts_with(kind, "check_")
+    web_check(w, o)
+    return
+  if is_in(["set_field", "set_item", "store", "store_byte"], kind)
+    let value = o.args[length(o.args) - 1]
+    let more = web_address(w, o)
+    get(w, value)
+    web_memory(w, o, w.ops[value].number, true, more)
+    return
+  if kind == "copy"
+    # memory.copy
+    get_short(w, o.args[1])
+    get_short(w, o.args[0])
+    get_short(w, o.args[2])
+    push(w.code, 252)
+    add(w.code, 10, 3)
+    return
+  if kind == "call"
+    web_call(w, v)
+    return
+  if is_in(["field", "item", "load", "byte", "load_byte"], kind)
+    let more = web_address(w, o)
+    web_memory(w, o, o.number, false, more)
+  else if kind == "web"
+    let takes = web_takes(o.n)
+    for i in 0..length(takes)
+      if takes[i] == 126
+        get(w, o.args[i])
+      else
+        get_short(w, o.args[i])
+    push(w.code, 16)
+    add_leb(w.code, o.n, false)
+    if web_name(o.n) == "proc_exit"
+      return
+    # i64.extend_i32_u
+    push(w.code, 173)
+  else if kind == "more_pages"
+    # memory.grow, i64.extend_i32_s
+    get_short(w, o.args[0])
+    push(w.code, 64)
+    push(w.code, 0)
+    push(w.code, 172)
+  else if is_compare(o)
+    web_condition(w, v)
+    push(w.code, 173)
+  else if kind == "div"
+    web_division(w, o)
+  else if starts_with(kind, "f64_")
+    web_f64(w, o)
+  else if length(o.args) == 2
+    get(w, o.args[0])
+    get(w, o.args[1])
+    push(w.code, web_code(kind))
+  else
+    web_change(w, o)
+  set_local(w, v)
+
+# The smallest int divided by -1 would stop, and has to be itself.
+fn web_division(w: Web, o: Op)
+  let by = w.ops[o.args[1]]
+  if by.kind == "const" and by.n == -1
+    put_long(w, 0)
+    get(w, o.args[0])
+    push(w.code, web_code("sub"))
+    return
+  if by.kind == "const"
+    get(w, o.args[0])
+    get(w, o.args[1])
+    push(w.code, web_code("div"))
+    return
+  # if (a value of 64 bits)
+  get(w, o.args[1])
+  put_long(w, -1)
+  push(w.code, web_code("eq"))
+  push(w.code, 4)
+  push(w.code, web_int())
+  put_long(w, 0)
+  get(w, o.args[0])
+  push(w.code, web_code("sub"))
+  push(w.code, 5)
+  get(w, o.args[0])
+  get(w, o.args[1])
+  push(w.code, web_code("div"))
+  push(w.code, 11)
+
+# Numbers with 64 bits, which are kept as ints.
+fn web_f64(w: Web, o: Op)
+  let kind = o.kind
+  if kind == "f64_of_number"
+    # f64.promote_f32, i64.reinterpret_f64
+    get(w, o.args[0])
+    push(w.code, 187)
+    push(w.code, 189)
+    return
+  if kind == "f64_of_int"
+    # f64.convert_i64_s
+    get(w, o.args[0])
+    push(w.code, 185)
+    push(w.code, 189)
+    return
+  for v in o.args
+    # f64.reinterpret_i64
+    get(w, v)
+    push(w.code, 191)
+  if kind == "f64_to_number"
+    # f32.demote_f64
+    push(w.code, 182)
+  else if kind == "f64_to_int"
+    # i64.trunc_sat_f64_s
+    push(w.code, 252)
+    push(w.code, 6)
+    put_long(w, shift_left(1, 63))
+    get(w, o.args[0])
+    # f64.reinterpret_i64, f64.abs, f64.const 2^63, f64.lt
+    push(w.code, 191)
+    push(w.code, 153)
+    push(w.code, 68)
+    add(w.code, shift_left(1086, 52), 8)
+    push(w.code, 99)
+    # select
+    push(w.code, 27)
+  else
+    push(w.code, web_code(kind))
+    if kind == "f64_less" or kind == "f64_same"
+      push(w.code, 173)
+    else
+      push(w.code, 189)
+
+# Ops with one value.
+fn web_change(w: Web, o: Op)
+  let kind = o.kind
+  let v = o.args[0]
+  if kind == "neg"
+    put_long(w, 0)
+    get(w, v)
+    push(w.code, web_code("sub"))
+  else if kind == "not"
+    # i64.eqz, i64.extend_i32_u
+    get(w, v)
+    push(w.code, 80)
+    push(w.code, 173)
+  else if kind == "bits"
+    # i32.reinterpret_f32, i64.extend_i32_u
+    get(w, v)
+    push(w.code, 188)
+    push(w.code, 173)
+  else if kind == "number_at"
+    # f32.reinterpret_i32
+    get_short(w, v)
+    push(w.code, 190)
+  else if kind == "truncated"
+    # What doesn't fit becomes the smallest int, as on other processors. i64.trunc_sat_f32_s
+    get(w, v)
+    push(w.code, 252)
+    push(w.code, 4)
+    put_long(w, shift_left(1, 63))
+    get(w, v)
+    # f32.abs, f32.const 2^63, f32.lt, select
+    push(w.code, 139)
+    push(w.code, 67)
+    add(w.code, 1593835520, 4)
+    push(w.code, 93)
+    push(w.code, 27)
+  else
+    get(w, v)
+    push(w.code, web_code(kind))
+
+# Checks and calls.
+
+fn web_check(w: Web, o: Op)
+  let place = o.n
+  let stop = 0
+  let message = "this divides by 0."
+  let args: [int] = []
+  if o.kind == "check_index" or o.kind == "check_byte"
+    # Below 0 counts as very large here. i64.ge_u
+    get(w, o.args[0])
+    get(w, o.args[1])
+    push(w.code, 90)
+    stop = 1
+    if o.kind == "check_byte"
+      stop = 2
+    args = [o.args[1], o.args[0]]
+  else if o.kind == "check_zero"
+    get(w, o.args[0])
+    push(w.code, 80)
+  else if o.kind == "check_shift"
+    # i64.gt_u
+    get(w, o.args[0])
+    put_long(w, 63)
+    push(w.code, 86)
+    stop = 3
+    args = [o.args[0]]
+  else
+    web_calls(w, max_calls() - o.tag)
+    message = "too many calls are inside each other here."
+    place = o.version
+  push(w.code, 4)
+  push(w.code, 64)
+  for v in args
+    get(w, v)
+  put_long(w, place)
+  if stop == 0
+    put_text(w, message)
+  call_number(w, w.stops[stop])
+  # unreachable, end
+  push(w.code, 0)
+  push(w.code, 11)
+
+# Whether more calls than this are inside each other.
+fn web_calls(w: Web, most: int)
+  count_of_calls(w)
+  put_long(w, most)
+  # i64.gt_u
+  push(w.code, 86)
+
+fn count_of_calls(w: Web)
+  # i32.const, i64.load
+  put_short(w, web_globals() + 64)
+  push(w.code, 41)
+  add(w.code, 0, 2)
+
+fn add_calls(w: Web, n: int)
+  put_short(w, web_globals() + 64)
+  count_of_calls(w)
+  put_long(w, n)
+  push(w.code, web_code("add"))
+  # i64.store
+  push(w.code, 55)
+  add(w.code, 0, 2)
+
+fn call_number(w: Web, n: int)
+  push(w.code, 16)
+  add_leb(w.code, length(web()) + n, false)
+
+fn web_call(w: Web, v: int)
+  let o = w.ops[v]
+  if o.tag >= 0
+    add_calls(w, o.tag)
+    web_check(w, Op(kind="check_depth", version=o.version))
+  for arg in o.args
+    get(w, arg)
+  call_number(w, o.n)
+  if w.gives[o.n]
+    set_local(w, v)
+  if w.ends[o.n]
+    # unreachable
+    push(w.code, 0)
+  else if o.tag >= 0
+    add_calls(w, -o.tag)

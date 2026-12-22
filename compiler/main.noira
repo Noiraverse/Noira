@@ -99,6 +99,8 @@ fn usual_place(file: text, system: text) -> text
   let program = folder + "/" + from_bytes(out)
   if system == "windows"
     return program + ".exe"
+  if system == "web"
+    return program + ".wasm"
   return program
 
 # `folder` can be "" or `..`, so the system is asked for its full path. It says that in the file `said`.

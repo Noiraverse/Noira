@@ -48,6 +48,15 @@ fn mac() -> [text]
     push(out, f)
   return out
 
+# The functions of WASI that `web.noira` uses. `wasm.noira` knows which of their numbers have 64 bits.
+fn web() -> [text]
+  let out = ["web_args_get:ii:i", "web_args_sizes_get:ii:i", "web_clock_time_get:iii:i", "web_fd_close:i:i"]
+  for f in ["web_fd_read:iiii:i", "web_fd_write:iiii:i", "web_path_filestat_get:iiiii:i", "web_path_open:iiiiiiiii:i"]
+    push(out, f)
+  for f in ["web_poll_oneoff:iiii:i", "web_proc_exit:i:-"]
+    push(out, f)
+  return out
+
 # The other functions that only the runtime has.
 fn machine() -> [text]
   let out = ["address:s:i", "bits:n:i", "copy:iii:-", "globals::i", "load:i:i", "load_byte:i:i", "number_at:i:n"]

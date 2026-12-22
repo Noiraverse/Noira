@@ -1,0 +1,220 @@
+noira 1
+# What programs need from outside when they are WebAssembly. `windows.noira` and `linux.noira` have the same for those
+# systems. The functions with `web_` in front come from WASI, where a mistake is a number above 0:
+# https://github.com/WebAssembly/WASI/blob/main/legacy/preview1/docs.md
+#
+# Addresses have 32 bits there, and so do most of the numbers. `more_pages` makes memory larger by that many pages.
+
+fn more_memory(size: int) -> int
+  let pages = (size + 65535) / 65536
+  let from = more_pages(pages)
+  if from < 0
+    print_error_text("out of memory")
+    quit(101)
+  return from * 65536
+
+fn load_half(at: int) -> int
+  return bit_and(load(at), 4294967295)
+
+# The folder that the program may use. Its files have paths from there, and it can't reach any others.
+fn folder() -> int
+  return 3
+
+# Output.
+
+# Gives back whether everything was written. The address and the size are 32 bits each.
+fn write_all(file: int, what: text) -> bool
+  let from = address(what) + 8
+  let left = length(what)
+  let part = globals() + 24
+  while left > 0
+    store(part, from + shift_left(left, 32))
+    if web_fd_write(file, part, 1, part + 8) != 0
+      return false
+    let done = load_half(part + 8)
+    from += done
+    left -= done
+  return true
+
+fn print_text(what: text)
+  write_all(1, what + "\n")
+
+fn print_error_text(what: text)
+  write_all(2, what + "\n")
+
+fn quit(code: int)
+  web_proc_exit(code)
+
+# Files.
+
+# The address of 64 bytes about a file, or 0 when there is none: what kind it is (16), and when it changed (48).
+fn about_file(path: text) -> int
+  let about = alloc(64)
+  if web_path_filestat_get(folder(), 1, address(path) + 8, length(path), about) != 0
+    return 0
+  return about
+
+fn is_there(path: text) -> bool
+  let from = load(globals())
+  let end = load(globals() + 8)
+  let about = about_file(path)
+  give_back(from, end)
+  return about != 0
+
+# Below 0 when it can't be opened. `can` is 2 for reading and 64 for writing.
+fn open(path: text, how: int, can: int) -> int
+  let out = globals() + 24
+  if web_path_open(folder(), 1, address(path) + 8, length(path), how, can, can, 0, out) != 0
+    return -1
+  return load_half(out)
+
+fn read_text(path: text, at: int) -> text
+  let file = open(path, 0, 2)
+  let part = globals() + 24
+  let room = 65536
+  let out = new_text(room)
+  let done = 0
+  while file >= 0
+    if done == room
+      let larger = new_text(room * 2)
+      copy(out + 8, larger + 8, done)
+      out = larger
+      room = load(out)
+    store(part, out + 8 + done + shift_left(room - done, 32))
+    if web_fd_read(file, part, 1, part + 8) != 0
+      web_fd_close(file)
+      file = -1
+    else if load_half(part + 8) == 0
+      web_fd_close(file)
+      store(out, done)
+      return text_at(out)
+    else
+      done += load_half(part + 8)
+  stop(at, "can't read `" + path + "`.")
+  return ""
+
+fn write_text(path: text, what: text, at: int)
+  # Made when it isn't there, and emptied when it is.
+  let file = open(path, 9, 64)
+  if file < 0 or not write_all(file, what)
+    stop(at, "can't write `" + path + "`.")
+  web_fd_close(file)
+
+# Programs.
+
+# The first word is the program itself.
+fn words() -> [text]
+  let sizes = globals() + 24
+  let out: [text] = []
+  if web_args_sizes_get(sizes, sizes + 8) != 0
+    return out
+  let count = load_half(sizes)
+  let list = alloc(count * 4 + 8)
+  if web_args_get(list, alloc(load_half(sizes + 8))) != 0
+    return out
+  for i in 1..count
+    let from = load_half(list + i * 4)
+    let size = 0
+    while load_byte(from + size) != 0
+      size += 1
+    let word = new_text(size)
+    copy(from, word + 8, size)
+    push(out, text_at(word))
+  return out
+
+fn path_of_this() -> text
+  return ""
+
+# Nothing here can start another program.
+fn launch(program: text, given: [text], folder: text, output: text, tied: bool, at: int) -> int
+  stop(at, "can't run `" + program + "`.")
+  return 0
+
+fn look_for_end(started: int, wait_for_it: bool)
+  store(started + 8, 1)
+
+fn end_now(started: int)
+  return
+
+# Files that change.
+
+# In nanoseconds.
+fn time_of_change(path: text) -> int
+  let from = load(globals())
+  let end = load(globals() + 8)
+  let about = about_file(path)
+  let time = -1
+  if about != 0
+    time = load(about + 48)
+  give_back(from, end)
+  return time
+
+fn is_readable(path: text) -> bool
+  let from = load(globals())
+  let end = load(globals() + 8)
+  let about = about_file(path)
+  # 3 is a folder.
+  let fine = about != 0 and load_byte(about + 16) != 3
+  give_back(from, end)
+  if fine
+    let file = open(path, 0, 2)
+    fine = file >= 0
+    if fine
+      web_fd_close(file)
+  return fine
+
+# Time.
+
+fn microseconds() -> int
+  let now = globals() + 24
+  web_clock_time_get(1, 0, now)
+  return load(now) / 1000
+
+fn rest_for(time: int)
+  if time <= 0
+    return
+  let from = load(globals())
+  let end = load(globals() + 8)
+  # Waits for one thing, which is the clock that always goes on: after so many nanoseconds from now.
+  let what = alloc(48)
+  store(what + 16, 1)
+  store(what + 24, time * 1000)
+  web_poll_oneoff(what, alloc(32), 1, globals() + 24)
+  give_back(from, end)
+
+# What `lanes.noira` and the processor do elsewhere.
+
+fn plain_same_bytes(a: int, b: int, count: int) -> bool
+  let at = 0
+  while at + 8 <= count
+    if load(a + at) != load(b + at)
+      return false
+    at += 8
+  while at < count
+    if load_byte(a + at) != load_byte(b + at)
+      return false
+    at += 1
+  return true
+
+# Up to 64 at once. It reads 8 of them together, where each is a byte that is 1 or 0. It reads up to 7 too many.
+fn plain_both_bits(a: [bool], b: [bool], from: int, to: int) -> int
+  let first = load(address(a) + 16) + from
+  let second = load(address(b) + 16) + from
+  let count = smaller(to - from, 64)
+  let out = 0
+  let at = 0
+  while at < count
+    let both = bit_and(load(first + at), load(second + at))
+    if both != 0
+      # This moves the 8 ones next to each other, into the highest byte.
+      let bits = bit_and(shift_right(both * 72624976668147840, 56), 255)
+      out = bit_or(out, shift_left(bits, at))
+    at += 8
+  if count < 64
+    return bit_and(out, shift_left(1, count) - 1)
+  return out
+
+fn plain_move_along(xs: [number], speeds: [number], a: [bool], b: [bool], count: int, long: number)
+  for i in 0..count
+    if a[trusted(i)] and b[trusted(i)]
+      xs[trusted(i)] = xs[trusted(i)] + speeds[trusted(i)] * long

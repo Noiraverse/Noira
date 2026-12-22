@@ -13,7 +13,8 @@ noira 1
 # line `@ main.na` writes a file first, with what comes after the `|` of the lines under it. It stays there for later runs.
 # `@ main.na base.na` makes a changed copy: `|-12` leaves line 12 of the other file out, and `|+12 x` puts `x` before it.
 
-record Tests compiler="" folder="" write=false count=0 failed:[text]
+# `web` says that programs are built for browsers now, and run with Node.
+record Tests compiler="" folder="" write=false web=false count=0 failed:[text]
 
 fn main()
   let words = args()
@@ -49,6 +50,7 @@ fn main()
   test_runtime(t)
   test_broken(t)
   if not write
+    test_web(t)
     test_readme(t)
     test_huge(t)
     test_itself(t)
@@ -62,14 +64,23 @@ fn main()
 
 # Builds a file and says where the program is, or gives back "" when it can't be built.
 fn built(t: Tests, file: text, name: text) -> text
-  let program = t.folder + "/" + name + ".exe"
+  let program = t.folder + "/" + name + ending(t)
   let said = t.folder + "/" + name + ".said"
-  let code = exit_code(start(t.compiler, ["build", file, "--out", program], "", said))
+  let words = ["build", file, "--out", program]
+  if t.web
+    push(words, "--for")
+    push(words, "web")
+  let code = exit_code(start(t.compiler, words, "", said))
   if code == 0
     return program
   t.count += 1
   fail(t, "build " + file, "", read_file(said) + "exit " + text(code))
   return ""
+
+fn ending(t: Tests) -> text
+  if t.web
+    return ".wasm"
+  return ".exe"
 
 # Runs everything in a test. When it has several programs, the first word says which one.
 fn compare(t: Tests, file: text, programs: [text], folder: text)
@@ -105,7 +116,7 @@ fn compare(t: Tests, file: text, programs: [text], folder: text)
       first = 1
     else if length(programs) > 1
       for other in programs
-        if other == t.folder + "/" + words[1] + ".exe"
+        if other == t.folder + "/" + words[1] + ending(t)
           program = other
     else if words[1] == "noira"
       program = t.compiler
@@ -157,7 +168,16 @@ fn number_in(change: text) -> int
 
 fn output_of(t: Tests, program: text, given: [text], folder: text, short: bool) -> [text]
   let said = t.folder + "/said.txt"
-  let code = exit_code(start(program, given, folder, said))
+  let words = given
+  if t.web
+    # Paths count from the folder that the program runs in.
+    words = ["tests/web.mjs", program]
+    if folder != ""
+      words = ["web.mjs", slice(program, length(folder) + 1, length(program))]
+    for word in given
+      push(words, word)
+    program = "node"
+  let code = exit_code(start(program, words, folder, said))
   let out = lines_of(read_file(said))
   if short
     out = ["lines " + text(length(out)) + " hash " + hash_of(join(out, "\n"))]
@@ -272,6 +292,37 @@ fn test_runtime(t: Tests)
     push(programs, program)
   t.compiler = given
   compare(t, "tests/all/runtime.out", programs, t.folder + "/runtime")
+
+# The same programs and games for browsers. Everything has to come out the same.
+fn test_web(t: Tests)
+  let looked = 1
+  if exists("/proc/self/exe")
+    looked = exit_code(start("sh", ["-c", "command -v node"], "", t.folder + "/said.txt"))
+  else
+    looked = exit_code(start("cmd", ["/c", "where node"], "", t.folder + "/said.txt"))
+  if looked != 0
+    print("There is no Node here, so nothing was tested for browsers.")
+    return
+  t.web = true
+  write_file(t.folder + "/web.mjs", read_file("tests/web.mjs"))
+  for place in ["programs/language", "programs/stops", "all/numbers"]
+    let name = slice(place, last_slash(place) + 1, length(place))
+    let program = built(t, "tests/programs/" + name + ".noira", name)
+    compare(t, "tests/" + place + ".out", [program], t.folder)
+  let games: [text] = []
+  for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm"]
+    push(games, built(t, "examples/" + name + "/main.na", name))
+  for name in ["chase", "follow", "game", "hits", "spray"]
+    push(games, built(t, "benchmarks/rules/" + name + "/main.na", "rules-" + name))
+  compare(t, "tests/all/examples.out", games, "")
+  # The compiler works there too, and builds the same bytes.
+  let compiler = built(t, "compiler/main.noira", "noira")
+  let again = t.folder + "/again.wasm"
+  let given = ["build", "compiler/main.noira", "--out", again, "--for", "web"]
+  let said = output_of(t, compiler, given, "", false)
+  let same = said[length(said) - 1] == "exit 0" and read_file(compiler) == read_file(again)
+  check_that(t, "the compiler builds itself in WebAssembly", same, join(said, "\n"))
+  t.web = false
 
 # Copies a file, and those that it needs with `use` or `embed`.
 fn copy_with_uses(from: text, name: text, to: text, done: [text])
