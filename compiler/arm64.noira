@@ -772,6 +772,8 @@ fn arm_leave(f: Fast, a: Code, o: Op)
 fn add_arm_lanes(a: Code, labels: [int])
   set_label(a, labels[arm_place_in(lanes(), "near_places")])
   add_arm_near_places(a)
+  set_label(a, labels[arm_place_in(lanes(), "count_places")])
+  add_arm_count_places(a)
   set_label(a, labels[arm_place_in(lanes(), "find_squares")])
   add_arm_find_squares(a)
   set_label(a, labels[arm_place_in(lanes(), "both_bits")])
@@ -831,6 +833,56 @@ fn add_arm_near_places(a: Code)
   put(a, "10 06 00 91 e5 05 00 d1 ef 01 05 ea c1 fe ff 54 ad 21 00 91 bf 01 0e eb cb fb ff 54")
   # ret
   put(a, "c0 03 5f d6")
+
+# Only counts, for one thing after the other, and stops before the first whose squares go over the end of the grid. x9 is
+# the place that it looks at and x10 how many are left in this line. It reads up to 8 items too many.
+fn add_arm_count_places(a: Code)
+  # mov x16, x5; ldr x6, [x4]; ldr x7, [x4, 0x8]; ldr x8, [x4, 0x10]; cmp x7, x8; b.ne 424; cmp x16, x8; b.ge 424
+  put(a, "f0 03 05 aa 86 00 40 f9 87 04 40 f9 88 08 40 f9 ff 00 08 eb a1 0c 00 54 1f 02 08 eb 6a 0c 00 54")
+  # dup v0.4s, v0.s[0]; dup v1.4s, v1.s[0]; dup v2.4s, v2.s[0]; mov w9, 0x37bd; movk w9, 0x3586, lsl 16
+  put(a, "00 04 04 4e 21 04 04 4e 42 04 04 4e a9 f7 86 52 c9 b0 a6 72")
+  # dup v16.4s, w9; mov w9, 0x6b28; movk w9, 0x4e6e, lsl 16; dup v17.4s, w9; fneg v18.4s, v17.4s
+  put(a, "30 0d 04 4e 09 65 8d 52 c9 cd a9 72 31 0d 04 4e 32 fa a0 6e")
+  # mov x9, 0x100000000; mov x10, 0x2; movk x10, 0x3, lsl 32; fmov d19, x9; mov v19.d[1], x10; movi v20.4s, 0x4
+  put(a, "29 00 c0 d2 4a 00 80 d2 6a 00 c0 f2 33 01 67 9e 53 1d 18 4e 94 04 00 4f")
+  # add v20.4s, v20.4s, v19.4s; sub x7, x6, 0x1; add x9, x1, x16, lsl 2; ld1r { v3.4s }, [x9]
+  put(a, "94 86 b3 4e c7 04 00 d1 29 08 10 8b 23 c9 40 4d")
+  # add x9, x2, x16, lsl 2; ld1r { v4.4s }, [x9]; zip1 v5.4s, v3.4s, v4.4s; fabs v6.4s, v5.4s
+  put(a, "49 08 10 8b 24 c9 40 4d 65 38 84 4e a6 f8 a0 4e")
+  # fmul v6.4s, v6.4s, v16.4s; fadd v6.4s, v6.4s, v1.4s; fsub v7.4s, v5.4s, v6.4s; fadd v5.4s, v5.4s, v6.4s
+  put(a, "c6 dc 30 6e c6 d4 21 4e a7 d4 a6 4e a5 d4 26 4e")
+  # zip1 v7.2d, v7.2d, v5.2d; fmul v7.4s, v7.4s, v2.4s; fmaxnm v7.4s, v7.4s, v18.4s; fminnm v7.4s, v7.4s, v17.4s
+  put(a, "e7 38 c5 4e e7 dc 22 6e e7 c4 32 4e e7 c4 b1 4e")
+  # fcvtms v7.4s, v7.4s; fmov x9, d7; mov x10, v7.d[1]; sxtw x11, w9; asr x12, x9, 32; sxtw x13, w10
+  put(a, "e7 b8 21 4e e9 00 66 9e ea 3c 18 4e 2b 7d 40 93 2c fd 60 93 4d 7d 40 93")
+  # asr x14, x10, 32; sub x15, x13, x11; add x15, x15, 0x1; cmp x15, x6; b.ge 424; sub x15, x14, x12
+  put(a, "4e fd 60 93 af 01 0b cb ef 05 00 91 ff 01 06 eb 0a 07 00 54 cf 01 0c cb")
+  # add x15, x15, 0x1; cmp x15, x6; b.ge 424; and x11, x11, x7; and x13, x13, x7; cmp x11, x13; b.gt 424
+  put(a, "ef 05 00 91 ff 01 06 eb 8a 06 00 54 6b 01 07 8a ad 01 07 8a 7f 01 0d eb 0c 06 00 54")
+  # movi v21.4s, 0x0; and x15, x12, x7; mul x15, x15, x6; add x15, x0, x15, lsl 2; ldrsw x9, [x15, x11, lsl 2]
+  put(a, "15 04 00 4f 8f 01 07 8a ef 7d 06 9b 0f 08 0f 8b e9 79 ab b8")
+  # add x15, x15, x13, lsl 2; ldrsw x10, [x15, 0x4]; sub x10, x10, x9; add x17, x1, x9, lsl 2
+  put(a, "ef 09 0d 8b ea 05 80 b9 4a 01 09 cb 31 08 09 8b")
+  # ldp q22, q23, [x17]; add x17, x2, x9, lsl 2; ldp q24, q25, [x17]; fsub v22.4s, v22.4s, v3.4s
+  put(a, "36 5e 40 ad 51 08 09 8b 38 66 40 ad d6 d6 a3 4e")
+  # fsub v23.4s, v23.4s, v3.4s; fsub v24.4s, v24.4s, v4.4s; fsub v25.4s, v25.4s, v4.4s
+  put(a, "f7 d6 a3 4e 18 d7 a4 4e 39 d7 a4 4e")
+  # fmul v22.4s, v22.4s, v22.4s; fmul v23.4s, v23.4s, v23.4s; fmul v24.4s, v24.4s, v24.4s
+  put(a, "d6 de 36 6e f7 de 37 6e 18 df 38 6e")
+  # fmul v25.4s, v25.4s, v25.4s; fadd v22.4s, v22.4s, v24.4s; fadd v23.4s, v23.4s, v25.4s
+  put(a, "39 df 39 6e d6 d6 38 4e f7 d6 39 4e")
+  # fcmgt v22.4s, v0.4s, v22.4s; fcmgt v23.4s, v0.4s, v23.4s; cmp x10, 0x8; b.le 360; sub v21.4s, v21.4s, v22.4s
+  put(a, "16 e4 b6 6e 17 e4 b7 6e 5f 21 00 f1 cd 00 00 54 b5 86 b6 6e")
+  # sub v21.4s, v21.4s, v23.4s; add x9, x9, 0x8; sub x10, x10, 0x8; b 268; dup v26.4s, w10
+  put(a, "b5 86 b7 6e 29 21 00 91 4a 21 00 d1 ea ff ff 17 5a 0d 04 4e")
+  # cmgt v27.4s, v26.4s, v19.4s; cmgt v28.4s, v26.4s, v20.4s; and v22.16b, v22.16b, v27.16b
+  put(a, "5b 37 b3 4e 5c 37 b4 4e d6 1e 3b 4e")
+  # and v23.16b, v23.16b, v28.16b; sub v21.4s, v21.4s, v22.4s; sub v21.4s, v21.4s, v23.4s; add x12, x12, 0x1
+  put(a, "f7 1e 3c 4e b5 86 b6 6e b5 86 b7 6e 8c 05 00 91")
+  # cmp x12, x14; b.le 240; addv s21, v21.4s; scvtf s21, s21; str s21, [x3, x16, lsl 2]; add x16, x16, 0x1
+  put(a, "9f 01 0e eb 2d fb ff 54 b5 ba b1 4e b5 da 21 5e 75 78 30 bc 10 06 00 91")
+  # cmp x16, x8; b.lt 104; ret
+  put(a, "1f 02 08 eb 2b f6 ff 54 c0 03 5f d6")
 
 # It reads and writes up to 3 items too many.
 fn add_arm_find_squares(a: Code)

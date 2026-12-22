@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.90
+
+- Loops that only count nearby things check eight at a time on ARM processors too, in games built without Rust.
+
 ### 0.0.89
 
 - **New:** `noira build --library` also makes libraries for `linux-arm`, which Android phones use, and for `web`. The rules in a page share the memory of their engine.
