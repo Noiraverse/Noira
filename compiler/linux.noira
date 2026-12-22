@@ -187,32 +187,13 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
     if into < 0
       stop(at, "can't write `" + output + "`.")
   let file = ended(path)
-  let where = ended(folder)
-  let others = environment()
-  let result = globals() + 24
-  store(result, 0)
-  let me = system(getpid_call(), 0, 0, 0, 0, 0, 0)
-  # From here on there are two of this program, and the first one waits until the second becomes the other program or
-  # ends. They share their memory and stack, so the second one can say here that it didn't work.
-  let child = system(clone_call(), 16657, 0, 0, 0, 0, 0)
-  if child == 0
-    if tied
-      # Linux ends it with signal 9 then.
-      system(prctl_call(), 1, 9, 0, 0, 0, 0)
-      # This program can have ended just before that, and then the new one has another parent.
-      if system(getppid_call(), 0, 0, 0, 0, 0, 0) != me
-        system(exit_call(), 127, 0, 0, 0, 0, 0)
-    if into >= 0
-      system(dup3_call(), into, 1, 0, 0, 0, 0)
-      system(dup3_call(), into, 2, 0, 0, 0, 0)
-    if folder != ""
-      store(result, system(chdir_call(), where, 0, 0, 0, 0, 0))
-    if load(result) == 0
-      store(result, system(execve_call(), file, list, others, 0, 0, 0))
-    system(exit_call(), 127, 0, 0, 0, 0, 0)
+  let where = 0
+  if folder != ""
+    where = ended(folder)
+  let child = begin(file, list, environment(), where, into, tied)
   if into >= 0
     system(close_call(), into, 0, 0, 0, 0, 0)
-  if child < 0 or load(result) != 0
+  if child < 0
     stop(at, "can't run `" + program + "`.")
   give_back(from, end)
   return child

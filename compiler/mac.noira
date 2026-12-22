@@ -1,0 +1,135 @@
+noira 1
+# What programs need from macOS, whose functions start with `mac_` here. They come from `libSystem`, because the numbers
+# of what macOS itself can do may change. Mac programs also get `linux.noira`: this answers its questions as Linux would.
+
+# These functions give back 4 bytes, and the other half of x0 can be anything.
+fn mac_int(n: int) -> int
+  return shift_right(shift_left(n, 32), 32)
+
+# A mistake is -1 and a number in another place. Linux gives back that number below 0. They mostly have the same ones.
+fn mac_answer(n: int) -> int
+  if n == -1
+    return -mac_int(load(mac___error()))
+  return n
+
+# `lower.noira` calls this for `system`. What `linux.noira` doesn't use isn't here.
+fn plain_system(what: int, a: int, b: int, c: int, d: int, e: int, f: int) -> int
+  if what == mmap_call()
+    # 4098 is memory without a file, which nobody else sees.
+    return mac_answer(mac_mmap(0, b, c, 4098, -1, 0))
+  if what == write_call()
+    return mac_answer(mac_write(a, b, c))
+  if what == read_call()
+    return mac_answer(mac_read(a, b, c))
+  if what == exit_group_call()
+    mac__exit(a)
+  if what == close_call()
+    return mac_answer(mac_int(mac_close(a)))
+  if what == faccessat_call()
+    return mac_answer(mac_int(mac_access(b, c)))
+  if what == openat_call()
+    # 16777216 says that other programs don't get it. 1537 is 577 there: write, make it, and empty it.
+    let how = 16777216
+    if bit_and(c, 1) == 1
+      how += 1537
+    return mac_answer(mac_int(mac_open(b, how, d)))
+  if what == fstat_call()
+    return mac_about(mac_int(mac_fstat(a, b)), b)
+  if what == newfstatat_call()
+    return mac_about(mac_int(mac_stat(b, c)), c)
+  if what == readlinkat_call()
+    # Only for the path of this program.
+    let size = globals() + 24
+    store(size, d)
+    let path = alloc(d)
+    if mac_int(mac__NSGetExecutablePath(path, size)) != 0
+      return -1
+    mac_realpath(path, c)
+    return 0
+  if what == getcwd_call()
+    mac_getcwd(a, b)
+    return 0
+  if what == wait4_call()
+    return mac_answer(mac_int(mac_wait4(a, b, c, d)))
+  if what == kill_call()
+    return mac_answer(mac_int(mac_kill(a, b)))
+  if what == clock_gettime_call()
+    # 6 is the clock that only goes forward.
+    return mac_answer(mac_int(mac_clock_gettime(6, b)))
+  if what == nanosleep_call()
+    return mac_answer(mac_int(mac_nanosleep(a, b)))
+  return -38
+
+# Puts what macOS says about a file where Linux has it: what kind it is, its size and when it changed.
+fn mac_about(answer: int, at: int) -> int
+  if answer != 0
+    return mac_answer(answer)
+  let kind = bit_and(shift_right(load(at), 32), 65535)
+  let size = load(at + 96)
+  let seconds = load(at + 48)
+  let rest = load(at + 56)
+  store(at + place_of_mode(), kind)
+  store(at + 48, size)
+  store(at + 88, seconds)
+  store(at + 96, rest)
+  return 0
+
+# Starts the program `file`. Below 0 when that doesn't work. `where` is the address of its folder, or 0.
+fn begin(file: int, list: int, others: int, where: int, into: int, tied: bool) -> int
+  let place = globals() + 24
+  let me = mac_int(mac_getpid())
+  # The second program says through a pipe that it didn't work. When it becomes the other program, the pipe closes.
+  if mac_int(mac_pipe(place)) != 0
+    return -1
+  let from = mac_int(load(place))
+  let to = shift_right(load(place), 32)
+  mac_fcntl(from, 2, 1)
+  mac_fcntl(to, 2, 1)
+  let child = mac_int(mac_fork())
+  if child == 0
+    if tied and mac_int(mac_fork()) == 0
+      watch(me)
+    if into >= 0
+      mac_dup2(into, 1)
+      mac_dup2(into, 2)
+    if where == 0 or mac_int(mac_chdir(where)) == 0
+      mac_execve(file, list, others)
+    mac_write(to, place, 1)
+    mac__exit(127)
+  mac_close(to)
+  let said = ask(read_call(), from, place, 1, 0)
+  mac_close(from)
+  if child > 0 and said != 0
+    ask(wait4_call(), child, place, 0, 0)
+    return -1
+  return child
+
+# macOS can't end a program together with the one that started it. So this small one, which the new program starts just
+# before it becomes the other one, waits until one of the two ends. The new program is its parent, so it can't end
+# another one that got the same number later.
+fn watch(first: int)
+  for i in 0..256
+    mac_close(i)
+  let events = alloc(32)
+  let queue = mac_int(mac_kqueue())
+  let second = mac_int(mac_getppid())
+  let gone = not tell_end(queue, events, first)
+  if not gone
+    if not tell_end(queue, events, second)
+      mac__exit(0)
+    let count = 0
+    while count < 1
+      count = mac_int(mac_kevent(queue, 0, 0, events, 1, 0))
+    gone = load(events) == first
+  if gone and mac_int(mac_getppid()) == second
+    mac_kill(second, 9)
+  mac__exit(0)
+
+# Asks to be told when a program ends. False when it already has.
+fn tell_end(queue: int, event: int, program: int) -> bool
+  store(event, program)
+  # The end of a program (-5), as a new question (1), and nothing else about it.
+  store(event + 8, 65531 + 65536 + shift_left(2147483648, 32))
+  store(event + 16, 0)
+  store(event + 24, 0)
+  return mac_int(mac_kevent(queue, event, 1, 0, 0, 0)) == 0

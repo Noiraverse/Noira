@@ -1,0 +1,224 @@
+noira 1
+# Writes a program for Macs with an ARM processor: https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h
+# There is no time and no folder in it, so the same program always gives the same bytes.
+use x64
+use pe
+use sha256
+
+# A Mac loads this much at once.
+fn mac_page() -> int
+  return 16384
+
+# 4 GB that a program can't use come first, so that a mistake with an address stops it.
+fn mac_start() -> int
+  return 4294967296
+
+# Every part is as far from the start of the file as it is from the start in memory.
+fn macho(program: Program) -> [int]
+  let a = compile(program, "mac")
+  let code_at = page()
+  let fixed_at = code_at + round_up(length(a.code), 16)
+  let data_at = round_up(fixed_at + length(a.fixed), mac_page())
+  # The addresses of the functions of macOS come after the globals.
+  let last_at = data_at + mac_page()
+  place_labels(a, code_at, fixed_at, data_at + globals_size(), data_at)
+  let names = mac_names()
+  let names_size = round_up(length(names), 16)
+  let signed = last_at + names_size + 16
+  let whole = signed + signature_size(signed)
+  let out: [int] = []
+  # 64 bits, ARM, a program, and 13 commands. It can be anywhere in memory, and gets functions from a library.
+  add(out, 4277009103, 4)
+  add(out, 16777228, 4)
+  add(out, 0, 4)
+  add(out, 2, 4)
+  add(out, 13, 4)
+  let size_at = length(out)
+  add(out, 0, 4)
+  add(out, 2097285, 4)
+  add(out, 0, 4)
+  let from = length(out)
+  mac_segment(out, "__PAGEZERO", 0, mac_start(), 0, 0, 0, "", 0, 0)
+  mac_segment(out, "__TEXT", mac_start(), data_at, 0, data_at, 5, "__text", code_at, length(a.code))
+  mac_segment(out, "__DATA", mac_start() + data_at, mac_page(), data_at, mac_page(), 3, "__data", data_at, mac_page())
+  mac_segment(out, "__LINKEDIT", mac_start() + last_at, round_up(whole - last_at, mac_page()), last_at, whole - last_at, 1, "", 0, 0)
+  # Where the names of the functions are.
+  add(out, 2147483682, 4)
+  add(out, 48, 4)
+  add_zeros(out, 8)
+  add(out, last_at, 4)
+  add(out, names_size, 4)
+  add_zeros(out, 24)
+  # No symbols, and 16 bytes for their names.
+  add(out, 2, 4)
+  add(out, 24, 4)
+  add(out, signed - 16, 4)
+  add(out, 0, 4)
+  add(out, signed - 16, 4)
+  add(out, 16, 4)
+  add(out, 11, 4)
+  add(out, 80, 4)
+  add_zeros(out, 72)
+  # What loads the program.
+  mac_path(out, 14, 12, "/usr/lib/dyld")
+  # A name of 16 bytes that no other program has, so it comes from the code.
+  add(out, 27, 4)
+  add(out, 24, 4)
+  let mark = sha256(a.code, 0, length(a.code))
+  for i in 0..16
+    push(out, mark[i])
+  # For macOS 11 and later.
+  add(out, 50, 4)
+  add(out, 24, 4)
+  add(out, 1, 4)
+  add(out, 720896, 4)
+  add(out, 720896, 4)
+  add(out, 0, 4)
+  # Where it starts, with the usual stack.
+  add(out, 2147483688, 4)
+  add(out, 24, 4)
+  add(out, code_at, 8)
+  add(out, 0, 8)
+  mac_path(out, 12, 24, "/usr/lib/libSystem.B.dylib")
+  # The signature.
+  add(out, 29, 4)
+  add(out, 16, 4)
+  add(out, signed, 4)
+  add(out, whole - signed, 4)
+  let size: [int] = []
+  add(size, length(out) - from, 4)
+  for i in 0..4
+    out[size_at + i] = size[i]
+  add_zeros(out, code_at - length(out))
+  add_all_bytes(out, a.code, fixed_at - code_at)
+  add_all_bytes(out, a.fixed, data_at - fixed_at)
+  add_zeros(out, mac_page())
+  add_all_bytes(out, names, names_size + 16)
+  add_signature(out, data_at)
+  return out
+
+fn mac_name(out: [int], name: text)
+  for i in 0..16
+    if i < length(name)
+      push(out, name[i])
+    else
+      push(out, 0)
+
+# `can` is 1 to read, 2 to write and 4 to run.
+fn mac_segment(out: [int], name: text, at: int, size: int, from: int, in_file: int, can: int, part: text, part_from: int, part_size: int)
+  let parts = 0
+  if part != ""
+    parts = 1
+  add(out, 25, 4)
+  add(out, 72 + parts * 80, 4)
+  mac_name(out, name)
+  add(out, at, 8)
+  add(out, size, 8)
+  add(out, from, 8)
+  add(out, in_file, 8)
+  add(out, can, 4)
+  add(out, can, 4)
+  add(out, parts, 4)
+  add(out, 0, 4)
+  if part == ""
+    return
+  mac_name(out, part)
+  mac_name(out, name)
+  add(out, mac_start() + part_from, 8)
+  add(out, part_size, 8)
+  add(out, part_from, 4)
+  add(out, 4, 4)
+  add_zeros(out, 8)
+  # Only instructions, or anything.
+  if part == "__text"
+    add(out, 2147484672, 4)
+  else
+    add(out, 0, 4)
+  add_zeros(out, 12)
+
+# A command with a path at `at`.
+fn mac_path(out: [int], kind: int, at: int, path: text)
+  let size = round_up(at + length(path) + 1, 8)
+  add(out, kind, 4)
+  add(out, size, 4)
+  add(out, at, 4)
+  if at == 24
+    # A time that means nothing, and any version.
+    add(out, 2, 4)
+    add(out, 65536, 4)
+    add(out, 65536, 4)
+  for i in 0..length(path)
+    push(out, path[i])
+  add_zeros(out, size - at - length(path))
+
+# Says for each function where its address goes, one after another.
+fn mac_names() -> [int]
+  # From the first library, as addresses, into the third part, after the globals.
+  let out = [17, 81, 114]
+  let rest = globals_size()
+  while rest >= 128
+    push(out, bit_and(rest, 127) + 128)
+    rest = shift_right(rest, 7)
+  push(out, rest)
+  for line in mac()
+    let name = builtin(line).name
+    push(out, 64)
+    push(out, 95)
+    for i in 4..length(name)
+      push(out, name[i])
+    push(out, 0)
+    push(out, 144)
+  push(out, 0)
+  return out
+
+# The signature. Macs with an ARM processor only run programs that have one. This one names nobody, as when a compiler
+# makes it: it only has a hash of every 4096 bytes. Its numbers have the highest byte first.
+# https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/cs_blobs.h
+
+fn add_high(out: [int], n: int, count: int)
+  for i in 0..count
+    push(out, bit_and(shift_right(n, (count - 1 - i) * 8), 255))
+
+# For a program with `size` bytes before it: 20 bytes, 88 bytes, the name, and the hashes.
+fn signature_size(size: int) -> int
+  return 114 + (size + 4095) / 4096 * 32
+
+fn add_signature(out: [int], code_size: int)
+  let size = length(out)
+  let hashes = (size + 4095) / 4096
+  # One part, which starts at 20.
+  add_high(out, 4208856256, 4)
+  add_high(out, signature_size(size), 4)
+  add_high(out, 1, 4)
+  add_high(out, 0, 4)
+  add_high(out, 20, 4)
+  # That part, version 2.4, made by a compiler and signed by nobody. The hashes start at 94 and the name at 88.
+  add_high(out, 4208856066, 4)
+  add_high(out, signature_size(size) - 20, 4)
+  add_high(out, 132096, 4)
+  add_high(out, 131074, 4)
+  add_high(out, 94, 4)
+  add_high(out, 88, 4)
+  add_high(out, 0, 4)
+  add_high(out, hashes, 4)
+  add_high(out, size, 4)
+  # SHA-256 with 32 bytes, of 2 to the power of 12 bytes each.
+  add_high(out, 32, 1)
+  add_high(out, 2, 1)
+  add_high(out, 0, 1)
+  add_high(out, 12, 1)
+  add_zeros(out, 24)
+  # The part with the code starts at 0. It is the main program.
+  add_high(out, 0, 8)
+  add_high(out, code_size, 8)
+  add_high(out, 1, 8)
+  let name = "noira"
+  for i in 0..length(name)
+    push(out, name[i])
+  push(out, 0)
+  for i in 0..hashes
+    let to = i * 4096 + 4096
+    if to > size
+      to = size
+    for b in sha256(out, i * 4096, to)
+      push(out, b)

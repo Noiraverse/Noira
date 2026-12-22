@@ -35,6 +35,19 @@ fn windows() -> [text]
     push(out, f)
   return out
 
+# The functions of macOS that the runtime uses.
+fn mac() -> [text]
+  let out = ["mac_mmap:iiiiii:i", "mac___error::i", "mac_write:iii:i", "mac_read:iii:i", "mac__exit:i:-", "mac_close:i:i"]
+  for f in ["mac_access:ii:i", "mac_open:iii:i", "mac_fstat:ii:i", "mac_stat:ii:i", "mac__NSGetExecutablePath:ii:i"]
+    push(out, f)
+  for f in ["mac_realpath:ii:i", "mac_getcwd:ii:i", "mac_wait4:iiii:i", "mac_kill:ii:i", "mac_clock_gettime:ii:i"]
+    push(out, f)
+  for f in ["mac_nanosleep:ii:i", "mac_getpid::i", "mac_getppid::i", "mac_pipe:i:i", "mac_fcntl:iii:i", "mac_fork::i"]
+    push(out, f)
+  for f in ["mac_dup2:ii:i", "mac_chdir:i:i", "mac_execve:iii:i", "mac_kqueue::i", "mac_kevent:iiiiii:i"]
+    push(out, f)
+  return out
+
 # The other functions that only the runtime has.
 fn machine() -> [text]
   let out = ["address:s:i", "bits:n:i", "copy:iii:-", "globals::i", "load:i:i", "load_byte:i:i", "number_at:i:n"]

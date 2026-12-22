@@ -434,6 +434,9 @@ fn arm_write_op(f: Fast, a: Code, v: int)
   else if kind == "system"
     arm_system(f, a, o)
     to = 16
+  else if kind == "windows"
+    arm_mac(f, a, o)
+    to = 16
   else if is_compare(o)
     # cset
     arm(a, "9a9f07e0", arm_opposite(arm_compare(f, a, v)) * 4096 + to)
@@ -667,6 +670,38 @@ fn arm_system(f: Fast, a: Code, o: Op)
   # svc 0; mov x16, x0
   put(a, "01 00 00 d4 f0 03 00 aa")
   write_saves(f, a, o, false)
+
+# One of the functions in `mac()`. It wants its values in x0 to x5, and gives one back in x0.
+fn arm_mac(f: Fast, a: Code, o: Op)
+  write_saves(f, a, o, true)
+  let moves: [Move] = []
+  for i in 0..length(o.args)
+    push(moves, new_move(f, i, o.args[i]))
+  move_all(f, a, moves)
+  # str x2, [sp], because `open` and `fcntl` look for their third value there. `write_code` leaves room for it.
+  put(a, "e2 03 00 f9")
+  arm_call_mac(a, o.n)
+  # mov x16, x0
+  put(a, "f0 03 00 aa")
+  write_saves(f, a, o, false)
+
+fn arm_call_mac(a: Code, number: int)
+  # adrp x16, address; add x16, x16, address; ldr x16, [x16]; blr x16
+  arm_fix(a, "90000000", 16, 1, "windows", number)
+  arm_fix(a, "91000000", 16 * 33, 2, "windows", number)
+  put(a, "10 02 40 f9 00 02 3f d6")
+
+# The same as `add_arm_start` for Macs. They call a program like a function, with the address of its words in x1. The
+# number of words is just before that, as on Linux.
+fn add_mac_start(a: Code)
+  arm_fix(a, "90000000", 28, 1, "global", 0)
+  arm_fix(a, "91000000", 28 * 33, 2, "global", 0)
+  # sub x16, x1, 8; str x16, [x28, 40]; mov x0, 0; mov x1, 1073741824; mov x2, 3; mov x3, 4098; mov x4, -1; mov x5, 0
+  put(a, "30 20 00 d1 90 17 00 f9 00 00 80 d2 01 00 a8 d2 62 00 80 d2 43 00 82 d2 04 00 80 92 05 00 80 d2")
+  # The first function in `mac()` is `mmap`.
+  arm_call_mac(a, 0)
+  # cmn x0, 1; b.eq over the rest; mov x1, 1073741824; add x0, x0, x1; mov sp, x0
+  put(a, "1f 04 00 b1 80 00 00 54 01 00 a8 d2 00 00 01 8b 1f 00 00 91")
 
 # Linux gives a program less stack than the deepest calls need, so this gets 1 GB, which only takes memory once it is
 # used. The old stack stays when there is no such room.

@@ -49,15 +49,21 @@ fn given_from() -> int
 fn given_to() -> int
   return 2000000
 
-# The whole program, for "windows", "linux" or "linux-arm". It starts at the first byte of the code.
+# The whole program, for "windows", "linux", "linux-arm" or "mac". It starts at the first byte of the code.
 fn compile(program: Program, system: text) -> Code
   let runtime = Program()
   add_runtime(program, runtime, "runtime.noira", embed("runtime.noira"))
   let more = machine()
-  let a = Code(arm=system == "linux-arm")
+  let a = Code(arm=system == "linux-arm" or system == "mac")
   if system != "windows"
     add_runtime(program, runtime, "linux.noira", embed("linux.noira"))
     push(more, "system:iiiiiii:i")
+    if system == "mac"
+      add_runtime(program, runtime, "mac.noira", embed("mac.noira"))
+      for f in mac()
+        push(more, f)
+    else
+      add_runtime(program, runtime, "linux_start.noira", embed("linux_start.noira"))
     if a.arm
       add_runtime(program, runtime, "linux_arm64.noira", embed("linux_arm64.noira"))
       add_runtime(program, runtime, "plain_lanes.noira", embed("plain_lanes.noira"))
@@ -72,7 +78,9 @@ fn compile(program: Program, system: text) -> Code
   let whole = new_whole(program, runtime)
   for f in whole.functions
     new_label(a)
-  if a.arm
+  if system == "mac"
+    add_mac_start(a)
+  else if a.arm
     add_arm_start(a)
   else if system == "linux"
     add_linux_start(a)

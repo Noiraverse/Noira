@@ -13,6 +13,7 @@ use game_check
 use game_write
 use game_plan
 use elf
+use macho
 
 fn do_command(words: [text])
   if length(words) == 2 and words[0] == "check"
@@ -31,7 +32,7 @@ fn do_command(words: [text])
   # These are for the tests, which compare what they print with the Rust compiler.
   let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source", "game-plan"], words[0])
   if not known
-    print_error("usage: noira check FILE\n       noira run [FILE] [--frames N] [--replay FILE] [--hashes]\n       noira build FILE --out PROGRAM [--for windows|linux|linux-arm]")
+    print_error("usage: noira check FILE\n       noira run [FILE] [--frames N] [--replay FILE] [--hashes]\n       noira build FILE --out PROGRAM [--for windows|linux|linux-arm|mac]")
     exit(2)
   for i in 1..length(words)
     print("== " + words[i])
@@ -119,15 +120,18 @@ fn stop_with(game: ReadGame)
 
 # What it can build for.
 fn systems() -> [text]
-  return ["windows", "linux", "linux-arm"]
+  return ["windows", "linux", "linux-arm", "mac"]
 
-# The system that this compiler runs on. Only Linux has this file, which is the compiler itself. It says for which
+# The system that this compiler runs on. Only Linux has the first file, which is the compiler itself. It says for which
 # processor it is.
 fn this_system() -> text
   if exists("/proc/self/exe")
     if read_file("/proc/self/exe")[18] == 183
       return "linux-arm"
     return "linux"
+  # What loads every program on a Mac.
+  if exists("/usr/lib/dyld")
+    return "mac"
   return "windows"
 
 fn build(path: text, out: text, system: text)
@@ -142,8 +146,14 @@ fn build(path: text, out: text, system: text)
 
 fn write_program(out: text, program: Program, system: text)
   if system != "windows"
-    write_bytes(out, elf(program, system))
-    # Linux only runs files that are marked as programs.
+    if this_system() == "mac"
+      # A Mac remembers the signature of a file that it ran, so new bytes in the same file would not run.
+      run("rm", ["-f", out])
+    if system == "mac"
+      write_bytes(out, macho(program))
+    else
+      write_bytes(out, elf(program, system))
+    # Linux and Macs only run files that are marked as programs.
     if this_system() != "windows" and run("chmod", ["+x", out]) != 0
       print_error("can't mark " + out + " as a program")
       exit(2)

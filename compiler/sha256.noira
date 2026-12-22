@@ -1,0 +1,102 @@
+noira 1
+# SHA-256, a hash of 32 bytes: https://csrc.nist.gov/pubs/fips/180-4/upd1/final
+
+# All of its numbers have 32 bits.
+fn cut(n: int) -> int
+  return bit_and(n, 4294967295)
+
+fn turned(n: int, by: int) -> int
+  return bit_or(shift_right(n, by), cut(shift_left(n, 32 - by)))
+
+# The bits that are in only one of the two.
+fn differing(a: int, b: int) -> int
+  return bit_or(a, b) - bit_and(a, b)
+
+fn differing_three(a: int, b: int, c: int) -> int
+  return differing(differing(a, b), c)
+
+fn hash_numbers() -> [int]
+  let out: [int] = []
+  for n in [1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221]
+    push(out, n)
+  for n in [3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580]
+    push(out, n)
+  for n in [3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986]
+    push(out, n)
+  for n in [2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895]
+    push(out, n)
+  for n in [666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037]
+    push(out, n)
+  for n in [2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344]
+    push(out, n)
+  for n in [430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779]
+    push(out, n)
+  for n in [1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298]
+    push(out, n)
+  return out
+
+# The hash of the bytes from `from` to `to`.
+fn sha256(bytes: [int], from: int, to: int) -> [int]
+  let add_in = hash_numbers()
+  let state = [1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225]
+  let w: [int] = []
+  for i in 0..64
+    push(w, 0)
+  let size = to - from
+  # After the bytes come 128, zeros, and how many bits there were.
+  let whole = (size + 72) / 64 * 64
+  let at = 0
+  while at < whole
+    for i in 0..16
+      let n = 0
+      for k in 0..4
+        let place = at + i * 4 + k
+        let b = 0
+        if place < size
+          b = bytes[from + place]
+        else if place == size
+          b = 128
+        else if place >= whole - 8
+          b = bit_and(shift_right(size * 8, (whole - 1 - place) * 8), 255)
+        n = n * 256 + b
+      w[i] = n
+    for i in 16..64
+      let a = w[i - 15]
+      let b = w[i - 2]
+      let first = differing_three(turned(a, 7), turned(a, 18), shift_right(a, 3))
+      let second = differing_three(turned(b, 17), turned(b, 19), shift_right(b, 10))
+      w[i] = cut(w[i - 16] + first + w[i - 7] + second)
+    hash_block(state, w, add_in)
+    at += 64
+  let out: [int] = []
+  for n in state
+    for i in 0..4
+      push(out, bit_and(shift_right(n, 24 - i * 8), 255))
+  return out
+
+fn hash_block(state: [int], w: [int], add_in: [int])
+  let a = state[0]
+  let b = state[1]
+  let c = state[2]
+  let d = state[3]
+  let e = state[4]
+  let f = state[5]
+  let g = state[6]
+  let h = state[7]
+  for i in 0..64
+    let first = differing_three(turned(e, 6), turned(e, 11), turned(e, 25))
+    let chosen = differing(g, bit_and(e, differing(f, g)))
+    let one = cut(h + first + chosen + add_in[i] + w[i])
+    let second = differing_three(turned(a, 2), turned(a, 13), turned(a, 22))
+    let most = bit_or(bit_and(a, b), bit_and(c, bit_or(a, b)))
+    h = g
+    g = f
+    f = e
+    e = cut(d + one)
+    d = c
+    c = b
+    b = a
+    a = cut(one + second + most)
+  let last = [a, b, c, d, e, f, g, h]
+  for i in 0..8
+    state[i] = cut(state[i] + last[i])

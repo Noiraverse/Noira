@@ -96,10 +96,11 @@ jobs:
       # There is no release for Linux, so the other jobs start from these.
       - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-linux --for linux
       - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-linux-arm --for linux-arm
+      - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-mac --for mac
       - uses: actions/upload-artifact@v7
         with:
           name: noira-linux
-          path: build/noira-linux*
+          path: build/noira-*
 
   linux-without-rust:
     name: without Rust (${{ matrix.system }})
@@ -112,7 +113,11 @@ jobs:
             os: ubuntu-latest
           - system: linux-arm
             os: ubuntu-24.04-arm
+          - system: mac
+            os: macos-latest
     runs-on: ${{ matrix.os }}
+    # Mac programs are new, and may not work yet.
+    continue-on-error: ${{ matrix.system == 'mac' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -125,6 +130,12 @@ jobs:
           name: noira-linux
           path: build
       - run: chmod +x build/noira-${{ matrix.system }}
+      - name: Look at the Mac program
+        if: matrix.system == 'mac'
+        run: |
+          codesign -dvvv build/noira-mac
+          codesign --verify --verbose build/noira-mac
+          build/noira-mac check examples/swarm/main.na
       - name: Build Noira with itself
         run: |
           build/noira-${{ matrix.system }} build compiler/main.noira --out build/noira
