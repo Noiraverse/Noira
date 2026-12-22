@@ -15,12 +15,12 @@ use shared::*;
 
 /// Builds a program from `tests/runtime/` together with the runtime. Every test has a folder of its own.
 ///
-/// On Windows, Noira's own compiler does it, with the processor's instructions that finished games use. Elsewhere it is
+/// On Windows and Linux, Noira's own compiler does it, with the processor's instructions that finished games use. Elsewhere it is
 /// the compiler in Rust, which doesn't know those, and `slow.noira` stands in for them.
 fn build(name: &str, test: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("runtime").join(test);
     fs::create_dir_all(&folder).unwrap();
-    let exact = cfg!(all(windows, target_arch = "x86_64"));
+    let exact = cfg!(all(any(windows, target_os = "linux"), target_arch = "x86_64"));
     let source = fs::read_to_string(format!("tests/runtime/{name}.noira")).unwrap().replace("\r\n", "\n");
     assert!(source.contains("\nuse slow\n"));
     let file = folder.join(format!("{name}.noira"));
