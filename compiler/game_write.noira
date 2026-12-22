@@ -17,9 +17,10 @@ use game_wide
 
 # `lines` is the program so far, and `indent` how far in the next line is. `count` is for new names. `locals` are the
 # names in reach. `loops` has the list that each loop around the line at hand has to give back, or an empty text.
-# `known` are things whose rows have
-# been looked up already. `tallies` are the loops that `count_all` did already. `wanted` are the functions that something calls, and `helpers` the ones for a type of list.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally]
+# `known` are things whose rows have been looked up already. `tallies` are the loops that `count_all` did already, and
+# `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
+# type of list.
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally]
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -594,6 +595,7 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
   else if near and late
     line(w, "let " + list + " = all_things(w, " + kind + ")")
   let spot_code = ""
+  let outside = w.indent
   let x = ""
   let y = ""
   let far = ""
@@ -615,6 +617,10 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
           let times = tally.list + "[trusted(" + row + ")]"
           line(w, local.called + " = add_times(" + local.called + ", " + code(w, s.body[0].args[1]) + ", " + times + ")")
         return
+    for tally in w.seen
+      if tally.place == place_code(near) + " " + text(index)
+        # Nothing is near most of the time, and then there is nothing to look for.
+        open_block(w, "if " + tally.list + "[trusted(" + row + ")] != 0.0")
     x = keep(w, "x", "g.c0_x[trusted(" + row + ")]")
     y = keep(w, "y", "g.c0_y[trusted(" + row + ")]")
     spot_code = x + ", " + y + ", " + far
@@ -636,14 +642,14 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
       known.row = keep(w, "row", found + "[trusted(" + at + ")]")
       known.thing = keep(w, "at", "w.ids[trusted(" + known.row + ")]")
       write_round(w, s, item, known, "")
-      w.indent = depth
+      w.indent = outside
       w.known = after_body(w, before, s.body)
       return
     line(w, "let " + list + " = near_things(w, " + kind + ", " + spot_code + ")")
     spot_code = ""
   else if every and not near
-    if not has_break(s.body) and not can_do(w, s.body, "spawn", "")
-      # Nothing comes on the way, so this needs no list.
+    if not has_break(s.body) and not can_do(w, s.body, "spawn", from.name)
+      # Nothing like these comes on the way, so this needs no list.
       let has = keep(w, "has", "w.has[" + kind + "]")
       let start = keep(w, "from", "0")
       let stop = keep(w, "stop", "length(" + has + ")")
@@ -693,23 +699,35 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
   w.indent = depth
   if every
     line(w, "done(w, " + list + ")")
+  w.indent = outside
   w.known = after_body(w, before, s.body)
 
 # Counting what is near for all things together is a lot faster than one by one. This does that for the loops in the body
-# of `s` that only count, when nothing in there changes what is near.
+# of `s` that only count, when nothing in there changes what is near. For other loops, it finds out which things have
+# nothing near, because those don't have to search.
 fn count_first(w: GameWriter, s: Stmt, kind: int)
-  if can_do(w, s.body, "spawn", "") or can_do(w, s.body, "destroy", "") or moves_things(w, s.body)
+  if can_do(w, s.body, "spawn", "") or moves_things(w, s.body)
     return
+  let destroys = can_do(w, s.body, "destroy", "")
   let sets = own_sets(s.body)
   if is_in(sets, s.name)
     return
   for inner in s.body
-    if inner.kind == "near" and inner.args[0].kind == "all" and only_counts(inner.body)
+    if inner.kind == "near" and inner.args[0].kind == "all"
       let near = inner.args[1]
       let far = inner.args[2]
       let known = far.kind == "number" or far.kind == "name" and not is_in(sets, far.name) and find_name(w, far.name)
-      if known and near.kind == "name" and near.name == s.name and component_index(w, inner.args[0].name) == kind
-        let which = text(length(w.tallies))
+      known = known and near.kind == "name" and near.name == s.name
+      let other = component_index(w, inner.args[0].name)
+      let which = text(length(w.tallies))
+      if known and (destroys or other != kind or not only_counts(inner.body))
+        # What is destroyed on the way still counts here. So this is never too low, and only 0 means something.
+        if not has_break(s.body)
+          let asked = text(kind) + ", " + text(other) + ", " + code(w, far) + ", " + which
+          let list = keep(w, "seen", "count_seen(w, " + asked + ")")
+          push(w.seen, Tally(place=place_code(near) + " " + text(other), list=list))
+          push(w.tallies, Tally())
+      else if known
         let list = keep(w, "counts", "count_all(w, " + text(kind) + ", " + code(w, far) + ", " + which + ")")
         push(w.tallies, Tally(place=place_code(near), list=list))
 
@@ -851,14 +869,18 @@ fn body_can(w: GameWriter, body: [Stmt], what: text, own: text, seen: [text]) ->
   for s in body
     if s.kind == "spawn"
       if what == "spawn"
-        return true
+        if own == ""
+          return true
+        for part in s.args
+          if part.name == own
+            return true
       for part in s.args
         for given in part.given
           if given.value
             if value_can(w, given.value, what, own, seen)
               return true
     else
-      if s.kind == "set" and s.args[0].kind == "name" and s.args[0].name == own
+      if what == "destroy" and s.kind == "set" and s.args[0].kind == "name" and s.args[0].name == own
         # From here on it is another thing.
         return true
       for e in s.args
@@ -888,8 +910,10 @@ fn value_can(w: GameWriter, e: Expr, what: text, own: text, seen: [text]) -> boo
   if is_in(seen, e.name)
     return false
   push(seen, e.name)
-  # A name in there is another one.
-  return body_can(w, f.body, what, "", seen)
+  if what == "destroy"
+    # A name in there is another one.
+    own = ""
+  return body_can(w, f.body, what, own, seen)
 
 # Looks up the rows that this value needs, in the order that it needs them. It stops at the first thing that may not be
 # needed, or that does something else which players could notice.

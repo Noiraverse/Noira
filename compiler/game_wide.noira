@@ -54,8 +54,12 @@ fn write_wide_loop(w: GameWriter, s: Stmt, kind: int, start: text, stop: text, s
   # Finding all targets again after every stop would take too long.
   if length(l.targets) > 0 and l.leaves
     return false
-  if not fine or length(l.written) == 0
+  # Without any changes, this still finds the few that the plain loop has to do.
+  if not fine or length(l.written) == 0 and not l.leaves
     return false
+  if l.stops or length(l.covers) > 0
+    # This has to be there before the lines for these are written.
+    once(l, "0.0")
   open_block(w, "if wide_ready()")
   line(w, size + " = 64")
   for condition in l.ready
@@ -77,7 +81,7 @@ fn write_wide_loop(w: GameWriter, s: Stmt, kind: int, start: text, stop: text, s
   line(w, "continue")
   w.indent -= 1
   if l.stops or length(l.covers) > 0
-    line(w, "let stop = wide_all(0.0)")
+    line(w, "let stop = " + once(l, "0.0"))
   for index in l.covers
     line(w, "stop = wide_or(stop, wide_not_but(wide_flags(w.has[" + text(index) + "], " + start + "), own))")
   for field in l.loads
@@ -226,6 +230,16 @@ fn wide_stmt(w: GameWriter, l: WideLoop, s: Stmt, mask: text, ifs: int) -> bool
       wide_body(w, l, arm.body, here, ifs + 1)
     return true
   if kind == "near" and ifs == 0
+    for tally in w.seen
+      if tally.place == place_code(s.args[1]) + " " + text(component_index(w, s.args[0].name))
+        let some = "wide_less(" + once(l, "0.0") + ", wide_load(" + tally.list + ", " + l.at + "))"
+        if mask != ""
+          some = "wide_and(" + mask + ", " + some + ")"
+        line(w, "stop = wide_or(stop, " + some + ")")
+        l.stops = true
+        l.leaves = true
+        cover(l, 0)
+        return true
     for tally in w.tallies
       if tally.place == place_code(s.args[1])
         let name = wide_name(l, s.body[0].args[0].name)
