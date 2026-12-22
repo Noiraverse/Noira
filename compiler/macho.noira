@@ -1,9 +1,10 @@
 noira 1
-# Writes a program for Macs with an ARM processor: https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h
+# Writes a program or a library for Macs with an ARM processor: https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h
 # There is no time and no folder in it, so the same program always gives the same bytes.
 use x64
 use pe
 use sha256
+use library
 
 # A Mac loads this much at once.
 fn mac_page() -> int
@@ -15,40 +16,63 @@ fn mac_start() -> int
 
 # Every part is as far from the start of the file as it is from the start in memory.
 fn macho(program: Program) -> [int]
-  let a = compile(program, "mac")
+  return mac_file(compile(program, "mac"), false)
+
+# A library gets nothing from macOS, but gives the functions in `exported`.
+fn mac_file(a: Code, library: bool) -> [int]
   let code_at = page()
   let fixed_at = code_at + round_up(length(a.code), 16)
   let data_at = round_up(fixed_at + length(a.fixed), mac_page())
   # The addresses of the functions of macOS come after the globals.
   let last_at = data_at + mac_page()
   place_labels(a, code_at, fixed_at, data_at + globals_size(), data_at)
-  let names = mac_names()
-  let names_size = round_up(length(names), 16)
+  let names: [int] = []
+  let start = mac_start()
+  if library
+    names = mac_exports(a, code_at)
+    start = 0
+  else
+    names = mac_names()
+  let named = length(names)
+  let names_size = round_up(named, 16)
   let signed = last_at + names_size + 16
   let whole = signed + signature_size(signed)
   let out: [int] = []
-  # 64 bits, ARM, a program, and 13 commands. It can be anywhere in memory, and gets functions from a library.
+  # 64 bits, ARM, a program with 13 commands or a library with 11. It can be anywhere in memory.
   add(out, 4277009103, 4)
   add(out, 16777228, 4)
   add(out, 0, 4)
-  add(out, 2, 4)
-  add(out, 13, 4)
+  if library
+    add(out, 6, 4)
+    add(out, 11, 4)
+  else
+    add(out, 2, 4)
+    add(out, 13, 4)
   let size_at = length(out)
   add(out, 0, 4)
-  add(out, 2097285, 4)
+  if library
+    add(out, 1048709, 4)
+  else
+    add(out, 2097285, 4)
   add(out, 0, 4)
   let from = length(out)
-  mac_segment(out, "__PAGEZERO", 0, mac_start(), 0, 0, 0, "", 0, 0)
-  mac_segment(out, "__TEXT", mac_start(), data_at, 0, data_at, 5, "__text", code_at, length(a.code))
-  mac_segment(out, "__DATA", mac_start() + data_at, mac_page(), data_at, mac_page(), 3, "__data", data_at, mac_page())
-  mac_segment(out, "__LINKEDIT", mac_start() + last_at, round_up(whole - last_at, mac_page()), last_at, whole - last_at, 1, "", 0, 0)
+  if not library
+    mac_segment(out, "__PAGEZERO", 0, start, 0, 0, 0, "", 0, 0)
+  mac_segment(out, "__TEXT", start, data_at, 0, data_at, 5, "__text", code_at, length(a.code))
+  mac_segment(out, "__DATA", start + data_at, mac_page(), data_at, mac_page(), 3, "__data", data_at, mac_page())
+  mac_segment(out, "__LINKEDIT", start + last_at, round_up(whole - last_at, mac_page()), last_at, whole - last_at, 1, "", 0, 0)
   # Where the names of the functions are.
   add(out, 2147483682, 4)
   add(out, 48, 4)
-  add_zeros(out, 8)
-  add(out, last_at, 4)
-  add(out, names_size, 4)
-  add_zeros(out, 24)
+  if library
+    add_zeros(out, 32)
+    add(out, last_at, 4)
+    add(out, named, 4)
+  else
+    add_zeros(out, 8)
+    add(out, last_at, 4)
+    add(out, names_size, 4)
+    add_zeros(out, 24)
   # No symbols, and 16 bytes for their names.
   add(out, 2, 4)
   add(out, 24, 4)
@@ -59,8 +83,12 @@ fn macho(program: Program) -> [int]
   add(out, 11, 4)
   add(out, 80, 4)
   add_zeros(out, 72)
-  # What loads the program.
-  mac_path(out, 14, 12, "/usr/lib/dyld")
+  if library
+    # What it is called.
+    mac_path(out, 13, 24, "rules.dylib")
+  else
+    # What loads the program.
+    mac_path(out, 14, 12, "/usr/lib/dyld")
   # A name of 16 bytes that no other program has, so it comes from the code.
   add(out, 27, 4)
   add(out, 24, 4)
@@ -74,11 +102,12 @@ fn macho(program: Program) -> [int]
   add(out, 720896, 4)
   add(out, 720896, 4)
   add(out, 0, 4)
-  # Where it starts, with the usual stack.
-  add(out, 2147483688, 4)
-  add(out, 24, 4)
-  add(out, code_at, 8)
-  add(out, 0, 8)
+  if not library
+    # Where it starts, with the usual stack.
+    add(out, 2147483688, 4)
+    add(out, 24, 4)
+    add(out, code_at, 8)
+    add(out, 0, 8)
   mac_path(out, 12, 24, "/usr/lib/libSystem.B.dylib")
   # The signature.
   add(out, 29, 4)
@@ -94,7 +123,7 @@ fn macho(program: Program) -> [int]
   add_all_bytes(out, a.fixed, data_at - fixed_at)
   add_zeros(out, mac_page())
   add_all_bytes(out, names, names_size + 16)
-  add_signature(out, data_at)
+  add_signature(out, data_at, library)
   return out
 
 fn mac_name(out: [int], name: text)
@@ -124,7 +153,7 @@ fn mac_segment(out: [int], name: text, at: int, size: int, from: int, in_file: i
     return
   mac_name(out, part)
   mac_name(out, name)
-  add(out, mac_start() + part_from, 8)
+  add(out, at - from + part_from, 8)
   add(out, part_size, 8)
   add(out, part_from, 4)
   add(out, 4, 4)
@@ -171,6 +200,38 @@ fn mac_names() -> [int]
   push(out, 0)
   return out
 
+# The functions that a library gives, as a tree of names: `_rules_`, then the rest of each name, then where it is. Every
+# number that says how far something is from the start fits in one byte.
+fn mac_exports(a: Code, code_at: int) -> [int]
+  let start = "_rules_"
+  # Nothing ends here, and one way to go on.
+  let out = [0, 1]
+  for i in 0..length(start)
+    push(out, start[i])
+  push(out, 0)
+  push(out, length(out) + 1)
+  push(out, 0)
+  let names = exported()
+  push(out, length(names))
+  let ends = length(out)
+  for name in names
+    ends += length(name) - length("rules_") + 2
+  for i in 0..length(names)
+    for j in length("rules_")..length(names[i])
+      push(out, names[i][j])
+    push(out, 0)
+    push(out, ends + i * 8)
+  for i in 0..length(names)
+    # 6 bytes: a usual function, and its address in 7 bits at a time. Nothing goes on from here.
+    push(out, 6)
+    push(out, 0)
+    let at = code_at + a.labels[a.exports[i]]
+    for j in 0..4
+      push(out, bit_and(shift_right(at, j * 7), 127) + 128)
+    push(out, bit_and(shift_right(at, 28), 127))
+    push(out, 0)
+  return out
+
 # The signature. Macs with an ARM processor only run programs that have one. This one names nobody, as when a compiler
 # makes it: it only has a hash of every 4096 bytes. Its numbers have the highest byte first.
 # https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/cs_blobs.h
@@ -183,7 +244,7 @@ fn add_high(out: [int], n: int, count: int)
 fn signature_size(size: int) -> int
   return 114 + (size + 4095) / 4096 * 32
 
-fn add_signature(out: [int], code_size: int)
+fn add_signature(out: [int], code_size: int, library: bool)
   let size = length(out)
   let hashes = (size + 4095) / 4096
   # One part, which starts at 20.
@@ -208,10 +269,13 @@ fn add_signature(out: [int], code_size: int)
   add_high(out, 0, 1)
   add_high(out, 12, 1)
   add_zeros(out, 24)
-  # The part with the code starts at 0. It is the main program.
+  # The part with the code starts at 0. A program is a main one.
   add_high(out, 0, 8)
   add_high(out, code_size, 8)
-  add_high(out, 1, 8)
+  if library
+    add_high(out, 0, 8)
+  else
+    add_high(out, 1, 8)
   let name = "noira"
   for i in 0..length(name)
     push(out, name[i])

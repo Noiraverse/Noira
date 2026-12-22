@@ -32,7 +32,7 @@ fn do_command(words: [text])
   if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--for" and has(systems(), words[5])
     build(words[1], words[3], words[5])
     return
-  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(library_systems(), words[5])
+  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])
     build_library(words[1], words[3], words[5])
     return
   # These are for the tests, which compare what they print with the Rust compiler.
@@ -154,10 +154,6 @@ fn build(path: text, out: text, system: text)
     write_program(out, checked(path), system)
   print(out)
 
-# Which systems it can make libraries for.
-fn library_systems() -> [text]
-  return ["windows", "linux", "linux-arm", "web"]
-
 fn build_library(path: text, out: text, system: text)
   if not is_game(path)
     print_error(path + " is a program, and only the rules of a game can be a library.")
@@ -170,6 +166,8 @@ fn build_library(path: text, out: text, system: text)
     kind = "library-windows"
   if system == "linux-arm"
     kind = "library-arm"
+  if system == "mac"
+    kind = "library-mac"
   if system == "web"
     kind = "library-web"
   write_bytes(out, library(library_program(game), kind))

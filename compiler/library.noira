@@ -1,14 +1,17 @@
 noira 1
-# Writes a library that an engine can load: a DLL for Windows, and the same thing for Linux and Android. It needs no other
+# Writes a library that an engine can load: a DLL for Windows, and the same thing for Linux, Android and Macs. It needs no other
 # files, and gives the engine `rules_open`, `rules_start`, `rules_tick` and `rules_late`.
 use x64
 use pe
 use elf
 use wasm
+use macho
 
 fn library(program: Program, system: text) -> [int]
   if system == "library-web"
     return wasm(program, true)
+  if system == "library-mac"
+    return mac_file(compile(program, "library-arm"), true)
   let a = compile(program, system)
   if system == "library-windows"
     return dll(a)

@@ -308,10 +308,7 @@ fn test_library(t: Tests)
   let python = "python3"
   if on_windows()
     python = "python"
-  # There are no libraries for Macs yet.
-  if exists("/usr/lib/dyld")
-    print("No library was loaded into Python, because there are none for Macs.")
-  else if is_command(t, python)
+  if is_command(t, python)
     play_library(t, python, "tests/library.py", [])
   else
     print("There is no Python here, so no library was loaded into it.")

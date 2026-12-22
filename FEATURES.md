@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.94
+
+- **New:** `noira build --library` also makes libraries for `mac`, as a `.dylib`. So it works for every system that Noira builds for.
+
 ### 0.0.93
 
 - Games built for `web` work on eight things at once too. The whole game in our benchmarks takes 0.78 ms a frame in Node on our test machine. With 0.0.92 it took 1.75 ms, and built with Rust it takes 1.21 ms. This needs a browser from the spring of 2023 or later.
