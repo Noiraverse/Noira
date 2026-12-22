@@ -1,6 +1,6 @@
 noira 1
-# What every program needs while it runs: text, lists, files and stopping on a mistake. `x64.noira` compiles this into
-# each program. `src/program/runtime.rs` does the same for the Rust compiler.
+# What every program needs while it runs: text, lists, files and stopping on a mistake. `builtins.noira` adds it
+# to each program. `src/program/runtime.rs` does the same for the Rust compiler.
 #
 # A text is an address: 8 bytes with the length, then the bytes. A list is an address too: the length, how many items
 # there is room for, and the address of the items. Everything in a list, a record or a variable takes 8 bytes. Memory
@@ -16,9 +16,10 @@ noira 1
 #   root                     the square root of a number
 #   f64_...                  numbers with 64 bits, which are kept as those bits in an int. `f64_add(a, b)` and the like
 #                            round as the processor does. `f64_to_int` drops the part after the dot
-#   globals                  the address of 64 bytes: where free memory starts, where it ends, the list of file
+#   globals                  the address of 72 bytes: where free memory starts, where it ends, the list of file
 #                            names, room for what the system gives back (24 and 32), on Linux where the stack began (40), the
-#                            started programs (48), and on Windows what ends them (56)
+#                            started programs (48), on Windows what ends them (56), and
+#                            how many calls are inside each other (64)
 #
 # What depends on the system is in `windows.noira` and `linux.noira`, which have the same functions. Each program gets
 # one of them.

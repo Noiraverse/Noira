@@ -32,12 +32,12 @@ fn elf(program: Program) -> [int]
   # Can be read and run, can be read, and can be read and written. The last one says that the stack can't run.
   add_segment(out, 1, 5, code_at, length(a.code))
   add_segment(out, 1, 4, fixed_at, length(a.fixed))
-  add_segment(out, 1, 6, globals_at, 64)
+  add_segment(out, 1, 6, globals_at, globals_size())
   add_segment(out, 1685382481, 6, 0, 0)
   add_zeros(out, code_at - length(out))
   add_all_bytes(out, a.code, fixed_at - code_at)
   add_all_bytes(out, a.fixed, globals_at - fixed_at)
-  add_zeros(out, 64)
+  add_zeros(out, globals_size())
   return out
 
 fn add_segment(out: [int], kind: int, can: int, at: int, size: int)

@@ -1,0 +1,337 @@
+noira 1
+# Decides where the values of a function are while it runs: in a register, or on the stack when there are too many.
+#
+# Every op gets a place in time, in the order of the parts. A value is needed from where it is worked out to where it is
+# used last, and when that is in a loop that it comes from outside of, to the end of the loop. Two values that are
+# needed at the same time never share a register.
+use lex
+use parse
+use check
+use middle
+
+# `ints` and `numbers` are the registers of each kind. The first `kept_from` of them can have something else after a
+# call, and the others stay as they are. The registers for numbers start at `numbers_from`. `takes_ints` and
+# `takes_numbers` are where a function gets its values, and what doesn't fit there is on the stack.
+record Registers ints:[int] ints_kept=0 numbers:[int] numbers_kept=0 numbers_from=0 slots_from=0 takes_ints:[int] takes_numbers:[int]
+
+# What came out. `slots` is how many values are on the stack. `kept` are the registers that have to be as before at the
+# end of the function. `savers` are values that have to be put on the stack around a call, each in its slot.
+record Places slots=0 kept:[int] savers:[int] saved:[int]
+
+record Seat order:[int] before:[number] calls:[int] active:[int] holders:[int]
+
+# An int takes no time where it is used, so it never gets a place. The same goes for addresses that never change.
+fn is_loose(o: Op) -> bool
+  return o.kind == "const" or o.kind == "words" or o.kind == "globals"
+
+fn has_effect(o: Op) -> bool
+  let kind = o.kind
+  if starts_with(kind, "check_") or starts_with(kind, "set_") or starts_with(kind, "store")
+    return true
+  return kind == "call" or kind == "copy" or kind == "system" or kind == "windows"
+
+# Whether other registers can have something else after this op.
+fn is_call(o: Op) -> bool
+  return o.kind == "call" or o.kind == "copy" or o.kind == "same_bytes" or o.kind == "system" or o.kind == "windows"
+
+fn is_compare(o: Op) -> bool
+  return o.kind == "eq" or o.kind == "lt" or o.kind == "feq" or o.kind == "flt" or o.kind == "fle"
+
+# Processors can add an int to an address while they read or write there.
+fn fold_address(m: Maker, o: Op)
+  let kind = o.kind
+  if not (kind == "load" or kind == "load_byte" or kind == "store" or kind == "store_byte" or kind == "item" or kind == "set_item")
+    return
+  let which = 0
+  let by = 1
+  if kind == "item" or kind == "set_item"
+    which = 1
+    by = 8
+  while true
+    let inner = m.ops[o.args[which]]
+    if inner.kind != "add" or not is_const(m, inner.args[1])
+      return
+    let more = m.ops[inner.args[1]].n
+    if more > 1000000 or more < -1000000
+      return
+    o.args[which] = inner.args[0]
+    o.n += more * by
+
+fn mark(m: Maker, todo: [int], v: int)
+  if v >= 0 and not m.ops[v].used
+    m.ops[v].used = true
+    push(todo, v)
+
+# Finds what is needed at all. What only decides where to go on doesn't need a place, and is `fused` with the jump.
+fn mark_used(m: Maker)
+  let todo: [int] = []
+  for at in m.order
+    let part = m.parts[at]
+    for v in part.ops
+      fold_address(m, m.ops[v])
+      if has_effect(m.ops[v])
+        mark(m, todo, v)
+    if part.how == "branch" or part.how == "return"
+      if part.by >= 0
+        if part.how == "branch" and is_compare(m.ops[part.by])
+          for arg in m.ops[part.by].args
+            mark(m, todo, arg)
+        else
+          mark(m, todo, part.by)
+  while length(todo) > 0
+    for arg in m.ops[pop(todo)].args
+      mark(m, todo, arg)
+
+fn weight_of(m: Maker, loop: int) -> number
+  if loop < 0
+    return 1.0
+  let out = 1.0
+  for i in 0..m.loops[loop].depth
+    if i < 6
+      out *= 10.0
+  return out
+
+fn use_value(m: Maker, v: int, at: int, part: Block, weight: number)
+  let o = m.ops[v]
+  if is_loose(o)
+    return
+  o.weight += weight
+  if at > o.end
+    o.end = at
+  let loop = part.loop
+  while loop >= 0
+    let l = m.loops[loop]
+    let from = m.parts[l.first].start
+    let to = m.parts[l.last].end
+    if at >= from and at <= to and o.start < from and to > o.end
+      o.end = to
+    loop = l.outer
+
+fn give_places(m: Maker, r: Registers) -> Places
+  mark_used(m)
+  let s = Seat()
+  let time = 0
+  for at in m.order
+    let part = m.parts[at]
+    part.start = time
+    time += 2
+    for v in part.ops
+      let o = m.ops[v]
+      if o.used and not is_loose(o)
+        push(s.order, v)
+        if o.kind == "phi" or o.kind == "param"
+          o.start = part.start
+        else
+          o.start = time + 1
+          time += 2
+        o.end = o.start
+    part.end = time
+    time += 2
+  # How often calls run before each of them.
+  push(s.before, 0.0)
+  for at in m.order
+    let part = m.parts[at]
+    let weight = weight_of(m, part.loop)
+    if part.how == "stop"
+      weight = 0.01
+    for i in 0..length(part.ops)
+      let o = m.ops[part.ops[i]]
+      if o.used and not is_loose(o)
+        o.weight += weight
+        if o.kind == "phi"
+          for j in 0..length(o.args)
+            let from = m.parts[part.from[j]]
+            use_value(m, o.args[j], from.end, from, weight_of(m, from.loop))
+        else
+          for arg in o.args
+            use_value(m, arg, o.start - 1, part, weight)
+        if is_call(o) and not (part.how == "stop" and i == length(part.ops) - 1)
+          push(s.calls, o.start - 1)
+          push(s.before, s.before[length(s.before) - 1] + weight)
+    if part.by >= 0 and (part.how == "branch" or part.how == "return")
+      let by = m.ops[part.by]
+      if part.how == "branch" and is_compare(by)
+        for arg in by.args
+          use_value(m, arg, part.end, part, weight)
+      else
+        use_value(m, part.by, part.end, part, weight)
+  return seat_all(m, r, s)
+
+# How many calls there are before this time.
+fn calls_before(s: Seat, time: int) -> int
+  let low = 0
+  let high = length(s.calls)
+  while low < high
+    let middle = (low + high) / 2
+    if s.calls[middle] < time
+      low = middle + 1
+    else
+      high = middle
+  return low
+
+fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
+  let out = Places()
+  for i in 0..r.slots_from
+    push(s.holders, -1)
+  let wishes: [int] = []
+  for i in 0..length(m.ops)
+    push(wishes, -1)
+  for v in s.order
+    if m.ops[v].kind == "phi"
+      for arg in m.ops[v].args
+        wishes[arg] = v
+  let used: [bool] = []
+  for i in 0..r.slots_from
+    push(used, false)
+  for v in s.order
+    let o = m.ops[v]
+    # What a call gives back isn't always needed.
+    if is_sat(o) and o.end > o.start
+      # Values that aren't needed any more leave their registers.
+      let left: [int] = []
+      for other in s.active
+        if m.ops[other].end < o.start
+          s.holders[m.ops[other].place] = -1
+        else
+          push(left, other)
+      s.active = left
+      seat(m, r, s, v, wished(m, r, v, wishes[v]))
+      if o.place >= 0
+        used[o.place] = true
+  give_slots(m, r, s, out)
+  for i in 0..length(r.ints)
+    if i >= r.ints_kept and used[r.ints[i]]
+      push(out.kept, r.ints[i])
+  for i in 0..length(r.numbers)
+    if i >= r.numbers_kept and used[r.numbers[i]]
+      push(out.kept, r.numbers[i])
+  return out
+
+# Whether this op gives a value.
+fn is_sat(o: Op) -> bool
+  return not has_effect(o) or o.kind == "call" or o.kind == "system" or o.kind == "windows"
+
+# The registers in which this value would save a move.
+fn wished(m: Maker, r: Registers, v: int, phi: int) -> [int]
+  let out: [int] = []
+  let o = m.ops[v]
+  if o.kind == "param"
+    let place = param_place(m, r, v)
+    if place < r.slots_from
+      push(out, place)
+  if phi >= 0
+    push(out, m.ops[phi].place)
+    for arg in m.ops[phi].args
+      push(out, m.ops[arg].place)
+  if not is_call(o)
+    for arg in o.args
+      if m.ops[arg].number == o.number
+        push(out, m.ops[arg].place)
+  return out
+
+# Where a function gets this value. On the stack it is `slots_from` and then how many are in front of it.
+fn param_place(m: Maker, r: Registers, v: int) -> int
+  let ints = 0
+  let numbers = 0
+  let more = r.slots_from
+  for other in m.parts[0].ops
+    let o = m.ops[other]
+    if o.kind == "param"
+      let place = more
+      if o.number and numbers < length(r.takes_numbers)
+        place = r.takes_numbers[numbers]
+        numbers += 1
+      else if not o.number and ints < length(r.takes_ints)
+        place = r.takes_ints[ints]
+        ints += 1
+      else
+        more += 1
+      if other == v
+        return place
+  return -1
+
+fn density(o: Op) -> number
+  return o.weight / number(o.end - o.start + 1)
+
+fn seat(m: Maker, r: Registers, s: Seat, v: int, wishes: [int])
+  let o = m.ops[v]
+  let choice = r.ints
+  let kept = r.ints_kept
+  if o.number
+    choice = r.numbers
+    kept = r.numbers_kept
+  # Around every call in between, a register that isn't kept has to go to the stack and come back.
+  let calls = s.before[calls_before(s, o.end)] - s.before[calls_before(s, o.start)]
+  let loose_cost = calls * 2.0
+  let kept_cost = 1.0
+  let best = -1
+  let best_cost = o.weight
+  for i in 0..length(choice)
+    if s.holders[choice[i]] < 0
+      let cost = loose_cost
+      if i >= kept
+        cost = kept_cost
+      if has_int_in(wishes, choice[i])
+        cost -= 0.5
+      if cost < best_cost
+        best = choice[i]
+        best_cost = cost
+  if best < 0
+    # Something that is needed less often leaves its register for good.
+    let least = density(o)
+    let out = -1
+    for i in 0..length(choice)
+      let other = s.holders[choice[i]]
+      let cost = loose_cost
+      if i >= kept
+        cost = kept_cost
+      if other >= 0 and cost < o.weight and density(m.ops[other]) < least
+        least = density(m.ops[other])
+        out = other
+    if out >= 0
+      best = m.ops[out].place
+      m.ops[out].place = -1
+      let left: [int] = []
+      for other in s.active
+        if other != out
+          push(left, other)
+      s.active = left
+  o.place = best
+  if best >= 0
+    s.holders[best] = v
+    push(s.active, v)
+
+fn has_int_in(items: [int], item: int) -> bool
+  for other in items
+    if other == item
+      return true
+  return false
+
+# Values without a register, and those that go to the stack around calls, share slots when they are never there at the
+# same time.
+fn give_slots(m: Maker, r: Registers, s: Seat, out: Places)
+  let ends: [int] = []
+  let loose: [bool] = []
+  for i in 0..r.slots_from
+    push(loose, false)
+  for i in 0..r.ints_kept
+    loose[r.ints[i]] = true
+  for i in 0..r.numbers_kept
+    loose[r.numbers[i]] = true
+  for v in s.order
+    let o = m.ops[v]
+    if is_sat(o) and o.end > o.start
+      let saves = o.place >= 0 and loose[o.place] and calls_before(s, o.end) > calls_before(s, o.start)
+      if o.place < 0 or saves
+        let slot = 0
+        while slot < length(ends) and ends[slot] >= o.start
+          slot += 1
+        if slot == length(ends)
+          push(ends, 0)
+        ends[slot] = o.end
+        if saves
+          push(out.savers, v)
+          push(out.saved, r.slots_from + slot)
+        else
+          o.place = r.slots_from + slot
+  out.slots = length(ends)

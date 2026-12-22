@@ -77,7 +77,7 @@ fn exe(program: Program) -> [int]
   # Can run and be read, can be read, and can be read and written.
   add_part(out, ".text", length(a.code), code_at, code_size, block() * 2, 1610612768)
   add_part(out, ".rdata", length(a.fixed), fixed_at, fixed_size, block() * 2 + code_size, 1073741888)
-  add_part(out, ".data", 64, globals_at, 0, 0, 3221225600)
+  add_part(out, ".data", globals_size(), globals_at, 0, 0, 3221225600)
   add_zeros(out, block() * 2 - length(out))
   add_all_bytes(out, a.code, code_size)
   add_all_bytes(out, a.fixed, fixed_size)

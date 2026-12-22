@@ -134,7 +134,7 @@ fn wide_numbers_are_exact() {
         fs::write(open.join(file), source.replace(from, to)).unwrap();
     };
     change("commands.noira", "return check(program)", "return check_with(program, machine())");
-    change("x64.noira", "if machine and add_machine(", "if add_machine(");
+    change("lower.noira", "if owner or w.free", "if true");
     let open = build_with(compiler(), open.join("main.noira").to_str().unwrap(), "open");
     let out = Command::new(build_with(&open, "tests/programs/f64.noira", "f64")).output().unwrap();
     let got = String::from_utf8(out.stdout).unwrap();
@@ -241,10 +241,15 @@ fn bootstrap_keeps_the_golden_rule() {
             fs::write(path, source.replace(from, to) + more).unwrap();
         };
         let seen = "\nfn seen(path: text) -> text\n  let name = slice(path, length(folder_of(path)), length(path))\n  \
-                if name == \"load.noira\"\n    return embed(\"load.noira\")\n  if name == \"x64.noira\"\n    \
-                return embed(\"x64.noira\")\n  return read_file(path)\n";
+                if name == \"load.noira\"\n    return embed(\"load.noira\")\n  if name == \"lower.noira\"\n    \
+                return embed(\"lower.noira\")\n  return read_file(path)\n";
         change("load.noira", "lex(read_file(file))", "lex(seen(file))", seen);
-        change("x64.noira", "read_file(program.folder + e.args[0].name)", "seen(program.folder + e.args[0].name)", "");
+        change(
+            "lower.noira",
+            "read_file(program.folder + e.args[0].name)",
+            "seen(program.folder + e.args[0].name)",
+            "",
+        );
         let backdoor =
             fs::read(build_with(&honest, evil.join("compiler/main.noira").to_str().unwrap(), "backdoor")).unwrap();
         // Somebody released it, and `stage0` names it. All the source is clean.
@@ -578,7 +583,8 @@ fn both_checkers_agree() {
     let small = joined(&["tests/programs/language.noira", "tests/programs/shapes.noira"]);
     let lexer = joined(&["compiler/lex.noira"]) + "fn main()\n  lex(\"\")\n";
     let whole =
-        ["lex", "parse", "load", "check", "tree", "x64", "pe", "main"].map(|name| format!("compiler/{name}.noira"));
+        ["lex", "parse", "load", "check", "tree", "builtins", "middle", "lower", "registers", "x64", "pe", "main"]
+            .map(|name| format!("compiler/{name}.noira"));
     let whole = joined(&whole.each_ref().map(String::as_str));
     let mut sources: Vec<String> =
         vec![small.clone(), lexer.clone(), whole.clone(), read("tests/programs/stops.noira")];

@@ -1,0 +1,117 @@
+noira 1
+# What the runtime and the system can do for a program, for the parts of the compiler that turn it into machine code.
+use lex
+use parse
+use check
+
+# How many bytes `globals` has room for.
+fn globals_size() -> int
+  return 72
+
+# How many calls can be inside each other.
+fn max_calls() -> int
+  return 10000
+
+# The functions of Windows that the runtime uses, as `check.noira` writes built-in functions.
+fn windows() -> [text]
+  let out = ["win_CloseHandle:i:b", "win_CreateFileW:iiiiiii:i", "win_CreateProcessW:iiiiiiiiii:b", "win_ExitProcess:i:-"]
+  for f in ["win_GetCommandLineW::i", "win_GetConsoleMode:ii:b", "win_GetEnvironmentVariableW:iii:i"]
+    push(out, f)
+  for f in ["win_GetExitCodeProcess:ii:b", "win_GetFileAttributesW:i:i", "win_GetFileSizeEx:ii:b", "win_GetStdHandle:i:i"]
+    push(out, f)
+  for f in ["win_MultiByteToWideChar:iiiiii:i", "win_ReadFile:iiiii:b", "win_SearchPathW:iiiiii:i", "win_VirtualAlloc:iiii:i"]
+    push(out, f)
+  for f in ["win_WaitForSingleObject:ii:i", "win_WideCharToMultiByte:iiiiiiii:i", "win_WriteConsoleW:iiiii:b"]
+    push(out, f)
+  for f in ["win_AssignProcessToJobObject:ii:b", "win_CreateJobObjectW:ii:i", "win_CreateWaitableTimerExW:iiii:i"]
+    push(out, f)
+  for f in ["win_GetFileAttributesExW:iii:b", "win_QueryPerformanceCounter:i:b", "win_QueryPerformanceFrequency:i:b"]
+    push(out, f)
+  for f in ["win_GetModuleFileNameW:iii:i", "win_ResumeThread:i:i", "win_SetInformationJobObject:iiii:b", "win_SetWaitableTimer:iiiiii:b"]
+    push(out, f)
+  for f in ["win_TerminateProcess:ii:b", "win_WriteFile:iiiii:b"]
+    push(out, f)
+  return out
+
+# The other functions that only the runtime has.
+fn machine() -> [text]
+  let out = ["address:s:i", "bits:n:i", "copy:iii:-", "globals::i", "load:i:i", "load_byte:i:i", "number_at:i:n"]
+  for f in ["root:n:n", "same_bytes:iii:b", "store:ii:-", "store_byte:ii:-", "text_at:i:t", "truncated:n:i"]
+    push(out, f)
+  for f in ["f64_add:ii:i", "f64_divide:ii:i", "f64_less:ii:b", "f64_multiply:ii:i", "f64_same:ii:b", "f64_subtract:ii:i"]
+    push(out, f)
+  for f in ["f64_of_int:i:i", "f64_of_number:n:i", "f64_to_int:i:i", "f64_to_number:i:n"]
+    push(out, f)
+  return out
+
+# Adds a file of the runtime.
+fn add_runtime(program: Program, runtime: Program, name: text, source: text)
+  let file = length(program.files)
+  push(program.files, name)
+  let lexed = lex(source)
+  let mistake = lexed.mistake
+  if not mistake
+    mistake = parse(lexed.lines, file, runtime)
+  if mistake
+    mistake.file = file
+    runtime_mistake(program, mistake)
+
+fn runtime_mistake(program: Program, m: Mistake)
+  print_error(program.files[m.file] + ":" + text(m.line) + ":" + text(m.col) + ": " + m.message)
+  exit(1)
+
+# What the runtime calls a built-in function, with a `@` in front when it wants to know its place.
+fn in_runtime(name: text, kind: text) -> text
+  if name == "args"
+    return "words"
+  if name == "can_read"
+    return "is_readable"
+  if name == "changed_at"
+    return "time_of_change"
+  if name == "clock"
+    return "microseconds"
+  if name == "exists"
+    return "is_there"
+  if name == "exit"
+    return "quit"
+  if name == "exit_code"
+    return "@code_of_started"
+  if name == "finished"
+    return "@is_finished"
+  if name == "from_bytes"
+    return "@text_of_bytes"
+  if name == "int"
+    return "@int_of_number"
+  if name == "join"
+    return "join_texts"
+  if name == "kill"
+    return "@kill_started"
+  if name == "own_path"
+    return "path_of_this"
+  if name == "pop"
+    return "@pop_item"
+  if name == "print"
+    return "print_text"
+  if name == "print_error"
+    return "print_error_text"
+  if name == "push"
+    return "push_item"
+  if name == "read_file"
+    return "@read_text"
+  if name == "run"
+    return "@run_program"
+  if name == "sleep"
+    return "rest_for"
+  if name == "slice" and kind == "text"
+    return "@text_slice"
+  if name == "slice"
+    return "@list_slice"
+  if name == "start"
+    return "@start_program"
+  if name == "text"
+    return "text_of_" + kind
+  if name == "write_bytes"
+    return "@write_items"
+  if name == "write_file"
+    return "@write_text"
+  return name

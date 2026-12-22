@@ -1,0 +1,396 @@
+noira 1
+# The form that a function has between Noira and machine code. It is the same for every processor.
+#
+# An `Op` works out one value, and nothing ever changes that value afterwards. Ops are in parts, which run from their
+# start to their end and then go on in another part. A variable that got different values on two ways to the same part
+# becomes a `phi` there, which has one value for each part it can come from.
+#
+# Ops that only work something out are kept once: when the same one is needed again and it is certain that the first
+# one has run, that is used. When nothing in a loop changes what an op needs, it moves in front of the loop.
+use lex
+use parse
+use check
+
+# What an op does is in `kind`:
+#   const          the int `n`, or the number with the bits `n`
+#   words          the address of the text number `n`
+#   param          the value number `n` that the function gets
+#   phi            one of `args`, in the order of the part's `from`
+#   add, sub, mul, and, or, shl, sar, neg, div, rem, eq, lt     ints. The last two give 1 or 0
+#   fadd, fsub, fmul, fdiv, fneg, feq, flt, fle                       numbers
+#   not            1 becomes 0 and 0 becomes 1
+#   bits, number_at, number_of, truncated, root                 as in `runtime.noira`; `number_of` takes an int
+#   f64_...        as in `runtime.noira`
+#   globals        an address
+#   field, item, byte, load, load_byte           read memory. A field is `n` bytes from the start of its record
+#   set_field, set_item, store, store_byte       write it, with the new value last
+#   copy, same_bytes
+#   call           the function number `n`
+#   system, windows                              ask the system. For Windows, `n` is the number of the function
+#   check_index    stops when the first value isn't below the second one, or is below 0. `n` is the place in the file
+#   check_byte     the same for texts
+#   check_zero, check_shift                      stop when the value is 0, or isn't from 0 to 63
+#   check_depth    stops when there are too many calls inside each other. `tag` says how many are inlined here
+#
+# `number` says that the value is a number and not an int. `tag` is the kind of memory that the op reads, and `version`
+# counts how often that has changed. `safe` says that it can be read at any time, because its address is certain to be
+# one. `address` says that the value is such an address. `next` is the next op with the
+# same `hash`. The rest is for `registers.noira`: where the value is used first and last, how often, and where it is.
+record Op kind="" number=false args:[int] n=0 tag=-1 version=0 part=-1 safe=false next=-1 used=false start=-1 end=-1 weight=0.0 place=-1 address=false
+
+# `how` it ends: `jump` to `yes`, `branch` to `yes` or `no` by `by`, `return` with `by`, or `stop`, when nothing gets
+# there. Nothing at all gets to one that is `gone`. `above` is the part that is always run before this one, and `depth` counts those. `fact` is an op that is known
+# to be `truth` in here. `versions` counts the changes of each kind of memory, as they are at its end.
+record Block ops:[int] from:[int] how="" by=-1 yes=-1 no=-1 above=-1 depth=0 loop=-1 fact=-1 truth=false versions:[int] placed=false gone=false start=0 end=0
+
+# `before` is the part in front of the loop. `first` and `last` are the first and last part inside.
+record Loop before=0 first=0 last=0 outer=-1 depth=1
+
+# A function that is being made. `at` is the part that ops go to now, or -1 when nothing gets here. `order` is how the
+# parts follow each other. `values` has what each variable in reach holds, and `names` how it is called.
+record Maker ops:[Op] parts:[Block] order:[int] loops:[Loop] loop=-1 at=-1 values:[int] names:[text] heads:[int] version=0
+
+# Several ways that come together. Each has where it comes from, what the variables hold there, and its own value.
+record Join size=0 from:[int] values:[[int]] own:[int]
+
+fn new_maker(tags: int) -> Maker
+  let m = Maker()
+  for i in 0..1024
+    push(m.heads, -1)
+  let first = Block(placed=true)
+  for i in 0..tags
+    push(first.versions, 0)
+  push(m.parts, first)
+  push(m.order, 0)
+  m.at = 0
+  return m
+
+fn part_now(m: Maker) -> Block
+  return m.parts[m.at]
+
+# Ops.
+
+# Adds an op that has to run right here.
+fn add_op(m: Maker, o: Op) -> int
+  o.part = m.at
+  push(m.ops, o)
+  push(m.parts[m.at].ops, length(m.ops) - 1)
+  return length(m.ops) - 1
+
+fn whole_number(m: Maker, n: int) -> int
+  return pure(m, Op(kind="const", n=n))
+
+fn is_const(m: Maker, v: int) -> bool
+  return m.ops[v].kind == "const"
+
+fn above(m: Maker, high: int, low: int) -> bool
+  let at = low
+  let depth = m.parts[high].depth
+  while m.parts[at].depth > depth
+    at = m.parts[at].above
+  return at == high
+
+fn hash_of(o: Op) -> int
+  let hash = o.kind[0] * 7 + o.kind[length(o.kind) - 1] * 31 + length(o.kind) + o.n * 13 + o.tag * 5 + o.version * 3
+  for v in o.args
+    hash = hash * 17 + v
+  return bit_and(hash, 1023)
+
+# Adds an op that only works something out, unless there is one already. It goes as far out of the loops as it can.
+fn pure(m: Maker, o: Op) -> int
+  let hash = hash_of(o)
+  let i = m.heads[hash]
+  while i >= 0
+    let other = m.ops[i]
+    if same_op(o, other) and above(m, other.part, m.at)
+      return i
+    i = other.next
+  let part = m.at
+  let loop = m.loop
+  while loop >= 0 and can_leave(m, o, m.loops[loop].before)
+    part = m.loops[loop].before
+    loop = m.loops[loop].outer
+  o.part = part
+  o.next = m.heads[hash]
+  push(m.ops, o)
+  let out = length(m.ops) - 1
+  m.heads[hash] = out
+  push(m.parts[part].ops, out)
+  return out
+
+fn same_op(a: Op, b: Op) -> bool
+  if a.kind != b.kind or a.n != b.n or a.number != b.number or a.tag != b.tag or a.version != b.version
+    return false
+  if length(a.args) != length(b.args)
+    return false
+  for i in 0..length(a.args)
+    if a.args[i] != b.args[i]
+      return false
+  return true
+
+# Whether an op can run at the end of this part instead, which is in front of a loop.
+fn can_leave(m: Maker, o: Op, part: int) -> bool
+  # These take no time where they are used, and a byte of a text may not be there.
+  if o.kind == "const" or o.kind == "words" or o.kind == "globals" or o.kind == "byte"
+    return false
+  if o.tag >= 0 and (not o.safe or m.parts[part].versions[o.tag] != o.version)
+    return false
+  for v in o.args
+    if not above(m, m.ops[v].part, part)
+      return false
+  return true
+
+# An op with two ints or numbers.
+fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
+  if not number and is_const(m, a) and is_const(m, b) and kind[0] != 102
+    let x = m.ops[a].n
+    let y = m.ops[b].n
+    if kind == "add"
+      return whole_number(m, x + y)
+    if kind == "sub"
+      return whole_number(m, x - y)
+    if kind == "mul"
+      return whole_number(m, x * y)
+    if kind == "and"
+      return whole_number(m, bit_and(x, y))
+    if kind == "or"
+      return whole_number(m, bit_or(x, y))
+    if kind == "shl" and y >= 0 and y < 64
+      return whole_number(m, shift_left(x, y))
+    if kind == "sar" and y >= 0 and y < 64
+      return whole_number(m, shift_right(x, y))
+    if kind == "eq"
+      return truth_of(m, x == y)
+    if kind == "lt"
+      return truth_of(m, x < y)
+  if (kind == "add" or kind == "sub" or kind == "or" or kind == "shl" or kind == "sar") and is_const(m, b) and m.ops[b].n == 0
+    return a
+  if kind == "add" and is_const(m, a)
+    return both(m, kind, number, b, a)
+  if kind == "mul" and is_const(m, a)
+    return both(m, kind, number, b, a)
+  # (a + 1) + 2 is a + 3.
+  if kind == "sub" and is_const(m, b)
+    return both(m, "add", number, a, whole_number(m, -m.ops[b].n))
+  if kind == "add" and is_const(m, b)
+    let inner = m.ops[a]
+    if inner.kind == "add" and is_const(m, inner.args[1])
+      return both(m, "add", number, inner.args[0], whole_number(m, m.ops[inner.args[1]].n + m.ops[b].n))
+  return pure(m, Op(kind=kind, number=number, args=[a, b]))
+
+fn truth_of(m: Maker, yes: bool) -> int
+  if yes
+    return whole_number(m, 1)
+  return whole_number(m, 0)
+
+# An op with one value.
+fn one(m: Maker, kind: text, number: bool, a: int) -> int
+  let o = m.ops[a]
+  if kind == "bits" and o.kind == "const"
+    return whole_number(m, o.n)
+  if kind == "number_at" and o.kind == "const"
+    return pure(m, Op(kind="const", number=true, n=bit_and(o.n, 4294967295)))
+  # Back and forth. The int could have more than 32 bits, which don't count.
+  if kind == "number_at" and o.kind == "bits"
+    return o.args[0]
+  if kind == "not" and o.kind == "not"
+    return o.args[0]
+  if kind == "not" and o.kind == "const"
+    return truth_of(m, o.n == 0)
+  if kind == "neg" and o.kind == "const"
+    return whole_number(m, -o.n)
+  return pure(m, Op(kind=kind, number=number, args=[a]))
+
+# Reads memory of the kind `tag`.
+fn read_op(m: Maker, kind: text, number: bool, args: [int], n: int, tag: int, safe: bool) -> int
+  return pure(m, Op(kind=kind, number=number, args=args, n=n, tag=tag, version=m.parts[m.at].versions[tag], safe=safe))
+
+# Says that memory of this kind changed.
+fn changed(m: Maker, tag: int)
+  m.version += 1
+  m.parts[m.at].versions[tag] = m.version
+
+# Parts.
+
+# A new part that is only reached from the one at hand.
+fn part_below(m: Maker, from: int) -> int
+  let old = m.parts[from]
+  let new = Block(from=[from], above=from, depth=old.depth + 1, loop=m.loop, versions=slice(old.versions, 0, length(old.versions)))
+  push(m.parts, new)
+  return length(m.parts) - 1
+
+fn place_part(m: Maker, part: int)
+  if not m.parts[part].placed
+    m.parts[part].placed = true
+    push(m.order, part)
+
+fn new_join(m: Maker) -> Join
+  return Join(size=length(m.values))
+
+# Goes on where these ways come together, with a value or -1.
+fn leave(m: Maker, j: Join, own: int)
+  if m.at < 0
+    return
+  if m.parts[m.at].gone
+    m.at = -1
+    return
+  m.parts[m.at].how = "jump"
+  push(j.from, m.at)
+  push(j.values, slice(m.values, 0, j.size))
+  push(j.own, own)
+  m.at = -1
+
+# Goes on after all of these ways. Gives back their value.
+fn land(m: Maker, j: Join) -> int
+  while length(m.values) > j.size
+    pop(m.values)
+    pop(m.names)
+  let count = length(j.from)
+  if count == 0
+    m.at = -1
+    return -1
+  let first = j.from[0]
+  let last = m.order[length(m.order) - 1] == first and m.parts[first].loop == m.loop
+  if count == 1 and (last or not m.parts[first].placed)
+    place_part(m, first)
+    m.parts[first].loop = m.loop
+    m.parts[first].how = ""
+    m.at = first
+    copy_values(m, j.values[0])
+    return j.own[0]
+  # The nearest part that every way comes through.
+  let top = first
+  for from in j.from
+    place_part(m, from)
+    let other = from
+    while top != other
+      if m.parts[top].depth >= m.parts[other].depth
+        top = m.parts[top].above
+      else
+        other = m.parts[other].above
+  let new = Block(above=top, depth=m.parts[top].depth + 1, loop=m.loop, from=j.from)
+  push(m.parts, new)
+  m.at = length(m.parts) - 1
+  place_part(m, m.at)
+  let ways = m.parts[first].versions
+  for tag in 0..length(ways)
+    let version = ways[tag]
+    for from in j.from
+      if m.parts[from].versions[tag] != version
+        version = -1
+    if version < 0
+      m.version += 1
+      version = m.version
+    push(new.versions, version)
+  for from in j.from
+    m.parts[from].yes = m.at
+  for i in 0..j.size
+    let args: [int] = []
+    for values in j.values
+      push(args, values[i])
+    m.values[i] = meet(m, args)
+  if j.own[0] < 0
+    return -1
+  return meet(m, j.own)
+
+fn copy_values(m: Maker, values: [int])
+  for i in 0..length(values)
+    m.values[i] = values[i]
+
+# One value for all of these.
+fn meet(m: Maker, args: [int]) -> int
+  let same = true
+  let safe = true
+  for v in args
+    same = same and v == args[0]
+    safe = safe and v >= 0 and m.ops[v].address
+  if same or args[0] < 0
+    return args[0]
+  return add_op(m, Op(kind="phi", number=m.ops[args[0]].number, args=args, address=safe))
+
+# Goes on in `yes` when the op is 1, and in `no` when it is 0.
+fn split(m: Maker, by: int, yes: Join, no: Join)
+  if m.at < 0 or m.parts[m.at].gone
+    m.at = -1
+    return
+  if m.ops[by].kind == "not"
+    split(m, m.ops[by].args[0], no, yes)
+    return
+  let known = known_truth(m, by)
+  if known == 1
+    leave(m, yes, -1)
+  else if known == 0
+    leave(m, no, -1)
+  else
+    let from = m.at
+    let part = m.parts[from]
+    part.how = "branch"
+    part.by = by
+    part.yes = part_below(m, from)
+    part.no = part_below(m, from)
+    m.parts[part.yes].fact = by
+    m.parts[part.yes].truth = true
+    m.parts[part.no].fact = by
+    m.at = part.yes
+    leave(m, yes, -1)
+    m.at = part.no
+    leave(m, no, -1)
+
+# 1 or 0 when it is certain at this place, and -1 otherwise.
+fn known_truth(m: Maker, by: int) -> int
+  let o = m.ops[by]
+  if o.kind == "const"
+    return o.n
+  let at = m.at
+  while at >= 0
+    let part = m.parts[at]
+    if part.fact == by
+      if part.truth
+        return 1
+      return 0
+    at = part.above
+  return -1
+
+# Loops.
+
+# Starts a loop. `sets` are the places of variables that something in it changes, and `tags` the kinds of memory.
+fn start_loop(m: Maker, sets: [int], tags: [bool]) -> int
+  let before = m.at
+  m.parts[before].how = "jump"
+  let first = part_below(m, before)
+  m.parts[before].yes = first
+  let depth = 1
+  if m.loop >= 0
+    depth = m.loops[m.loop].depth + 1
+  push(m.loops, Loop(before=before, first=first, last=first, outer=m.loop, depth=depth))
+  m.loop = length(m.loops) - 1
+  m.parts[first].loop = m.loop
+  m.at = first
+  place_part(m, first)
+  for tag in 0..length(tags)
+    if tags[tag]
+      changed(m, tag)
+  for i in sets
+    let old = m.values[i]
+    m.values[i] = add_op(m, Op(kind="phi", number=m.ops[old].number, args=[old]))
+  return m.loop
+
+# Goes back to the start of a loop. All that is left of it are the ways out.
+fn end_loop(m: Maker, loop: int, sets: [int])
+  let l = m.loops[loop]
+  if m.at >= 0
+    let first = m.parts[l.first]
+    m.parts[m.at].how = "jump"
+    m.parts[m.at].yes = l.first
+    push(first.from, m.at)
+    for i in 0..length(sets)
+      push(m.ops[first.ops[i]].args, m.values[sets[i]])
+  l.last = m.order[length(m.order) - 1]
+  m.loop = l.outer
+  m.at = -1
+
+# For what is written after a call that never comes back, and still has to become something.
+fn nowhere(m: Maker)
+  let part = part_below(m, 0)
+  m.parts[part].gone = true
+  m.at = part

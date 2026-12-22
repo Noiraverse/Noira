@@ -1,0 +1,882 @@
+noira 1
+# Turns the functions of a checked program into the form in `middle.noira`. Small functions go right into the ones
+# that call them.
+use lex
+use parse
+use check
+use middle
+use builtins
+
+# Everything that is known about the whole program. `owners` says of each function whether it is the runtime's.
+# `writes` has the kinds of memory that each function changes, also through others. `flat` are those that never end up
+# in themselves again, `ends` those that never come back, `deep` those that can have
+# very many calls around them, and `sizes` how much is in each. `records` and `firsts` are
+# all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
+# is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false
+
+# What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
+# `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
+# its value matters. `depth` says how many are inlined around it, and `counted` whether calls count here.
+record Place function=0 base=0 counted=false out:Join yes:Join no:Join depth=0 ends:[Join] nexts:[Join]
+
+record Lower whole:Whole maker:Maker
+
+fn new_whole(program: Program, runtime: Program) -> Whole
+  let w = Whole(program=program, runtime=runtime, free=program.made)
+  for p in [program, runtime]
+    for f in p.functions
+      push(w.functions, f)
+      push(w.owners, length(w.functions) > length(program.functions))
+      push(w.flat, false)
+      push(w.ends, false)
+      push(w.callees, [])
+    for r in p.records
+      push(w.records, r)
+      push(w.firsts, w.tags)
+      w.tags += length(r.fields)
+  w.lists_at = w.tags
+  # The types of lists are found on the way, and there are never more than this.
+  w.own = w.lists_at + 128
+  w.tags = w.own + 1
+  for i in 0..length(w.functions)
+    let writes: [bool] = []
+    for j in 0..w.tags
+      push(writes, false)
+    push(w.writes, writes)
+    push(w.sizes, look_at_body(w, i, w.functions[i].body, writes, w.callees[i]))
+    w.ends[i] = is_in(["quit", "stop"], w.functions[i].name) and w.owners[i]
+  # What a function does through others.
+  let more = true
+  while more
+    more = false
+    for i in 0..length(w.functions)
+      let flat = true
+      for callee in w.callees[i]
+        flat = flat and w.flat[callee]
+        for tag in 0..w.tags
+          if w.writes[callee][tag] and not w.writes[i][tag]
+            w.writes[i][tag] = true
+            more = true
+      if flat and not w.flat[i]
+        w.flat[i] = true
+        # With everything that is inlined into it.
+        for callee in w.callees[i]
+          if w.sizes[callee] <= largest_inlined()
+            w.sizes[i] += w.sizes[callee]
+        more = true
+      if not w.ends[i] and never_comes_back(w, i)
+        w.ends[i] = true
+        more = true
+  # Whether there can be a lot of calls around a function.
+  for i in 0..length(w.functions)
+    push(w.deep, not w.flat[i])
+  more = true
+  while more
+    more = false
+    for i in 0..length(w.functions)
+      if w.deep[i]
+        for callee in w.callees[i]
+          more = more or not w.deep[callee]
+          w.deep[callee] = true
+  return w
+
+fn never_comes_back(w: Whole, index: int) -> bool
+  for s in w.functions[index].body
+    if s.kind == "return"
+      return false
+    if s.kind == "call"
+      let callee = function_named(w, w.owners[index], s.args[0].name)
+      if s.args[0].name == "exit" or callee >= 0 and w.ends[callee]
+        return true
+    if has_return(s)
+      return false
+  return false
+
+fn has_return(s: Stmt) -> bool
+  if s.kind == "return"
+    return true
+  for inner in s.body
+    if has_return(inner)
+      return true
+  for arm in s.arms
+    for inner in arm.body
+      if has_return(inner)
+        return true
+  return false
+
+# The number of a function, or -1.
+fn function_named(w: Whole, owner: bool, name: text) -> int
+  let p = w.program
+  let first = 0
+  if p and owner
+    first = length(p.functions)
+  for i in first..length(w.functions)
+    if w.owners[i] != owner
+      return -1
+    if w.functions[i].name == name
+      return i
+  return -1
+
+# The function that a call goes to, or -1. That is only looked up once.
+fn callee_of(w: Whole, owner: bool, e: Expr) -> int
+  if e.value == 0
+    e.value = function_named(w, owner, e.name) + 2
+  return e.value - 2
+
+# Memory.
+
+fn tag_of_list(w: Whole, type: Type?) -> int
+  let name = "int"
+  if type
+    name = written(type.item)
+  for i in 0..length(w.lists)
+    if w.lists[i] == name
+      return w.lists_at + i * 2
+  # Lists that find no room here share the last place.
+  if length(w.lists) < 63
+    push(w.lists, name)
+    return w.lists_at + length(w.lists) * 2 - 2
+  return w.lists_at + 126
+
+fn record_index(w: Whole, type: Type?) -> int
+  if type
+    for i in 0..length(w.records)
+      if w.records[i].name == type.name
+        return i
+  return 0
+
+fn place_in_record(r: Record, name: text) -> int
+  for i in 0..length(r.fields)
+    if r.fields[i].name == name
+      return i
+  return 0
+
+# Notes what these lines change and call, and gives back how much they are.
+fn look_at_body(w: Whole, index: int, body: [Stmt], writes: [bool], callees: [int]) -> int
+  let size = 0
+  for s in body
+    size += 1
+    for e in s.args
+      size += look_at(w, index, e, writes, callees)
+    if s.kind == "set"
+      let target = s.args[0]
+      if w.owners[index]
+        writes[w.own] = true
+      if target.kind == "field"
+        let r = record_index(w, target.args[0].type)
+        writes[w.firsts[r] + place_in_record(w.records[r], target.name)] = true
+      else if target.kind == "index"
+        writes[tag_of_list(w, target.args[0].type) + 1] = true
+    for arm in s.arms
+      if arm.condition
+        size += look_at(w, index, arm.condition, writes, callees)
+      size += look_at_body(w, index, arm.body, writes, callees)
+    if s.kind == "each" or s.kind == "range" or s.kind == "while"
+      size += 6
+    size += look_at_body(w, index, s.body, writes, callees)
+  return size
+
+fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
+  let size = 1
+  for arg in e.args
+    size += look_at(w, index, arg, writes, callees)
+  for g in e.given
+    let v = g.value
+    if v
+      size += look_at(w, index, v, writes, callees)
+  if e.kind == "new" or e.kind == "list"
+    size += 10
+  if e.kind != "call"
+    return size
+  let owner = w.owners[index]
+  let callee = callee_of(w, owner, e)
+  if callee >= 0
+    push(callees, callee)
+    return size + 1
+  if e.name == "push" or e.name == "pop"
+    let tag = tag_of_list(w, e.args[0].type)
+    writes[tag] = true
+    writes[tag + 1] = true
+  if owner
+    # Only runtimes have their own memory, and only what reads it doesn't change it.
+    if not is_in(["load", "load_byte", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and"], e.name)
+      writes[w.own] = true
+  return size + 1
+
+fn is_among(items: [int], item: int) -> bool
+  for other in items
+    if other == item
+      return true
+  return false
+
+# Functions.
+
+fn is_number(type: Type?) -> bool
+  return is_kind(type, "number")
+
+# A starting value in a record has no type of its own.
+fn gives_number(e: Expr) -> bool
+  return is_number(e.type) or e.kind == "number" or e.kind == "neg" and e.args[0].kind == "number"
+
+# The program starts here: it keeps the names of its files, plays `main` and ends.
+fn lower_start(w: Whole, files: [text]) -> Maker
+  let m = new_maker(w.tags)
+  let p = Place(function=length(w.functions) - 1)
+  let names: [int] = []
+  for name in files
+    push(names, words(w, m, name))
+  let list = make_list(w, m, p, names, w.lists_at)
+  add_op(m, Op(kind="store", args=[both(m, "add", false, pure(m, Op(kind="globals")), whole_number(m, 16)), list]))
+  call_function(w, m, p, function_named(w, false, "main"), [], 0)
+  call_function(w, m, p, function_named(w, true, "quit"), [whole_number(m, 0)], 0)
+  end_function(m, -1)
+  return m
+
+fn lower_function(w: Whole, index: int) -> Maker
+  let m = new_maker(w.tags)
+  let f = w.functions[index]
+  let p = Place(function=index)
+  for i in 0..length(f.params)
+    let type = f.params[i].type
+    let v = add_op(m, Op(kind="param", n=i, number=is_number(type), address=is_address(type)))
+    add_variable(m, f.params[i].name, v)
+  lower_body(w, m, p, f.body)
+  end_function(m, -1)
+  return m
+
+# Whether a value of this type is always the address of something.
+fn is_address(type: Type?) -> bool
+  return is_kind(type, "record") or is_kind(type, "list") or is_kind(type, "text")
+
+fn end_function(m: Maker, value: int)
+  if m.at >= 0
+    let part = m.parts[m.at]
+    part.how = "return"
+    part.by = value
+    m.at = -1
+
+fn add_variable(m: Maker, name: text, value: int)
+  push(m.names, name)
+  push(m.values, value)
+
+fn variable(m: Maker, p: Place, name: text) -> int
+  let i = length(m.names)
+  while i > p.base
+    i -= 1
+    if m.names[i] == name
+      return i
+  return 0
+
+fn lower_body(w: Whole, m: Maker, p: Place, body: [Stmt])
+  let outer = length(m.values)
+  for s in body
+    if m.at >= 0
+      if m.parts[m.at].gone
+        m.at = -1
+      else
+        lower_stmt(w, m, p, s)
+  while length(m.values) > outer
+    pop(m.values)
+    pop(m.names)
+
+fn lower_stmt(w: Whole, m: Maker, p: Place, s: Stmt)
+  let kind = s.kind
+  if kind == "let"
+    add_variable(m, s.name, value(w, m, p, s.args[0]))
+  else if kind == "set"
+    lower_set(w, m, p, s)
+  else if kind == "if"
+    let end = new_join(m)
+    for arm in s.arms
+      let condition = arm.condition
+      if condition and m.at >= 0
+        let yes = new_join(m)
+        let no = new_join(m)
+        truth_split(w, m, p, condition, yes, no)
+        land(m, yes)
+        if m.at >= 0
+          lower_body(w, m, p, arm.body)
+        leave(m, end, -1)
+        land(m, no)
+      else if m.at >= 0
+        lower_body(w, m, p, arm.body)
+    leave(m, end, -1)
+    land(m, end)
+  else if kind == "while" or kind == "each" or kind == "range"
+    lower_loop(w, m, p, s)
+  else if kind == "call"
+    value(w, m, p, s.args[0])
+  else if kind == "return"
+    lower_return(w, m, p, s)
+  else if kind == "break"
+    leave(m, p.ends[length(p.ends) - 1], -1)
+  else
+    leave(m, p.nexts[length(p.nexts) - 1], -1)
+
+fn lower_return(w: Whole, m: Maker, p: Place, s: Stmt)
+  let yes = p.yes
+  let no = p.no
+  let out = p.out
+  if yes and no
+    truth_split(w, m, p, s.args[0], yes, no)
+    return
+  let v = -1
+  if length(s.args) > 0
+    v = value(w, m, p, s.args[0])
+  if out
+    leave(m, out, v)
+  else
+    end_function(m, v)
+
+# The places of the variables in reach that these lines give another value.
+fn find_sets(m: Maker, p: Place, body: [Stmt], sets: [int])
+  for s in body
+    if s.kind == "set" and s.args[0].kind == "name"
+      let at = variable(m, p, s.args[0].name)
+      # A name that isn't there yet belongs to a `let` further in.
+      if at >= p.base and at < length(m.names) and m.names[at] == s.args[0].name and not is_among(sets, at)
+        push(sets, at)
+    find_sets(m, p, s.body, sets)
+    for arm in s.arms
+      find_sets(m, p, arm.body, sets)
+
+# The kinds of memory that a loop changes.
+fn find_writes(w: Whole, p: Place, s: Stmt) -> [bool]
+  let out: [bool] = []
+  for i in 0..w.tags
+    # What runtimes do with addresses can be about any memory.
+    push(out, w.owners[p.function] and i >= w.lists_at)
+  let callees: [int] = []
+  look_at_body(w, p.function, s.body, out, callees)
+  if s.kind == "while"
+    look_at(w, p.function, s.args[0], out, callees)
+  for callee in callees
+    add_writes(w, callee, out)
+  return out
+
+fn add_writes(w: Whole, callee: int, out: [bool])
+  let writes = w.writes[callee]
+  for tag in 0..length(writes)
+    if writes[tag]
+      out[tag] = true
+
+fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
+  let outer = length(m.values)
+  let list = -1
+  let to = -1
+  let sets: [int] = []
+  find_sets(m, p, s.body, sets)
+  if s.kind != "while"
+    # Where it is now has a name that no variable can have.
+    if s.kind == "each"
+      list = value(w, m, p, s.args[0])
+      add_variable(m, "", whole_number(m, 0))
+    else
+      let from = value(w, m, p, s.args[0])
+      to = value(w, m, p, s.args[1])
+      add_variable(m, "", from)
+    push(sets, outer)
+  let end = new_join(m)
+  end.size = outer
+  let loop = start_loop(m, sets, find_writes(w, p, s))
+  let yes = new_join(m)
+  if s.kind == "while"
+    truth_split(w, m, p, s.args[0], yes, end)
+  else
+    let limit = to
+    if s.kind == "each"
+      limit = length_of(w, m, list, tag_of_list(w, s.args[0].type))
+    split(m, both(m, "lt", false, m.values[outer], limit), yes, end)
+  land(m, yes)
+  let next = new_join(m)
+  push(p.ends, end)
+  push(p.nexts, next)
+  if m.at >= 0
+    if s.kind == "each"
+      let type = s.args[0].type
+      let item = plain("int")
+      if type and type.item
+        item = type.item
+      add_variable(m, s.name, item_at(w, m, list, m.values[outer], tag_of_list(w, type), item))
+    else if s.kind == "range"
+      add_variable(m, s.name, m.values[outer])
+    lower_body(w, m, p, s.body)
+  leave(m, next, -1)
+  land(m, next)
+  pop(p.ends)
+  pop(p.nexts)
+  if m.at >= 0 and s.kind != "while"
+    m.values[outer] = both(m, "add", false, m.values[outer], whole_number(m, 1))
+  end_loop(m, loop, sets)
+  land(m, end)
+
+# First the record or list, then the index, then the new value, and only then the old one.
+fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
+  let target = s.args[0]
+  let op = ""
+  if s.op != "="
+    op = slice(s.op, 0, 1)
+  let right = s.args[1]
+  if target.kind == "name"
+    let at = variable(m, p, target.name)
+    let v = value(w, m, p, right)
+    if op != ""
+      v = operation(w, m, p, op, target, right, m.values[at], v)
+    m.values[at] = v
+    return
+  let holder = value(w, m, p, target.args[0])
+  if target.kind == "field"
+    let r = record_index(w, target.args[0].type)
+    let place = place_in_record(w.records[r], target.name)
+    let v = value(w, m, p, right)
+    if op != ""
+      v = operation(w, m, p, op, target, right, read_field(w, m, holder, r, place), v)
+    let args = [holder, v]
+    add_op(m, Op(kind="set_field", args=args, n=place * 8))
+    wrote(w, m, p, w.firsts[r] + place)
+    return
+  let index = value(w, m, p, target.args[1])
+  let v = value(w, m, p, right)
+  let tag = tag_of_list(w, target.args[0].type)
+  check_item(w, m, "check_index", index, length_of(w, m, holder, tag), target.args[1])
+  if op != ""
+    let list = target.args[0].type
+    let item = plain("int")
+    if list and list.item
+      item = list.item
+    if op != ""
+      v = operation(w, m, p, op, target, right, item_at(w, m, holder, index, tag, item), v)
+  let items = items_of(w, m, holder, tag)
+  add_op(m, Op(kind="set_item", args=[items, index, v]))
+  wrote(w, m, p, tag + 1)
+
+# Memory of this kind changed. What runtimes do with addresses can be about any memory.
+fn wrote(w: Whole, m: Maker, p: Place, tag: int)
+  if w.owners[p.function]
+    for i in w.lists_at..w.tags
+      changed(m, i)
+  else
+    changed(m, tag)
+
+# Expressions.
+
+fn packed_place(e: Expr) -> int
+  return shift_left(e.file, 48) + shift_left(e.line, 24) + e.col
+
+fn words(w: Whole, m: Maker, what: text) -> int
+  for i in 0..length(w.words)
+    if w.words[i] == what
+      return pure(m, Op(kind="words", n=i, address=true))
+  push(w.words, what)
+  return pure(m, Op(kind="words", n=length(w.words) - 1, address=true))
+
+fn length_of(w: Whole, m: Maker, list: int, tag: int) -> int
+  return read_op(m, "field", false, [list], 0, tag, m.ops[list].address)
+
+fn items_of(w: Whole, m: Maker, list: int, tag: int) -> int
+  return read_op(m, "field", false, [list], 16, tag, m.ops[list].address)
+
+# An item that is certain to be there.
+fn item_at(w: Whole, m: Maker, list: int, index: int, tag: int, type: Type) -> int
+  let v = read_op(m, "item", is_number(type), [items_of(w, m, list, tag), index], 0, tag + 1, false)
+  known_address(m, v, type)
+  return v
+
+fn read_field(w: Whole, m: Maker, holder: int, r: int, place: int) -> int
+  let type = w.records[r].fields[place].type
+  let v = read_op(m, "field", is_number(type), [holder], place * 8, w.firsts[r] + place, m.ops[holder].address)
+  known_address(m, v, type)
+  return v
+
+fn known_address(m: Maker, v: int, type: Type?)
+  if is_address(type)
+    m.ops[v].address = true
+
+fn check_item(w: Whole, m: Maker, kind: text, index: int, size: int, at: Expr)
+  # A check that has already been made is known to be true.
+  pure_check(m, Op(kind=kind, args=[index, size], n=packed_place(at)))
+
+fn pure_check(m: Maker, o: Op)
+  let hash = hash_check(o)
+  let i = m.heads[hash]
+  while i >= 0
+    let other = m.ops[i]
+    if other.kind == o.kind and other.args[0] == o.args[0] and other.args[1] == o.args[1] and above(m, other.part, m.at)
+      return
+    i = other.next
+  o.next = m.heads[hash]
+  m.heads[hash] = add_op(m, o)
+
+fn hash_check(o: Op) -> int
+  return bit_and(o.args[0] * 31 + o.args[1] * 7 + 5, 1023)
+
+fn value(w: Whole, m: Maker, p: Place, e: Expr) -> int
+  let kind = e.kind
+  if kind == "name"
+    return m.values[variable(m, p, e.name)]
+  if kind == "int" or kind == "bool"
+    return whole_number(m, e.value)
+  if kind == "number"
+    return pure(m, Op(kind="const", number=true, n=e.value))
+  if kind == "text"
+    return words(w, m, e.name)
+  if kind == "none"
+    return whole_number(m, 0)
+  if kind == "field"
+    let holder = value(w, m, p, e.args[0])
+    let r = record_index(w, e.args[0].type)
+    return read_field(w, m, holder, r, place_in_record(w.records[r], e.name))
+  if kind == "index"
+    let list = value(w, m, p, e.args[0])
+    let index = value(w, m, p, e.args[1])
+    if is_kind(e.args[0].type, "text")
+      # A text never changes.
+      let size = pure(m, Op(kind="field", args=[list]))
+      check_item(w, m, "check_byte", index, size, e.args[1])
+      return pure(m, Op(kind="byte", args=[list, index], n=8))
+    let tag = tag_of_list(w, e.args[0].type)
+    check_item(w, m, "check_index", index, length_of(w, m, list, tag), e.args[1])
+    let type = e.args[0].type
+    if type and type.item
+      return item_at(w, m, list, index, tag, type.item)
+    return list
+  if kind == "list"
+    let items: [int] = []
+    for arg in e.args
+      push(items, value(w, m, p, arg))
+    return make_list(w, m, p, items, tag_of_list(w, e.type))
+  if kind == "new"
+    return make_record(w, m, p, e)
+  if kind == "call"
+    return lower_call(w, m, p, e)
+  if kind == "neg"
+    let v = value(w, m, p, e.args[0])
+    if m.ops[v].number
+      if is_const(m, v)
+        let flipped = bit_and(m.ops[v].n + 2147483648, 4294967295)
+        return pure(m, Op(kind="const", number=true, n=flipped))
+      return one(m, "fneg", true, v)
+    return one(m, "neg", false, v)
+  if kind == "not" or kind == "and" or kind == "or"
+    let yes = new_join(m)
+    let no = new_join(m)
+    let end = new_join(m)
+    truth_split(w, m, p, e, yes, no)
+    land(m, yes)
+    if m.at >= 0
+      leave(m, end, whole_number(m, 1))
+    land(m, no)
+    if m.at >= 0
+      leave(m, end, whole_number(m, 0))
+    return land_value(m, end)
+  let left = value(w, m, p, e.args[0])
+  let right = value(w, m, p, e.args[1])
+  return operation(w, m, p, kind, e.args[0], e.args[1], left, right)
+
+# There has to be a value even when nothing gets here.
+fn land_value(m: Maker, j: Join) -> int
+  let v = land(m, j)
+  if m.at < 0
+    nowhere(m)
+    return whole_number(m, 0)
+  return v
+
+# `a op b`. `left` and `right` are how they are written, for their types and places.
+fn operation(w: Whole, m: Maker, p: Place, op: text, left: Expr, right: Expr, a: int, b: int) -> int
+  if is_kind(left.type, "text")
+    if op == "+"
+      return call_named(w, m, p, "add_text", [a, b], right)
+    let same = call_named(w, m, p, "same_text", [a, b], right)
+    if op == "!="
+      return one(m, "not", false, same)
+    return same
+  if gives_number(left)
+    if op == "%"
+      return call_named(w, m, p, "rest_of_number", [a, b], right)
+    if op == "+"
+      return both(m, "fadd", true, a, b)
+    if op == "-"
+      return both(m, "fsub", true, a, b)
+    if op == "*"
+      return both(m, "fmul", true, a, b)
+    if op == "/"
+      return both(m, "fdiv", true, a, b)
+    if op == "=="
+      return both(m, "feq", false, a, b)
+    if op == "!="
+      return one(m, "not", false, both(m, "feq", false, a, b))
+    if op == "<"
+      return both(m, "flt", false, a, b)
+    if op == "<="
+      return both(m, "fle", false, a, b)
+    if op == ">"
+      return both(m, "flt", false, b, a)
+    return both(m, "fle", false, b, a)
+  if op == "+"
+    return both(m, "add", false, a, b)
+  if op == "-"
+    return both(m, "sub", false, a, b)
+  if op == "*"
+    return both(m, "mul", false, a, b)
+  if op == "/" or op == "%"
+    if not is_const(m, b) or m.ops[b].n == 0
+      pure_check(m, Op(kind="check_zero", args=[b, b], n=packed_place(right)))
+    let kind = "div"
+    if op == "%"
+      kind = "rem"
+    return add_op(m, Op(kind=kind, args=[a, b]))
+  if op == "=="
+    return both(m, "eq", false, a, b)
+  if op == "!="
+    return one(m, "not", false, both(m, "eq", false, a, b))
+  if op == "<"
+    return both(m, "lt", false, a, b)
+  if op == ">"
+    return both(m, "lt", false, b, a)
+  if op == "<="
+    return one(m, "not", false, both(m, "lt", false, b, a))
+  return one(m, "not", false, both(m, "lt", false, a, b))
+
+# Goes on in `yes` or `no`. A record counts as true when it is there.
+fn truth_split(w: Whole, m: Maker, p: Place, e: Expr, yes: Join, no: Join)
+  if e.kind == "not"
+    truth_split(w, m, p, e.args[0], no, yes)
+  else if e.kind == "and"
+    let more = new_join(m)
+    truth_split(w, m, p, e.args[0], more, no)
+    land(m, more)
+    if m.at >= 0
+      truth_split(w, m, p, e.args[1], yes, no)
+  else if e.kind == "or"
+    let more = new_join(m)
+    truth_split(w, m, p, e.args[0], yes, more)
+    land(m, more)
+    if m.at >= 0
+      truth_split(w, m, p, e.args[1], yes, no)
+  else if e.kind == "call" and is_kind(e.type, "bool") and inlined_function(w, m, p, e) >= 0
+    let args = values_of(w, m, p, e)
+    inline_call(w, m, p, inlined_function(w, m, p, e), args, packed_place(e), yes, no)
+  else
+    let v = value(w, m, p, e)
+    if is_kind(e.type, "bool") or e.kind == "bool"
+      split(m, v, yes, no)
+    else
+      split(m, both(m, "eq", false, v, whole_number(m, 0)), no, yes)
+
+# Memory starts as 0, so an empty record is already there.
+fn make_record(w: Whole, m: Maker, p: Place, e: Expr) -> int
+  let index = record_index(w, e.type)
+  let r = w.records[index]
+  let out = call_named(w, m, p, "alloc", [whole_number(m, length(r.fields) * 8)], e)
+  for i in 0..length(r.fields)
+    let f = r.fields[i]
+    let default = f.default
+    let given = false
+    for g in e.given
+      given = given or g.name == f.name
+    if not given and is_kind(f.type, "list")
+      let nothing: [int] = []
+      start_field(m, out, i, make_list(w, m, p, nothing, tag_of_list(w, f.type)))
+    else if not given and default
+      start_field(m, out, i, value(w, m, p, default))
+  for g in e.given
+    let v = g.value
+    if v
+      start_field(m, out, place_in_record(r, g.name), value(w, m, p, v))
+  return out
+
+# Nothing can have read this memory before, so it doesn't count as a change.
+fn start_field(m: Maker, holder: int, place: int, v: int)
+  if not is_const(m, v) or m.ops[v].n != 0
+    add_op(m, Op(kind="set_field", args=[holder, v], n=place * 8))
+
+fn make_list(w: Whole, m: Maker, p: Place, items: [int], tag: int) -> int
+  let list = call_function(w, m, p, function_named(w, true, "new_list"), [whole_number(m, length(items))], 0)
+  if length(items) > 0
+    let at = items_of(w, m, list, tag)
+    for i in 0..length(items)
+      add_op(m, Op(kind="set_field", args=[at, items[i]], n=i * 8))
+  return list
+
+# Calls.
+
+fn values_of(w: Whole, m: Maker, p: Place, e: Expr) -> [int]
+  let out: [int] = []
+  for arg in e.args
+    push(out, value(w, m, p, arg))
+  return out
+
+# The function that a call goes to, if it should be inlined here, or else -1.
+fn inlined_function(w: Whole, m: Maker, p: Place, e: Expr) -> int
+  let callee = callee_of(w, w.owners[p.function], e)
+  if callee >= 0 and can_inline(w, p, callee)
+    return callee
+  return -1
+
+fn can_inline(w: Whole, p: Place, callee: int) -> bool
+  if not w.flat[callee] or w.ends[callee] or w.sizes[callee] > largest_inlined()
+    return false
+  # Runtimes change memory in ways that nothing else has to know about.
+  return w.owners[p.function] or not w.owners[callee] or not w.writes[callee][w.own]
+
+fn largest_inlined() -> int
+  return 60
+
+# A function of the runtime that has to do with what is written at `e`.
+fn call_named(w: Whole, m: Maker, p: Place, name: text, args: [int], e: Expr) -> int
+  return call_function(w, m, p, function_named(w, true, name), args, packed_place(e))
+
+# Calls a function, or puts what it does right here.
+fn call_function(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int) -> int
+  if m.at < 0 or m.parts[m.at].gone
+    return whole_number(m, 0)
+  if can_inline(w, p, callee)
+    return inline_call(w, m, p, callee, args, at, none, none)
+  let f = w.functions[callee]
+  let given: [int] = []
+  # The runtime takes numbers in lists as the 8 bytes that they are.
+  for i in 0..length(args)
+    let wants = is_number(f.params[i].type)
+    if wants and not m.ops[args[i]].number
+      push(given, one(m, "number_at", true, args[i]))
+    else if not wants and m.ops[args[i]].number
+      push(given, one(m, "bits", false, args[i]))
+    else
+      push(given, args[i])
+  let depth = -1
+  if counts_calls(w, p, callee)
+    depth = p.depth + 1
+  let out = add_op(m, Op(kind="call", number=is_number(f.gives), args=given, n=callee, tag=depth, version=at, address=is_address(f.gives)))
+  for tag in 0..w.tags
+    if w.writes[callee][tag] or w.owners[p.function] and tag >= w.lists_at
+      changed(m, tag)
+  if w.ends[callee]
+    m.parts[m.at].how = "stop"
+    m.at = -1
+    nowhere(m)
+  return out
+
+# Whether a call has to be counted, because there could be too many inside each other.
+fn counts_calls(w: Whole, p: Place, callee: int) -> bool
+  return not w.free and not w.owners[callee] and not w.owners[p.function] and (w.deep[p.function] or not w.flat[callee])
+
+fn inline_call(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int, yes: Join?, no: Join?) -> int
+  if m.at < 0 or m.parts[m.at].gone
+    m.at = -1
+    if yes
+      return -1
+    nowhere(m)
+    return whole_number(m, 0)
+  let f = w.functions[callee]
+  let outer = length(m.values)
+  let out = new_join(m)
+  let inner = Place(function=callee, base=outer, depth=p.depth + 1)
+  if yes and no
+    inner.yes = yes
+    inner.no = no
+  else
+    inner.out = out
+  if counts_calls(w, p, callee) or p.counted and not w.owners[callee]
+    inner.counted = true
+    add_op(m, Op(kind="check_depth", tag=inner.depth, version=at))
+  for i in 0..length(args)
+    add_variable(m, f.params[i].name, args[i])
+  lower_body(w, m, inner, f.body)
+  if yes
+    while length(m.values) > outer
+      pop(m.values)
+      pop(m.names)
+    m.at = -1
+    return -1
+  leave(m, out, -1)
+  let v = land_value(m, out)
+  return v
+
+fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
+  let owner = w.owners[p.function]
+  if e.name == "embed"
+    let program = w.program
+    if program
+      return words(w, m, read_file(program.folder + e.args[0].name))
+  let args = values_of(w, m, p, e)
+  let callee = callee_of(w, owner, e)
+  if callee >= 0
+    return call_function(w, m, p, callee, args, packed_place(e))
+  if owner or w.free
+    let v = lower_machine(w, m, p, e.name, args)
+    if v != -2
+      return v
+  let name = e.name
+  let kind = ""
+  if length(e.args) > 0
+    let type = e.args[0].type
+    if type
+      kind = type.kind
+  if name == "bit_and"
+    return both(m, "and", false, args[0], args[1])
+  if name == "bit_or"
+    return both(m, "or", false, args[0], args[1])
+  if name == "shift_left" or name == "shift_right"
+    let by = m.ops[args[1]]
+    if by.kind != "const" or by.n < 0 or by.n > 63
+      pure_check(m, Op(kind="check_shift", args=[args[1], args[1]], n=packed_place(e)))
+    if name == "shift_left"
+      return both(m, "shl", false, args[0], args[1])
+    return both(m, "sar", false, args[0], args[1])
+  if name == "length" and kind == "text"
+    return pure(m, Op(kind="field", args=args))
+  if name == "length"
+    return length_of(w, m, args[0], tag_of_list(w, e.args[0].type))
+  if name == "number" and kind == "int"
+    return one(m, "number_of", true, args[0])
+  if name == "number" or name == "int" and kind == "int"
+    return args[0]
+  let twin = in_runtime(name, kind)
+  if slice(twin, 0, 1) == "@"
+    push(args, whole_number(m, packed_place(e)))
+    twin = slice(twin, 1, length(twin))
+  let out = call_named(w, m, p, twin, args, e)
+  if name == "push" or name == "pop"
+    let tag = tag_of_list(w, e.args[0].type)
+    changed(m, tag)
+    changed(m, tag + 1)
+  if m.at >= 0 and is_number(e.type) and not m.ops[out].number
+    return one(m, "number_at", true, out)
+  return out
+
+# What only runtimes can do. -2 when it is something else.
+fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
+  if name == "address" or name == "text_at"
+    return args[0]
+  if name == "bits" or name == "f64_to_int" or name == "f64_of_int"
+    return one(m, name, false, args[0])
+  if name == "f64_of_number" or name == "truncated"
+    return one(m, name, false, args[0])
+  if name == "number_at" or name == "root" or name == "f64_to_number"
+    return one(m, name, true, args[0])
+  if starts_with(name, "f64_")
+    return both(m, name, false, args[0], args[1])
+  if name == "globals"
+    return pure(m, Op(kind="globals"))
+  if name == "load"
+    return read_op(m, "load", false, args, 0, w.own, false)
+  if name == "load_byte"
+    return read_op(m, "load_byte", false, args, 0, w.own, false)
+  if name == "same_bytes"
+    return add_op(m, Op(kind="same_bytes", args=args))
+  let kind = ""
+  let n = 0
+  if name == "store" or name == "store_byte" or name == "copy" or name == "system"
+    kind = name
+  else if starts_with(name, "win_")
+    kind = "windows"
+    let list = windows()
+    while not starts_with(list[n], name + ":")
+      n += 1
+  else
+    return -2
+  let out = add_op(m, Op(kind=kind, args=args, n=n))
+  for tag in w.lists_at..w.tags
+    changed(m, tag)
+  return out

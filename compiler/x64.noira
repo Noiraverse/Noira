@@ -1,15 +1,16 @@
 noira 1
-# Turns a checked program into instructions for x64 processors. Simple and not fast: every expression leaves its value
-# in rax, and what has to wait goes on the stack.
+# Turns the form in `middle.noira` into instructions for x64 processors.
 #
-# Every value takes 8 bytes: an int, the 32 bits of a number, 1 or 0, or the address of a text, list or record. An
-# empty record is 0. `runtime.noira` says what is at those addresses. A record has its fields there, 8 bytes each.
-#
-# A function gets its values on the stack, the first one deepest, and takes them off again. rbp is where its own
-# variables start, and rbx counts the calls that are inside each other.
+# rax, rcx, rdx, xmm0 and xmm1 are free for every op to use. The others hold values, as `registers.noira` says. A
+# function gets its first ints in rsi, rdi and r8 to r11, its first numbers in xmm2 to xmm7, and the rest on the stack.
+# It gives its value back in rax or xmm0. The stack is at a multiple of 16 whenever something is called.
 use lex
 use parse
 use check
+use middle
+use registers
+use builtins
+use lower
 
 # `labels` has places in the code, or -1 before they are known. `fixes` are the places that need one. `fixed` has what
 # never changes, such as `texts`.
@@ -21,63 +22,37 @@ record Fix at=0 kind="" to=0
 
 record Constant what="" at=0
 
-# `slots` is how many variables the function has so far, and `names` says which of them have a name. `first` is the
-# label of the first function, and `ends` and `nexts` are where `break` and `continue` go.
-record Writer program:Program first=0 user:Program runtime:Program names:[Slot] slots=0 ends:[int] nexts:[int]
+# A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
+# how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
+# `stops` are the functions `stop`, `bad_item`, `bad_byte` and `bad_shift`. `pool` has the numbers in `fixed`, and
+# `pool_at` where. The other lists come from the whole program, from `middle.noira` and from `registers.noira`.
+record Fast ops:[Op] parts:[Block] order:[int] words:[text] ends:[bool] stops:[int] takes_ints:[int] takes_numbers:[int] slots=0 kept:[int] savers:[int] saved:[int] labels:[int] room=0 out=0 late:[Late] pool:[int] pool_at:[int]
 
-# `at` counts from rbp.
-record Slot name="" at=0
+record Late label=0 op=0
 
-fn max_calls() -> int
-  return 10000
+# Memory at `base` + `index` * 2^`scale` + `more`, or `more` from the start of the globals.
+record Spot base=-1 index=-1 scale=0 more=0 global=false
 
-# The functions of Windows that the runtime uses, as `check.noira` writes built-in functions.
-fn windows() -> [text]
-  let out = ["win_CloseHandle:i:b", "win_CreateFileW:iiiiiii:i", "win_CreateProcessW:iiiiiiiiii:b", "win_ExitProcess:i:-"]
-  for f in ["win_GetCommandLineW::i", "win_GetConsoleMode:ii:b", "win_GetEnvironmentVariableW:iii:i"]
-    push(out, f)
-  for f in ["win_GetExitCodeProcess:ii:b", "win_GetFileAttributesW:i:i", "win_GetFileSizeEx:ii:b", "win_GetStdHandle:i:i"]
-    push(out, f)
-  for f in ["win_MultiByteToWideChar:iiiiii:i", "win_ReadFile:iiiii:b", "win_SearchPathW:iiiiii:i", "win_VirtualAlloc:iiii:i"]
-    push(out, f)
-  for f in ["win_WaitForSingleObject:ii:i", "win_WideCharToMultiByte:iiiiiiii:i", "win_WriteConsoleW:iiiii:b"]
-    push(out, f)
-  for f in ["win_AssignProcessToJobObject:ii:b", "win_CreateJobObjectW:ii:i", "win_CreateWaitableTimerExW:iiii:i"]
-    push(out, f)
-  for f in ["win_GetFileAttributesExW:iii:b", "win_QueryPerformanceCounter:i:b", "win_QueryPerformanceFrequency:i:b"]
-    push(out, f)
-  for f in ["win_GetModuleFileNameW:iii:i", "win_ResumeThread:i:i", "win_SetInformationJobObject:iiii:b", "win_SetWaitableTimer:iiiiii:b"]
-    push(out, f)
-  for f in ["win_TerminateProcess:ii:b", "win_WriteFile:iiiii:b"]
-    push(out, f)
-  return out
+# A value on its way to a register, or to the stack. `from` is where it is, or -1 when `value` has no place.
+record Move to=0 from=-1 value=-1
 
-# The other functions that only the runtime has.
-fn machine() -> [text]
-  let out = ["address:s:i", "bits:n:i", "copy:iii:-", "globals::i", "load:i:i", "load_byte:i:i", "number_at:i:n"]
-  for f in ["root:n:n", "same_bytes:iii:b", "store:ii:-", "store_byte:ii:-", "text_at:i:t", "truncated:n:i"]
-    push(out, f)
-  for f in ["f64_add:ii:i", "f64_divide:ii:i", "f64_less:ii:b", "f64_multiply:ii:i", "f64_same:ii:b", "f64_subtract:ii:i"]
-    push(out, f)
-  for f in ["f64_of_int:i:i", "f64_of_number:n:i", "f64_to_int:i:i", "f64_to_number:i:n"]
-    push(out, f)
-  return out
+fn slots_from() -> int
+  return 32
 
-# Adds a file of the runtime.
-fn add_runtime(program: Program, runtime: Program, name: text, source: text)
-  let file = length(program.files)
-  push(program.files, name)
-  let lexed = lex(source)
-  let mistake = lexed.mistake
-  if not mistake
-    mistake = parse(lexed.lines, file, runtime)
-  if mistake
-    mistake.file = file
-    runtime_mistake(program, mistake)
+fn registers() -> Registers
+  let r = Registers(ints_kept=6, numbers_kept=6, numbers_from=16, slots_from=32)
+  r.ints = [6, 7, 8, 9, 10, 11, 3, 5, 12, 13, 14, 15]
+  r.numbers = [18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+  r.takes_ints = [6, 7, 8, 9, 10, 11]
+  r.takes_numbers = [18, 19, 20, 21, 22, 23]
+  return r
 
-fn runtime_mistake(program: Program, m: Mistake)
-  print_error(program.files[m.file] + ":" + text(m.line) + ":" + text(m.col) + ": " + m.message)
-  exit(1)
+# Where the values for this function are that didn't fit in registers, and where those for others go.
+fn given_from() -> int
+  return 1000000
+
+fn given_to() -> int
+  return 2000000
 
 # The whole program, for "windows" or "linux". It starts at the first byte of the code.
 fn compile(program: Program, system: text) -> Code
@@ -94,35 +69,30 @@ fn compile(program: Program, system: text) -> Code
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
   let a = Code()
-  let count = length(program.functions)
-  for i in 0..count + length(runtime.functions)
+  let whole = new_whole(program, runtime)
+  for f in whole.functions
     new_label(a)
-  let w = Writer(program=program, user=program, runtime=runtime)
   if system == "linux"
     add_linux_start(a)
-  # xor ebx, ebx
-  put(a, "31 db")
-  let names = Expr(kind="list")
-  for name in program.files
-    push(names.args, Expr(kind="text", name=name))
-  add_expr(w, a, names)
-  # mov [globals + 16], rax
-  put(a, "48 89 05")
-  fix(a, "global", 16)
-  for i in 0..count
-    if program.functions[i].name == "main"
-      jump(a, "e8", i)
-  push_int(w, a, 0)
-  call_runtime(w, a, "quit")
-  for i in 0..count
+    # push rax, so that the stack is as if this had been called
+    put(a, "50")
+  let stops: [int] = []
+  for name in ["stop", "bad_item", "bad_byte", "bad_shift"]
+    push(stops, function_named(whole, true, name))
+  let r = registers()
+  let first = Fast(words=whole.words, ends=whole.ends, stops=stops, takes_ints=r.takes_ints, takes_numbers=r.takes_numbers)
+  write_code(next_function(first), a, lower_start(whole, program.files), r)
+  for i in 0..length(whole.functions)
     set_label(a, i)
-    add_function(w, a, program.functions[i])
-  w.program = runtime
-  w.first = count
-  for i in 0..length(runtime.functions)
-    set_label(a, count + i)
-    add_function(w, a, runtime.functions[i])
+    write_code(next_function(first), a, lower_function(whole, i), r)
   return a
+
+# What stays the same for each function.
+fn next_function(f: Fast) -> Fast
+  let out = Fast(words=f.words, ends=f.ends, stops=f.stops, takes_ints=f.takes_ints, takes_numbers=f.takes_numbers)
+  out.pool = f.pool
+  out.pool_at = f.pool_at
+  return out
 
 # Linux gives a program less stack than the deepest calls need, so this gets 1 GB, which only takes memory once it is
 # used. The old stack stays when there is no such room.
@@ -210,784 +180,973 @@ fn constant(a: Code, what: text) -> int
   push(a.texts, Constant(what=what, at=at))
   return at
 
-# Functions and variables.
+# Instructions. `pre` is a byte in front or 0, and `op` one byte, or two when it is above 255. `wide` ones work with 8
+# bytes. https://www.felixcloutier.com/x86/
 
-fn add_function(w: Writer, a: Code, f: Function)
-  w.names = []
-  w.slots = 0
-  let count = length(f.params)
-  for i in 0..count
-    push(w.names, Slot(name=f.params[i].name, at=8 * (count - i) + 8))
-  # push rbp; mov rbp, rsp; sub rsp, SIZE
-  put(a, "55 48 89 e5")
-  let size = 8 * count_slots(f.body)
+fn put_op(a: Code, pre: int, wide: bool, op: int, reg: int, index: int, base: int)
+  if pre > 0
+    push(a.code, pre)
+  let rex = shift_right(bit_and(reg, 8), 1) + shift_right(bit_and(index, 8), 2) + shift_right(bit_and(base, 8), 3)
+  if wide
+    rex += 8
+  if rex > 0
+    push(a.code, 64 + rex)
+  if op > 255
+    push(a.code, shift_right(op, 8))
+  push(a.code, bit_and(op, 255))
+
+# With another register.
+fn op_reg(a: Code, pre: int, wide: bool, op: int, reg: int, other: int)
+  put_op(a, pre, wide, op, reg, 0, other)
+  push(a.code, 192 + bit_and(reg, 7) * 8 + bit_and(other, 7))
+
+# With memory. `rest` is how many bytes of the instruction come after this.
+fn op_spot(a: Code, pre: int, wide: bool, op: int, reg: int, spot: Spot, rest: int)
+  let low = bit_and(reg, 7) * 8
+  if spot.global
+    put_op(a, pre, wide, op, reg, 0, 0)
+    push(a.code, low + 5)
+    fix(a, "global", spot.more - rest)
+    return
+  let index = spot.index
+  if index < 0
+    index = 0
+  put_op(a, pre, wide, op, reg, index, spot.base)
+  let base = bit_and(spot.base, 7)
+  let how = 128
+  if spot.more == 0 and base != 5
+    how = 0
+  else if spot.more >= -128 and spot.more < 128
+    how = 64
+  if spot.index >= 0
+    push(a.code, how + low + 4)
+    push(a.code, spot.scale * 64 + bit_and(index, 7) * 8 + base)
+  else
+    push(a.code, how + low + base)
+    if base == 4
+      push(a.code, 36)
+  if how == 64
+    push(a.code, bit_and(spot.more, 255))
+  else if how == 128
+    add(a.code, spot.more, 4)
+
+# Where a value on the stack is.
+fn stack_spot(f: Fast, place: int) -> Spot
+  if place >= given_to()
+    return Spot(base=4, more=(place - given_to()) * 8)
+  if place >= given_from()
+    return Spot(base=4, more=f.room + (kept_ints(f) + 1 + place - given_from()) * 8)
+  return Spot(base=4, more=f.out + (place - slots_from()) * 8)
+
+# With a register or the stack.
+fn op_place(f: Fast, a: Code, pre: int, wide: bool, op: int, reg: int, place: int, rest: int)
+  if place >= slots_from()
+    op_spot(a, pre, wide, op, reg, stack_spot(f, place), rest)
+  else
+    op_reg(a, pre, wide, op, reg, bit_and(place, 15))
+
+fn kept_ints(f: Fast) -> int
+  let count = 0
+  for r in f.kept
+    if r < 16
+      count += 1
+  return count
+
+fn fits_half(n: int) -> bool
+  return n >= -2147483648 and n <= 2147483647
+
+# Moves.
+
+fn set_int(a: Code, reg: int, n: int)
+  if n == 0
+    op_reg(a, 0, false, 51, reg, reg)
+  else if n > 0 and n <= 4294967295
+    put_op(a, 0, false, 184 + bit_and(reg, 7), 0, 0, reg)
+    add(a.code, n, 4)
+  else if fits_half(n)
+    op_reg(a, 0, true, 199, 0, reg)
+    add(a.code, n, 4)
+  else
+    put_op(a, 0, true, 184 + bit_and(reg, 7), 0, 0, reg)
+    add(a.code, n, 8)
+
+# Where the bits of a number are in `fixed`.
+fn in_pool(f: Fast, a: Code, n: int) -> int
+  for i in 0..length(f.pool)
+    if f.pool[i] == n
+      return f.pool_at[i]
+  while length(a.fixed) % 4 != 0
+    push(a.fixed, 0)
+  let at = length(a.fixed)
+  add(a.fixed, n, 4)
+  push(f.pool, n)
+  push(f.pool_at, at)
+  return at
+
+# Puts a value without a place in a register.
+fn set_loose(f: Fast, a: Code, reg: int, v: int)
+  let o = f.ops[v]
+  if o.kind == "words"
+    put_op(a, 0, true, 141, reg, 0, 0)
+    push(a.code, bit_and(reg, 7) * 8 + 5)
+    fix(a, "fixed", constant(a, f.words[o.n]))
+  else if o.kind == "globals"
+    op_spot(a, 0, true, 141, reg, Spot(global=true), 0)
+  else if reg < 16
+    set_int(a, reg, o.n)
+  else if o.n == 0
+    op_reg(a, 0, false, 3927, reg - 16, reg - 16)
+  else
+    # movss
+    put_op(a, 243, false, 3856, reg - 16, 0, 0)
+    push(a.code, bit_and(reg, 7) * 8 + 5)
+    fix(a, "fixed", in_pool(f, a, o.n))
+
+# From one place to another. A value that nothing needs has no place, or -1. Registers for numbers only get values from the stack or from each other.
+fn move(f: Fast, a: Code, to: int, from: int)
+  if to == from or to < 0
+    return
+  if to < 16
+    op_place(f, a, 0, true, 139, to, from, 0)
+  else if to < 32
+    if from < 32
+      # movaps
+      op_reg(a, 0, false, 3880, to - 16, from - 16)
+    else
+      op_place(f, a, 243, false, 3856, to - 16, from, 0)
+  else if from < 16
+    op_place(f, a, 0, true, 137, from, to, 0)
+  else if from < 32
+    op_place(f, a, 243, false, 3857, from - 16, to, 0)
+  else
+    op_place(f, a, 0, true, 139, 2, from, 0)
+    op_place(f, a, 0, true, 137, 2, to, 0)
+
+fn place_of(f: Fast, v: int) -> int
+  let o = f.ops[v]
+  if is_loose(o)
+    return -1
+  return o.place
+
+# Puts a value in this register or on the stack.
+fn bring(f: Fast, a: Code, to: int, v: int)
+  let o = f.ops[v]
+  if not is_loose(o)
+    move(f, a, to, o.place)
+  else if to < 32
+    set_loose(f, a, to, v)
+  else if o.kind == "const" and fits_half(o.n)
+    # mov [to], n
+    op_place(f, a, 0, true, 199, 0, to, 4)
+    add(a.code, o.n, 4)
+  else
+    set_loose(f, a, 2, v)
+    move(f, a, to, 2)
+
+# The register that has this value. When it has none, it goes to `free`.
+fn held(f: Fast, a: Code, v: int, free: int) -> int
+  let place = place_of(f, v)
+  if place >= 0 and place < 32
+    return place
+  bring(f, a, free, v)
+  return free
+
+# Moves values as if all moves happened at once.
+fn move_all(f: Fast, a: Code, moves: [Move])
+  let left: [Move] = []
+  for m in moves
+    if m.to != m.from
+      push(left, m)
+  while length(left) > 0
+    let found = -1
+    for i in 0..length(left)
+      let free = true
+      for other in left
+        free = free and other.from != left[i].to
+      if free and (found < 0 or left[found].from < 0)
+        found = i
+    if found >= 0
+      let m = left[found]
+      if m.from < 0
+        bring(f, a, m.to, m.value)
+      else
+        move(f, a, m.to, m.from)
+      left[found] = left[length(left) - 1]
+      pop(left)
+    else
+      # They go around in a circle, so one of them waits in a free register.
+      let from = left[0].from
+      let free = 0
+      if f.ops[left[0].value].number
+        free = 16
+      move(f, a, free, from)
+      for m in left
+        if m.from == from
+          m.from = free
+
+# Functions.
+
+fn write_code(f: Fast, a: Code, m: Maker, r: Registers)
+  let places = give_places(m, r)
+  f.ops = m.ops
+  f.parts = m.parts
+  f.order = m.order
+  f.slots = places.slots
+  f.kept = places.kept
+  f.savers = places.savers
+  f.saved = places.saved
+  for part in f.parts
+    push(f.labels, new_label(a))
+  for at in f.order
+    for v in f.parts[at].ops
+      let o = f.ops[v]
+      if o.used and o.kind == "call"
+        f.out = larger_of(f.out, on_stack(f, o) * 8)
+      else if o.used and o.kind == "windows"
+        f.out = larger_of(f.out, larger_of(4, length(o.args)) * 8)
+  let numbers = length(f.kept) - kept_ints(f)
+  f.room = f.out + (f.slots + numbers) * 8
+  # The address to go back to and the registers that are kept are above it.
+  if (f.room + (kept_ints(f) + 1) * 8) % 16 != 0
+    f.room += 8
+  for kept in f.kept
+    if kept < 16
+      # push
+      put_op(a, 0, false, 80 + bit_and(kept, 7), 0, 0, kept)
+  let rest = f.room
   # Windows only makes the stack longer when the next page of it is used, so no page can be left out.
-  while size > 4096
+  while rest > 4096
     # sub rsp, 4096; test [rsp], eax
     put_int(a, "48 81 ec", 4096)
     put(a, "85 04 24")
-    size -= 4096
-  put_int(a, "48 81 ec", size)
-  write_block(w, a, f.body, count)
-  if is_kind(f.gives, "nothing")
-    add_return(w, a, count)
+    rest -= 4096
+  if rest > 0
+    move_stack(a, 5, rest)
+  save_numbers(f, a, 3857)
+  let moves: [Move] = []
+  for v in f.parts[0].ops
+    let o = f.ops[v]
+    if o.kind == "param" and o.used
+      let from = param_place(m, r, v)
+      if from >= slots_from()
+        from += given_from() - slots_from()
+      push(moves, Move(to=o.place, from=from, value=v))
+  move_all(f, a, moves)
+  # What never goes on comes after everything else.
+  let order: [int] = []
+  for at in f.order
+    if f.parts[at].how != "stop"
+      push(order, at)
+  for at in f.order
+    if f.parts[at].how == "stop"
+      push(order, at)
+  for i in 0..length(order)
+    let at = order[i]
+    set_label(a, f.labels[at])
+    for v in f.parts[at].ops
+      if f.ops[v].used
+        write_op(f, a, v, at)
+    let next = -1
+    if i + 1 < length(order)
+      next = order[i + 1]
+    write_end(f, a, at, next, true)
+  for late in f.late
+    set_label(a, late.label)
+    write_late(f, a, late.op)
+
+fn larger_of(a: int, b: int) -> int
+  if a > b
+    return a
+  return b
+
+fn move_stack(a: Code, how: int, by: int)
+  if by < 128
+    op_reg(a, 0, true, 131, how, 4)
+    push(a.code, by)
   else
-    # ud2, because the checker makes sure that nothing gets here
-    put(a, "0f 0b")
+    op_reg(a, 0, true, 129, how, 4)
+    add(a.code, by, 4)
 
-fn add_return(w: Writer, a: Code, count: int)
-  # leave; ret SIZE
-  put(a, "c9 c2")
-  add(a.code, count * 8, 2)
+# Registers for numbers that have to be as before go to the end of the room on the stack, and back.
+fn save_numbers(f: Fast, a: Code, op: int)
+  let at = f.out + f.slots * 8
+  for r in f.kept
+    if r >= 16
+      # movsd
+      op_spot(a, 242, false, op, r - 16, Spot(base=4, more=at), 0)
+      at += 8
 
-fn count_slots(body: [Stmt]) -> int
-  let count = 0
-  for s in body
-    if s.kind == "let"
-      count += 1
-    else if s.kind == "each" or s.kind == "range"
-      count += 3
-    count += count_slots(s.body)
-    for arm in s.arms
-      count += count_slots(arm.body)
-  return count
-
-fn new_slot(w: Writer) -> int
-  w.slots += 1
-  return -8 * w.slots
-
-fn slot_of(w: Writer, name: text) -> int
-  let i = length(w.names)
+fn write_return(f: Fast, a: Code)
+  save_numbers(f, a, 3856)
+  if f.room > 0
+    move_stack(a, 0, f.room)
+  let i = length(f.kept)
   while i > 0
     i -= 1
-    if w.names[i].name == name
-      return w.names[i].at
+    let r = f.kept[i]
+    if r < 16
+      # pop
+      put_op(a, 0, false, 88 + bit_and(r, 7), 0, 0, r)
+  put(a, "c3")
+
+# Where to go for this part. One without anything in it is left out.
+fn real_part(f: Fast, part: int) -> int
+  let at = part
+  let i = 0
+  while i < 20
+    i += 1
+    let p = f.parts[at]
+    if p.how != "jump" or length(moves_to(f, at)) > 0
+      return at
+    for v in p.ops
+      if f.ops[v].used and not is_loose(f.ops[v]) and f.ops[v].kind != "phi"
+        return at
+      # A value of its own would only get its place there.
+    at = p.yes
+  return at
+
+# What the values of the next part are when they come from this one.
+fn moves_to(f: Fast, from: int) -> [Move]
+  let out: [Move] = []
+  let next = f.parts[f.parts[from].yes]
+  let which = 0
+  while which < length(next.from) and next.from[which] != from
+    which += 1
+  for v in next.ops
+    let o = f.ops[v]
+    if o.used and o.kind == "phi"
+      let place = place_of(f, o.args[which])
+      if place != o.place
+        push(out, Move(to=o.place, from=place, value=o.args[which]))
+  return out
+
+fn write_end(f: Fast, a: Code, at: int, next: int, again: bool)
+  let part = f.parts[at]
+  if part.how == "return"
+    if part.by >= 0
+      if f.ops[part.by].number
+        bring(f, a, 16, part.by)
+      else
+        bring(f, a, 0, part.by)
+    write_return(f, a)
+  else if part.how == "jump"
+    move_all(f, a, moves_to(f, at))
+    let to = real_part(f, part.yes)
+    if to == next
+      return
+    # The start of a loop is often short enough to be here once more, which saves a jump each time around.
+    if again and f.parts[to].how == "branch" and is_short(f, to)
+      for v in f.parts[to].ops
+        if f.ops[v].used
+          write_op(f, a, v, to)
+      write_end(f, a, to, next, false)
+    else
+      jump(a, "e9", f.labels[to])
+  else if part.how == "branch"
+    write_branch(f, a, part.by, real_part(f, part.yes), real_part(f, part.no), next)
+
+fn is_short(f: Fast, part: int) -> bool
+  let count = 0
+  for v in f.parts[part].ops
+    let o = f.ops[v]
+    if o.used and not is_loose(o) and o.kind != "phi"
+      count += 1
+      if has_effect(o)
+        return false
+  return count <= 3
+
+# Conditions, as the processor numbers them. The one that is 1 higher is the opposite.
+fn below() -> int
+  return 2
+
+fn same() -> int
+  return 4
+
+fn not_above() -> int
+  return 6
+
+fn less() -> int
+  return 12
+
+fn jump_when(f: Fast, a: Code, condition: int, label: int)
+  push(a.code, 15)
+  push(a.code, 128 + condition)
+  fix(a, "label", label)
+
+fn opposite(condition: int) -> int
+  if condition % 2 == 0
+    return condition + 1
+  return condition - 1
+
+fn write_branch(f: Fast, a: Code, by: int, yes: int, no: int, next: int)
+  let o = f.ops[by]
+  let condition = write_compare(f, a, by)
+  if o.kind == "feq"
+    # Two that can't be compared aren't the same. jp no
+    jump_when(f, a, 10, f.labels[no])
+  if yes == next
+    jump_when(f, a, opposite(condition), f.labels[no])
+  else
+    jump_when(f, a, condition, f.labels[yes])
+    if no != next
+      jump(a, "e9", f.labels[no])
+
+# Compares, and gives back the condition for when it is true.
+fn write_compare(f: Fast, a: Code, v: int) -> int
+  let o = f.ops[v]
+  if o.kind == "eq" or o.kind == "lt"
+    let reg = held(f, a, o.args[0], 0)
+    int_op(f, a, 7, reg, o.args[1])
+    if o.kind == "eq"
+      return same()
+    return less()
+  if o.kind == "feq"
+    # ucomiss
+    number_op(f, a, 0, 3886, held(f, a, o.args[0], 16), o.args[1])
+    return same()
+  if o.kind == "flt" or o.kind == "fle"
+    # The other way around, so that it is false when they can't be compared.
+    number_op(f, a, 0, 3886, held(f, a, o.args[1], 16), o.args[0])
+    if o.kind == "flt"
+      return not_above() + 1
+    return below() + 1
+  let reg = held(f, a, v, 0)
+  # test
+  op_reg(a, 0, false, 133, reg, reg)
+  return same() + 1
+
+# `which` is 0 for add, 1 for or, 4 for and, 5 for sub and 7 for cmp. This changes `reg`, except for cmp.
+fn int_op(f: Fast, a: Code, which: int, reg: int, v: int)
+  let o = f.ops[v]
+  if o.kind == "const" and fits_half(o.n)
+    if o.n == 0 and which == 7
+      op_reg(a, 0, true, 133, reg, reg)
+    else if o.n >= -128 and o.n < 128
+      op_reg(a, 0, true, 131, which, reg)
+      push(a.code, bit_and(o.n, 255))
+    else
+      op_reg(a, 0, true, 129, which, reg)
+      add(a.code, o.n, 4)
+    return
+  let place = o.place
+  if is_loose(o)
+    set_loose(f, a, 1, v)
+    place = 1
+  op_place(f, a, 0, true, which * 8 + 3, reg, place, 0)
+
+# With a number in a register, on the stack or in `fixed`.
+fn number_op(f: Fast, a: Code, pre: int, op: int, reg: int, v: int)
+  let o = f.ops[v]
+  if o.kind == "const"
+    put_op(a, pre, false, op, reg - 16, 0, 0)
+    push(a.code, bit_and(reg, 7) * 8 + 5)
+    fix(a, "fixed", in_pool(f, a, o.n))
+  else
+    op_place(f, a, pre, false, op, reg - 16, o.place, 0)
+
+# Ops.
+
+# The register to work in: where the value goes, unless that is on the stack or `other` is still needed from there.
+fn target(f: Fast, a: Code, o: Op, other: int) -> int
+  if o.place < 32 and (other < 0 or place_of(f, other) != o.place)
+    return o.place
+  if o.number
+    return 16
   return 0
 
-# Statements. `count` is how many values the function takes.
+fn spot_of(f: Fast, a: Code, o: Op) -> Spot
+  if f.ops[o.args[0]].kind == "globals"
+    return Spot(global=true, more=o.n)
+  let out = Spot(base=held(f, a, o.args[0], 0), more=o.n)
+  if o.kind == "item" or o.kind == "set_item" or o.kind == "byte"
+    if o.kind != "byte"
+      out.scale = 3
+    let index = f.ops[o.args[1]]
+    if index.kind == "const" and index.n >= 0 and index.n < 1000000
+      out.more += shift_left(index.n, out.scale)
+    else
+      out.index = held(f, a, o.args[1], 1)
+  return out
 
-fn write_block(w: Writer, a: Code, body: [Stmt], count: int)
-  let outer = length(w.names)
-  for s in body
-    add_stmt(w, a, s, count)
-  while length(w.names) > outer
-    pop(w.names)
-
-fn add_stmt(w: Writer, a: Code, s: Stmt, count: int)
-  let kind = s.kind
-  if kind == "let"
-    add_expr(w, a, s.args[0])
-    let slot = new_slot(w)
-    save(a, slot)
-    push(w.names, Slot(name=s.name, at=slot))
-  else if kind == "set"
-    add_set(w, a, s)
-  else if kind == "if"
-    let end = new_label(a)
-    for arm in s.arms
-      let next = new_label(a)
-      if arm.condition
-        add_truth(w, a, arm.condition)
-        jump_if_not(a, next)
-      write_block(w, a, arm.body, count)
-      # jmp end
-      jump(a, "e9", end)
-      set_label(a, next)
-    set_label(a, end)
-  else if kind == "while"
-    let next = new_label(a)
-    let end = new_label(a)
-    set_label(a, next)
-    add_truth(w, a, s.args[0])
-    jump_if_not(a, end)
-    add_loop(w, a, s, count, next, end)
-  else if kind == "each" or kind == "range"
-    add_for(w, a, s, count)
+fn write_op(f: Fast, a: Code, v: int, at: int)
+  let o = f.ops[v]
+  let kind = o.kind
+  if is_loose(o) or kind == "phi" or kind == "param"
+    return
+  if starts_with(kind, "check_")
+    write_check(f, a, v)
+  else if kind == "field" or kind == "item" or kind == "load"
+    let to = target(f, a, o, -1)
+    let spot = spot_of(f, a, o)
+    if o.number
+      op_spot(a, 243, false, 3856, to - 16, spot, 0)
+    else
+      op_spot(a, 0, true, 139, to, spot, 0)
+    move(f, a, o.place, to)
+  else if kind == "byte" or kind == "load_byte"
+    let to = target(f, a, o, -1)
+    op_spot(a, 0, false, 4022, to, spot_of(f, a, o), 0)
+    move(f, a, o.place, to)
+  else if kind == "set_field" or kind == "set_item" or kind == "store"
+    write_store(f, a, o)
+  else if kind == "store_byte"
+    let spot = spot_of(f, a, o)
+    bring(f, a, 2, o.args[1])
+    op_spot(a, 0, false, 136, 2, spot, 0)
   else if kind == "call"
-    add_expr(w, a, s.args[0])
-  else if kind == "return"
-    if length(s.args) > 0
-      add_expr(w, a, s.args[0])
-    add_return(w, a, count)
-  else if kind == "break"
-    jump(a, "e9", w.ends[length(w.ends) - 1])
+    write_call(f, a, v)
+  else if kind == "copy" or kind == "same_bytes"
+    write_saves(f, a, o, true)
+    bring(f, a, 1, o.args[2])
+    move_all(f, a, [new_move(f, 6, o.args[0]), new_move(f, 7, o.args[1])])
+    if kind == "copy"
+      # rep movsb
+      put(a, "f3 a4")
+    else
+      # xor eax, eax; repe cmpsb; sete al. The xor makes two empty texts the same.
+      put(a, "31 c0 f3 a6 0f 94 c0")
+    write_saves(f, a, o, false)
+    if kind == "same_bytes"
+      move(f, a, o.place, 0)
+  else if kind == "system"
+    write_system(f, a, o)
+  else if kind == "windows"
+    write_windows(f, a, o)
+  else if is_compare(o)
+    let condition = write_compare(f, a, v)
+    # The last byte of rax becomes 1 or 0
+    push(a.code, 15)
+    push(a.code, 144 + condition)
+    push(a.code, 192)
+    if kind == "feq"
+      # setnp cl; and al, cl
+      put(a, "0f 9b c1 20 c8")
+    let to = target(f, a, o, -1)
+    # movzx
+    op_reg(a, 0, false, 4022, to, 0)
+    move(f, a, o.place, to)
+  else if o.number and length(o.args) == 2
+    write_number_op(f, a, o)
+  else if starts_with(kind, "f64_")
+    write_f64(f, a, o)
+  else if length(o.args) == 2
+    write_int_op(f, a, o)
   else
-    jump(a, "e9", w.nexts[length(w.nexts) - 1])
+    write_change(f, a, o)
 
-# The rest of a loop, after it was decided that there is another round.
-fn add_loop(w: Writer, a: Code, s: Stmt, count: int, next: int, end: int)
-  push(w.nexts, next)
-  push(w.ends, end)
-  write_block(w, a, s.body, count)
-  pop(w.nexts)
-  pop(w.ends)
-  jump(a, "e9", next)
-  set_label(a, end)
+fn new_move(f: Fast, to: int, v: int) -> Move
+  return Move(to=to, from=place_of(f, v), value=v)
 
-fn add_for(w: Writer, a: Code, s: Stmt, count: int)
-  let next = new_label(a)
+fn write_store(f: Fast, a: Code, o: Op)
+  let spot = spot_of(f, a, o)
+  let v = o.args[length(o.args) - 1]
+  let value = f.ops[v]
+  if value.kind == "const" and (value.number or fits_half(value.n))
+    # mov [spot], n
+    op_spot(a, 0, not value.number, 199, 0, spot, 4)
+    add(a.code, value.n, 4)
+  else if value.number
+    op_spot(a, 243, false, 3857, held(f, a, v, 17) - 16, spot, 0)
+  else
+    op_spot(a, 0, true, 137, held(f, a, v, 2), spot, 0)
+
+fn write_int_op(f: Fast, a: Code, o: Op)
+  let kind = o.kind
+  let left = o.args[0]
+  let right = o.args[1]
+  let by = f.ops[right]
+  if kind == "div" or kind == "rem"
+    write_division(f, a, o)
+    return
+  if kind == "shl" or kind == "sar"
+    let which = 4
+    if kind == "sar"
+      which = 7
+    if by.kind == "const"
+      let to = target(f, a, o, -1)
+      bring(f, a, to, left)
+      op_reg(a, 0, true, 193, which, to)
+      push(a.code, by.n)
+      move(f, a, o.place, to)
+    else
+      let to = target(f, a, o, right)
+      bring(f, a, 1, right)
+      bring(f, a, to, left)
+      op_reg(a, 0, true, 211, which, to)
+      move(f, a, o.place, to)
+    return
+  if kind == "mul" and by.kind == "const" and fits_half(by.n)
+    let to = target(f, a, o, -1)
+    let power = power_of_two(by.n)
+    if power >= 0
+      bring(f, a, to, left)
+      op_reg(a, 0, true, 193, 4, to)
+      push(a.code, power)
+    else
+      # imul to, left, n
+      op_reg(a, 0, true, 105, to, held(f, a, left, 0))
+      add(a.code, by.n, 4)
+    move(f, a, o.place, to)
+    return
+  let from = place_of(f, left)
+  if kind == "add" and o.place < 32 and from >= 0 and from < 32 and from != o.place
+    # lea to, [left + right]
+    if by.kind == "const" and fits_half(by.n)
+      op_spot(a, 0, true, 141, o.place, Spot(base=from, more=by.n), 0)
+      return
+    let other = place_of(f, right)
+    if other >= 0 and other < 32 and other != o.place
+      op_spot(a, 0, true, 141, o.place, Spot(base=from, index=other), 0)
+      return
+  # These give the same the other way around.
+  if kind != "sub" and place_of(f, right) == o.place and o.place < 32
+    left = o.args[1]
+    right = o.args[0]
+  let to = target(f, a, o, right)
+  bring(f, a, to, left)
+  if kind == "mul"
+    let place = place_of(f, right)
+    if place < 0
+      set_loose(f, a, 1, right)
+      place = 1
+    # imul
+    op_place(f, a, 0, true, 4015, to, place, 0)
+  else if kind == "add"
+    int_op(f, a, 0, to, right)
+  else if kind == "sub"
+    int_op(f, a, 5, to, right)
+  else if kind == "and"
+    int_op(f, a, 4, to, right)
+  else
+    int_op(f, a, 1, to, right)
+  move(f, a, o.place, to)
+
+# -1 when it isn't one.
+fn power_of_two(n: int) -> int
+  for i in 0..31
+    if n == shift_left(1, i)
+      return i
+  return -1
+
+fn write_division(f: Fast, a: Code, o: Op)
+  let by = f.ops[o.args[1]]
+  bring(f, a, 0, o.args[0])
   let end = new_label(a)
-  let item = new_slot(w)
-  let at = new_slot(w)
-  # The list, or where a range ends.
-  let whole = new_slot(w)
-  add_expr(w, a, s.args[0])
-  if s.kind == "range"
-    # push rax
-    put(a, "50")
-    add_expr(w, a, s.args[1])
-    save(a, whole)
-    # pop rax
-    put(a, "58")
-  else
-    save(a, whole)
-    # xor eax, eax
-    put(a, "31 c0")
-  save(a, at)
-  set_label(a, next)
-  # mov rax, at; mov rcx, whole
-  put_int(a, "48 8b 85", at)
-  put_int(a, "48 8b 8d", whole)
-  if s.kind == "range"
-    # cmp rax, rcx
-    put(a, "48 39 c8")
-  else
-    # cmp rax, [rcx], because the list can become longer on the way
-    put(a, "48 3b 01")
-  # jge end; inc at
-  jump(a, "0f 8d", end)
-  put_int(a, "48 ff 85", at)
-  if s.kind == "each"
-    # mov rcx, [rcx + 16]; mov rax, [rcx + rax * 8]
-    put(a, "48 8b 49 10 48 8b 04 c1")
-  save(a, item)
-  push(w.names, Slot(name=s.name, at=item))
-  add_loop(w, a, s, count, next, end)
-  pop(w.names)
-
-# First the record or list, then the index, then the new value, and only then the old one.
-fn add_set(w: Writer, a: Code, s: Stmt)
-  let target = s.args[0]
-  let value = s.args[1]
-  let op = ""
-  if s.op != "="
-    op = slice(s.op, 0, 1)
-  let kind = kind_of(target)
-  if target.kind == "name"
-    let slot = slot_of(w, target.name)
-    add_expr(w, a, value)
-    if op != ""
-      # mov rcx, rax; mov rax, slot
-      put(a, "48 89 c1")
-      put_int(a, "48 8b 85", slot)
-      add_operation(w, a, op, kind, value)
-    save(a, slot)
-    return
-  if target.kind == "field"
-    let place = place_of_field(w, target)
-    push_expr(w, a, target.args[0])
-    add_expr(w, a, value)
-    if op != ""
-      # mov rcx, rax; mov rdx, [rsp]; mov rax, [rdx + place]
-      put(a, "48 89 c1 48 8b 14 24")
-      put_int(a, "48 8b 82", place)
-      add_operation(w, a, op, kind, value)
-    # pop rcx; mov [rcx + place], rax
-    put(a, "59")
-    put_int(a, "48 89 81", place)
-    return
-  push_expr(w, a, target.args[0])
-  push_expr(w, a, target.args[1])
-  push_expr(w, a, value)
-  # mov rcx, [rsp + 16]; mov rax, [rsp + 8]
-  put(a, "48 8b 4c 24 10 48 8b 44 24 08")
-  check_index(w, a, "bad_item", target.args[1])
-  if op != ""
-    # mov rcx, [rcx + 16]; mov rax, [rcx + rax * 8]; pop rcx
-    put(a, "48 8b 49 10 48 8b 04 c1 59")
-    add_operation(w, a, op, kind, value)
-  else
-    # pop rax
-    put(a, "58")
-  # pop rdx; pop rcx; mov rcx, [rcx + 16]; mov [rcx + rdx * 8], rax
-  put(a, "5a 59 48 8b 49 10 48 89 04 d1")
-
-fn save(a: Code, slot: int)
-  # mov slot, rax
-  put_int(a, "48 89 85", slot)
-
-# Expressions.
-
-fn kind_of(e: Expr) -> text
-  let type = e.type
-  if type
-    return type.kind
-  return ""
-
-# The place of an expression as `stop` in the runtime wants it.
-fn packed(e: Expr) -> int
-  return shift_left(e.file, 48) + shift_left(e.line, 24) + e.col
-
-fn add_int(a: Code, n: int)
-  if n >= 0 and n <= 4294967295
-    # mov eax, n
-    put_int(a, "b8", n)
-  else
-    # mov rax, n
-    put(a, "48 b8")
-    add(a.code, n, 8)
-
-fn push_int(w: Writer, a: Code, n: int)
-  add_int(a, n)
-  # push rax
-  put(a, "50")
-
-fn push_expr(w: Writer, a: Code, e: Expr)
-  add_expr(w, a, e)
-  # push rax
-  put(a, "50")
-
-fn add_text(a: Code, what: text)
-  # lea rax, [what]
-  put(a, "48 8d 05")
-  fix(a, "fixed", constant(a, what))
-
-# 1 or 0. A record counts as 1 when it is there.
-fn add_truth(w: Writer, a: Code, e: Expr)
-  add_expr(w, a, e)
-  if kind_of(e) != "bool"
-    # test rax, rax; setne al; movzx eax, al
-    put(a, "48 85 c0 0f 95 c0 0f b6 c0")
-
-fn jump_if_not(a: Code, label: int)
-  # test eax, eax; je label
-  put(a, "85 c0")
-  jump(a, "0f 84", label)
-
-fn call_runtime(w: Writer, a: Code, name: text)
-  let runtime = w.runtime
-  let user = w.user
-  if runtime and user
-    for i in 0..length(runtime.functions)
-      if runtime.functions[i].name == name
-        # call name
-        jump(a, "e8", length(user.functions) + i)
-        return
-  print_error("the runtime has no `" + name + "`")
-  exit(1)
-
-fn add_stop(w: Writer, a: Code, e: Expr, message: text)
-  push_int(w, a, packed(e))
-  add_text(a, message)
-  # push rax
-  put(a, "50")
-  call_runtime(w, a, "stop")
-
-# Stops when the index in rax isn't in the text or list in rcx. Below 0 counts as very large here.
-fn check_index(w: Writer, a: Code, bad: text, index: Expr)
-  let fine = new_label(a)
-  # cmp rax, [rcx]; jb fine; push [rcx]; push rax
-  put(a, "48 3b 01")
-  jump(a, "0f 82", fine)
-  put(a, "ff 31 50")
-  push_int(w, a, packed(index))
-  call_runtime(w, a, bad)
-  set_label(a, fine)
-
-fn place_of_field(w: Writer, e: Expr) -> int
-  let type = e.args[0].type
-  if type
-    let r = find_record(w.program, type.name)
-    if r
-      return place_in(r, e.name)
-  return 0
-
-fn place_in(r: Record, name: text) -> int
-  for i in 0..length(r.fields)
-    if r.fields[i].name == name
-      return i * 8
-  return 0
-
-fn add_expr(w: Writer, a: Code, e: Expr)
-  let kind = e.kind
-  if kind == "int" or kind == "number" or kind == "bool"
-    add_int(a, e.value)
-  else if kind == "text"
-    add_text(a, e.name)
-  else if kind == "none"
-    # xor eax, eax
-    put(a, "31 c0")
-  else if kind == "name"
-    # mov rax, slot
-    put_int(a, "48 8b 85", slot_of(w, e.name))
-  else if kind == "list"
-    for item in e.args
-      push_expr(w, a, item)
-    push_int(w, a, length(e.args))
-    call_runtime(w, a, "new_list")
-    # mov rcx, [rax + 16]
-    put(a, "48 8b 48 10")
-    let i = length(e.args)
-    while i > 0
-      i -= 1
-      # pop [rcx + i * 8]
-      put_int(a, "8f 81", i * 8)
-  else if kind == "new"
-    add_new(w, a, e)
-  else if kind == "call"
-    add_call(w, a, e)
-  else if kind == "field"
-    add_expr(w, a, e.args[0])
-    # mov rax, [rax + place]
-    put_int(a, "48 8b 80", place_of_field(w, e))
-  else if kind == "index"
-    push_expr(w, a, e.args[0])
-    add_expr(w, a, e.args[1])
-    # pop rcx
-    put(a, "59")
-    if kind_of(e.args[0]) == "text"
-      check_index(w, a, "bad_byte", e.args[1])
-      # movzx eax, byte [rcx + rax + 8]
-      put(a, "0f b6 44 01 08")
+  let power = -1
+  if by.kind == "const"
+    power = power_of_two(by.n)
+  if power > 0
+    # What is below 0 is rounded towards 0 too. cqo; and rdx, BY - 1; add rax, rdx
+    put(a, "48 99")
+    op_reg(a, 0, true, 129, 4, 2)
+    add(a.code, by.n - 1, 4)
+    put(a, "48 01 d0")
+    if o.kind == "div"
+      # sar rax, POWER
+      put(a, "48 c1 f8")
+      push(a.code, power)
     else
-      check_index(w, a, "bad_item", e.args[1])
-      # mov rcx, [rcx + 16]; mov rax, [rcx + rax * 8]
-      put(a, "48 8b 49 10 48 8b 04 c1")
-  else if kind == "neg"
-    add_expr(w, a, e.args[0])
-    let inner = e.args[0].type
-    # A starting value in a record has no type of its own.
-    if is_kind(inner, "number") or e.args[0].kind == "number"
-      # xor eax, 2147483648, which is the sign
-      put_int(a, "35", 2147483648)
-    else
+      # and rax, BY - 1; sub rax, rdx
+      put_int(a, "48 25", by.n - 1)
+      put(a, "48 29 d0")
+    move(f, a, o.place, 0)
+    return
+  let reg = held(f, a, o.args[1], 1)
+  if by.kind != "const" or by.n == -1
+    # The processor gives up on the smallest int divided by -1. cmp by, -1; jne usual
+    let usual = new_label(a)
+    op_reg(a, 0, true, 131, 7, reg)
+    push(a.code, 255)
+    jump_when(f, a, same() + 1, usual)
+    if o.kind == "div"
       # neg rax
       put(a, "48 f7 d8")
-  else if kind == "not"
-    add_truth(w, a, e.args[0])
-    # xor eax, 1
-    put(a, "83 f0 01")
-  else if kind == "and" or kind == "or"
-    let end = new_label(a)
-    add_truth(w, a, e.args[0])
-    if kind == "and"
-      jump_if_not(a, end)
     else
-      # test eax, eax; jne end
-      put(a, "85 c0")
-      jump(a, "0f 85", end)
-    add_truth(w, a, e.args[1])
-    set_label(a, end)
-  else
-    push_expr(w, a, e.args[0])
-    add_expr(w, a, e.args[1])
-    # mov rcx, rax; pop rax
-    put(a, "48 89 c1 58")
-    add_operation(w, a, kind, kind_of(e.args[0]), e.args[1])
-
-# `rax op rcx`, where both have the type `kind`, or are records. `right` is where the second one was written.
-fn add_operation(w: Writer, a: Code, op: text, kind: text, right: Expr)
-  if kind == "text"
-    # push rax; push rcx
-    put(a, "50 51")
-    if op == "+"
-      call_runtime(w, a, "add_text")
-      return
-    call_runtime(w, a, "same_text")
-    if op == "!="
-      # xor eax, 1
-      put(a, "83 f0 01")
-  else if kind == "number"
-    add_number_operation(w, a, op)
-  else if op == "+"
-    # add rax, rcx
-    put(a, "48 01 c8")
-  else if op == "-"
-    # sub rax, rcx
-    put(a, "48 29 c8")
-  else if op == "*"
-    # imul rax, rcx
-    put(a, "48 0f af c1")
-  else if op == "/" or op == "%"
-    add_division(w, a, op, right)
-  else
-    # cmp rax, rcx; sete, setne, setl, setle, setg or setge al; movzx eax, al
-    put(a, "48 39 c8")
-    if op == "=="
-      put(a, "0f 94 c0")
-    else if op == "!="
-      put(a, "0f 95 c0")
-    else if op == "<"
-      put(a, "0f 9c c0")
-    else if op == "<="
-      put(a, "0f 9e c0")
-    else if op == ">"
-      put(a, "0f 9f c0")
-    else
-      put(a, "0f 9d c0")
-    put(a, "0f b6 c0")
-
-fn add_division(w: Writer, a: Code, op: text, right: Expr)
-  let fine = new_label(a)
-  let usual = new_label(a)
-  let end = new_label(a)
-  # test rcx, rcx; jne fine
-  put(a, "48 85 c9")
-  jump(a, "0f 85", fine)
-  add_stop(w, a, right, "this divides by 0.")
-  set_label(a, fine)
-  # The processor gives up on the smallest int divided by -1. cmp rcx, -1; jne usual
-  put(a, "48 83 f9 ff")
-  jump(a, "0f 85", usual)
-  if op == "/"
-    # neg rax
-    put(a, "48 f7 d8")
-  else
-    # xor eax, eax
-    put(a, "31 c0")
-  # jmp end
-  jump(a, "e9", end)
-  set_label(a, usual)
-  # cqo; idiv rcx
-  put(a, "48 99 48 f7 f9")
-  if op == "%"
+      # xor eax, eax
+      put(a, "31 c0")
+    jump(a, "e9", end)
+    set_label(a, usual)
+  # cqo; idiv by
+  put(a, "48 99")
+  op_reg(a, 0, true, 247, 7, reg)
+  if o.kind == "rem"
     # mov rax, rdx
     put(a, "48 89 d0")
   set_label(a, end)
+  move(f, a, o.place, 0)
 
-fn add_number_operation(w: Writer, a: Code, op: text)
-  if op == "%"
-    # push rax; push rcx
-    put(a, "50 51")
-    call_runtime(w, a, "rest_of_number")
-    return
-  # movd xmm0, eax; movd xmm1, ecx
-  put(a, "66 0f 6e c0 66 0f 6e c9")
-  if op == "+" or op == "-" or op == "*" or op == "/"
-    # addss, subss, mulss or divss xmm0, xmm1
-    if op == "+"
-      put(a, "f3 0f 58 c1")
-    else if op == "-"
-      put(a, "f3 0f 5c c1")
-    else if op == "*"
-      put(a, "f3 0f 59 c1")
+fn write_number_op(f: Fast, a: Code, o: Op)
+  let left = o.args[0]
+  let right = o.args[1]
+  if (o.kind == "fadd" or o.kind == "fmul") and place_of(f, right) == o.place and o.place < 32
+    left = o.args[1]
+    right = o.args[0]
+  let to = target(f, a, o, right)
+  bring(f, a, to, left)
+  let op = 3928
+  if o.kind == "fsub"
+    op = 3932
+  else if o.kind == "fmul"
+    op = 3929
+  else if o.kind == "fdiv"
+    op = 3934
+  number_op(f, a, 243, op, to, right)
+  move(f, a, o.place, to)
+
+# Numbers with 64 bits, which are kept as ints.
+fn write_f64(f: Fast, a: Code, o: Op)
+  let kind = o.kind
+  if length(o.args) == 2
+    # movq xmm0, left; movq xmm1, right
+    op_reg(a, 102, true, 3950, 0, held(f, a, o.args[0], 0))
+    op_reg(a, 102, true, 3950, 1, held(f, a, o.args[1], 0))
+    if kind == "f64_less"
+      # ucomisd xmm1, xmm0; seta al; movzx eax, al
+      put(a, "66 0f 2e c8 0f 97 c0 0f b6 c0")
+    else if kind == "f64_same"
+      # ucomisd xmm0, xmm1; setnp cl; sete al; and al, cl; movzx eax, al
+      put(a, "66 0f 2e c1 0f 9b c1 0f 94 c0 20 c8 0f b6 c0")
     else
-      put(a, "f3 0f 5e c1")
-    # movd eax, xmm0
-    put(a, "66 0f 7e c0")
+      # addsd, subsd, mulsd or divsd xmm0, xmm1; movq rax, xmm0
+      if kind == "f64_add"
+        put(a, "f2 0f 58 c1")
+      else if kind == "f64_subtract"
+        put(a, "f2 0f 5c c1")
+      else if kind == "f64_multiply"
+        put(a, "f2 0f 59 c1")
+      else
+        put(a, "f2 0f 5e c1")
+      put(a, "66 48 0f 7e c0")
+    move(f, a, o.place, 0)
     return
-  # 0.0 / 0.0 is not a number, and then only `!=` gives true. These compare in the order that does so.
-  if op == "==" or op == "!="
-    # ucomiss xmm0, xmm1; setnp cl; sete al; and al, cl
-    put(a, "0f 2e c1 0f 9b c1 0f 94 c0 20 c8")
-    if op == "!="
-      # xor al, 1
-      put(a, "34 01")
+  if kind == "f64_of_number"
+    # cvtss2sd xmm0, v; movq rax, xmm0
+    number_op(f, a, 243, 3930, 16, o.args[0])
+    put(a, "66 48 0f 7e c0")
+    move(f, a, o.place, 0)
+    return
+  if kind == "f64_of_int"
+    # xorps xmm0, xmm0; cvtsi2sd xmm0, v; movq rax, xmm0
+    let reg = held(f, a, o.args[0], 0)
+    put(a, "0f 57 c0")
+    op_reg(a, 242, true, 3882, 0, reg)
+    put(a, "66 48 0f 7e c0")
+    move(f, a, o.place, 0)
+    return
+  # movq xmm0, v
+  op_reg(a, 102, true, 3950, 0, held(f, a, o.args[0], 0))
+  if kind == "f64_to_int"
+    # cvttsd2si rax, xmm0
+    put(a, "f2 48 0f 2c c0")
+    move(f, a, o.place, 0)
   else
-    if op == ">" or op == ">="
-      # ucomiss xmm0, xmm1
-      put(a, "0f 2e c1")
+    # cvtsd2ss xmm0, xmm0
+    put(a, "f2 0f 5a c0")
+    move(f, a, o.place, 16)
+
+# Ops with one value.
+fn write_change(f: Fast, a: Code, o: Op)
+  let kind = o.kind
+  let v = o.args[0]
+  let to = target(f, a, o, -1)
+  if kind == "neg"
+    bring(f, a, to, v)
+    op_reg(a, 0, true, 247, 3, to)
+  else if kind == "not"
+    # xor to, 1
+    bring(f, a, to, v)
+    op_reg(a, 0, false, 131, 6, to)
+    push(a.code, 1)
+  else if kind == "fneg"
+    # movd eax, v; xor eax, 2147483648; movd to, eax
+    op_reg(a, 102, false, 3966, held(f, a, v, 16) - 16, 0)
+    put_int(a, "35", 2147483648)
+    op_reg(a, 102, false, 3950, to - 16, 0)
+  else if kind == "bits"
+    # movd
+    op_reg(a, 102, false, 3966, held(f, a, v, 16) - 16, to)
+  else if kind == "number_at"
+    op_reg(a, 102, false, 3950, to - 16, held(f, a, v, 0))
+  else if kind == "number_of"
+    # xorps to, to; cvtsi2ss to, v
+    let reg = held(f, a, v, 0)
+    op_reg(a, 0, false, 3927, to - 16, to - 16)
+    op_reg(a, 243, true, 3882, to - 16, reg)
+  else if kind == "truncated"
+    # cvttss2si
+    op_reg(a, 243, true, 3884, to, held(f, a, v, 16) - 16)
+  else if kind == "root"
+    # sqrtss
+    op_reg(a, 243, false, 3921, to - 16, held(f, a, v, 16) - 16)
+  else
+    write_f64(f, a, o)
+    return
+  move(f, a, o.place, to)
+
+# Checks and calls.
+
+fn write_check(f: Fast, a: Code, v: int)
+  let o = f.ops[v]
+  let late = new_label(a)
+  if o.kind == "check_index" or o.kind == "check_byte"
+    # Below 0 counts as very large here. cmp index, size; jae late
+    int_op(f, a, 7, held(f, a, o.args[0], 0), o.args[1])
+    jump_when(f, a, below() + 1, late)
+  else if o.kind == "check_zero"
+    int_op(f, a, 7, held(f, a, o.args[0], 0), whole_zero(f))
+    jump_when(f, a, same(), late)
+  else if o.kind == "check_shift"
+    # cmp by, 63; ja late
+    op_reg(a, 0, true, 131, 7, held(f, a, o.args[0], 0))
+    push(a.code, 63)
+    jump_when(f, a, not_above() + 1, late)
+  else
+    # cmp [globals + 64], n; ja late
+    op_spot(a, 0, true, 129, 7, Spot(global=true, more=64), 4)
+    add(a.code, max_calls() - o.tag, 4)
+    jump_when(f, a, not_above() + 1, late)
+  push(f.late, Late(label=late, op=v))
+
+fn whole_zero(f: Fast) -> int
+  return const_of(f, 0)
+
+fn const_of(f: Fast, n: int) -> int
+  push(f.ops, Op(kind="const", n=n))
+  return length(f.ops) - 1
+
+# Stops, because a check failed.
+fn write_late(f: Fast, a: Code, v: int)
+  let o = f.ops[v]
+  let stop = 0
+  let what = ""
+  let args: [int] = []
+  let place = o.n
+  if o.kind == "check_index"
+    stop = 1
+    args = [o.args[1], o.args[0]]
+  else if o.kind == "check_byte"
+    stop = 2
+    args = [o.args[1], o.args[0]]
+  else if o.kind == "check_shift"
+    stop = 3
+    args = [o.args[0]]
+  else if o.kind == "check_zero"
+    what = "this divides by 0."
+  else
+    what = "too many calls are inside each other here."
+    place = o.version
+  push(args, const_of(f, place))
+  if what != ""
+    push(f.words, what)
+    push(f.ops, Op(kind="words", n=length(f.words) - 1))
+    push(args, length(f.ops) - 1)
+  give_values(f, a, args)
+  jump(a, "e8", f.stops[stop])
+
+# Puts values where the next function gets them.
+fn give_values(f: Fast, a: Code, args: [int])
+  let ints = 0
+  let numbers = 0
+  let more = 0
+  let moves: [Move] = []
+  for v in args
+    let to = given_to() + more
+    if f.ops[v].number and numbers < length(f.takes_numbers)
+      to = f.takes_numbers[numbers]
+      numbers += 1
+    else if not f.ops[v].number and ints < length(f.takes_ints)
+      to = f.takes_ints[ints]
+      ints += 1
     else
-      # ucomiss xmm1, xmm0
-      put(a, "0f 2e c8")
-    if op == ">" or op == "<"
-      # seta al
-      put(a, "0f 97 c0")
+      more += 1
+    push(moves, new_move(f, to, v))
+  move_all(f, a, moves)
+
+# How many of its values don't fit in registers.
+fn on_stack(f: Fast, o: Op) -> int
+  let numbers = 0
+  for v in o.args
+    if f.ops[v].number
+      numbers += 1
+  let ints = length(o.args) - numbers
+  return larger_of(0, ints - length(f.takes_ints)) + larger_of(0, numbers - length(f.takes_numbers))
+
+# What is needed after a call but is in a register that others can use goes to the stack and comes back.
+fn write_saves(f: Fast, a: Code, o: Op, before: bool)
+  for i in 0..length(f.savers)
+    let saver = f.ops[f.savers[i]]
+    if saver.start < o.start - 1 and saver.end > o.start - 1
+      if before
+        move(f, a, f.saved[i], saver.place)
+      else
+        move(f, a, saver.place, f.saved[i])
+
+fn write_call(f: Fast, a: Code, v: int)
+  let o = f.ops[v]
+  let part = f.parts[o.part]
+  let last = f.ends[o.n]
+  if not last
+    write_saves(f, a, o, true)
+  if o.tag >= 0
+    # add [globals + 64], n; cmp [globals + 64], max_calls; ja late
+    count_calls(a, 0, o.tag)
+    op_spot(a, 0, true, 129, 7, Spot(global=true, more=64), 4)
+    add(a.code, max_calls(), 4)
+    let late = new_label(a)
+    jump_when(f, a, not_above() + 1, late)
+    push(f.ops, Op(kind="check_depth", version=o.version))
+    push(f.late, Late(label=late, op=length(f.ops) - 1))
+  give_values(f, a, o.args)
+  jump(a, "e8", o.n)
+  if last
+    return
+  if o.tag >= 0
+    count_calls(a, 5, o.tag)
+  write_saves(f, a, o, false)
+  if o.place >= 0
+    if o.number
+      move(f, a, o.place, 16)
     else
-      # setae al
-      put(a, "0f 93 c0")
-  # movzx eax, al
-  put(a, "0f b6 c0")
+      move(f, a, o.place, 0)
 
-# Memory starts as 0, so an empty record is already there.
-fn add_new(w: Writer, a: Code, e: Expr)
-  let r = find_record(w.program, e.name)
-  if not r
-    return
-  push_int(w, a, length(r.fields) * 8)
-  call_runtime(w, a, "alloc")
-  # push rax
-  put(a, "50")
-  for i in 0..length(r.fields)
-    let f = r.fields[i]
-    let given = false
-    for g in e.given
-      given = given or g.name == f.name
-    let default = f.default
-    if not given and is_kind(f.type, "list")
-      push_int(w, a, 0)
-      call_runtime(w, a, "new_list")
-      set_field(a, i * 8)
-    else if not given and default
-      add_expr(w, a, default)
-      set_field(a, i * 8)
-  for g in e.given
-    let value = g.value
-    if value
-      add_expr(w, a, value)
-      set_field(a, place_in(r, g.name))
-  # pop rax
-  put(a, "58")
+fn count_calls(a: Code, how: int, by: int)
+  op_spot(a, 0, true, 131, how, Spot(global=true, more=64), 1)
+  push(a.code, by)
 
-# Sets a field of the record on top of the stack.
-fn set_field(a: Code, place: int)
-  # mov rcx, [rsp]; mov [rcx + place], rax
-  put(a, "48 8b 0c 24")
-  put_int(a, "48 89 81", place)
+# Linux wants the number of what it should do in rax, and its values in rdi, rsi, rdx, r10, r8 and r9.
+fn write_system(f: Fast, a: Code, o: Op)
+  write_saves(f, a, o, true)
+  bring(f, a, 1, o.args[3])
+  # movq xmm1, what
+  op_reg(a, 102, true, 3950, 1, held(f, a, o.args[0], 0))
+  let moves = [new_move(f, 7, o.args[1]), new_move(f, 6, o.args[2]), new_move(f, 10, o.args[4])]
+  push(moves, new_move(f, 8, o.args[5]))
+  push(moves, new_move(f, 9, o.args[6]))
+  move_all(f, a, moves)
+  # mov rdx, rcx; movq rax, xmm1; syscall
+  put(a, "48 89 ca 66 48 0f 7e c8 0f 05")
+  write_saves(f, a, o, false)
+  move(f, a, o.place, 0)
 
-# Calls.
-
-fn add_call(w: Writer, a: Code, e: Expr)
-  let name = e.name
-  if name == "embed"
-    let program = w.program
-    if program and w.first > 0
-      # The runtime embeds nothing.
-      return
-    if program
-      add_text(a, read_file(program.folder + e.args[0].name))
-    return
-  for arg in e.args
-    push_expr(w, a, arg)
-  let program = w.program
-  if program
-    for i in 0..length(program.functions)
-      if program.functions[i].name == name
-        add_user_call(w, a, e, w.first + i)
-        return
-  let machine = w.first > 0
-  if program
-    machine = machine or program.made
-  if machine and add_machine(w, a, name)
-    return
-  add_builtin(w, a, e)
-
-fn add_user_call(w: Writer, a: Code, e: Expr, label: int)
-  if w.first > 0
-    # The runtime doesn't count its own calls. call label
-    jump(a, "e8", label)
-    return
-  let fine = new_label(a)
-  # inc rbx; cmp rbx, max_calls; jbe fine
-  put(a, "48 ff c3")
-  put_int(a, "48 81 fb", max_calls())
-  jump(a, "0f 86", fine)
-  add_stop(w, a, e, "too many calls are inside each other here.")
-  set_label(a, fine)
-  # call label; dec rbx
-  jump(a, "e8", label)
-  put(a, "48 ff cb")
-
-# The values of a built-in function are on the stack.
-fn add_builtin(w: Writer, a: Code, e: Expr)
-  let name = e.name
-  let kind = ""
-  if length(e.args) > 0
-    kind = kind_of(e.args[0])
-  if name == "bit_and"
-    # pop rcx; pop rax; and rax, rcx
-    put(a, "59 58 48 21 c8")
-  else if name == "bit_or"
-    # pop rcx; pop rax; or rax, rcx
-    put(a, "59 58 48 09 c8")
-  else if name == "shift_left" or name == "shift_right"
-    let fine = new_label(a)
-    # pop rcx; pop rax; cmp rcx, 63; jbe fine; push rcx
-    put(a, "59 58 48 83 f9 3f")
-    jump(a, "0f 86", fine)
-    put(a, "51")
-    push_int(w, a, packed(e))
-    call_runtime(w, a, "bad_shift")
-    set_label(a, fine)
-    if name == "shift_left"
-      # shl rax, cl
-      put(a, "48 d3 e0")
-    else
-      # sar rax, cl
-      put(a, "48 d3 f8")
-  else if name == "length"
-    # pop rax; mov rax, [rax]
-    put(a, "58 48 8b 00")
-  else if name == "number" and kind == "int"
-    # pop rax; cvtsi2ss xmm0, rax; movd eax, xmm0
-    put(a, "58 f3 48 0f 2a c0 66 0f 7e c0")
-  else if name == "number" or name == "int" and kind == "int"
-    # pop rax
-    put(a, "58")
-  else
-    let twin = in_runtime(name, kind)
-    # The ones that can stop also get their place.
-    if slice(twin, 0, 1) == "@"
-      push_int(w, a, packed(e))
-      twin = slice(twin, 1, length(twin))
-    call_runtime(w, a, twin)
-
-# What the runtime calls a built-in function, with a `@` in front when it wants to know its place.
-fn in_runtime(name: text, kind: text) -> text
-  if name == "args"
-    return "words"
-  if name == "can_read"
-    return "is_readable"
-  if name == "changed_at"
-    return "time_of_change"
-  if name == "clock"
-    return "microseconds"
-  if name == "exists"
-    return "is_there"
-  if name == "exit"
-    return "quit"
-  if name == "exit_code"
-    return "@code_of_started"
-  if name == "finished"
-    return "@is_finished"
-  if name == "from_bytes"
-    return "@text_of_bytes"
-  if name == "int"
-    return "@int_of_number"
-  if name == "join"
-    return "join_texts"
-  if name == "kill"
-    return "@kill_started"
-  if name == "own_path"
-    return "path_of_this"
-  if name == "pop"
-    return "@pop_item"
-  if name == "print"
-    return "print_text"
-  if name == "print_error"
-    return "print_error_text"
-  if name == "push"
-    return "push_item"
-  if name == "read_file"
-    return "@read_text"
-  if name == "run"
-    return "@run_program"
-  if name == "sleep"
-    return "rest_for"
-  if name == "slice" and kind == "text"
-    return "@text_slice"
-  if name == "slice"
-    return "@list_slice"
-  if name == "start"
-    return "@start_program"
-  if name == "text"
-    return "text_of_" + kind
-  if name == "write_bytes"
-    return "@write_items"
-  if name == "write_file"
-    return "@write_text"
-  return name
-
-# What only the runtime can do. Its values are on the stack. Gives back whether there is such a function.
-fn add_machine(w: Writer, a: Code, name: text) -> bool
-  if name == "address" or name == "text_at" or name == "bits" or name == "number_at"
-    # pop rax
-    put(a, "58")
-  else if name == "load"
-    # pop rax; mov rax, [rax]
-    put(a, "58 48 8b 00")
-  else if name == "load_byte"
-    # pop rax; movzx eax, byte [rax]
-    put(a, "58 0f b6 00")
-  else if name == "store"
-    # pop rcx; pop rax; mov [rax], rcx
-    put(a, "59 58 48 89 08")
-  else if name == "store_byte"
-    # pop rcx; pop rax; mov [rax], cl
-    put(a, "59 58 88 08")
-  else if name == "copy"
-    # pop rcx; pop rdi; pop rsi; rep movsb
-    put(a, "59 5f 5e f3 a4")
-  else if name == "same_bytes"
-    # pop rcx; pop rdi; pop rsi; xor eax, eax; repe cmpsb; sete al. The xor makes two empty texts the same.
-    put(a, "59 5f 5e 31 c0 f3 a6 0f 94 c0")
-  else if name == "globals"
-    # lea rax, [globals]
-    put(a, "48 8d 05")
-    fix(a, "global", 0)
-  else if name == "system"
-    # pop r9, r8, r10, rdx, rsi, rdi and rax; syscall
-    put(a, "41 59 41 58 41 5a 5a 5e 5f 58 0f 05")
-  else if name == "truncated"
-    # pop rax; movd xmm0, eax; cvttss2si rax, xmm0
-    put(a, "58 66 0f 6e c0 f3 48 0f 2c c0")
-  else if name == "root"
-    # pop rax; movd xmm0, eax; sqrtss xmm0, xmm0; movd eax, xmm0
-    put(a, "58 66 0f 6e c0 f3 0f 51 c0 66 0f 7e c0")
-  else if name == "f64_of_int"
-    # pop rax; cvtsi2sd xmm0, rax; movq rax, xmm0
-    put(a, "58 f2 48 0f 2a c0 66 48 0f 7e c0")
-  else if name == "f64_of_number"
-    # pop rax; movd xmm0, eax; cvtss2sd xmm0, xmm0; movq rax, xmm0
-    put(a, "58 66 0f 6e c0 f3 0f 5a c0 66 48 0f 7e c0")
-  else if name == "f64_to_int"
-    # pop rax; movq xmm0, rax; cvttsd2si rax, xmm0
-    put(a, "58 66 48 0f 6e c0 f2 48 0f 2c c0")
-  else if name == "f64_to_number"
-    # pop rax; movq xmm0, rax; cvtsd2ss xmm0, xmm0; movd eax, xmm0
-    put(a, "58 66 48 0f 6e c0 f2 0f 5a c0 66 0f 7e c0")
-  else if length(name) > 4 and slice(name, 0, 4) == "f64_"
-    add_f64_operation(a, name)
-  else
-    return add_windows(w, a, name)
-  return true
-
-fn add_f64_operation(a: Code, name: text)
-  # pop rcx; pop rax; movq xmm0, rax; movq xmm1, rcx
-  put(a, "59 58 66 48 0f 6e c0 66 48 0f 6e c9")
-  if name == "f64_less"
-    # ucomisd xmm1, xmm0; seta al; movzx eax, al. The order makes it false for what is not a number.
-    put(a, "66 0f 2e c8 0f 97 c0 0f b6 c0")
-    return
-  if name == "f64_same"
-    # ucomisd xmm0, xmm1; setnp cl; sete al; and al, cl; movzx eax, al
-    put(a, "66 0f 2e c1 0f 9b c1 0f 94 c0 20 c8 0f b6 c0")
-    return
-  # addsd, subsd, mulsd or divsd xmm0, xmm1
-  if name == "f64_add"
-    put(a, "f2 0f 58 c1")
-  else if name == "f64_subtract"
-    put(a, "f2 0f 5c c1")
-  else if name == "f64_multiply"
-    put(a, "f2 0f 59 c1")
-  else
-    put(a, "f2 0f 5e c1")
-  # movq rax, xmm0
-  put(a, "66 48 0f 7e c0")
-
-# Windows wants the first four values in registers and the others on the stack, above room for those four, and the
-# stack at a multiple of 16.
-fn add_windows(w: Writer, a: Code, name: text) -> bool
-  let list = windows()
-  for i in 0..length(list)
-    let f = builtin(list[i])
-    if f.name == name
-      let count = length(f.takes)
-      # mov rsi, rsp, which Windows leaves alone
-      put(a, "48 89 e6")
-      let more = 0
-      if count > 4
-        more = count - 4
-      # sub rsp, SIZE; and rsp, -16
-      put_int(a, "48 81 ec", 32 + more * 8)
-      put(a, "48 83 e4 f0")
-      # mov rcx, rdx, r8 and r9, [rsi + PLACE]
-      let registers = ["48 8b 8e", "48 8b 96", "4c 8b 86", "4c 8b 8e"]
-      for j in 0..count
-        let place = 8 * (count - 1 - j)
-        if j < 4
-          put_int(a, registers[j], place)
-        else
-          # mov rax, [rsi + place]; mov [rsp + PLACE], rax
-          put_int(a, "48 8b 86", place)
-          put_int(a, "48 89 84 24", 8 * j)
-      # call [name]; mov rsp, rsi; add rsp, SIZE
-      put(a, "ff 15")
-      fix(a, "windows", i)
-      put(a, "48 89 f4")
-      put_int(a, "48 81 c4", count * 8)
-      if f.gives == "b"
-        # test eax, eax; setne al; movzx eax, al
-        put(a, "85 c0 0f 95 c0 0f b6 c0")
-      return true
-  return false
+# Windows wants the first four values in rcx, rdx, r8 and r9, and the others on the stack, above room for those four.
+fn write_windows(f: Fast, a: Code, o: Op)
+  write_saves(f, a, o, true)
+  for i in 4..length(o.args)
+    bring(f, a, given_to() + i, o.args[i])
+  let moves: [Move] = []
+  for i in 0..length(o.args)
+    if i == 0
+      bring(f, a, 1, o.args[0])
+    else if i == 1
+      bring(f, a, 2, o.args[1])
+    else if i < 4
+      push(moves, new_move(f, 6 + i, o.args[i]))
+  move_all(f, a, moves)
+  # call [name]
+  put(a, "ff 15")
+  fix(a, "windows", o.n)
+  if builtin(windows()[o.n]).gives == "b"
+    # test eax, eax; setne al; movzx eax, al
+    put(a, "85 c0 0f 95 c0 0f b6 c0")
+  write_saves(f, a, o, false)
+  move(f, a, o.place, 0)
