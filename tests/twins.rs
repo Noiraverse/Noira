@@ -1,7 +1,8 @@
 //! `noira run` and compiled games must agree on every frame, to the last bit, and stop on the same mistakes.
 //!
 //! This plays the examples and randomly changed versions of them both ways. `NOIRA_TWINS=500` tries more of those,
-//! and `NOIRA_SEED=2` tries others.
+//! and `NOIRA_SEED=2` tries others. `NOIRA_OWN=noira.exe` names the compiler that `noira build compiler/main.noira`
+//! makes. Then each game also has to be the same when that one builds it.
 
 mod games;
 
@@ -49,16 +50,34 @@ on tick
       rock.hits += 0.25
 ";
 
+/// Everything is in one place, and the first searches have a distance that isn't a number. Before 0.0.96, those after them
+/// found nothing.
+const ONE_PLACE: &str = "noira 1
+component Rock hits=0
+on start
+  for i in 0..100
+    spawn
+      Position x=5 y=5
+      Rock
+on tick
+  let first = pick(all Rock)
+  for i in 0..20
+    for rock in all Rock near first within [0 / 0, 3][floor(i / 10)]
+      rock.hits += 1
+";
+
 #[test]
 fn compiled_games_play_the_same() {
     let (changed, seed) = games::asked();
     let (mut twins, mut lengths) = games::games(changed, &mut games::dice(seed));
-    twins.push(games::Twin {
-        source: TWO_SEARCHES.into(),
-        scene: "noir-scene 1\nview 320 180\n".into(),
-        replay: "noir-replay 1\nseed 1\nframes 4\n".into(),
-    });
-    lengths.push(4);
+    for source in [TWO_SEARCHES, ONE_PLACE] {
+        twins.push(games::Twin {
+            source: source.into(),
+            scene: "noir-scene 1\nview 320 180\n".into(),
+            replay: "noir-replay 1\nseed 1\nframes 4\n".into(),
+        });
+        lengths.push(4);
+    }
 
     // One program with every game in it builds much faster than one for each.
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("twins");
@@ -98,6 +117,7 @@ fn compiled_games_play_the_same() {
     assert!(cargo.unwrap().success(), "the compiled games don't build");
 
     let program = folder.join("target/release/twins").with_extension(std::env::consts::EXE_EXTENSION);
+    let own_compiler = std::env::var("NOIRA_OWN").ok();
     let (mut stopped, mut all) = (0, 0xcbf2_9ce4_8422_2325u64);
     for (i, length) in lengths.iter().enumerate() {
         assert!(*length > 0, "game {i} plays no frames, so nothing would be compared");
@@ -114,6 +134,14 @@ fn compiled_games_play_the_same() {
         let run = play(Command::new(env!("CARGO_BIN_EXE_noira")).args(["run", "main.na"]));
         let names = [Some(i.to_string()), wide().then(|| format!("{i} wide"))];
         let compiled = names.into_iter().flatten().map(|name| play(Command::new(&program).env("TWIN", name)));
+        let own_program = own_compiler.as_ref().map(|compiler| {
+            let game = own.join("own").with_extension(std::env::consts::EXE_EXTENSION);
+            let built = Command::new(compiler).args(["build", "main.na", "--out"]).arg(&game).current_dir(&own).output();
+            let built = built.unwrap();
+            assert!(built.status.success(), "{}: {}", own.display(), String::from_utf8_lossy(&built.stderr));
+            play(&mut Command::new(&game))
+        });
+        let compiled = compiled.chain(own_program);
         stopped += usize::from(run.0 == Some(1));
         for b in run.1.bytes().chain(run.2.concat().bytes()).filter(|b| *b != b'\r') {
             all = (all ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);

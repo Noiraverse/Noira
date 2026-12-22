@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.96
+
+- **Fixed:** in a game built with Rust, `near` could find nothing for the rest of a frame. That took a search with a distance like `0 / 0`, while everything it looks for was in one place. This came in with 0.0.21. `noira run` and games from the compiler in `compiler/` were always right.
+
 ### 0.0.95
 
 - **New:** `noira build --library --engine FILE` lets the rules in a library use components that only the engine has, such as `Body` in NoirEngine. `FILE` declares them as a game does. The engine gets every change to them with its line and column, and can refuse a value.

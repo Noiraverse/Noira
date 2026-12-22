@@ -252,7 +252,8 @@ impl Grid {
         let (width, height) = (f64::from(right) - f64::from(left), f64::from(bottom) - f64::from(top));
         let most = (count * 2) as f64;
         let least = (width * height / most).sqrt().max(width.max(height) / most.min(30_000.0));
-        let side = least.max(self.reach(within).into()).min(1e37) * 1.001;
+        // `within` can be NaN. The slack keeps a square from having no width when everything is in one place.
+        let side = least.max(self.reach(within).into()).max(self.slack.into()).min(1e37) * 1.001;
         let side = side * (1.0 + width.max(height) / side * 1e-6);
         self.scale = (1.0 / side) as f32;
         // No search has to think about fewer than three.

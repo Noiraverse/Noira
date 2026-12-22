@@ -65,6 +65,10 @@ jobs:
         run: |
           # New programs every night, and the same ones on every machine.
           first=$((GITHUB_RUN_NUMBER * 1000))
+          # Noira's own compiler builds them too.
+          cargo run --release -- build compiler/main.noira --out target/own.exe
+          export NOIRA_OWN="$PWD/target/own.exe"
+          if [ "$RUNNER_OS" = Windows ]; then NOIRA_OWN=$(cygpath -w "$NOIRA_OWN"); fi
           for i in $(seq 1 "$BATCHES"); do
             NOIRA_SEED=$((first + i)) NOIRA_TWINS=200 cargo test --test twins -- --nocapture | tee -a tests.txt
           done
