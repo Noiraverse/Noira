@@ -1,0 +1,824 @@
+noira 1
+# What a game needs while it plays. This goes into every game that is built, next to what its own rules became.
+# `src/shared.rs`, `compiled.rs` and `alone.rs` do the same for games that Rust builds, and `tests/runtime.rs` compares
+# the two. Everything has to give the same results to the last bit.
+#
+# Memory is never given back and a game can play for hours. So nothing here may make a list, a record or a text in
+# every frame, unless something changed that players see.
+#
+# A row is where a thing is in the lists. A thing is its row + 1, plus how often that row was used before times 2^32.
+# 0 is no thing. `kind` is a component: it counts in the list that `new_world` gets.
+#
+# These come from the compiler, and only the runtimes have them: `bits` and `number_at` turn a number into its 32 bits
+# and back, and `root` is the square root.
+
+record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] lists:[[int]] taken=0 held:[text] pressed:[text] count_whole=false count_int=0 count_number=0.0
+
+# `names` are the components, and `position` says which of them is Position. `x` and `y` are its two fields.
+fn new_world(names: [text], seed: int, position: int, x: [number], y: [number]) -> World
+  let w = World(names=names, random=start_random(seed), position=position, x=x, y=y)
+  for name in names
+    push(w.has, [])
+    push(w.squares, Squares())
+  return w
+
+# Bits.
+
+fn bit_xor(a: int, b: int) -> int
+  return a + b - bit_and(a, b) * 2
+
+# `shift_right` fills up with the highest bit, and this with zeros. `by` is from 1 to 63.
+fn shift_down(n: int, by: int) -> int
+  return bit_and(shift_right(n, by), shift_left(1, 64 - by) - 1)
+
+# Numbers. When both are the same or one is NaN, it matters which of the two comes out.
+
+fn smaller_of(a: number, b: number) -> number
+  if a < b
+    return a
+  return b
+
+fn larger_of(a: number, b: number) -> number
+  if a > b
+    return a
+  return b
+
+fn sign_of(n: number) -> number
+  if n > 0.0
+    return 1.0
+  if n < 0.0
+    return -1.0
+  return 0.0
+
+fn positive(n: number) -> number
+  return number_at(bit_and(bits(n), 2147483647))
+
+fn floor_of(n: number) -> number
+  # Numbers from 2^23 on have no part after the dot. This also leaves NaN and -0 as they are.
+  if not (positive(n) < 8388608.0) or n == 0.0
+    return n
+  let whole = number(int(n))
+  if whole > n
+    return whole - 1.0
+  if whole == 0.0 and n < 0.0
+    return -0.0
+  return whole
+
+fn hypotenuse(x: number, y: number) -> number
+  return root(x * x + y * y)
+
+# Whether there is nothing after the dot.
+fn is_whole(n: number) -> bool
+  let size = positive(n)
+  if size < 8388608.0
+    return number(int(n)) == n
+  return size < 1.0 / 0.0
+
+# Where a clamped thing at `at` may go this frame, as a velocity.
+fn clamped(at: number, velocity: number, low: number, high: number) -> number
+  let second = 60.0
+  let to = at + velocity * (1.0 / second)
+  if to < low or to != to
+    to = low
+  if to > high or to != to
+    to = high
+  return (to - at) / (1.0 / second)
+
+# Whether two boxes touch. Each is x, y, width and height.
+fn boxes_touch(ax: number, ay: number, aw: number, ah: number, bx: number, by: number, bw: number, bh: number) -> bool
+  return positive(ax - bx) < (aw + bw) / 2.0 and positive(ay - by) < (ah + bh) / 2.0
+
+# Chance. The same numbers as NoirEngine's for the same seed (PCG32).
+
+# 6364136223846793005, which is too long to write as one number.
+fn random_factor() -> int
+  return 6364136223846793 * 1000 + 5
+
+# -5441347156697761865, which are the same bits as the 13005396917011789751 of `Random::STEP`.
+fn random_step() -> int
+  return -5441347156697761 * 1000 - 865
+
+fn start_random(seed: int) -> int
+  return (random_step() + seed) * random_factor() + random_step()
+
+fn next_random(w: World) -> int
+  let old = w.random
+  w.random = old * random_factor() + random_step()
+  let mixed = bit_and(shift_down(bit_xor(shift_down(old, 18), old), 27), 4294967295)
+  let turn = shift_down(old, 59)
+  if turn == 0
+    return mixed
+  return bit_and(bit_or(shift_right(mixed, turn), shift_left(mixed, 32 - turn)), 4294967295)
+
+# Any whole number below `count`, which is never 0.
+fn below(w: World, count: int) -> int
+  return next_random(w) % count
+
+# From `low` up to but not including `high`.
+fn between(w: World, low: number, high: number) -> number
+  let part = number(shift_right(next_random(w), 8)) / 16777216.0
+  let n = low + (high - low) * part
+  if n >= high and high > low
+    return next_down(high)
+  return n
+
+# The largest number below this one.
+fn next_down(n: number) -> number
+  let b = bits(n)
+  if n != n or n == -1.0 / 0.0
+    return n
+  if n == 0.0
+    return number_at(2147483649)
+  if n > 0.0
+    return number_at(b - 1)
+  return number_at(b + 1)
+
+# The state as one number: FNV-1a with 64 bits.
+
+fn hash_byte(hash: int, byte: int) -> int
+  return bit_xor(hash, byte) * 1099511628211
+
+fn hash_int4(hash: int, n: int) -> int
+  let out = hash_byte(hash, bit_and(n, 255))
+  out = hash_byte(out, bit_and(shift_right(n, 8), 255))
+  out = hash_byte(out, bit_and(shift_right(n, 16), 255))
+  return hash_byte(out, bit_and(shift_right(n, 24), 255))
+
+# Also for a thing.
+fn hash_int8(hash: int, n: int) -> int
+  return hash_int4(hash_int4(hash, n), shift_right(n, 32))
+
+fn hash_number(hash: int, n: number) -> int
+  # Which NaN a sum gives differs between processors, and no rule can tell them apart.
+  if n != n
+    return hash_int4(hash, 2143289344)
+  return hash_int4(hash, bits(n))
+
+fn hash_bool(hash: int, yes: bool) -> int
+  if yes
+    return hash_int4(hash, 1)
+  return hash_int4(hash, 0)
+
+# Red comes first.
+fn hash_color(hash: int, color: int) -> int
+  let out = hash_byte(hash, bit_and(shift_right(color, 24), 255))
+  out = hash_byte(out, bit_and(shift_right(color, 16), 255))
+  out = hash_byte(out, bit_and(shift_right(color, 8), 255))
+  return hash_byte(out, bit_and(color, 255))
+
+fn hash_text(hash: int, what: text) -> int
+  let out = hash_int4(hash, length(what))
+  for i in 0..length(what)
+    out = hash_byte(out, what[i])
+  return out
+
+# What isn't in any thing. After it comes `hash_row` for each row, then its components in order: the number of each one
+# with `hash_int4` and its fields.
+fn hash_start(w: World) -> int
+  let out = hash_int4(-3750763034362895 * 1000 - 579, w.frame)
+  out = hash_int8(out, w.random)
+  out = hash_int4(out, length(w.free))
+  for row in w.free
+    out = hash_int4(out, row)
+  return out
+
+fn hash_row(w: World, hash: int, row: int) -> int
+  return hash_int4(hash, shift_right(w.ids[row], 32))
+
+fn hash_shown(hash: int) -> text
+  let out: [int] = []
+  for i in 0..16
+    let digit = bit_and(shift_right(hash, 60 - i * 4), 15)
+    if digit > 9
+      digit += 39
+    push(out, 48 + digit)
+  return from_bytes(out)
+
+# Mistakes while a game plays. Each of these stops the game when something is wrong, and gives nothing back then.
+
+fn stop_game(w: World, line: int, col: int, message: text)
+  print_error("the game stopped in frame " + text(w.frame) + ":")
+  print_error(w.file + ":" + text(line) + ":" + text(col) + ": " + message)
+  exit(1)
+
+# Whether a `whole` field can hold this.
+fn fits_whole(n: number) -> bool
+  return n >= 0.0 and n <= 16777216.0 and is_whole(n)
+
+fn check_whole(w: World, line: int, col: int, field: text, n: number)
+  if not fits_whole(n)
+    stop_game(w, line, col, "`" + field + "` holds a whole number from 0 to 16777216, and this is " + text(n) + ".")
+
+fn check_range(w: World, line: int, col: int, from: number, to: number)
+  check_end(w, line, col, from)
+  check_end(w, line, col, to)
+
+fn check_end(w: World, line: int, col: int, n: number)
+  if not is_whole(n) or positive(n) > 16777216.0
+    let message = "a range goes between whole numbers up to 16777216, and one of these is "
+    stop_game(w, line, col, message + text(n) + ". `floor` drops the part after the dot.")
+
+fn is_every(w: World, line: int, col: int, n: number) -> bool
+  if not fits_whole(n) or n == 0.0
+    stop_game(w, line, col, "`every` takes a whole number of frames from 1 up, and this is " + text(n) + ".")
+  return w.frame % int(n) == 0
+
+# `index` as a place in a list with this many items.
+fn item_index(w: World, line: int, col: int, size: int, index: number) -> int
+  if is_whole(index) and index >= 0.0 and index < number(size)
+    return int(index)
+  let what = " items"
+  if size == 1
+    what = " item"
+  let message = "this list has " + text(size) + what + ", counted from 0, and none at " + text(index) + "."
+  stop_game(w, line, col, message)
+  return 0
+
+fn check_some(w: World, line: int, col: int, size: int)
+  if size == 0
+    stop_game(w, line, col, "there is nothing to pick from. Check that `count(...)` is above 0 first.")
+
+# Things.
+
+fn row_in(thing: int) -> int
+  return bit_and(thing, 4294967295) - 1
+
+fn is_here(w: World, thing: int) -> bool
+  let row = row_in(thing)
+  return row >= 0 and row < length(w.ids) and w.ids[row] == thing
+
+# The row of a thing that must have a component.
+fn row_of(w: World, line: int, col: int, thing: int, kind: int) -> int
+  let row = row_in(thing)
+  if is_here(w, thing) and w.has[kind][row]
+    return row
+  let who = "this thing"
+  if thing > 0 and thing <= length(w.scene)
+    who = "`" + w.scene[thing - 1] + "`"
+  if is_here(w, thing)
+    stop_game(w, line, col, who + " has no `" + w.names[kind] + "`.")
+  stop_game(w, line, col, who + " was destroyed, so it can't be used here. Check it first with `if`.")
+  return 0
+
+# A row for a new thing, which has no components yet. When it is past the end of your own lists, they have to grow.
+# After its fields and `has` are set, `moved` has to be called if it has a Position.
+fn new_row(w: World) -> int
+  if length(w.free) > 0
+    let row = pop(w.free)
+    w.ids[row] += row + 1
+    return row
+  let row = length(w.ids)
+  push(w.ids, row + 1)
+  for has in w.has
+    push(has, false)
+  return row
+
+# A free row keeps how often it was used in the high half of its id. No thing has such an id.
+fn destroy_thing(w: World, thing: int)
+  if not is_here(w, thing)
+    return
+  let row = row_in(thing)
+  forget(w, row)
+  for has in w.has
+    has[row] = false
+  w.ids[row] = shift_left(shift_right(thing, 32) + 1, 32)
+  push(w.free, row)
+
+# Lists for loops, which are used again and again. A loop has to give its list back with `done`.
+
+fn take_list(w: World) -> [int]
+  if w.taken == length(w.lists)
+    push(w.lists, [])
+  let list = w.lists[w.taken]
+  w.taken += 1
+  while length(list) > 0
+    pop(list)
+  return list
+
+fn done(w: World, list: [int])
+  # The last one taken is the first one back, unless one inside of it was forgotten. The -1 tells which one this is.
+  push(list, -1)
+  while w.taken > 0
+    w.taken -= 1
+    let last = w.lists[w.taken]
+    if length(last) > 0 and last[length(last) - 1] == -1
+      return
+
+# Everything with a component, in the order that loops visit it. What was destroyed since then has to be left out with
+# `is_here`, because its row may have something new.
+fn all_things(w: World, kind: int) -> [int]
+  let out = take_list(w)
+  let has = w.has[kind]
+  for row in 0..length(has)
+    if has[row]
+      push(out, w.ids[row])
+  return out
+
+# Searching for what is nearby.
+
+# Which squares the things with one component are in. The world has no edge, so squares that are far apart can share a
+# group. The things of a group form a chain through `after` and `before`, and `first` has where each chain starts. -1
+# is the end. `group` is -1 for what is in none of them.
+record Squares asked=false right=false side=0.0 first:[int] before:[int] after:[int] group:[int] across:[int] down:[int]
+
+# Say this once everything has moved.
+fn all_moved(w: World)
+  for s in w.squares
+    s.asked = false
+    s.right = false
+
+# Say this after a thing got a Position or another x or y.
+fn moved(w: World, row: int)
+  for kind in 0..length(w.squares)
+    let s = w.squares[kind]
+    if s.right and w.has[kind][row]
+      let across = square_of(s, w.x[row])
+      let down = square_of(s, w.y[row])
+      grow(s, row + 1)
+      if s.group[row] == -1 or s.across[row] != across or s.down[row] != down
+        leave_square(s, row)
+        enter_square(s, row, across, down)
+
+fn forget(w: World, row: int)
+  for kind in 0..length(w.squares)
+    let s = w.squares[kind]
+    if s.right and w.has[kind][row]
+      leave_square(s, row)
+
+fn grow(s: Squares, rows: int)
+  while length(s.group) < rows
+    for list in [s.before, s.after, s.group, s.across, s.down]
+      push(list, -1)
+
+# A larger number never gives a smaller square, also where this is rounded or cut off. So no search misses anything.
+fn square_of(s: Squares, at: number) -> int
+  let n = at / s.side
+  if n > 1000000000.0
+    return 1000000000
+  if n > -1000000000.0
+    return int(floor_of(n))
+  return -1000000000
+
+fn group_of(s: Squares, across: int, down: int) -> int
+  let mixed = (across * 2654435761 + down) * 6364136223846793
+  return bit_and(shift_right(mixed, 24), length(s.first) - 1)
+
+fn enter_square(s: Squares, row: int, across: int, down: int)
+  let group = group_of(s, across, down)
+  let next = s.first[group]
+  s.first[group] = row
+  s.before[row] = -1
+  s.after[row] = next
+  s.group[row] = group
+  s.across[row] = across
+  s.down[row] = down
+  if next >= 0
+    s.before[next] = row
+
+fn leave_square(s: Squares, row: int)
+  if row >= length(s.group) or s.group[row] < 0
+    return
+  let before = s.before[row]
+  let after = s.after[row]
+  if before < 0
+    s.first[s.group[row]] = after
+  else
+    s.after[before] = after
+  if after >= 0
+    s.before[after] = before
+  s.group[row] = -1
+
+fn sort_squares(w: World, kind: int, side: number)
+  let s = w.squares[kind]
+  let rows = length(w.ids)
+  let groups = length(s.first)
+  if groups == 0
+    groups = 64
+  while groups < rows * 2
+    groups *= 2
+  for i in 0..length(s.first)
+    s.first[i] = -1
+  while length(s.first) < groups
+    push(s.first, -1)
+  grow(s, rows)
+  s.side = side
+  s.right = true
+  let has = w.has[kind]
+  let placed = w.has[w.position]
+  for row in 0..rows
+    s.group[row] = -1
+    if has[row] and placed[row]
+      enter_square(s, row, square_of(s, w.x[row]), square_of(s, w.y[row]))
+
+# How wide squares should be for a search.
+fn side_for(far: number) -> number
+  let side = positive(far)
+  if side >= 0.001 and side < 1.0 / 0.0
+    return side
+  if side < 0.001
+    return 0.001
+  return 1000.0
+
+# The things with a component that are nearer to a place than `far`, in order. A loop has to use it as `all_things`.
+fn near_things(w: World, kind: int, x: number, y: number, far: number) -> [int]
+  let out = near_rows(w, kind, x, y, far)
+  for i in 0..length(out)
+    out[i] = w.ids[out[i]]
+  return out
+
+fn count_near(w: World, kind: int, x: number, y: number, far: number) -> int
+  let out = near_rows(w, kind, x, y, far)
+  let count = length(out)
+  done(w, out)
+  return count
+
+fn near_rows(w: World, kind: int, x: number, y: number, far: number) -> [int]
+  let s = w.squares[kind]
+  if not s.right and not s.asked
+    # Making squares takes about as long as one search without them.
+    s.asked = true
+    return look_at_all(w, kind, x, y, far)
+  # Small searches in large squares would look at far too much.
+  if not s.right or side_for(far) * 4.0 < s.side
+    sort_squares(w, kind, side_for(far))
+  # A little further than asked, because distances are rounded.
+  let reach = positive(far) * 1.0001 + 0.00000000000000001
+  let more_x = reach + positive(x) * 0.000001
+  let more_y = reach + positive(y) * 0.000001
+  let left = square_of(s, x - more_x)
+  let right = square_of(s, x + more_x)
+  let top = square_of(s, y - more_y)
+  let bottom = square_of(s, y + more_y)
+  # Past this many squares, it is faster to go through everything.
+  if (right - left + 1) * (bottom - top + 1) > length(w.ids) / 4
+    return look_at_all(w, kind, x, y, far)
+  let out = take_list(w)
+  let limit = far * far
+  let xs = w.x
+  let ys = w.y
+  for down in top..bottom + 1
+    for across in left..right + 1
+      let row = s.first[group_of(s, across, down)]
+      while row >= 0
+        let dx = xs[row] - x
+        let dy = ys[row] - y
+        if dx * dx + dy * dy < limit and s.across[row] == across and s.down[row] == down
+          push(out, row)
+        row = s.after[row]
+  sort_rows(out)
+  return out
+
+fn look_at_all(w: World, kind: int, x: number, y: number, far: number) -> [int]
+  let out = take_list(w)
+  let limit = far * far
+  let has = w.has[kind]
+  let placed = w.has[w.position]
+  for row in 0..length(has)
+    if has[row] and placed[row]
+      let dx = w.x[row] - x
+      let dy = w.y[row] - y
+      if dx * dx + dy * dy < limit
+        push(out, row)
+  return out
+
+# Shell's way: like putting cards in order one by one, but first over long distances.
+fn sort_rows(rows: [int])
+  let gap = 1
+  while gap * 3 < length(rows)
+    gap = gap * 3 + 1
+  while gap > 0
+    for i in gap..length(rows)
+      let row = rows[i]
+      let at = i
+      while at >= gap and rows[at - gap] > row
+        rows[at] = rows[at - gap]
+        at -= gap
+      rows[at] = row
+    gap /= 3
+
+# Counters. `add` first says `count_more` and `set` says `count_from`. Then `count_ended` says whether the counter shows
+# its end text, `count_value` is what goes into its field, and `count_text` is the number for its text. That text can
+# have more digits than the field: whole numbers are added exactly.
+
+fn count_more(w: World, now: number, n: number)
+  count_from(w, now + n)
+  if is_exact(now) and is_exact(n) and now + n != 0.0
+    w.count_whole = true
+    w.count_int = rounded(int(now) + int(n))
+
+fn count_from(w: World, to: number)
+  # As a number, 0 can also be -0.
+  w.count_whole = is_exact(to) and to != 0.0
+  w.count_number = to
+  if w.count_whole
+    w.count_int = int(to)
+
+# gap: past 4 * 10^18, a counter's text has the digits of a 32-bit number, and Rust shows those of a 64-bit one.
+fn is_exact(n: number) -> bool
+  return is_whole(n) and positive(n) < 2147483648.0 * 2147483648.0
+
+# Rust adds in numbers of 64 bits, which have 53 bits for the digits.
+fn rounded(n: int) -> int
+  if n < 0
+    return -rounded(-n)
+  let unit = 1
+  while n / unit >= 9007199254740992
+    unit *= 2
+  let out = n / unit
+  let rest = (n - out * unit) * 2
+  if rest > unit or rest == unit and out % 2 == 1
+    out += 1
+  return out * unit
+
+# One that would pass its end stops there. An end below 0 is none.
+fn count_ended(w: World, now: number, end: number) -> bool
+  if not (end >= 0.0)
+    return false
+  let to = count_side(w, end)
+  if now < end and to > 0 or now > end and to < 0
+    count_from(w, end)
+    return true
+  return to == 0
+
+# 1 when the new number is above the end, -1 below, 0 when they are the same and 2 when they can't be compared.
+fn count_side(w: World, end: number) -> int
+  if w.count_whole and is_exact(end)
+    let whole = int(end)
+    if w.count_int > whole
+      return 1
+    if w.count_int < whole
+      return -1
+    return 0
+  if w.count_whole and positive(end) < 8388608.0
+    # The end is between two whole numbers.
+    if w.count_int > int(end)
+      return 1
+    return -1
+  let to = count_value(w)
+  if to > end
+    return 1
+  if to < end
+    return -1
+  if to == end
+    return 0
+  return 2
+
+fn count_value(w: World) -> number
+  if w.count_whole
+    return number(w.count_int)
+  return w.count_number
+
+fn count_text(w: World) -> text
+  if not w.count_whole
+    return text(w.count_number)
+  let n = w.count_int
+  if n < 0
+    n = -n
+  if n < 9007199254740992
+    return text(w.count_int)
+  # The fewest digits that are still nearer to this number of 64 bits than to the ones next to it.
+  let unit = 1
+  while n / unit >= 9007199254740992
+    unit *= 2
+  let under = unit
+  if n / unit == 4503599627370496
+    under = unit / 2
+  let even = n / unit % 2 == 0
+  let tens = 100000000000000000 * 10
+  while tens > 1
+    let short = (n + tens / 2) / tens * tens
+    let off = (short - n) * 2
+    if off < unit and off > -under or even and (off == unit or off == -under)
+      n = short
+      tens = 1
+    tens /= 10
+  if w.count_int < 0
+    return "-" + text(n)
+  return text(n)
+
+# The next `ticks` of an `Again`, where `asked` is whether the player just did: `ticks >= wait` and one of its actions
+# was pressed.
+fn again_ticks(ticks: number, delay: number, asked: bool) -> number
+  if asked
+    return 0.0
+  let next = ticks + 1.0
+  if next > delay or next != next
+    return delay
+  return next
+
+# What the player does.
+
+fn is_held(w: World, action: text) -> bool
+  return in_texts(w.held, action)
+
+fn is_pressed(w: World, action: text) -> bool
+  return in_texts(w.pressed, action)
+
+fn in_texts(texts: [text], what: text) -> bool
+  for other in texts
+    if other == what
+      return true
+  return false
+
+# Whether one of these actions, with spaces between them, was pressed.
+fn one_pressed(w: World, actions: text) -> bool
+  if length(w.pressed) == 0
+    return false
+  for action in split_words(actions)
+    if in_texts(w.pressed, action)
+      return true
+  return false
+
+fn key_down(w: World, action: text)
+  if not in_texts(w.held, action)
+    push(w.held, action)
+  push(w.pressed, action)
+
+fn key_up(w: World, action: text)
+  for i in 0..length(w.held)
+    if w.held[i] == action
+      let last = pop(w.held)
+      if i < length(w.held)
+        w.held[i] = last
+      return
+
+# Recorded input.
+
+record Replay seed=42 frames=0 at:[int] actions:[text] up:[bool]
+
+# Say this at the start of every frame.
+fn play_input(w: World, replay: Replay)
+  while length(w.pressed) > 0
+    pop(w.pressed)
+  for i in 0..length(replay.at)
+    if replay.at[i] == w.frame
+      if replay.up[i]
+        key_up(w, replay.actions[i])
+      else
+        key_down(w, replay.actions[i])
+
+# Say this at the end of every frame.
+fn end_frame(w: World)
+  w.taken = 0
+  w.frame += 1
+
+fn is_blank(c: int) -> bool
+  return c == 32 or c >= 9 and c <= 13
+
+fn split_words(line: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(line) + 1
+    if i == length(line) or is_blank(line[i])
+      if i > from
+        push(out, slice(line, from, i))
+      from = i + 1
+  return out
+
+fn split_lines(what: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(what) + 1
+    if i == length(what) and i > from or i < length(what) and what[i] == 10
+      let to = i
+      if i < length(what) and to > from and what[to - 1] == 13
+        to -= 1
+      push(out, slice(what, from, to))
+      from = i + 1
+  return out
+
+fn begins(what: text, start: text) -> bool
+  return length(what) >= length(start) and slice(what, 0, length(start)) == start
+
+fn ends(what: text, end: text) -> bool
+  return length(what) >= length(end) and slice(what, length(what) - length(end), length(what)) == end
+
+# Whether this is a whole number from 0 up to the largest one, which has `most` as its digits.
+fn reads_as_int(what: text, most: text) -> bool
+  let from = 0
+  if length(what) > 1 and what[0] == 43
+    from = 1
+  if from == length(what)
+    return false
+  for i in from..length(what)
+    if what[i] < 48 or what[i] > 57
+      return false
+  while from < length(what) and what[from] == 48
+    from += 1
+  let size = length(what) - from
+  if size != length(most)
+    return size < length(most)
+  for i in 0..size
+    if what[from + i] != most[i]
+      return what[from + i] < most[i]
+  return true
+
+# The largest seeds become negative, with the same bits.
+fn read_int(what: text) -> int
+  let out = 0
+  for i in 0..length(what)
+    if what[i] != 43
+      out = out * 10 + what[i] - 48
+  return out
+
+fn largest_seed() -> text
+  return "18446744073709551615"
+
+fn largest_frame() -> text
+  return "4294967295"
+
+# Stops the program when the file can't be read.
+fn load_replay(path: text) -> Replay
+  let replay = Replay()
+  if not exists(path)
+    bad_replay(path, " there is no such file.")
+  let lines = split_lines(read_file(path))
+  let started = false
+  let seeds = 0
+  let lengths = 0
+  for i in 0..length(lines)
+    let words = split_words(lines[i])
+    let size = length(words)
+    let where = text(i + 1) + ": "
+    let said = "`" + lines[i] + "`"
+    let bad = where + said + " has a number that can't be read."
+    if size == 0 or words[0][0] == 35
+      continue
+    if not started
+      if size != 2 or words[0] != "noir-replay" or words[1] != "1"
+        bad_replay(path, where + "the first line must be `noir-replay 1`.")
+      started = true
+    else if size == 2 and words[0] == "seed"
+      if not reads_as_int(words[1], largest_seed())
+        bad_replay(path, bad)
+      replay.seed = read_int(words[1])
+      seeds += 1
+    else if size == 2 and words[0] == "frames"
+      if not reads_as_int(words[1], largest_frame())
+        bad_replay(path, bad)
+      replay.frames = read_int(words[1])
+      lengths += 1
+    else if size == 3 and words[0] == "input"
+      let action = words[2]
+      if begins(action, "stick:")
+        bad_replay(path, where + "Noira can't play the input of a gamepad stick yet.")
+      # No rule can ask where the pointer is.
+      if not begins(action, "pointer:")
+        if not reads_as_int(words[1], largest_frame())
+          bad_replay(path, bad)
+        let up = ends(action, ":up")
+        if up
+          action = slice(action, 0, length(action) - 3)
+        push(replay.at, read_int(words[1]))
+        push(replay.actions, action)
+        push(replay.up, up)
+    else if words[0] != "checkpoint_every" and words[0] != "checkpoint"
+      bad_replay(path, where + "Noira can't read " + said + " in a replay.")
+  if seeds == 0
+    bad_replay(path, "1: this replay has no `seed` line.")
+  if lengths == 0
+    bad_replay(path, "1: this replay has no `frames` line.")
+  return replay
+
+fn bad_replay(path: text, message: text)
+  print_error(path + ":" + message)
+  exit(2)
+
+# How a game is asked to play. `frames` is -1 and `replay` is empty when they weren't given.
+record Options right=true file="" frames=-1 replay="" hashes=false
+
+# Reads `[file] [--frames N] [--replay FILE] [--hashes]`. `right` is false when they are anything else.
+fn read_options(words: [text]) -> Options
+  let o = Options()
+  let i = 0
+  while i < length(words)
+    let word = words[i]
+    i += 1
+    let more = i < length(words)
+    if word == "--frames" and o.frames == -1 and more and reads_as_int(words[i], largest_frame())
+      o.frames = read_int(words[i])
+      i += 1
+    else if word == "--replay" and o.replay == "" and more
+      o.replay = words[i]
+      i += 1
+    else if word == "--hashes" and not o.hashes
+      o.hashes = true
+    else if o.file == "" and not begins(word, "-")
+      o.file = word
+    else
+      o.right = false
+  # A game that plays on until it is stopped has no frames to print one for.
+  if o.hashes and o.frames == -1 and o.replay == ""
+    o.right = false
+  return o
+
+# After a frame: its number and hash.
+fn print_hash(frame: int, hash: int)
+  print(text(frame) + " " + hash_shown(hash))
+
+# After the last one, unless all of them were printed.
+fn print_last(frames: int, hash: int)
+  if frames == 1
+    print("1 frame, hash " + hash_shown(hash))
+  else
+    print(text(frames) + " frames, hash " + hash_shown(hash))

@@ -1,0 +1,85 @@
+noira 1
+# The three functions that only the compiler in Noira gives to runtimes, in plain Noira. They are slow and exact, so
+# that `game_runtime.noira` can also be built and tested with the compiler in Rust.
+
+fn bits(n: number) -> int
+  if n != n
+    return 2143289344
+  let sign = 0
+  let left = n
+  if n < 0.0 or n == 0.0 and 1.0 / n < 0.0
+    sign = 2147483648
+    left = -n
+  if left == 0.0
+    return sign
+  if left == 1.0 / 0.0
+    return sign + 2139095040
+  # Makes it a whole number of 24 bits, except for the smallest ones.
+  let power = 150
+  while left >= 16777216.0
+    left /= 2.0
+    power += 1
+  while left < 8388608.0 and power > 1
+    left *= 2.0
+    power -= 1
+  let part = int(left)
+  if part < 8388608
+    return sign + part
+  return sign + shift_left(power, 23) + part - 8388608
+
+fn number_at(b: int) -> number
+  let power = bit_and(shift_right(b, 23), 255)
+  let part = bit_and(b, 8388607)
+  if power == 255 and part > 0
+    return 0.0 / 0.0
+  let out = 1.0 / 0.0
+  if power < 255
+    if power > 0
+      part += 8388608
+    else
+      power = 1
+    out = number(part)
+    while power > 150
+      out *= 2.0
+      power -= 1
+    while power < 150
+      out /= 2.0
+      power += 1
+  if bit_and(b, 2147483648) != 0
+    return -out
+  return out
+
+fn root(n: number) -> number
+  if n == 0.0 or n == 1.0 / 0.0
+    return n
+  if not (n > 0.0)
+    return 0.0 / 0.0
+  let left = n
+  let power = 0
+  while left >= 16777216.0
+    left /= 4.0
+    power += 1
+  while left < 4194304.0
+    left *= 4.0
+    power -= 1
+  # The root of this has 26 bits or more. One more bit says whether it was exact, and then `number` rounds it right.
+  let whole = int(left) * 1073741824 + int((left - number(int(left))) * 4.0) * 268435456
+  let low = 0
+  let high = 268435456
+  while high - low > 1
+    let middle = (low + high) / 2
+    if middle * middle <= whole
+      low = middle
+    else
+      high = middle
+  let twice = low * 2
+  if low * low != whole
+    twice += 1
+  let out = number(twice) / 65536.0
+  while power > 0
+    out *= 2.0
+    power -= 1
+  while power < 0
+    out /= 2.0
+    power += 1
+  return out
