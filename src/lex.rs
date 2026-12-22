@@ -119,7 +119,7 @@ pub fn lex(source: &str) -> Result<Vec<Line>, Error> {
 }
 
 /// Reads `#rrggbb` or `#rrggbbaa`.
-fn color(text: &str) -> Option<[u8; 4]> {
+pub fn color(text: &str) -> Option<[u8; 4]> {
     let hex = &text[1..];
     let value = u32::from_str_radix(hex, 16).ok()?;
     match hex.len() {

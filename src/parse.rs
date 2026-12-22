@@ -60,7 +60,7 @@ pub fn parse(lines: &[Line]) -> Result<Program> {
         _ => return fail(first.tokens[0].0, "the first line must be `noira 1`."),
     }
     let mut p = Parser { lines, line: 1, at: 0, depth: 0, calls: vec![] };
-    let mut program = Program { components: vec![], handlers: vec![], functions: vec![] };
+    let mut program = Program { components: vec![], handlers: vec![], functions: vec![], calls: vec![] };
     while p.line < lines.len() {
         p.at = 0;
         let pos = p.pos();
@@ -84,13 +84,14 @@ pub fn parse(lines: &[Line]) -> Result<Program> {
             let name = p.name()?.1;
             p.need("(")?;
             let params = p.items(")", Parser::name)?;
-            p.calls.clear();
+            let first = p.calls.len();
             let body = p.block(1)?;
-            program.functions.push(Function { pos, name, params, body, calls: std::mem::take(&mut p.calls) });
+            program.functions.push(Function { pos, name, params, body, calls: first..p.calls.len() });
         } else {
             return fail(pos, format!("a line here starts with `component`, `on` or `fn`{}.", p.found()));
         }
     }
+    program.calls = p.calls;
     Ok(program)
 }
 
@@ -99,7 +100,7 @@ struct Parser<'a> {
     line: usize,
     at: usize,
     depth: usize,
-    /// The calls in the function being read.
+    /// The calls read so far.
     calls: Vec<(Pos, String)>,
 }
 

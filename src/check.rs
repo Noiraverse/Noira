@@ -4,6 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::*;
+use crate::engine::SHORT;
+use crate::rules::Meanings;
 use crate::{Error, Pos, SceneEntity, fail};
 
 type Result<T> = std::result::Result<T, Error>;
@@ -15,6 +17,8 @@ enum Type {
     Text,
     Color,
     Thing(Kind),
+    /// A target, which may be empty or destroyed until a rule checks it.
+    Maybe(Kind),
     List(Box<Type>),
     /// What a function without a `return value` gives back.
     Nothing,
@@ -32,24 +36,6 @@ enum Kind {
     /// It is the entity with this scene id.
     Id(String),
 }
-
-/// Components of NoirEngine that Noira can use, and their fields.
-// shortcut: only what the first examples need, add the rest when Noira runs inside the engine.
-const ENGINE: [(&str, &[(&str, Type)]); 3] = [
-    ("Position", &[("x", Number), ("y", Number)]),
-    ("Velocity", &[("x", Number), ("y", Number)]),
-    ("Sprite", &[("w", Number), ("h", Number), ("color", Color)]),
-];
-
-/// Short names for engine fields: `thing.vx` is `thing.Velocity.x`.
-const SHORT: [(&str, &str, &str); 6] = [
-    ("x", "Position", "x"),
-    ("y", "Position", "y"),
-    ("vx", "Velocity", "x"),
-    ("vy", "Velocity", "y"),
-    ("w", "Sprite", "w"),
-    ("h", "Sprite", "h"),
-];
 
 /// Built-in functions: name, values taken, value given back.
 /// `n` number, `b` true/false, `t` text, `e` thing, `l` list of things, `i` an item of the first value, `-` nothing.
@@ -86,9 +72,12 @@ struct Signature {
     gives: Type,
     /// Things whose position it changes, itself or through the functions it calls.
     moves: Vec<Kind>,
+    /// Whether it can destroy things or set targets, which undoes what a rule has checked.
+    unsettles: bool,
 }
 
 struct Checker<'a> {
+    engine: &'a [Component],
     components: HashMap<&'a str, Vec<(&'a str, Type)>>,
     scene: &'a [SceneEntity],
     /// Component lists of everything the scene or a `spawn` makes.
@@ -100,24 +89,45 @@ struct Checker<'a> {
     /// What the `near` loops around the current line search.
     near: Vec<Kind>,
     moves: Vec<Kind>,
+    /// Targets known to be there, as written: `enemy.target`.
+    checked: Vec<String>,
+    /// How many times something has undone that.
+    unsettled: usize,
+    /// Every call in the program.
+    calls: Vec<(Pos, &'a str)>,
+    meanings: Meanings,
+    /// Conditions whose type wasn't known yet, such as a function's own parameter.
+    conditions: Vec<(Pos, Type)>,
     gives: Type,
     errors: Vec<Error>,
 }
 
-pub fn check(program: &Program, scene: &[SceneEntity]) -> Vec<Error> {
+/// Gives back what each `thing.field` means, or every mistake.
+pub fn check(
+    program: &Program,
+    engine: &[Component],
+    scene: &[SceneEntity],
+) -> std::result::Result<Meanings, Vec<Error>> {
     let mut c = Checker {
-        components: ENGINE.iter().map(|(name, fields)| (*name, fields.to_vec())).collect(),
+        engine,
+        components: HashMap::new(),
         scene,
-        shapes: scene.iter().map(|e| e.components.iter().map(String::as_str).collect()).collect(),
+        shapes: scene.iter().map(|e| e.components.iter().map(|c| c.name.as_str()).collect()).collect(),
         functions: HashMap::new(),
         vars: vec![],
         locals: vec![],
         loops: 0,
         near: vec![],
         moves: vec![],
+        checked: vec![],
+        unsettled: 0,
+        calls: program.calls.iter().map(|(pos, name)| (*pos, name.as_str())).collect(),
+        meanings: HashMap::new(),
+        conditions: vec![],
         gives: Nothing,
         errors: vec![],
     };
+    c.declare_components(engine);
     c.declare_components(&program.components);
     let bodies = program.handlers.iter().map(|h| &h.body).chain(program.functions.iter().map(|f| &f.body));
     for body in bodies {
@@ -129,6 +139,7 @@ pub fn check(program: &Program, scene: &[SceneEntity]) -> Vec<Error> {
     }
     let mut by_name = HashMap::new();
     for f in &program.functions {
+        c.small(f.pos, "function", &f.name);
         if BUILTINS.iter().any(|b| b.0 == f.name) {
             c.error(f.pos, format!("`{}` is a built-in function; pick another name.", f.name));
             continue;
@@ -142,13 +153,13 @@ pub fn check(program: &Program, scene: &[SceneEntity]) -> Vec<Error> {
         visit(&f.body, &mut |s| gives |= matches!(s.kind, StmtKind::Return(Some(_))));
         let params = f.params.iter().map(|_| c.var()).collect();
         let gives = if gives { c.var() } else { Nothing };
-        c.functions.insert(&f.name, Signature { params, gives, moves: vec![] });
+        c.functions.insert(&f.name, Signature { params, gives, moves: vec![], unsettles: false });
     }
     // A function is checked after the ones it calls, so that their types and moves are known.
     let mut order = vec![];
     let mut seen = HashMap::new();
     for f in program.functions.iter().filter(|f| by_name.contains_key(f.name.as_str())) {
-        if let Err(e) = callees_first(f, &by_name, &mut seen, &mut order, 0) {
+        if let Err(e) = callees_first(f, &program.calls, &by_name, &mut seen, &mut order, 0) {
             c.errors.push(e);
         }
     }
@@ -159,27 +170,38 @@ pub fn check(program: &Program, scene: &[SceneEntity]) -> Vec<Error> {
         for ((pos, name), t) in f.params.iter().zip(params) {
             c.local(*pos, name, t);
         }
+        let unsettled = c.unsettled;
         c.body(&f.body);
-        if c.gives != Nothing && !always_returns(&f.body) {
+        if c.gives != Nothing && !never_goes_on(&f.body, false) {
             c.error(f.pos, format!("`{}` returns a value on some paths but can also end without one.", f.name));
         }
         c.locals.clear();
+        c.checked.clear();
         let moves = std::mem::take(&mut c.moves);
         if let Some(signature) = c.functions.get_mut(f.name.as_str()) {
             signature.moves = moves;
+            signature.unsettles = c.unsettled > unsettled;
         }
     }
     c.gives = Nothing;
     for h in &program.handlers {
         c.body(&h.body);
+        c.checked.clear();
+    }
+    for (pos, t) in std::mem::take(&mut c.conditions) {
+        if !matches!(c.known(&t), Thing(_) | Maybe(_) | Var(_)) {
+            let result = c.expect(pos, &Bool, &t);
+            c.note(result);
+        }
     }
     c.errors.sort_by_key(|e| e.pos);
-    c.errors
+    if c.errors.is_empty() { Ok(c.meanings) } else { Err(c.errors) }
 }
 
 /// Adds `f` to `order` after everything it calls. In `seen`, false means "still being visited".
 fn callees_first<'a>(
     f: &'a Function,
+    calls: &'a [(Pos, String)],
     by_name: &HashMap<&'a str, &'a Function>,
     seen: &mut HashMap<&'a str, bool>,
     order: &mut Vec<&'a Function>,
@@ -188,17 +210,18 @@ fn callees_first<'a>(
     if seen.contains_key(f.name.as_str()) {
         return Ok(());
     }
-    if depth == 256 {
+    // The runner nests as deeply as the calls do, so this keeps its stack small.
+    if depth == 64 {
         return fail(f.pos, "too many functions call each other in a row here.");
     }
     seen.insert(&f.name, false);
     let mut result = Ok(());
-    for (pos, name) in &f.calls {
+    for (pos, name) in &calls[f.calls.clone()] {
         let Some(callee) = by_name.get(name.as_str()) else { continue };
         let visited = if seen.get(name.as_str()) == Some(&false) {
             fail(*pos, format!("`{name}` ends up calling itself here. Noira has no recursion; use a `for` loop."))
         } else {
-            callees_first(callee, by_name, seen, order, depth + 1)
+            callees_first(callee, calls, by_name, seen, order, depth + 1)
         };
         result = result.and(visited);
     }
@@ -222,16 +245,40 @@ fn visit<'a>(body: &'a [Stmt], f: &mut dyn FnMut(&'a Stmt)) {
     }
 }
 
-fn always_returns(body: &[Stmt]) -> bool {
+/// Whether every path through a block returns, or with `leaves` also ends in `break` or `continue`.
+fn never_goes_on(body: &[Stmt], leaves: bool) -> bool {
     body.iter().any(|s| match &s.kind {
         StmtKind::Return(_) => true,
-        StmtKind::If(arms, Some(otherwise)) => arms.iter().all(|a| always_returns(&a.1)) && always_returns(otherwise),
+        StmtKind::Break | StmtKind::Continue => leaves,
+        StmtKind::If(arms, Some(otherwise)) => {
+            arms.iter().all(|a| never_goes_on(&a.1, leaves)) && never_goes_on(otherwise, leaves)
+        }
         _ => false,
     })
 }
 
+/// A thing as it is written, such as `enemy.target`. Only a name and its fields can be checked for being there.
+fn path(e: &Expr) -> Option<String> {
+    match &e.kind {
+        ExprKind::Name(name) => Some(name.clone()),
+        ExprKind::Field(inner, name) => Some(format!("{}.{name}", path(inner)?)),
+        _ => None,
+    }
+}
+
+/// The things that are there if `e` turns out as `outcome`.
+fn found(e: &Expr, outcome: bool) -> Vec<String> {
+    match &e.kind {
+        ExprKind::Not(inner) => found(inner, !outcome),
+        ExprKind::Binary(Op::And, a, b) if outcome => [found(a, true), found(b, true)].concat(),
+        ExprKind::Binary(Op::Or, a, b) if !outcome => [found(a, false), found(b, false)].concat(),
+        _ if outcome => path(e).into_iter().collect(),
+        _ => vec![],
+    }
+}
+
 /// " Did you mean `x`?" for the closest option, if one is close.
-fn did_you_mean<'a>(word: &str, options: impl IntoIterator<Item = &'a str>) -> String {
+pub fn did_you_mean<'a>(word: &str, options: impl IntoIterator<Item = &'a str>) -> String {
     let distance = |option: &str| {
         let option: Vec<char> = option.chars().collect();
         let mut row: Vec<usize> = (0..=option.len()).collect();
@@ -262,8 +309,16 @@ impl<'a> Checker<'a> {
         self.errors.push(Error { pos, message });
     }
     /// Reports a mistake but lets checking go on.
-    fn note(&mut self, result: Result<()>) {
+    fn note<T>(&mut self, result: Result<T>) {
         self.errors.extend(result.err());
+    }
+
+    /// Components start with a capital letter, and everything else with a small one, so they can't be mixed up.
+    fn small(&mut self, pos: Pos, what: &str, name: &str) {
+        if name.starts_with(|c: char| c.is_ascii_uppercase()) {
+            let better = name[..1].to_lowercase() + &name[1..];
+            self.error(pos, format!("{what} names start with a small letter: write `{better}`, not `{name}`."));
+        }
     }
 
     fn declare_components(&mut self, components: &'a [Component]) {
@@ -275,6 +330,7 @@ impl<'a> Checker<'a> {
             }
             let mut fields: Vec<(&str, Type)> = vec![];
             for f in &c.fields {
+                self.small(f.pos, "field", &f.name);
                 if fields.iter().any(|(n, _)| *n == f.name) {
                     self.error(f.pos, format!("`{}` already has a field `{}`.", c.name, f.name));
                     continue;
@@ -289,7 +345,7 @@ impl<'a> Checker<'a> {
                             let hint = did_you_mean(name, names.iter().copied());
                             self.error(f.pos, format!("there is no component `{name}`.{hint}"));
                         }
-                        Thing(Kind::Has(name.clone()))
+                        Maybe(Kind::Has(name.clone()))
                     }
                 };
                 fields.push((&f.name, t));
@@ -326,6 +382,10 @@ impl<'a> Checker<'a> {
     fn fits(&mut self, want: &Type, got: &Type) -> bool {
         match (self.known(want), self.known(got)) {
             (Var(a), Var(b)) if a == b => true,
+            (Maybe(kind), Var(i)) => {
+                self.vars[i] = Some(widen(Thing(kind)));
+                true
+            }
             (Var(i), t) | (t, Var(i)) => {
                 let ok = !Self::contains(&t, i);
                 if ok {
@@ -334,9 +394,11 @@ impl<'a> Checker<'a> {
                 ok
             }
             (List(a), List(b)) => self.fits(&a, &b),
-            (Thing(Kind::Has(c)), Thing(Kind::Id(id))) => self.scene_has(&id, &c),
-            (Thing(Kind::Has(a)), Thing(Kind::Has(b))) => a == b,
-            (Thing(_), Thing(_)) => true,
+            (Thing(want) | Maybe(want), Thing(got)) | (Maybe(want), Maybe(got)) => match (want, got) {
+                (Kind::Has(c), Kind::Id(id)) => self.scene_has(&id, &c),
+                (Kind::Has(a), Kind::Has(b)) => a == b,
+                _ => true,
+            },
             (a, b) => a == b,
         }
     }
@@ -349,9 +411,11 @@ impl<'a> Checker<'a> {
             Thing(Kind::Any) => "a thing".into(),
             Thing(Kind::Has(c)) => format!("a thing with `{c}`"),
             Thing(Kind::Id(id)) => format!("`{id}`"),
+            Maybe(_) => "a target that may be empty".into(),
             List(item) => match *item {
                 Thing(Kind::Has(c)) => format!("a list of things with `{c}`"),
                 Thing(_) => "a list of things".into(),
+                Maybe(_) => "a list of targets that may be empty".into(),
                 Number => "a list of numbers".into(),
                 _ => "a list".into(),
             },
@@ -363,17 +427,93 @@ impl<'a> Checker<'a> {
         if self.fits(want, got) {
             return Ok(());
         }
-        fail(pos, format!("expected {}, but this is {}.", self.describe(want), self.describe(got)))
+        let want = match self.known(want) {
+            Maybe(kind) => Thing(kind),
+            want => want,
+        };
+        fail(pos, format!("expected {}, but this is {}.", self.describe(&want), self.describe(got)))
     }
-    fn want(&mut self, e: &'a Expr, want: &Type) -> Result<()> {
+    /// Reports a target that is used without checking it.
+    fn there(&mut self, e: &Expr, t: &Type) -> Result<()> {
+        if !matches!(self.known(t), Maybe(_)) {
+            return Ok(());
+        }
+        let fix = match path(e) {
+            Some(path) => format!("Check it first with `if {path}`."),
+            None => "Give it a name with `let` and check that with `if`.".into(),
+        };
+        fail(e.pos, format!("this target may be empty or destroyed. {fix}"))
+    }
+    /// Checks that `e` fits, and gives back its own type.
+    fn want(&mut self, e: &'a Expr, want: &Type) -> Result<Type> {
         let got = self.value(e)?;
-        self.expect(e.pos, want, &got)
+        if matches!(self.known(want), Thing(_)) {
+            self.there(e, &got)?;
+        }
+        self.expect(e.pos, want, &got)?;
+        Ok(got)
+    }
+    /// A condition is true or false, or a thing, which counts as true while it is in the game.
+    fn condition(&mut self, e: &'a Expr) -> Result<()> {
+        let got = self.value(e)?;
+        match self.known(&got) {
+            Thing(_) | Maybe(_) => {}
+            // Later lines, or the function's caller, will tell.
+            Var(_) => self.conditions.push((e.pos, got)),
+            _ => self.expect(e.pos, &Bool, &got)?,
+        }
+        Ok(())
+    }
+
+    // Targets that were checked.
+
+    /// Forgets every check: anything may have been destroyed.
+    fn unsettle(&mut self) {
+        self.checked.clear();
+        self.unsettled += 1;
+    }
+    /// Forgets the checks that setting `target` can undo.
+    fn set(&mut self, target: &Expr) {
+        match &target.kind {
+            ExprKind::Name(name) => self.checked.retain(|c| c.split('.').next() != Some(name)),
+            ExprKind::Field(_, name) => self.checked.retain(|c| c.split('.').skip(1).all(|part| part != name)),
+            _ => {}
+        }
+    }
+    /// Checks a condition. Gives back the targets it finds when it holds, and when it doesn't.
+    fn branch(&mut self, e: &'a Expr) -> (Vec<String>, Vec<String>) {
+        let unsettled = self.unsettled;
+        let result = self.condition(e);
+        self.note(result);
+        if self.unsettled == unsettled { (found(e, true), found(e, false)) } else { (vec![], vec![]) }
+    }
+    /// Forgets the checks that some round of a loop undoes, because the next round comes back to its start.
+    fn enter_loop(&mut self, start: Pos, body: &'a [Stmt]) {
+        // Each statement is on lines of its own, so the lines tell which calls are inside.
+        let mut last = start.line;
+        let mut targets = vec![];
+        visit(body, &mut |s| {
+            last = last.max(s.pos.line);
+            match &s.kind {
+                StmtKind::Spawn(inits) => last = inits.iter().map(|i| i.pos.line).fold(last, usize::max),
+                StmtKind::Assign(target, ..) => targets.push(target),
+                _ => {}
+            }
+        });
+        targets.into_iter().for_each(|t| self.set(t));
+        let inside = |c: &&(Pos, &str)| (start.line + 1..=last).contains(&c.0.line);
+        if self.calls.iter().filter(inside).any(|c| self.unsettles(c.1)) {
+            self.checked.clear();
+        }
+    }
+    fn unsettles(&self, function: &str) -> bool {
+        matches!(function, "destroy" | "clear") || self.functions.get(function).is_some_and(|f| f.unsettles)
     }
 
     // Things and their components.
 
     fn scene_has(&self, id: &str, component: &str) -> bool {
-        self.scene.iter().any(|e| e.id == id && e.components.iter().any(|c| c == component))
+        self.scene.iter().any(|e| e.id == id && e.components.iter().any(|c| c.name == component))
     }
     /// The components a thing might have.
     fn components_of(&self, kind: &Kind) -> Vec<&'a str> {
@@ -381,7 +521,8 @@ impl<'a> Checker<'a> {
             Kind::Any => vec![],
             Kind::Has(c) => self.shapes.iter().filter(|s| s.contains(&c.as_str())).flatten().copied().collect(),
             Kind::Id(id) => {
-                self.scene.iter().filter(|e| e.id == *id).flat_map(|e| &e.components).map(String::as_str).collect()
+                let entity = self.scene.iter().filter(|e| e.id == *id);
+                entity.flat_map(|e| &e.components).map(|c| c.name.as_str()).collect()
             }
         };
         // Nothing in sight makes one, so it could have anything.
@@ -393,11 +534,24 @@ impl<'a> Checker<'a> {
         found.retain(|c| self.components.contains_key(c));
         found
     }
+    fn is_engines(&self, component: &str) -> bool {
+        self.engine.iter().any(|e| e.name == component)
+    }
+    /// Where the scene gives a thing of this kind the component, for an error message.
+    fn scene_line(&self, kind: &Kind, component: &str) -> String {
+        let entity = self.scene.iter().filter(|e| match kind {
+            Kind::Any => false,
+            Kind::Has(c) => c != component && e.components.iter().any(|other| other.name == *c),
+            Kind::Id(id) => e.id == *id,
+        });
+        let line = entity.flat_map(|e| &e.components).find(|c| c.name == component).map(|c| c.line);
+        line.map_or(String::new(), |line| format!(" (line {line} of the scene)"))
+    }
     /// The fields `thing.name` can reach: short name, component, name in the component, and type.
     fn short_fields(&self, kind: &Kind) -> Vec<(&'a str, &'a str, &'a str, Type)> {
         let mut found = vec![];
         for c in self.components_of(kind) {
-            if ENGINE.iter().any(|e| e.0 == c) {
+            if self.is_engines(c) {
                 found.extend(SHORT.iter().filter(|s| s.1 == c).map(|s| (s.0, c, s.2, Number)));
             } else {
                 found.extend(self.components[c].iter().map(|(name, t)| (*name, c, *name, t.clone())));
@@ -405,15 +559,16 @@ impl<'a> Checker<'a> {
         }
         found
     }
-    /// The component and type of `thing.name`.
-    fn short_field(&self, pos: Pos, kind: &Kind, name: &str) -> Result<(&'a str, Type)> {
+    /// The component, field and type that `thing.name` means.
+    fn short_field(&self, pos: Pos, kind: &Kind, name: &str) -> Result<(&'a str, &'a str, Type)> {
         let fields = self.short_fields(kind);
         let hits: Vec<_> = fields.iter().filter(|f| f.0 == name).collect();
         match hits[..] {
-            [(_, component, _, t)] => return Ok((component, t.clone())),
+            [(_, component, field, t)] => return Ok((component, field, t.clone())),
             [] => {}
             _ => {
-                let full: Vec<String> = hits.iter().map(|(_, c, field, _)| format!("`.{c}.{field}`")).collect();
+                let full = hits.iter().map(|(_, c, field, _)| format!("`.{c}.{field}`{}", self.scene_line(kind, c)));
+                let full: Vec<String> = full.collect();
                 return fail(pos, format!("`.{name}` could be {}. Write the one you mean.", full.join(" or ")));
             }
         }
@@ -446,6 +601,7 @@ impl<'a> Checker<'a> {
     }
     fn thing(&mut self, e: &'a Expr) -> Result<Kind> {
         let t = self.value(e)?;
+        self.there(e, &t)?;
         self.expect(e.pos, &Thing(Kind::Any), &t)?;
         Ok(if let Thing(kind) = self.known(&t) { kind } else { Kind::Any })
     }
@@ -460,13 +616,15 @@ impl<'a> Checker<'a> {
             if !self.components_of(&kind).contains(&component) {
                 return fail(inner.pos, format!("{} never has a `{component}`.", self.describe(&Thing(kind))));
             }
+            self.meanings.insert(pos, (component.into(), name.into()));
             return Ok((kind, component, t));
         }
         let kind = self.thing(inner)?;
         if self.components.contains_key(name) {
             return fail(pos, format!("`{name}` is a component; add the field you want, as in `.{name}.field`."));
         }
-        let (component, t) = self.short_field(pos, &kind, name)?;
+        let (component, field, t) = self.short_field(pos, &kind, name)?;
+        self.meanings.insert(pos, (component.into(), field.into()));
         Ok((kind, component, t))
     }
 
@@ -499,6 +657,16 @@ impl<'a> Checker<'a> {
         }
     }
     fn expr(&mut self, e: &'a Expr) -> Result<Type> {
+        let t = self.unchecked(e)?;
+        // A target that was checked is a thing like any other.
+        if let Maybe(kind) = self.known(&t)
+            && path(e).is_some_and(|p| self.checked.contains(&p))
+        {
+            return Ok(Thing(kind));
+        }
+        Ok(t)
+    }
+    fn unchecked(&mut self, e: &'a Expr) -> Result<Type> {
         Ok(match &e.kind {
             ExprKind::Number(_) => Number,
             ExprKind::Bool(_) => Bool,
@@ -539,25 +707,34 @@ impl<'a> Checker<'a> {
                 Number
             }
             ExprKind::Not(inner) => {
-                self.want(inner, &Bool)?;
+                self.condition(inner)?;
                 Bool
             }
             ExprKind::Binary(Op::Eq | Op::Ne, a, b) => {
                 let (left, right) = (self.value(a)?, self.value(b)?);
                 // Any two things can be compared, whatever components they have.
-                let things = matches!((self.known(&left), self.known(&right)), (Thing(_), Thing(_)));
+                let things = [&left, &right].iter().all(|t| matches!(self.known(t), Thing(_) | Maybe(_)));
                 if !things && !self.fits(&left, &right) {
                     let (left, right) = (self.describe(&left), self.describe(&right));
                     return fail(b.pos, format!("can't compare {left} with {right}."));
                 }
                 Bool
             }
+            ExprKind::Binary(op @ (Op::And | Op::Or), a, b) => {
+                let (unsettled, before) = (self.unsettled, self.checked.len());
+                self.condition(a)?;
+                // The right side only counts when the left side didn't settle it.
+                if self.unsettled == unsettled {
+                    self.checked.extend(found(a, *op == Op::And));
+                }
+                self.condition(b)?;
+                self.checked.truncate(before);
+                Bool
+            }
             ExprKind::Binary(op, a, b) => {
-                let logic = matches!(op, Op::And | Op::Or);
-                let side = if logic { Bool } else { Number };
-                self.want(a, &side)?;
-                self.want(b, &side)?;
-                if logic || matches!(op, Op::Lt | Op::Le | Op::Gt | Op::Ge) { Bool } else { Number }
+                self.want(a, &Number)?;
+                self.want(b, &Number)?;
+                if matches!(op, Op::Lt | Op::Le | Op::Gt | Op::Ge) { Bool } else { Number }
             }
         })
     }
@@ -584,14 +761,29 @@ impl<'a> Checker<'a> {
             return fail(pos, format!("`{name}` takes {} value{s}, but this gives it {}.", params.len(), args.len()));
         }
         for (param, arg) in params.iter().zip(args) {
-            let got = self.value(arg)?;
-            self.expect(arg.pos, param, &got)?;
+            let mut got = self.value(arg)?;
+            // Built-in functions and loops skip what is gone from a list.
+            if let (Some(_), List(item)) = (builtin, self.known(&got))
+                && let Maybe(kind) = *item
+            {
+                got = List(Box::new(Thing(kind)));
+            }
+            // Destroying a target that is already gone does nothing.
+            if matches!(self.known(param), Thing(_)) && name != "destroy" {
+                self.there(arg, &got)?;
+            }
+            if name != "destroy" || !matches!(self.known(&got), Maybe(_)) {
+                self.expect(arg.pos, param, &got)?;
+            }
             if let (Some((_, _, 'i')), List(item)) = (builtin, self.known(&got)) {
                 gives = *item;
             }
         }
         for kind in moves {
             self.moved(pos, kind)?;
+        }
+        if self.unsettles(name) {
+            self.unsettle();
         }
         Ok(gives)
     }
@@ -605,6 +797,8 @@ impl<'a> Checker<'a> {
         } else if self.scene.iter().any(|e| e.id == name) {
             self.error(pos, format!("`{name}` is the id of an entity in the scene; pick another name."));
         }
+        self.small(pos, "variable", name);
+        self.checked.retain(|c| c.split('.').next() != Some(name));
         self.locals.push((name, widen(t)));
     }
     fn body(&mut self, body: &'a [Stmt]) {
@@ -617,9 +811,12 @@ impl<'a> Checker<'a> {
     }
     fn loop_body(&mut self, pos: Pos, name: &'a str, item: Type, body: &'a [Stmt]) {
         self.local(pos, name, item);
+        self.enter_loop(pos, body);
+        let checked = self.checked.clone();
         self.loops += 1;
         self.body(body);
         self.loops -= 1;
+        self.checked = checked;
         self.locals.pop();
     }
     fn stmt(&mut self, s: &'a Stmt) -> Result<()> {
@@ -652,22 +849,45 @@ impl<'a> Checker<'a> {
                             format!("there is no `{name}` yet. Write `let {name} = ...` to make it.{hint}"),
                         );
                     }
-                    _ => self.value(target)?,
+                    _ => self.unchecked(target)?,
                 };
                 if op.is_some() {
                     self.expect(target.pos, &Number, &t)?;
                 }
-                self.want(value, &t)?;
+                let got = self.want(value, &t)?;
+                self.set(target);
+                if matches!(self.known(&t), Maybe(_)) {
+                    // A function that does this undoes what its caller has checked.
+                    if matches!(target.kind, ExprKind::Field(..)) {
+                        self.unsettled += 1;
+                    }
+                    if let (Thing(_), Some(path)) = (self.known(&got), path(target)) {
+                        self.checked.push(path);
+                    }
+                }
             }
             StmtKind::If(arms, otherwise) => {
+                // What is checked at the end of each arm that goes on below the `if`.
+                let mut ends = vec![];
                 for (condition, body) in arms {
-                    let result = self.want(condition, &Bool);
-                    self.note(result);
+                    let (yes, no) = self.branch(condition);
+                    let before = self.checked.clone();
+                    self.checked.extend(yes);
                     self.body(body);
+                    let end = std::mem::replace(&mut self.checked, before);
+                    if !never_goes_on(body, true) {
+                        ends.push(end);
+                    }
+                    self.checked.extend(no);
                 }
-                if let Some(body) = otherwise {
-                    self.body(body);
+                let otherwise = otherwise.as_deref().unwrap_or_default();
+                self.body(otherwise);
+                if !never_goes_on(otherwise, true) {
+                    ends.push(std::mem::take(&mut self.checked));
                 }
+                let mut ends = ends.into_iter();
+                self.checked = ends.next().unwrap_or_default();
+                ends.for_each(|end| self.checked.retain(|c| end.contains(c)));
             }
             StmtKind::ForEach(name, list, near, body) => {
                 let item = self.var();
@@ -678,7 +898,11 @@ impl<'a> Checker<'a> {
                 });
                 // The list's own type says more than `item`, which forgets scene ids.
                 let item = match result.map(|got| self.known(&got)) {
-                    Ok(List(item)) => *item,
+                    Ok(List(item)) => match *item {
+                        // The loop skips what is gone.
+                        Maybe(kind) => Thing(kind),
+                        item => item,
+                    },
                     Ok(_) => item,
                     Err(e) => {
                         self.errors.push(e);
@@ -728,7 +952,7 @@ impl<'a> Checker<'a> {
                 (None, Nothing) => {}
                 (None, _) => return fail(s.pos, "this function returns a value elsewhere, so it needs one here too."),
                 (Some(_), Nothing) => return fail(s.pos, "only a function can return a value; write `return` alone."),
-                (Some(value), gives) => self.want(value, &gives)?,
+                (Some(value), gives) => _ = self.want(value, &gives)?,
             },
             StmtKind::Break | StmtKind::Continue => {
                 if self.loops == 0 {

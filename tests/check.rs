@@ -1,6 +1,6 @@
 use std::fs;
 
-use noiralang::{SceneEntity, check, read_scene};
+use noiralang::{Game, SceneEntity, check, read_scene};
 
 const SCENE: &str =
     "noir-scene 1\n[player]\nPosition x=1 y=1\nVelocity\n\n[score]\nCounter value=0\n\n[orc]\nPosition\nEnemy\n";
@@ -13,13 +13,15 @@ component Shot damage=1
 fn examples() -> Vec<(String, String, Vec<SceneEntity>)> {
     let dirs = fs::read_dir("examples").unwrap().map(|d| d.unwrap().path());
     let read = |p: std::path::PathBuf| fs::read_to_string(p).unwrap();
-    dirs.map(|d| (d.display().to_string(), read(d.join("main.noira")), read_scene(&read(d.join("main.scene")))))
-        .collect()
+    dirs.map(|d| {
+        (d.display().to_string(), read(d.join("main.noira")), read_scene(&read(d.join("main.scene"))).unwrap())
+    })
+    .collect()
 }
 
 /// Checks `body` under the components above, and gives back what was reported.
 fn errors(body: &str) -> Vec<String> {
-    let found = check(&format!("{COMPONENTS}{body}"), &read_scene(SCENE));
+    let found = check(&format!("{COMPONENTS}{body}"), &read_scene(SCENE).unwrap());
     found.err().unwrap_or_default().iter().map(|e| e.to_string()).collect()
 }
 
@@ -42,7 +44,16 @@ fn good_code_passes() {
         "on late\n  for e in all Enemy near player within 4 + 4\n    player.x += 1\n    e.hp -= 1\n    if e.hp <= 0\n      destroy(e)\n",
         "fn far(a, b)\n  if a.x > b.x\n    return true\n  else\n    return false\non tick\n  if far(player, orc)\n    orc.name = \"far\"\n",
         "on tick\n  let grid = [[1, 2], [3, 4]]\n  for row in grid\n    for i in 0..2\n      player.x = row[i] + grid[0][1]\n",
-        "on tick\n  let e = pick(all Enemy)\n  e.target = pick(all Enemy)\n  e.Enemy.hp = 3\n  e.target.x = e.Position.x\n",
+        "on tick\n  let e = pick(all Enemy)\n  e.target = pick(all Enemy)\n  e.Enemy.hp = 3\n  if e.target\n    e.target.x = e.Position.x\n",
+        // A target is checked until something could have destroyed it or set it.
+        "on tick\n  if orc.target and orc.target.hp > 0\n    for i in 0..3\n      orc.target.hp -= i\n",
+        "on tick\n  if not orc.target or orc.target.hp > 0\n    return\n  orc.target.hp = 1\n",
+        "on tick\n  let t = orc.target\n  if not t\n    return\n  t.hp = 1\n  destroy(player)\n  let u = orc.target\n  if u\n    u.hp = 2\n",
+        "on tick\n  orc.target = orc\n  orc.target.hp = 1\n  destroy(orc.target)\n",
+        "on tick\n  if orc.target == player or player\n    return\n",
+        "fn hurt(e)\n  if not e\n    return\n  e.Enemy.hp -= 1\non tick\n  hurt(orc)\n",
+        "on tick\n  let l = [orc.target, orc]\n  if count(l) > 0\n    pick(l).Enemy.hp = 1\n  for e in l near player within 9\n    e.Enemy.hp = 1\n  clear(l)\n",
+        "fn aim(e, t)\n  e.Enemy.target = t\n  t.x = 1\non tick\n  aim(orc, orc)\n",
         "on tick\n  let n = 1\n  if true\n    let m = 2\n    n = m\n  let m = 3\n  n = m\n",
     ] {
         assert_eq!(errors(body), [""; 0], "{body}");
@@ -93,6 +104,7 @@ fn each_mistake_says_how_to_fix_it() {
         ("on tick\n  if player == 1\n    return\n", "6:16: can't compare `player` with a number."),
         ("on tick\n  random(1)\n", "6:3: `random` takes 2 values, but this gives it 1."),
         ("fn go(n)\n  player.x = n\non tick\n  go(true)\n", "8:6: expected a number, but this is true or false."),
+        ("fn f(a)\n  if a\n    return\non tick\n  f(1)\n", "6:6: expected true or false, but this is a number."),
         ("on tick\n  let a = destroy(player)\n", "6:11: this function gives no value back."),
         ("fn f(a)\n  if a > 1\n    return 2\n", "5:1: `f` returns a value on some paths but can also end without one."),
         ("on tick\n  return 1\n", "6:3: only a function can return a value; write `return` alone."),
@@ -129,6 +141,39 @@ fn each_mistake_says_how_to_fix_it() {
             "on tick\n  let a = 1 #note\n",
             "6:13: put a space after `#` to write a comment. A color has 6 or 8 digits, such as `#ff8800`.",
         ),
+        // Targets that may be gone.
+        (
+            "on tick\n  orc.target.hp = 1\n",
+            "6:7: this target may be empty or destroyed. Check it first with `if orc.target`.",
+        ),
+        (
+            "on tick\n  if orc.target\n    destroy(player)\n    orc.target.hp = 1\n",
+            "8:9: this target may be empty or destroyed. Check it first with `if orc.target`.",
+        ),
+        (
+            "on tick\n  if orc.target\n    for i in 0..3\n      orc.target.hp = 1\n      kill(orc)\nfn kill(e)\n  destroy(e)\n",
+            "8:11: this target may be empty or destroyed. Check it first with `if orc.target`.",
+        ),
+        (
+            "on tick\n  if orc.target\n    orc.hp = 1\n  orc.target.hp = 1\n",
+            "8:7: this target may be empty or destroyed. Check it first with `if orc.target`.",
+        ),
+        (
+            "on tick\n  let e = orc\n  if e.target\n    e = pick(all Enemy)\n    e.target.hp = 1\n",
+            "9:7: this target may be empty or destroyed. Check it first with `if e.target`.",
+        ),
+        (
+            "on tick\n  if orc.target or player\n    orc.target.hp = 1\n",
+            "7:9: this target may be empty or destroyed. Check it first with `if orc.target`.",
+        ),
+        (
+            "on tick\n  pick(all Enemy).target.hp = 1\n",
+            "6:19: this target may be empty or destroyed. Give it a name with `let` and check that with `if`.",
+        ),
+        // Capital letters are for components.
+        ("component Bad Hp=1\n", "5:15: field names start with a small letter: write `hp`, not `Hp`."),
+        ("on tick\n  let Far = 1\n", "6:3: variable names start with a small letter: write `far`, not `Far`."),
+        ("fn Go()\n  return\n", "5:1: function names start with a small letter: write `go`, not `Go`."),
         ("on tick\n  play(\"hit, 1)\n", "6:8: this text has no closing `\"` on its line."),
         ("on tick\n  let a = (1\n", "6:13: expected `)`, but the line ends here."),
         ("on tick\n  let for = 1\n", "6:7: `for` is a word Noira uses itself; pick another name."),
@@ -137,6 +182,13 @@ fn each_mistake_says_how_to_fix_it() {
     ] {
         assert_eq!(errors(body), [expected], "{body}");
     }
+    // A scene can make a rule unclear, so the error names the line that did.
+    let scene = read_scene("[orc]\nEnemy\nBoss\n").unwrap();
+    let found = check(&format!("{COMPONENTS}on tick\n  for e in all Enemy\n    e.hp = 1\n"), &scene).unwrap_err();
+    assert_eq!(
+        found[0].to_string(),
+        "7:7: `.hp` could be `.Boss.hp` (line 3 of the scene) or `.Enemy.hp`. Write the one you mean."
+    );
     let header = |source: &str| check(source, &[]).unwrap_err()[0].to_string();
     assert_eq!(header(""), "1:1: this file is empty. Its first line must be `noira 1`.");
     assert_eq!(header("on tick\n"), "1:1: the first line must be `noira 1`.");
@@ -179,7 +231,7 @@ fn huge_input_is_an_error_and_not_a_crash() {
     assert_eq!(errors(&line(format!("player{}", ".target".repeat(60)))).len(), 1);
 }
 
-/// Breaks the examples in many small ways. The checker may say anything about them, but must not crash.
+/// Breaks the examples in many small ways. Noira may say anything about them, but must not crash.
 #[test]
 fn broken_files_never_crash() {
     for (_, source, scene) in examples() {
@@ -187,9 +239,16 @@ fn broken_files_never_crash() {
         for i in 0..words.len() {
             let without = [&words[..i], &words[i + 1..]].concat().concat();
             let swapped = [&words[..i], &[words[(i * 7 + 3) % words.len()]], &words[i + 1..]].concat().concat();
-            let _ = check(&without, &scene);
-            let _ = check(&swapped, &scene);
-            let _ = check(&words[..i].concat(), &scene);
+            for broken in [without, swapped, words[..i].concat()] {
+                // What passes the checker must also run, or stop with an error.
+                let Ok(rules) = check(&broken, &scene) else { continue };
+                let Ok(mut game) = Game::new(rules, scene.clone(), 1) else { continue };
+                for frame in 0..100 {
+                    if game.step(if frame % 50 == 5 { &["flap", "fire"] } else { &[] }).is_err() {
+                        break;
+                    }
+                }
+            }
         }
     }
 }

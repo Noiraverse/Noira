@@ -7,6 +7,8 @@ pub struct Program {
     pub components: Vec<Component>,
     pub handlers: Vec<Handler>,
     pub functions: Vec<Function>,
+    /// Every call, to built-in functions too, in the order they are written.
+    pub calls: Vec<(Pos, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,8 +60,8 @@ pub struct Function {
     pub name: String,
     pub params: Vec<(Pos, String)>,
     pub body: Vec<Stmt>,
-    /// Every call in the body, to built-in functions too.
-    pub calls: Vec<(Pos, String)>,
+    /// Where its calls are in `Program::calls`.
+    pub calls: std::ops::Range<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

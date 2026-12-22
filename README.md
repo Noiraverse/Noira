@@ -4,7 +4,7 @@
 
 An open-source, AI-first programming language for games, built on Rust for [NoirEngine](https://github.com/kynthesis/NoirEngine). Designed for less code, instant reloads and fast native builds.
 
-**Status:** early design, not usable yet. Noira can check a game file for mistakes, but it can't run or compile one. The syntax will change.
+**Status:** early design, not usable yet. Noira can check a game file and run its rules without a window. It can't draw, play sound or compile yet. The syntax will change.
 
 ## What it looks like
 
@@ -46,27 +46,53 @@ main.noira:13:18: expected a number, but this is text.
 
 A syntax error is reported alone, because the lines after it can't be read reliably. The exit code is 0 when the file is fine, 1 when it has mistakes and 2 when a file can't be read.
 
+## Run a file
+
+```
+cargo run -- run examples/chase/main.noira
+```
+
+This plays the game at 60 frames a second, without a window and without input, and prints a hash of its state once a second. Edit `main.noira` or `main.scene` while it runs, and the game picks up the change when you save. Values the game has changed stay as they are, such as an enemy's position. Values it hasn't touched follow the file, so a new `speed=60` works at once. If the new version has a mistake, Noira prints it and the game plays on with the old one.
+
+To test a game, play recorded input as fast as possible:
+
+```
+cargo run -- run examples/flappy/main.noira --replay examples/flappy/exam.replay
+```
+
+It prints a hash after every frame, and at the end what each text in the scene says:
+
+```
+1123 fe28d19543c01153
+1124 b677c2ca2b25c9b3
+score: SCORE 10
+```
+
+The same file and input always give the same hashes on the same version of Noira. This replay and the one for Swarm were recorded with the Rust versions of these games in NoirEngine, and both end with the same result here. `--frames 600` plays 600 frames without input.
+
+A mistake that only shows while the game runs, such as an index past the end of a list, stops it with the line and column.
+
 ## The language so far
 
 - The first line is `noira 1`. Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
-- `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true/false, text or color. `every:whole=90` holds a whole number, and `target:Enemy` refers to another thing that has an `Enemy`.
+- `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true/false, text or color. `every:whole=90` holds a whole number, and `target:Enemy` refers to another thing that has an `Enemy`. Component names start with a capital letter and all other names with a small one.
 - `on start` runs once. `on tick` runs every frame before physics, and `on late` runs after it.
 - `thing.speed` reads a field. `x y`, `vx vy` and `w h` are short for the fields of `Position`, `Velocity` and `Sprite`. If two components share a field name, write `thing.Enemy.hp`.
 - Entities in the scene can be used by their id, like `player` above.
 - `let` makes a name and `=` changes it. There are also `if`, `else if`, `else`, `and`, `or`, `not`, `break`, `continue`, `return` and `fn`.
 - `for enemy in all Enemy` visits every enemy. Add `near shot within 8` to visit only the close ones. `for i in 0..4` counts from 0 to 3.
-- `spawn` makes a new entity from the component lines under it.
+- `spawn` makes a new entity from the component lines under it, and `destroy(enemy)` removes one.
+- A target starts out empty, and what it refers to can be destroyed. So check it with `if enemy.target` before you use `enemy.target.x`. Noira reports the lines where you didn't.
 
 Noira has no `while` loop and no recursion, so every tick finishes. It has no global variables either: all game state lives in components, where saves and replays can find it.
 
 ## What's next
 
-1. Run a game file, and reload it on save without losing the game's state.
-2. Compile the same file to Rust.
-3. Test that both ways give identical results on every frame.
-4. Make the compiled loops fast and publish measurements.
+1. Compile a game file to Rust.
+2. Test that the compiled game and `noira run` give identical results on every frame.
+3. Make the compiled loops fast and publish measurements.
 
-NoirEngine support comes after that. Until then, the checker knows only three of the engine's components: `Position`, `Velocity` and `Sprite`.
+NoirEngine support comes after that. Until then, Noira knows only these components of the engine: `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp`. It names any others in the scene and leaves them out.
 
 ## License
 
