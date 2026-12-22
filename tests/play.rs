@@ -275,7 +275,8 @@ mod live {
         // The game stops by itself in frame 100, and waits for a change that helps.
         let mut lines = live.until("The game waits in frame ");
         assert_eq!(lines.pop().unwrap(), "The game waits in frame 100 until you fix this.");
-        let error = live.until("!");
+        // It comes through another pipe, so it can be here before that line or after it.
+        let error = if lines.iter().any(|l| l.starts_with('!')) { vec![] } else { live.until("!") };
         let expected = "main.na:16:9: `orc` was destroyed, so it can't be used here. Check it first with `if`.";
         assert!(lines.iter().chain(&error).any(|l| l[1..] == *expected), "{lines:?} {error:?}");
         while game.frame() < 100 {
