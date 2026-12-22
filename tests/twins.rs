@@ -64,6 +64,7 @@ fn compiled_games_play_the_same() {
     let program = folder.join("target/release/twins").with_extension(std::env::consts::EXE_EXTENSION);
     let (mut stopped, mut all) = (0, 0xcbf2_9ce4_8422_2325u64);
     for (i, length) in lengths.iter().enumerate() {
+        assert!(*length > 0, "game {i} plays no frames, so nothing would be compared");
         let own = folder.join(i.to_string());
         let play = |command: &mut Command| {
             let options = ["--replay", "exam.replay", "--frames", &length.to_string()];
@@ -85,7 +86,7 @@ fn compiled_games_play_the_same() {
             let first = run.1.lines().zip(compiled.1.lines()).find(|(a, b)| a != b);
             assert!(run == compiled, "{} {which}: {first:?}\n{:?}\n{:?}", own.display(), run.2, compiled.2);
         }
-        assert_eq!(run.1.is_empty(), *length == 0 || run.0 == Some(1) && *length == 1, "{}", own.display());
+        assert_eq!(run.1.is_empty(), run.0 == Some(1) && *length == 1, "{}", own.display());
     }
     println!("{} games, {stopped} of them stopped by a mistake", twins.len());
     // Other systems must get the same. GitHub's machines compare these lines.

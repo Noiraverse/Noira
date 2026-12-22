@@ -404,9 +404,17 @@ pub fn change(source: &str, random: &mut impl FnMut(usize) -> usize) -> String {
     lines.join("\n") + "\n"
 }
 
+/// Has too many entities after its first frame, which still has to be played.
+const FULL: &str = "noira 1
+on tick
+  for i in 0..1600
+    spawn
+      Position x=i
+";
+
 /// How many frames to play, or `None` when the checker refuses the program. A change can make a game grow
 /// without end, so this stops before its frames get slow. It counts entities and not time, so that
-/// every machine plays the same frames.
+/// every machine plays the same frames. It is never 0, because then nothing would be compared.
 fn frames(twin: &Twin) -> Option<u32> {
     let scene = read_scene(&twin.scene).unwrap();
     let replay = read_replay(&twin.replay).unwrap();
@@ -416,7 +424,7 @@ fn frames(twin: &Twin) -> Option<u32> {
             return Some(frame + 1);
         }
         if game.entities() > 1500 {
-            return Some(frame);
+            return Some(frame.max(1));
         }
     }
     Some(replay.frames)
@@ -470,5 +478,12 @@ pub fn games(changed: usize, random: &mut impl FnMut(usize) -> usize) -> (Vec<Tw
             lengths.push(length);
         }
     }
+    let full = Twin {
+        source: FULL.into(),
+        scene: EVERYTHING_SCENE.into(),
+        replay: "noir-replay 1\nseed 1\nframes 60\n".into(),
+    };
+    lengths.push(frames(&full).expect("it is right"));
+    twins.push(full);
     (twins, lengths)
 }
