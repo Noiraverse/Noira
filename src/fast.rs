@@ -4,6 +4,9 @@
 //! So its rounds can't affect each other. Both sides of an `if` are worked out, and each entity keeps its own.
 //! Nothing is stored until a group of four is done. When one of the four would stop the game with a mistake,
 //! the group is left as it was and the plain loop does it again, which then reports the mistake.
+//!
+//! The plain loop also takes over when one of the four gets to a line inside an `if` that can't run this way,
+//! such as `destroy(shot)`. Everything the fast loop knows is read again after that.
 
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -48,6 +51,8 @@ struct Lanes<'a> {
     gathered: Vec<FieldAt>,
     reached: Vec<(FieldAt, usize)>,
     before: Vec<String>,
+    /// How many `if`s the line at hand is inside.
+    ifs: usize,
     masks: usize,
     out: String,
 }
@@ -66,6 +71,7 @@ pub fn fast(compile: &Compile, own: usize, component: usize, body: &[Stmt]) -> O
         gathered: vec![],
         reached: vec![],
         before: vec![],
+        ifs: 0,
         masks: 0,
         out: String::new(),
     };
@@ -165,7 +171,17 @@ impl Lanes<'_> {
     fn body(&mut self, body: &[Stmt], mask: &str) -> Option<()> {
         let mut mask = mask.to_string();
         for (i, s) in body.iter().enumerate() {
-            self.stmt(s, &mask)?;
+            let written = self.out.len();
+            if self.stmt(s, &mask).is_none() {
+                // shortcut: a branch that most entities take makes this slower than the plain loop alone. Count how
+                // often it happens if a game shows that.
+                if self.ifs == 0 {
+                    return None;
+                }
+                self.out.truncate(written);
+                _ = writeln!(self.out, "if !{mask}.none() {{ break 'fast false; }}");
+                return Some(());
+            }
             if i + 1 < body.len() && continues(std::slice::from_ref(s)) {
                 mask = self.mask(&format!("{mask}.and(go)"));
             }
@@ -213,15 +229,20 @@ impl Lanes<'_> {
                 let mut rest = mask.to_string();
                 for (condition, body) in arms {
                     let condition = self.truth(condition, &rest)?;
+                    self.ifs += 1;
                     let holds = self.mask(&condition);
                     let here = self.mask(&format!("{rest}.and({holds})"));
                     self.out += "{\n";
-                    self.body(body, &here)?;
+                    // Inside an `if` this always finds a way.
+                    _ = self.body(body, &here);
+                    self.ifs -= 1;
                     self.out += "}\n";
                     rest = self.mask(&format!("{rest}.but({holds})"));
                 }
                 self.out += "{\n";
-                self.body(otherwise, &rest)?;
+                self.ifs += 1;
+                _ = self.body(otherwise, &rest);
+                self.ifs -= 1;
                 self.out += "}\n";
             }
             Stmt::Continue => _ = writeln!(self.out, "go = go.but({mask});"),

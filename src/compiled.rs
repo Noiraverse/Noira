@@ -71,7 +71,7 @@ fn living<T: Here + Clone>(w: &World, items: &List<T>) -> Vec<T> {
     items.iter().filter(|i| i.here(w)).cloned().collect()
 }
 fn all_whole(n: F, of: M) -> bool {
-    of.but(M::new(n.get().map(is_whole_field))).none()
+    of.but(n.round().and(F::all(0.0).le(n)).and(n.le(F::all(MAX_WHOLE)))).none()
 }
 /// The rows of the targets in four rows, and which of them are still in the game. The row of one that isn't is 0.
 #[inline(always)]
@@ -85,18 +85,23 @@ fn targets(ids: &[u64], column: &[u64], row: usize) -> ([usize; 4], M) {
 /// Where things are, so that a search looks only at the squares around it.
 #[derive(Default)]
 struct Grid {
-    /// The `World::moves` it was last searched at, how often, and the one the squares are right for.
+    /// The `World::moves` it was last searched at, how often, how often at the one before, and the one the
+    /// squares are right for.
     asked: u64,
     times: u32,
+    before: u32,
     built: u64,
     left: f64,
     top: f64,
-    side: f64,
+    /// Squares per unit.
+    scale: f64,
     wide: usize,
     high: usize,
     /// Where each square's rows start in `rows`.
     first: Vec<u32>,
     rows: Vec<u32>,
+    /// While it is built: each row and its square.
+    found: Vec<(u32, u32)>,
     /// Lists that are free to use again.
     spare: Vec<Vec<u32>>,
 }
@@ -105,45 +110,48 @@ const WORTH_A_GRID: u32 = 4;
 
 impl Grid {
     fn build(&mut self, within: f32, has: &[bool], placed: &[bool], xs: &[f32], ys: &[f32]) {
-        // A thing that is nowhere, or infinitely far away, is near nothing.
-        let fits = |row: &usize| has[*row] && placed[*row] && xs[*row].is_finite() && ys[*row].is_finite();
-        let (mut left, mut top, mut right, mut bottom) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        let mut count = 0usize;
-        for row in (0..xs.len()).filter(fits) {
-            let (x, y) = (f64::from(xs[row]), f64::from(ys[row]));
-            (left, right, top, bottom) = (left.min(x), right.max(x), top.min(y), bottom.max(y));
-            count += 1;
+        let (has, placed, ys) = (&has[..xs.len()], &placed[..xs.len()], &ys[..xs.len()]);
+        let (mut left, mut top, mut right, mut bottom) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        self.found.clear();
+        for row in 0..xs.len() {
+            let (x, y) = (xs[row], ys[row]);
+            // A thing that is nowhere, or infinitely far away, is near nothing.
+            if has[row] && placed[row] && x.is_finite() && y.is_finite() {
+                (left, right, top, bottom) = (left.min(x), right.max(x), top.min(y), bottom.max(y));
+                self.found.push((row as u32, 0));
+            }
         }
         self.first.clear();
         self.rows.clear();
+        let count = self.found.len();
         if count == 0 {
             (self.wide, self.high) = (0, 0);
             return;
         }
         // Never many more squares than things.
-        let (width, height) = (right - left, bottom - top);
+        (self.left, self.top) = (f64::from(left), f64::from(top));
+        let (width, height) = (f64::from(right) - self.left, f64::from(bottom) - self.top);
         let least = (width * height / count as f64).sqrt().max(width.max(height) / count as f64);
-        self.side = least.max(f64::from(within.abs()).min(1e30) * 2.0).max(1e-30);
-        (self.left, self.top) = (left, top);
-        self.wide = (width / self.side) as usize + 1;
-        self.high = (height / self.side) as usize + 1;
+        self.scale = 1.0 / least.max(f64::from(within.abs()).min(1e30) * 2.0).max(1e-30);
+        self.wide = (width * self.scale) as usize + 1;
+        self.high = (height * self.scale) as usize + 1;
         self.first.resize(self.wide * self.high + 1, 0);
         self.rows.resize(count, 0);
-        let (wide, side) = (self.wide, self.side);
-        let square = |row: usize| {
-            let across = ((f64::from(xs[row]) - left) / side) as usize;
-            ((f64::from(ys[row]) - top) / side) as usize * wide + across
-        };
-        (0..xs.len()).filter(fits).for_each(|row| self.first[square(row)] += 1);
+        for (row, square) in &mut self.found {
+            let across = ((f64::from(xs[*row as usize]) - self.left) * self.scale) as usize;
+            let down = ((f64::from(ys[*row as usize]) - self.top) * self.scale) as usize;
+            *square = (down * self.wide + across) as u32;
+            self.first[*square as usize] += 1;
+        }
         let mut total = 0;
         for first in &mut self.first {
             total += *first;
             *first = total;
         }
-        for row in (0..xs.len()).rev().filter(fits) {
-            let first = &mut self.first[square(row)];
+        for (row, square) in self.found.iter().rev() {
+            let first = &mut self.first[*square as usize];
             *first -= 1;
-            self.rows[*first as usize] = row as u32;
+            self.rows[*first as usize] = *row;
         }
     }
 }
@@ -157,11 +165,11 @@ impl World {
         found.clear();
         let grid = &mut self.grids[component];
         if grid.asked != self.moves {
-            (grid.asked, grid.times) = (self.moves, 0);
+            (grid.asked, grid.before, grid.times) = (self.moves, grid.times, 0);
         }
         grid.times += 1;
         let (has, placed) = (&self.has[component], &self.has[POSITION]);
-        if rows >= 64 && grid.times > WORTH_A_GRID && grid.built != self.moves {
+        if rows >= 64 && grid.times.max(grid.before) > WORTH_A_GRID && grid.built != self.moves {
             grid.build(within, has, placed, &self.c0_x, &self.c0_y);
             grid.built = self.moves;
         }
@@ -173,7 +181,7 @@ impl World {
             // A little wider, because the distance is rounded.
             let reach = f64::from(within.abs()) * 1.00001 + 1e-18;
             let squares = |at: f32, start: f64, count: usize| {
-                let square = |at: f64| ((at - start) / grid.side).floor();
+                let square = |at: f64| (at - start) * grid.scale;
                 let (from, to) = (square(f64::from(at) - reach).max(0.0), square(f64::from(at) + reach));
                 // Nothing when it is all to one side, or not a number.
                 if to >= 0.0 && from < count as f64 { from as usize..(to as usize).min(count - 1) + 1 } else { 0..0 }
@@ -230,7 +238,9 @@ impl World {
             // Nothing refers to the entity that comes here next yet.
             self.ids[thing.row()] += 1 << 32;
             self.free.push(thing.row() as u32);
-            self.has.iter_mut().for_each(|has| has[thing.row()] = false);
+            for component in (0..COMPONENTS.len()).filter(|c| USED[*c]) {
+                self.has[component][thing.row()] = false;
+            }
         }
     }
 
@@ -281,7 +291,8 @@ impl World {
 
     /// Steers what has a `Move`, by the actions that are held.
     fn steer(&mut self) {
-        for row in 0..self.ids.len() {
+        let rows = if USED[MOVE] { self.ids.len() } else { 0 };
+        for row in 0..rows {
             if self.has[MOVE][row] {
                 let push = |action: &Text| f32::from(u8::from(self.held.contains(&**action)));
                 let (x, y) = (
@@ -299,7 +310,7 @@ impl World {
         self.moves += 1;
         let (rows, dt) = (self.ids.len(), F::all(DT));
         for start in (0..rows).step_by(4) {
-            if start + 4 <= rows && M::load(&self.has[CLAMP], start).none() {
+            if start + 4 <= rows && (!USED[CLAMP] || M::load(&self.has[CLAMP], start).none()) {
                 let moving = M::load(&self.has[POSITION], start).and(M::load(&self.has[VELOCITY], start));
                 let (x, y) = (F::load(&self.c0_x, start), F::load(&self.c0_y, start));
                 let (vx, vy) = (F::load(&self.c1_x, start), F::load(&self.c1_y, start));

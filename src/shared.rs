@@ -80,7 +80,8 @@ pub fn again(ticks: f32, wait: f32, pressed: bool) -> (f32, bool) {
 
 /// Whether a `whole` field can hold this.
 pub fn is_whole_field(n: f32) -> bool {
-    n.fract() == 0.0 && (0.0..=MAX_WHOLE).contains(&n)
+    // Not `fract`, which older processors have no instruction for.
+    n as u32 as f32 == n && n <= MAX_WHOLE
 }
 pub fn whole(pos: Pos, field: &str, n: f32) -> Result<(), Error> {
     if is_whole_field(n) {

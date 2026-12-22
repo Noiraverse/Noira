@@ -33,6 +33,10 @@ mod lanes {
         #[inline(always)] pub fn lt(self, o: F) -> M { M(unsafe { _mm_cmplt_ps(self.0, o.0) }) }
         #[inline(always)] pub fn le(self, o: F) -> M { M(unsafe { _mm_cmple_ps(self.0, o.0) }) }
         #[inline(always)] pub fn eq(self, o: F) -> M { M(unsafe { _mm_cmpeq_ps(self.0, o.0) }) }
+        /// Which ones have no fraction. Only right below 2^31.
+        #[inline(always)] pub fn round(self) -> M {
+            M(unsafe { _mm_cmpeq_ps(_mm_cvtepi32_ps(_mm_cvttps_epi32(self.0)), self.0) })
+        }
     }
     #[rustfmt::skip]
     impl M {
@@ -83,6 +87,7 @@ mod lanes {
         #[inline(always)] pub fn lt(self, o: F) -> M { M(from_fn(|i| self.0[i] < o.0[i])) }
         #[inline(always)] pub fn le(self, o: F) -> M { M(from_fn(|i| self.0[i] <= o.0[i])) }
         #[inline(always)] pub fn eq(self, o: F) -> M { M(from_fn(|i| self.0[i] == o.0[i])) }
+        #[inline(always)] pub fn round(self) -> M { M(self.0.map(|n| n as i32 as f32 == n)) }
     }
     #[rustfmt::skip]
     impl M {

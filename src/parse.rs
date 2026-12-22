@@ -9,25 +9,30 @@ const MAX_DEPTH: usize = 64;
 /// The same, for chains such as `1 + 1 + 1`.
 const MAX_CHAIN: usize = 256;
 
-pub const KEYWORDS: [&str; 20] = [
+/// `expect`, `match`, `test` and `wait` don't do anything yet.
+pub const KEYWORDS: [&str; 24] = [
     "all",
     "and",
     "break",
     "component",
     "continue",
     "else",
+    "expect",
     "false",
     "fn",
     "for",
     "if",
     "in",
     "let",
+    "match",
     "not",
     "on",
     "or",
     "return",
     "spawn",
+    "test",
     "true",
+    "wait",
     "while",
     "noira",
 ];

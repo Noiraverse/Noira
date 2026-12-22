@@ -5,7 +5,7 @@
 use std::fmt::Write;
 
 use crate::ast::Default;
-use crate::engine::POSITION;
+use crate::engine::{MOVE, POSITION, VELOCITY};
 use crate::fast::fast;
 use crate::game::{Parts, scene_parts};
 use crate::rules::*;
@@ -28,6 +28,12 @@ publish = false
 
 [dependencies]
 libm = \"=0.2.16\"
+
+# A slower build for a faster game.
+[profile.release]
+lto = true
+codegen-units = 1
+panic = \"abort\"
 
 # This game is a workspace of its own, also when its folder is inside another one.
 [workspace]
@@ -55,7 +61,13 @@ fn main() -> std::process::ExitCode {{
 
 fn game(rules: &Rules, scene: &[SceneEntity]) -> Result<String, Vec<Error>> {
     let parts = scene_parts(rules, scene)?;
-    let mut c = Compile { rules, out: String::from(include_str!("compiled.rs")), wanted: vec![], kinds: vec![] };
+    let mut c = Compile {
+        rules,
+        out: String::from(include_str!("compiled.rs")),
+        wanted: vec![],
+        kinds: vec![],
+        breaks: vec![],
+    };
     c.world(scene, &parts);
     for (name, handlers) in [("on_start", &rules.start), ("on_tick", &rules.tick), ("on_late", &rules.late)] {
         // The braces keep each handler's names apart, but a `return` must end only its own handler.
@@ -81,6 +93,8 @@ pub struct Compile<'a> {
     wanted: Vec<usize>,
     /// What each name of the function at hand holds.
     pub kinds: Vec<Kind>,
+    /// What `break` leaves in each loop around the line at hand. A fast loop is two loops in Rust.
+    breaks: Vec<String>,
 }
 
 fn rust_type(kind: &Kind) -> String {
@@ -115,6 +129,20 @@ pub fn literal(value: &Value) -> String {
         Value::Nothing | Value::List(_) => unreachable!("fields and literals don't hold these"),
     }
 }
+/// Marks the components that something in here spawns.
+fn spawned(body: &[Stmt], used: &mut [bool]) {
+    for s in body {
+        match s {
+            Stmt::Spawn(_, inits) => inits.iter().for_each(|init| used[init.component] = true),
+            Stmt::If(arms, otherwise) => {
+                arms.iter().for_each(|(_, body)| spawned(body, used));
+                spawned(otherwise, used);
+            }
+            Stmt::ForEach { body, .. } | Stmt::ForRange { body, .. } => spawned(body, used),
+            _ => {}
+        }
+    }
+}
 fn at(pos: Pos) -> String {
     format!("pos({}, {})", pos.line, pos.col)
 }
@@ -128,6 +156,13 @@ impl Compile<'_> {
     }
     pub fn default(&self, at: FieldAt) -> &Default {
         &self.rules.components[at.component].fields[at.field].default
+    }
+    /// What the field starts as, in code where the game is called `world`.
+    fn start(&self, at: FieldAt, world: &str) -> String {
+        match self.default(at) {
+            Default::Text(text) if text.is_empty() => format!("{world}.blank.clone()"),
+            default => literal(&starting_value(default)),
+        }
     }
     pub fn is_bool(&self, at: FieldAt) -> bool {
         matches!(self.default(at), Default::Bool(_))
@@ -214,12 +249,15 @@ impl Compile<'_> {
             columns.iter().map(|(at, name)| line(at, name)).collect()
         };
         let names: Vec<&str> = rules.components.iter().map(|c| c.name.as_str()).collect();
+        let mut used: Vec<bool> = (0..count).map(|c| parts.iter().any(|p| p[c].is_some())).collect();
+        let bodies = [&rules.start, &rules.tick, &rules.late, &rules.functions].into_iter().flatten();
+        bodies.for_each(|f| spawned(&f.body, &mut used));
+        // The engine gives a velocity to whatever it steers.
+        used[VELOCITY] |= used[MOVE];
         let ids: Vec<&str> = scene.iter().map(|e| e.id.as_str()).collect();
         let fields = each(&|at, name| format!("    {name}: Vec<{}>,\n", column_type(self.default(*at))));
         let empty = each(&|_, name| format!("            {name}: vec![],\n"));
-        let start = |at: &FieldAt| literal(&starting_value(self.default(*at)));
-        let push = each(&|at, name| format!("            self.{name}.push({});\n", start(at)));
-        let again = each(&|at, name| format!("            self.{name}[row] = {};\n", start(at)));
+        let push = each(&|at, name| format!("            self.{name}.push({});\n", self.start(*at, "self")));
         let mut hash = String::new();
         for component in 0..count {
             hash += &format!("        if self.has[{component}][row] {{\n            hash.number({component});\n");
@@ -243,6 +281,8 @@ impl Compile<'_> {
         }
         let world = format!(
             "const COMPONENTS: [&str; {count}] = {names:?};
+/// Whether anything can ever have each of them.
+const USED: [bool; {count}] = {used:?};
 /// The scene's entities. Their numbers count from 1.
 const SCENE: &[&str] = &{ids:?};
 
@@ -255,6 +295,8 @@ pub struct World {{
     ids: Vec<u64>,
     /// The free rows. The next entity takes the last one.
     free: Vec<u32>,
+    /// An empty text, to share.
+    blank: Text,
     /// Goes up whenever anything moves, or an entity is added.
     moves: u64,
     /// For each component, where the things with it are.
@@ -272,17 +314,18 @@ impl World {{
             pressed: HashSet::new(),
             ids: vec![],
             free: vec![],
+            blank: Text::from(\"\"),
             moves: 1,
             grids: std::array::from_fn(|_| Grid::default()),
             has: [const {{ Vec::new() }}; {count}],
 {empty}        }};
 {spawn}        w
     }}
+    /// A row for a new entity. What is in its columns counts only once `has` says so.
     fn push(&mut self) -> usize {{
         self.moves += 1;
         if let Some(row) = self.free.pop() {{
-            let row = row as usize;
-{again}            row
+            row as usize
         }} else {{
             self.ids.push(self.ids.len() as u64 + 1);
             self.has.iter_mut().for_each(|has| has.push(false));
@@ -417,7 +460,10 @@ impl World {{
                     self.line(indent + 2, "let (dx, dy) = (w.c0_x[row] - x, w.c0_y[row] - y);");
                     self.line(indent + 2, "if !(dx * dx + dy * dy < limit) { continue; }");
                 }
+                let label = if fast.is_some() { format!(" 'loop{}", self.breaks.len()) } else { String::new() };
+                self.breaks.push(label);
                 self.body(indent + 2, body);
+                self.breaks.pop();
                 self.line(indent + 1, "}");
                 if fast.is_some() {
                     self.line(indent + 1, "}");
@@ -436,7 +482,9 @@ impl World {{
                 );
                 self.kinds[*slot] = Kind::Number;
                 self.line(indent + 1, &format!("let mut s{slot} = i as f32;"));
+                self.breaks.push(String::new());
                 self.body(indent + 1, body);
+                self.breaks.pop();
                 self.line(indent, "}");
             }
             Stmt::Spawn(_, inits) => {
@@ -455,6 +503,12 @@ impl World {{
                         }
                         sets.push(format!("w.{column}[row] = {column}{id};"));
                     }
+                    for field in 0..self.rules.components[init.component].fields.len() {
+                        let field = FieldAt { component: init.component, field };
+                        if init.fields.iter().all(|f| f.1 != field.field) {
+                            sets.push(format!("w.{}[row] = {};", self.column(field), self.start(field, "w")));
+                        }
+                    }
                 }
                 self.line(indent + 1, "let row = w.push();");
                 sets.iter().for_each(|set| self.line(indent + 1, set));
@@ -468,22 +522,25 @@ impl World {{
                 let value = value.as_ref().map_or("()".into(), |v| self.expr(v));
                 self.line(indent, &format!("return Ok({value});"));
             }
-            Stmt::Break => self.line(indent, "break;"),
+            Stmt::Break => {
+                let label = self.breaks.last().cloned().unwrap_or_default();
+                self.line(indent, &format!("break{label};"));
+            }
             Stmt::Continue => self.line(indent, "continue;"),
         }
     }
 
     /// Starts a loop over the rows that takes four at a time where it can. What follows is for the other rows.
     fn fast_loop(&mut self, indent: usize, fast: &crate::fast::Fast) {
-        self.line(indent, "let ready = 'ready: {");
+        self.line(indent, "let mut next = 0;");
+        self.line(indent, &format!("'loop{}: while next < rows {{", self.breaks.len()));
+        self.line(indent + 1, "let ready = 'ready: {");
         for (i, value) in fast.before.iter().enumerate() {
-            self.line(indent + 1, &format!("let u{i} = {value};"));
+            self.line(indent + 2, &format!("let u{i} = {value};"));
         }
         let names: String = (0..fast.before.len()).map(|i| format!("u{i}, ")).collect();
-        self.line(indent + 1, &format!("Some(({names}))"));
-        self.line(indent, "};");
-        self.line(indent, "let mut next = 0;");
-        self.line(indent, "while next < rows {");
+        self.line(indent + 2, &format!("Some(({names}))"));
+        self.line(indent + 1, "};");
         self.line(indent + 1, &format!("if let Some(({names})) = ready {{"));
         fast.slices.lines().for_each(|line| self.line(indent + 2, line));
         self.line(indent + 2, "while next + 4 <= rows && 'fast: {");

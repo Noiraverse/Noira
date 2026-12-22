@@ -139,10 +139,37 @@ on late
     note(item.n)
     if item.other and item.other.n > item.n
       item.n += 0.25
+  let first = 0
+  for item in all Item
+    if item.n > 9
+      first = item.n
+      break
+    item.vx += 0.5
+  note(first + late(8))
+  for item in all Item
+    if item.other
+      if item.other.n < 2
+        for log in all Log
+          log.sum += item.vx
+        item.other = item
+      else if item.n % 4 == 1
+        item.other.vy += 1
+        destroy(item.other)
+        continue
+    item.vx = item.vx * 0.9 + player.x
+    if item.vx > 400
+      player.x -= 9
   if count(all Item) > 90
     for item in all Item
       if item.n > 20
         destroy(item)
+fn late(limit)
+  for item in all Item
+    item.vy += 0.25
+    if item.vy > limit
+      item.vy = 0
+      return item.n
+  return 0
 fn item_number(n)
   return count(all Item) % 11 + n
 ";
@@ -359,6 +386,9 @@ fn compiled_games_play_the_same() {
         .arg(folder.join("Cargo.toml"))
         .arg("--target-dir")
         .arg(folder.join("target"))
+        // The same code, built much faster than for a real game.
+        .env("CARGO_PROFILE_RELEASE_LTO", "off")
+        .env("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "16")
         .status();
     assert!(cargo.unwrap().success(), "the compiled games don't build");
 

@@ -7,6 +7,7 @@ mod follow;
 mod hits;
 mod lanes;
 mod shared;
+mod shots;
 
 use std::hint::black_box;
 use std::time::Instant;
@@ -196,6 +197,31 @@ fn hits_grid(c: &mut Columns, shots: &[Shot], first: &mut Vec<u32>, items: &mut 
     }
 }
 
+struct Bullet {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    life: u32,
+    rest: [f32; 8],
+}
+#[inline(never)]
+fn shots_structs(bullets: &mut Vec<Bullet>, frame: &mut u32) {
+    for i in 0..100 {
+        let life = 64 + (*frame * 7 + i) % 64;
+        bullets.push(Bullet { x: i as f32, y: *frame as f32, vx: i as f32, vy: 5.0, life, rest: [0.0; 8] });
+    }
+    bullets.retain_mut(|b| {
+        b.life -= 1;
+        b.life > 0
+    });
+    for b in bullets {
+        b.x += b.vx * shared::DT;
+        b.y += b.vy * shared::DT;
+    }
+    *frame += 1;
+}
+
 /// The middle one of many tries, in milliseconds.
 fn time(mut work: impl FnMut()) -> f64 {
     work();
@@ -216,6 +242,19 @@ fn show(rule: &str, n: usize, times: [f64; 3]) {
 fn main() {
     println!("| Rule | Enemies | Rust, structs | Rust, tuned by hand | Noira |");
     println!("| --- | ---: | ---: | ---: | ---: |");
+    {
+        let none = Start { player: (0.0, 0.0), enemies: vec![], targets: vec![], shots: vec![] };
+        let (mut a, mut frame, mut c) = (vec![], 0, shots::bench::world(&none));
+        // Until as many end as begin.
+        for _ in 0..200 {
+            shots_structs(&mut a, &mut frame);
+            shots::bench::step(&mut c);
+        }
+        assert_eq!(a.len() + 1, shots::bench::alive(&c));
+        let structs = time(|| shots_structs(black_box(&mut a), &mut frame));
+        let noira = time(|| shots::bench::step(black_box(&mut c)));
+        show("shots, the whole frame", a.len(), [structs, f64::NAN, noira]);
+    }
     for n in [1_000, 10_000, 100_000] {
         let s = start(n);
         {
