@@ -1,5 +1,6 @@
 //! `compiler/game_runtime.noira` has to give the same results as what Rust puts into games.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,9 +10,9 @@ use std::process::Command;
 mod shared;
 use shared::*;
 
-/// Builds a program from `tests/runtime/` together with the runtime.
-fn build(name: &str) -> PathBuf {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("runtime").join(name);
+/// Builds a program from `tests/runtime/` together with the runtime. Every test has a folder of its own.
+fn build(name: &str, test: &str) -> PathBuf {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("runtime").join(test);
     fs::create_dir_all(&folder).unwrap();
     for file in [&format!("tests/runtime/{name}.noira"), "tests/runtime/slow.noira", "compiler/game_runtime.noira"] {
         fs::copy(file, folder.join(Path::new(file).file_name().unwrap())).unwrap();
@@ -36,7 +37,7 @@ fn bits(n: f32) -> i64 {
 
 #[test]
 fn numbers_chance_and_hashes_are_the_same() {
-    let got = lines(&build("numbers"), &[]);
+    let got = lines(&build("numbers", "numbers"), &[]);
     let mut random = Random::new(7);
     let mut hash = Hash::new(0, &random, &[]);
     let odd = [0.0, -0.0, f32::INFINITY, f32::NEG_INFINITY, f32::NAN, 1.0, -1.0, 8_388_608.0, -8_388_607.5];
@@ -71,4 +72,171 @@ fn numbers_chance_and_hashes_are_the_same() {
         assert_eq!(got[i], words.join(" "), "line {i}: {a} {b}");
     }
     assert_eq!(got.len(), 4000);
+}
+
+#[test]
+fn options_are_the_same() {
+    let lines_of_options = [
+        "",
+        "a",
+        "a|b",
+        "a|--frames|3",
+        "--frames|3|a|--hashes",
+        "--frames|+007",
+        "--frames|+",
+        "--frames|-1",
+        "--frames|4294967295",
+        "--frames|4294967296",
+        "--frames|3|--frames|4",
+        "--frames",
+        "--frames|x",
+        "--frames|",
+        "--replay|r",
+        "--replay|--hashes",
+        "--replay|r|--replay|s",
+        "--replay",
+        "--hashes",
+        "--hashes|--hashes|a",
+        "--replay|r|--hashes|--frames|2|g",
+        "-x",
+        "a|-",
+        "--hashes|--frames|0",
+        "--frames|00000000000000000000001",
+    ];
+    let mut words = vec!["options"];
+    words.extend(lines_of_options);
+    let got = lines(&build("playing", "options"), &words);
+    for (line, got) in lines_of_options.iter().zip(&got) {
+        let words: Vec<&str> = line.split('|').filter(|w| !w.is_empty()).collect();
+        let want = read_options(&words).map_or("wrong".into(), |o| {
+            let frames = o.frames.map_or(-1, i64::from);
+            format!("{} {frames} {} {}", o.file.unwrap_or(""), o.replay.unwrap_or(""), o.hashes)
+        });
+        assert_eq!(*got, want, "{line}");
+    }
+    assert_eq!(got.len(), lines_of_options.len());
+}
+
+#[test]
+fn replays_are_the_same() {
+    let program = build("playing", "replays");
+    let start = "noir-replay 1\nseed 9\nframes 5\n";
+    let mut files = vec![String::new(), "seed 1".into(), "noir-replay 2".into(), "noir-replay 1\nseed 4".into()];
+    files.push("noir-replay 1\r\n\r\nframes 3\r\n# end".into());
+    files.push("# hi\n\n  # more\n\tnoir-replay   1 \r\nseed 18446744073709551615\nframes 4294967295\nseed 7".into());
+    for line in [
+        "",
+        "input 0 flap",
+        "input 1 flap\ninput 1 left\ninput 3 flap:up\ninput 4 flap",
+        "input 2 a:b\ninput 5 a:b:up",
+        "input 2 up\ninput 2 up:up\ninput 3 left:up",
+        "input 3 flap:up\ninput 3 flap",
+        "input 1 :up",
+        "input 1 :",
+        "input 4294967296 flap",
+        "input x flap",
+        "input -1 flap",
+        "input +2 flap",
+        "input 1",
+        "input 1 flap up",
+        "input 1 stick:left:0.5:1",
+        "input 1 pointer:4:5",
+        "input x pointer:4:5",
+        "input x stick:4",
+        "seed x",
+        "seed",
+        "seed 18446744073709551616",
+        "frames 1 2",
+        "frames -1",
+        "checkpoint",
+        "checkpoint_every 5",
+        "checkpoint 5 a b",
+        "noir-replay 1",
+        "what is this",
+        "Input 1 flap",
+        "  input   2\tleft  # no",
+        "# input x",
+        "é 1",
+    ] {
+        files.push(format!("{start}{line}"));
+        files.push(format!("{start}{line}\n"));
+    }
+    for (i, file) in files.iter().enumerate() {
+        let path = program.with_file_name(format!("{i}.replay"));
+        let path = path.to_str().unwrap();
+        fs::write(path, file).unwrap();
+        let out = Command::new(&program).args(["replay", path]).output().unwrap();
+        let (got, error) = (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap());
+        let replay = match read_replay(file) {
+            Ok(replay) => replay,
+            Err(e) => {
+                assert_eq!((error.trim_end(), out.status.code()), (&*format!("{path}:{e}"), Some(2)), "{file}");
+                continue;
+            }
+        };
+        let mut want = vec![format!("{} {}", replay.seed as i64, replay.frames)];
+        let random = Random::new(replay.seed).0 as i64;
+        let (mut held, mut pressed) = (HashSet::new(), HashSet::new());
+        for frame in 0..12 {
+            pressed.clear();
+            for action in replay.at(frame) {
+                if let Some(name) = action.strip_suffix(":up") {
+                    held.remove(name);
+                } else {
+                    held.insert(action);
+                    pressed.insert(action);
+                }
+            }
+            let mut line = random.to_string();
+            for action in ["flap", "left", "up", "a:b", ""] {
+                line += &format!(" {}{}", held.contains(action), pressed.contains(action));
+            }
+            want.push(format!("{line} {}", pressed.contains("left") || pressed.contains("up")));
+        }
+        assert_eq!(
+            (got.lines().collect::<Vec<_>>(), error),
+            (want.iter().map(|l| &**l).collect(), String::new()),
+            "{file}"
+        );
+    }
+}
+
+#[test]
+fn counters_are_the_same() {
+    let got = lines(&build("playing", "counters"), &["counters"]);
+    let mut random = Random::new(3);
+    let (mut now, mut ticks) = (0.0f32, 0.0f32);
+    for i in 0..20_000 {
+        let (mut n, mut end) = (random.between(-9.0, 30.0).floor(), random.between(-20.0, 200.0).floor());
+        match i % 10 {
+            1 => n += 0.5,
+            2 => n *= 1_000_000_007.0,
+            3 => n *= 12_345_678_900.0,
+            4 => end += 0.25,
+            5 => {
+                now = f32::from_bits(random.next());
+                if now.abs() > 1e9 * 1e9 {
+                    now = -0.0;
+                }
+            }
+            6 => n = -n,
+            7 => end = now,
+            8 => now = (n / 3.0).floor(),
+            _ => {}
+        }
+        if i % 97 == 0 {
+            n = [f32::INFINITY, f32::NAN, -0.0, 0.0][i / 97 % 4];
+        }
+        let to = if i % 3 == 0 { n.into() } else { count(now.into(), n) };
+        let (to, ended) = counter(now.into(), to, end.into());
+        let was = now;
+        now = to as f32;
+        ticks = again(ticks, end.abs(), i % 5 == 0).0;
+        let want = format!("{} {ended} {} {}", bits(now), count_text(to), bits(ticks));
+        assert_eq!(got[i], want, "line {i}: {was} {n} {end}");
+        if now.abs() > 1e9 * 1e9 || now.is_nan() {
+            now = 5.0;
+        }
+    }
+    assert_eq!(got.len(), 20_000);
 }

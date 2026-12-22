@@ -535,7 +535,7 @@ fn count_ended(w: World, now: number, end: number) -> bool
   if not (end >= 0.0)
     return false
   let to = count_side(w, end)
-  if now < end and to > 0 or now > end and to < 0
+  if now < end and to == 1 or now > end and to == -1
     count_from(w, end)
     return true
   return to == 0
