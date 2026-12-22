@@ -555,11 +555,11 @@ const Sorted = struct {
     /// Where each square's enemies start, one further along: square s starts at first[s - 1].
     var first: [WIDE * HIGH]u32 = undefined;
     var square: [ENEMIES]u32 = undefined;
-    const Lists = struct { x: Room, y: Room, hp: Room, speed: Room };
+    /// The speed isn't here, because it is always 60.
+    const Lists = struct { x: Room, y: Room, hp: Room };
     var lists: [2]Lists = std.mem.zeroes([2]Lists);
     var vx: Room = undefined;
     var vy: Room = undefined;
-    var crowd: Room = undefined;
     var now: usize = 0;
 
     fn sort() void {
@@ -567,11 +567,11 @@ const Sorted = struct {
         now = 1 - now;
         const e = &lists[now];
         @memset(&first, 0);
-        for (old.x[0..ENEMIES], old.y[0..ENEMIES], &square) |x, y, *at| {
-            const row: i32 = @intFromFloat(y * PER + 2);
-            const column: i32 = @intFromFloat(x * PER + 2);
-            at.* = @intCast(row * WIDE + column);
-            first[at.*] += 1;
+        var i: usize = 0;
+        while (i < ENEMIES) : (i += 4) {
+            const four = squares(old.x[i..][0..4].*, old.y[i..][0..4].*, 0, 1);
+            square[i..][0..4].* = four;
+            inline for (0..4) |k| first[four[k]] += 1;
         }
         var n: u32 = 0;
         for (&first) |*f| {
@@ -579,88 +579,87 @@ const Sorted = struct {
             f.* = n;
             n += here;
         }
-        for (square, 0..) |s, i| {
+        for (square, 0..) |s, from| {
             const at = first[s];
             first[s] += 1;
-            e.x[at] = old.x[i];
-            e.y[at] = old.y[i];
-            e.hp[at] = old.hp[i];
-            e.speed[at] = old.speed[i];
+            e.x[at] = old.x[from];
+            e.y[at] = old.y[from];
+            e.hp[at] = old.hp[from];
         }
     }
-    inline fn corner(v: f32, within: f32, end: i32) usize {
-        return @intCast(@min(@max(@as(i32, @intFromFloat((v - within * 1.0001) * PER + 2)), 1), end));
+    /// The first of the squares to search for four places, or their own squares when reach is 0 and span 1.
+    inline fn squares(x: F4, y: F4, comptime reach: f32, comptime span: usize) @Vector(4, u32) {
+        const start = all(2 - reach * PER);
+        const column: @Vector(4, i32) = @intFromFloat(@min(@max(x * all(PER) + start, all(1)), all(WIDE - span)));
+        const row: @Vector(4, i32) = @intFromFloat(@min(@max(y * all(PER) + start, all(1)), all(HIGH - span)));
+        // Small enough for the multiplication of 16 bits, which every processor can do four at a time.
+        const line = @as(@Vector(4, u32), @intCast(row)) *% @as(@Vector(4, u32), @splat(WIDE));
+        return line +% @as(@Vector(4, u32), @intCast(column));
     }
-    const Masks = @Vector(4, u32);
-    /// All ones for each of the four from `at` on that are within reach.
-    inline fn look(e: anytype, at: usize, left: usize, x: F4, y: F4, reach: F4) Masks {
-        // Leaves out those after the last one of a line.
-        const LEFT = [8]u32{ ~@as(u32, 0), ~@as(u32, 0), ~@as(u32, 0), ~@as(u32, 0), 0, 0, 0, 0 };
-        const dx = @as(F4, e.x[at..][0..4].*) - x;
-        const dy = @as(F4, e.y[at..][0..4].*) - y;
-        const close = @select(u32, dx * dx + dy * dy < reach, @as(Masks, @splat(~@as(u32, 0))), @as(Masks, @splat(0)));
-        return close & @as(Masks, LEFT[4 - @min(left, 4) ..][0..4].*);
-    }
-    /// Calls found.at with a place and a mask, for those from there on that are within reach.
-    inline fn near(comptime span: usize, x: f32, y: f32, within: f32, found: anytype) void {
+    /// Calls found.at with a place and a bit for each of the four from there on that are within reach.
+    inline fn near(comptime span: usize, x: f32, y: f32, within: f32, start: u32, found: anytype) void {
         const e = &lists[now];
-        const column = corner(x, within, WIDE - span);
-        const row = corner(y, within, HIGH - span);
         inline for (0..span) |line| {
-            const s = (row + line) * WIDE + column;
-            const from = first[s - 1];
-            const to = first[s + span - 1];
-            // Always eight, without asking how many there are, because a wrong guess of the processor costs more.
-            found.at(from, look(e, from, to - from, all(x), all(y), all(within * within)));
-            found.at(from + 4, look(e, from + 4, (to - from) -| 4, all(x), all(y), all(within * within)));
-            var i = from + 8;
-            while (i < to) : (i += 4) found.at(i, look(e, i, to - i, all(x), all(y), all(within * within)));
+            var from: usize = first[start + line * WIDE - 1];
+            const to: usize = first[start + line * WIDE + span - 1];
+            // The first four are looked at without asking whether there are any, because a wrong guess of the
+            // processor costs more.
+            while (true) {
+                const dx = @as(F4, e.x[from..][0..4].*) - all(x);
+                const dy = @as(F4, e.y[from..][0..4].*) - all(y);
+                const close: u4 = @bitCast(dx * dx + dy * dy < all(within * within));
+                const real: u4 = @truncate(~(~@as(u64, 0) << @intCast(@min(to - from, 32))));
+                found.at(from, close & real);
+                from += 4;
+                if (from >= to) break;
+            }
         }
     }
     const Count = struct {
-        n: Masks = @splat(0),
-        inline fn at(c: *Count, _: usize, close: Masks) void {
-            c.n -%= close;
+        n: u32 = 0,
+        inline fn at(c: *Count, _: usize, bits: u4) void {
+            // From a table, because not every processor has an instruction for it.
+            c.n += @as(u32, @truncate(@as(u64, 0x4332322132212110) >> (@as(u6, bits) * 4))) & 7;
         }
     };
     const Hit = struct {
-        hit: bool = false,
-        inline fn at(h: *Hit, place: usize, close: Masks) void {
-            var bits: u4 = @bitCast(close != @as(Masks, @splat(0)));
+        life: *i32,
+        inline fn at(h: *Hit, place: usize, close: u4) void {
+            var bits = close;
             while (bits != 0) : (bits &= bits - 1) {
                 lists[now].hp[place + @ctz(bits)] -= 1;
-                h.hit = true;
+                // A shot that hits is in its last frame.
+                h.life.* = 1;
             }
         }
     };
-    fn countCrowds() void {
-        const e = &lists[now];
-        for (0..ENEMIES) |i| {
-            var c: Count = .{};
-            near(3, e.x[i], e.y[i], 16, &c);
-            crowd[i] = @floatFromInt(@as(i32, @intCast(@reduce(.Add, c.n))));
-        }
-    }
 };
 /// Things that fly in a line until their time is up.
 const Flying = struct {
     c: Columns = .{},
     life: std.ArrayList(i32) = .empty,
+    dead: std.ArrayList(usize) = .empty,
     fn push(f: *Flying, x: f32, y: f32, vx: f32, vy: f32, life: i32) !void {
         try f.c.push(x, y, vx, vy);
         try f.life.append(gpa, life);
     }
-    fn age(f: *Flying, game: ?*GameTuned) void {
+    /// Takes one off every life and removes those that have none left.
+    fn age(f: *Flying) !void {
+        const life = f.life.items;
         var i: usize = 0;
-        while (i < f.life.items.len) {
-            f.life.items[i] -= 1;
-            const hit = if (game) |g| g.hits(f.c.x.items[i], f.c.y.items[i]) else false;
-            if (!hit and f.life.items[i] > 0) {
-                i += 1;
-                continue;
-            }
-            f.c.remove(i);
-            _ = f.life.swapRemove(i);
+        while (i + 4 <= life.len) : (i += 4) {
+            const left = @as(@Vector(4, i32), life[i..][0..4].*) - @as(@Vector(4, i32), @splat(1));
+            life[i..][0..4].* = left;
+            var bits: u4 = @bitCast(left <= @as(@Vector(4, i32), @splat(0)));
+            while (bits != 0) : (bits &= bits - 1) try f.dead.append(gpa, i + @ctz(bits));
+        }
+        while (i < life.len) : (i += 1) {
+            life[i] -= 1;
+            if (life[i] <= 0) try f.dead.append(gpa, i);
+        }
+        while (f.dead.pop()) |at| {
+            f.c.remove(at);
+            _ = f.life.swapRemove(at);
         }
     }
 };
@@ -677,10 +676,27 @@ const GameTuned = struct {
     fn init() !GameTuned {
         return .{};
     }
-    fn hits(_: *GameTuned, x: f32, y: f32) bool {
-        var h: Sorted.Hit = .{};
-        Sorted.near(2, x, y, 8, &h);
-        return h.hit;
+    fn hits(g: *GameTuned) void {
+        const x = g.shots.c.x.items;
+        const y = g.shots.c.y.items;
+        var i: usize = 0;
+        while (i < x.len) : (i += 4) {
+            var fx: [4]f32 = @splat(0);
+            var fy: [4]f32 = @splat(0);
+            const n = @min(4, x.len - i);
+            if (n == 4) {
+                fx = x[i..][0..4].*;
+                fy = y[i..][0..4].*;
+            } else {
+                @memcpy(fx[0..n], x[i..]);
+                @memcpy(fy[0..n], y[i..]);
+            }
+            const square: [4]u32 = Sorted.squares(fx, fy, 8.001, 2);
+            for (square[0..n], i..) |start, k| {
+                var h: Sorted.Hit = .{ .life = &g.shots.life.items[k] };
+                Sorted.near(2, x[k], y[k], 8, start, &h);
+            }
+        }
     }
     fn frame(g: *GameTuned) !void {
         for (ENEMIES - g.missing..ENEMIES) |i| {
@@ -689,18 +705,23 @@ const GameTuned = struct {
             e.x[i] = g.dice.x();
             e.y[i] = g.dice.y();
             e.hp[i] = 3;
-            e.speed[i] = 60;
         }
         g.hero.turn();
         Sorted.sort();
-        Sorted.countCrowds();
         const e = &Sorted.lists[Sorted.now];
         var i: usize = 0;
         while (i < ENEMIES) : (i += 4) {
             const dx = all(g.hero.x) - @as(F4, e.x[i..][0..4].*);
             const dy = all(g.hero.y) - @as(F4, e.y[i..][0..4].*);
             const far = @sqrt(dx * dx + dy * dy);
-            const pace = @as(F4, e.speed[i..][0..4].*) / @as(F4, Sorted.crowd[i..][0..4].*);
+            const square: [4]u32 = Sorted.squares(e.x[i..][0..4].*, e.y[i..][0..4].*, 16.002, 3);
+            var crowds: [4]f32 = undefined;
+            for (square, &crowds, i..) |start, *crowd, k| {
+                var c: Sorted.Count = .{};
+                Sorted.near(3, e.x[k], e.y[k], 16, start, &c);
+                crowd.* = @floatFromInt(@as(i32, @intCast(c.n)));
+            }
+            const pace = all(60) / @as(F4, crowds);
             Sorted.vx[i..][0..4].* = @select(f32, far > all(4), dx / far * pace, all(0));
             Sorted.vy[i..][0..4].* = @select(f32, far > all(4), dy / far * pace, all(0));
         }
@@ -708,7 +729,8 @@ const GameTuned = struct {
             g.dice.roll();
             try g.shots.push(g.hero.x, g.hero.y, g.dice.vx(), g.dice.vy(), 64 + @divFloor(g.dice.sx, 64));
         }
-        g.shots.age(g);
+        g.hits();
+        try g.shots.age();
         i = 0;
         while (i < ENEMIES) : (i += 4) {
             const dx = all(g.hero.x) - @as(F4, e.x[i..][0..4].*);
@@ -727,9 +749,9 @@ const GameTuned = struct {
                 for (0..8) |k| try g.sparks.push(e.x[at], e.y[at], Spark.vx(k), Spark.vy(k), 30);
             } else g.hurt += 1;
             last -= 1;
-            for ([_]*Sorted.Room{ &e.x, &e.y, &e.hp, &e.speed, &Sorted.vx, &Sorted.vy }) |column| column[at] = column[last];
+            for ([_]*Sorted.Room{ &e.x, &e.y, &e.hp, &Sorted.vx, &Sorted.vy }) |column| column[at] = column[last];
         }
-        g.sparks.age(null);
+        try g.sparks.age();
         g.hero.go();
         for (e.x[0..last], Sorted.vx[0..last]) |*x, v| x.* += v * DT;
         for (e.y[0..last], Sorted.vy[0..last]) |*y, v| y.* += v * DT;

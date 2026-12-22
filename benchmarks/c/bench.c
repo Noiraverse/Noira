@@ -14,12 +14,12 @@
 #define ENEMIES 10000
 #define SHOTS 1000
 
-// A list that grows. The benchmark ends when a push finds no memory.
+// A list that grows, with room for reading eight at its end. The benchmark ends when a push finds no memory.
 #define List(T) struct { T* at; int n, room; }
 #define push(list, ...) do { \
     if ((list)->n == (list)->room) { \
         (list)->room = (list)->room ? (list)->room * 2 : 16; \
-        (list)->at = realloc((list)->at, (list)->room * sizeof *(list)->at); \
+        (list)->at = realloc((list)->at, ((list)->room + 8) * sizeof *(list)->at); \
         if (!(list)->at) abort(); \
     } \
     (list)->at[(list)->n++] = __VA_ARGS__; \
@@ -399,16 +399,28 @@ static double game_plain(void) {
 #ifdef __AVX2__
 #define WIDE 8
 typedef __m256 V;
+typedef __m256i N;
 #define V_(name) _mm256_##name##_ps
+#define N_(name) _mm256_##name
 #define LESS(a, b) _mm256_cmp_ps(a, b, _CMP_LT_OQ)
 #define LESS_OR_SAME(a, b) _mm256_cmp_ps(a, b, _CMP_LE_OQ)
+#define LOAD_N(p) _mm256_loadu_si256((const N*)(p))
+#define STORE_N(p, n) _mm256_storeu_si256((N*)(p), n)
+#define CAST_N _mm256_castsi256_ps
 #else
 #define WIDE 4
 typedef __m128 V;
+typedef __m128i N;
 #define V_(name) _mm_##name##_ps
+#define N_(name) _mm_##name
 #define LESS _mm_cmplt_ps
 #define LESS_OR_SAME _mm_cmple_ps
+#define LOAD_N(p) _mm_loadu_si128((const N*)(p))
+#define STORE_N(p, n) _mm_storeu_si128((N*)(p), n)
+#define CAST_N _mm_castsi128_ps
 #endif
+// How many of the lowest eight bits are set. Without AVX2 there may be no instruction for it, and four bits fit in a table.
+#define ONES(bits) (WIDE == 8 ? __builtin_popcount(bits) : (int)(0x4332322132212110u >> (bits) * 4 & 7))
 
 // Squares a little larger than the farthest search, with empty ones around them. So the enemies within 16 are always
 // in 3 by 3 squares, and those within 8 in 2 by 2.
@@ -417,81 +429,104 @@ typedef __m128 V;
 #define DOWN (1536 / 16 + 5)
 // Where each square's enemies start, one further along: square s starts at first[s - 1].
 static int first[ACROSS * DOWN + 1];
-// The enemies are kept in the order of the squares. These are the lists they are sorted into, with room to read past the end.
-static struct { float x[ENEMIES + 16], y[ENEMIES + 16], hp[ENEMIES + 16], speed[ENEMIES + 16]; } sorted[2], *en = &sorted[0], *to = &sorted[1];
-static float evx[ENEMIES + 16], evy[ENEMIES + 16], crowd_of[ENEMIES + 16];
+// The enemies are kept in the order of the squares. These are the lists they are sorted into, with room to read past the
+// end. Their speed isn't stored, because it is always 60.
+static struct { float x[ENEMIES + 16], y[ENEMIES + 16], hp[ENEMIES + 16]; } sorted[2], *en = &sorted[0], *to = &sorted[1];
+static float evx[ENEMIES + 16], evy[ENEMIES + 16];
 static Numbers dead, spark_life;
 static Columns sp;
 
+// The first of the squares to search for the next few places, or their own squares when `reach` is 0 and `span` 1.
+static inline void squares(const float* x, const float* y, float reach, int span, int* to_) {
+    V per = V_(set1)(PER), start = V_(set1)(2 - reach * PER), one = V_(set1)(1);
+    V column = V_(add)(V_(mul)(V_(loadu)(x), per), start), row = V_(add)(V_(mul)(V_(loadu)(y), per), start);
+    column = V_(min)(V_(max)(column, one), V_(set1)(ACROSS - span));
+    row = V_(min)(V_(max)(row, one), V_(set1)(DOWN - span));
+    N line = N_(madd_epi16)(N_(cvttps_epi32)(row), N_(set1_epi32)(ACROSS));
+    STORE_N(to_, N_(add_epi32)(line, N_(cvttps_epi32)(column)));
+}
 static void sort(void) {
     memset(first, 0, sizeof first);
-    for (int i = 0; i < ENEMIES; i++) first[cell[i] = (int)(en->y[i] * PER + 2) * ACROSS + (int)(en->x[i] * PER + 2)]++;
+    for (int i = 0; i < ENEMIES; i += WIDE) squares(&en->x[i], &en->y[i], 0, 1, &cell[i]);
+    for (int i = 0; i < ENEMIES; i++) first[cell[i]]++;
     for (int i = 0, n = 0; i < ACROSS * DOWN; i++) { int k = first[i]; first[i] = n; n += k; }
+    float *restrict x = to->x, *restrict y = to->y, *restrict hp = to->hp;
     for (int i = 0; i < ENEMIES; i++) {
         int at = first[cell[i]]++;
-        to->x[at] = en->x[i];
-        to->y[at] = en->y[i];
-        to->hp[at] = en->hp[i];
-        to->speed[at] = en->speed[i];
+        x[at] = en->x[i];
+        y[at] = en->y[i];
+        hp[at] = en->hp[i];
     }
     void* other = en;
     en = to;
     to = other;
 }
-static inline V near_mask(int at, int left, V x, V y, V reach) {
-    // Leaves out those after the last one of a line.
-    static const int LEFT[16] = {-1, -1, -1, -1, -1, -1, -1, -1};
-    V dx = V_(sub)(V_(loadu)(&en->x[at]), x), dy = V_(sub)(V_(loadu)(&en->y[at]), y);
-    V close = LESS(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)), reach);
-    return V_(and)(close, V_(loadu)((const float*)&LEFT[8 - least(most(left, 0), 8)]));
-}
-// Eight are looked at in every line without asking how many there are, because a wrong guess of the processor costs more.
-#define EACH_NEAR(px, py, within, span, ...) do { \
-    int column = least(most((int)((px - within * 1.0001f) * PER + 2), 1), ACROSS - span); \
-    int row = least(most((int)((py - within * 1.0001f) * PER + 2), 1), DOWN - span); \
-    V x4 = V_(set1)(px), y4 = V_(set1)(py), reach = V_(set1)(within * within); \
-    for (int s = row * ACROSS + column, end_ = s + span * ACROSS; s < end_; s += ACROSS) { \
-        int at = first[s - 1], to_ = first[s + span - 1]; \
-        { V close = near_mask(at, to_ - at, x4, y4, reach); __VA_ARGS__ } \
-        at += WIDE; \
-        if (WIDE == 4) { V close = near_mask(at, to_ - at, x4, y4, reach); __VA_ARGS__ at += WIDE; } \
-        for (; at < to_; at += WIDE) { V close = near_mask(at, to_ - at, x4, y4, reach); __VA_ARGS__ } \
+// Runs its last argument for a few enemies at a time, with a bit in `bits` for each one from `at` on that is near. The first
+// few of every line are looked at without asking whether there are any, because a wrong guess of the processor costs more.
+#define EACH_NEAR(px, py, within, span, square, ...) do { \
+    const float *restrict xs = en->x, *restrict ys = en->y; \
+    V x_ = V_(set1)(px), y_ = V_(set1)(py), limit = V_(set1)(within * within); \
+    for (int line = 0; line < span; line++) { \
+        const int* starts = &first[square + line * ACROSS - 1]; \
+        size_t at = (unsigned)starts[0], to_ = (unsigned)starts[span]; \
+        do { \
+            V dx = V_(sub)(V_(loadu)(&xs[at]), x_), dy = V_(sub)(V_(loadu)(&ys[at]), y_); \
+            unsigned bits = V_(movemask)(LESS(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)), limit)); \
+            bits &= ~(~0ull << (to_ - at < 32 ? to_ - at : 32)); \
+            __VA_ARGS__ \
+        } while ((at += WIDE) < to_); \
     } \
 } while (0)
 
+// Takes one off every life and removes those that have none left.
+static void age_all(Columns* c, Numbers* life) {
+    N one = N_(set1_epi32)(1);
+    for (int i = 0; i < life->n; i += WIDE) {
+        N left = N_(sub_epi32)(LOAD_N(&life->at[i]), one);
+        STORE_N(&life->at[i], left);
+        unsigned bits = V_(movemask)(CAST_N(N_(cmpgt_epi32)(one, left)));
+        for (; bits; bits &= bits - 1) push(&dead, i + __builtin_ctz(bits));
+    }
+    while (dead.n) {
+        int i = dead.at[--dead.n];
+        // Past the end, where the last few were read together with nothing.
+        if (i >= life->n) continue;
+        drop4(c, i);
+        drop(life, i);
+    }
+}
+
 static void game_frame4(void) {
-    for (int i = ENEMIES - missing; i < ENEMIES; i++) { roll(); en->x[i] = sx * 0.75f; en->y[i] = sy * 0.75f; en->hp[i] = 3; en->speed[i] = 60; }
+    for (int i = ENEMIES - missing; i < ENEMIES; i++) { roll(); en->x[i] = sx * 0.75f; en->y[i] = sy * 0.75f; en->hp[i] = 3; }
     turn();
     sort();
-    for (int i = 0; i < ENEMIES; i++) {
-#ifdef __AVX2__
-        __m256i n = _mm256_setzero_si256();
-        EACH_NEAR(en->x[i], en->y[i], 16.0f, 3, n = _mm256_sub_epi32(n, _mm256_castps_si256(close)););
-        __m128i half = _mm_add_epi32(_mm256_castsi256_si128(n), _mm256_extracti128_si256(n, 1));
-#else
-        __m128i half = _mm_setzero_si128();
-        EACH_NEAR(en->x[i], en->y[i], 16.0f, 3, half = _mm_sub_epi32(half, _mm_castps_si128(close)););
-#endif
-        half = _mm_add_epi32(half, _mm_shuffle_epi32(half, 14));
-        crowd_of[i] = _mm_cvtsi128_si32(_mm_add_epi32(half, _mm_shuffle_epi32(half, 1)));
-    }
     V px = V_(set1)(hero.x), py = V_(set1)(hero.y);
+    int square[WIDE];
+    float crowd_of[WIDE];
     for (int i = 0; i < ENEMIES; i += WIDE) {
+        squares(&en->x[i], &en->y[i], 16.002f, 3, square);
+        for (int k = 0; k < WIDE; k++) {
+            int crowd = 0;
+            EACH_NEAR(en->x[i + k], en->y[i + k], 16.0f, 3, square[k], crowd += ONES(bits););
+            crowd_of[k] = crowd;
+        }
         V dx = V_(sub)(px, V_(loadu)(&en->x[i])), dy = V_(sub)(py, V_(loadu)(&en->y[i]));
-        V far_ = V_(sqrt)(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)));
-        V pace = V_(div)(V_(loadu)(&en->speed[i]), V_(loadu)(&crowd_of[i])), moves = LESS(V_(set1)(4), far_);
+        V apart = V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)), far_ = V_(sqrt)(apart);
+        V pace = V_(div)(V_(set1)(60), V_(loadu)(crowd_of)), moves = LESS(V_(set1)(4), far_);
         V_(storeu)(&evx[i], V_(and)(moves, V_(mul)(V_(div)(dx, far_), pace)));
         V_(storeu)(&evy[i], V_(and)(moves, V_(mul)(V_(div)(dy, far_), pace)));
     }
     fire4(hero.x, hero.y);
-    for (int i = 0; i < life.n;) {
-        int hit = 0;
-        float x = s.x.at[i], y = s.y.at[i];
-        EACH_NEAR(x, y, 8.0f, 2, for (unsigned bits = V_(movemask)(close); bits; bits &= bits - 1) { en->hp[at + __builtin_ctz(bits)] -= 1; hit = 1; });
-        if (--life.at[i] > 0 && !hit) { i++; continue; }
-        drop4(&s, i);
-        drop(&life, i);
+    for (int i = 0; i < life.n; i += WIDE) {
+        squares(&s.x.at[i], &s.y.at[i], 8.001f, 2, square);
+        for (int k = i; k < least(i + WIDE, life.n); k++) {
+            int hit = 0;
+            EACH_NEAR(s.x.at[k], s.y.at[k], 8.0f, 2, square[k - i], for (; bits; bits &= bits - 1) { en->hp[at + __builtin_ctz(bits)] -= 1; hit = 1; });
+            // This is its last frame.
+            if (hit) life.at[k] = 1;
+        }
     }
+    age_all(&s, &life);
     for (int i = 0; i < ENEMIES; i += WIDE) {
         V dx = V_(sub)(px, V_(loadu)(&en->x[i])), dy = V_(sub)(py, V_(loadu)(&en->y[i]));
         V close = LESS(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)), V_(set1)(144));
@@ -514,11 +549,10 @@ static void game_frame4(void) {
         en->x[i] = en->x[last];
         en->y[i] = en->y[last];
         en->hp[i] = en->hp[last];
-        en->speed[i] = en->speed[last];
         evx[i] = evx[last];
         evy[i] = evy[last];
     }
-    age4(&sp, &spark_life);
+    age_all(&sp, &spark_life);
     go();
     for (int i = 0; i < ENEMIES - missing; i++) { en->x[i] += evx[i] * DT; en->y[i] += evy[i] * DT; }
     move4(&s);

@@ -352,15 +352,25 @@ int first_bit(unsigned bits) { return std::countr_zero(bits); }
 #ifdef __AVX2__
 constexpr int WIDE = 8;
 using V = __m256;
+using N = __m256i;
 #define V_(name) _mm256_##name##_ps
+#define N_(name) _mm256_##name
 #define LESS(a, b) _mm256_cmp_ps(a, b, _CMP_LT_OQ)
 #define LESS_OR_SAME(a, b) _mm256_cmp_ps(a, b, _CMP_LE_OQ)
+#define LOAD_N(p) _mm256_loadu_si256((const N*)(p))
+#define STORE_N(p, n) _mm256_storeu_si256((N*)(p), n)
+#define CAST_N _mm256_castsi256_ps
 #else
 constexpr int WIDE = 4;
 using V = __m128;
+using N = __m128i;
 #define V_(name) _mm_##name##_ps
+#define N_(name) _mm_##name
 #define LESS _mm_cmplt_ps
 #define LESS_OR_SAME _mm_cmple_ps
+#define LOAD_N(p) _mm_loadu_si128((const N*)(p))
+#define STORE_N(p, n) _mm_storeu_si128((N*)(p), n)
+#define CAST_N _mm_castsi128_ps
 #endif
 
 // The enemies, kept in the order of the squares they are in, so that a search reads them from one stretch of memory.
@@ -370,80 +380,83 @@ struct Sorted {
     static constexpr float PER = 1 / 16.016f;
     static constexpr int ACROSS = 3072 / 16 + 5, DOWN = 1536 / 16 + 5;
     // Where each square's enemies start, one further along: square s starts at first[s - 1].
-    std::vector<int> first = std::vector<int>(ACROSS * DOWN), square = std::vector<int>(ENEMIES);
-    // With room to read past the end. Speeds have no old values, because they are new in every frame.
+    std::vector<int> first = std::vector<int>(ACROSS * DOWN), square = std::vector<int>(ENEMIES + 16);
+    // With room to read past the end. The speed isn't stored, because it is always 60.
     static Column room() { return Column(ENEMIES + 16); }
-    Column x = room(), y = room(), hp = room(), speed = room(), vx = room(), vy = room(), crowd = room();
-    Column old_x = room(), old_y = room(), old_hp = room(), old_speed = room();
+    Column x = room(), y = room(), hp = room(), vx = room(), vy = room();
+    Column old_x = room(), old_y = room(), old_hp = room();
 
+    // The first of the squares to search for the next few places, or their own squares when reach is 0 and span 1.
+    static void squares(const float* x, const float* y, float reach, int span, int* to) {
+        V per = V_(set1)(PER), start = V_(set1)(2 - reach * PER), one = V_(set1)(1);
+        V column = V_(add)(V_(mul)(V_(loadu)(x), per), start), row = V_(add)(V_(mul)(V_(loadu)(y), per), start);
+        column = V_(min)(V_(max)(column, one), V_(set1)(float(ACROSS - span)));
+        row = V_(min)(V_(max)(row, one), V_(set1)(float(DOWN - span)));
+        N line = N_(madd_epi16)(N_(cvttps_epi32)(row), N_(set1_epi32)(ACROSS));
+        STORE_N(to, N_(add_epi32)(line, N_(cvttps_epi32)(column)));
+    }
     void sort() {
-        x.swap(old_x), y.swap(old_y), hp.swap(old_hp), speed.swap(old_speed);
+        x.swap(old_x), y.swap(old_y), hp.swap(old_hp);
         std::fill(first.begin(), first.end(), 0);
         int *f = first.data(), *sq = square.data();
-        const float *fx = old_x.data(), *fy = old_y.data(), *fhp = old_hp.data(), *fs = old_speed.data();
-        float *tx = x.data(), *ty = y.data(), *thp = hp.data(), *ts = speed.data();
-        for (int i = 0; i < ENEMIES; i++) f[sq[i] = int(fy[i] * PER + 2) * ACROSS + int(fx[i] * PER + 2)]++;
+        const float *fx = old_x.data(), *fy = old_y.data(), *fhp = old_hp.data();
+        float *tx = x.data(), *ty = y.data(), *thp = hp.data();
+        for (int i = 0; i < ENEMIES; i += WIDE) squares(fx + i, fy + i, 0, 1, sq + i);
+        for (int i = 0; i < ENEMIES; i++) f[sq[i]]++;
         int sum = 0;
         for (int& start : first) sum += std::exchange(start, sum);
         for (int i = 0; i < ENEMIES; i++) {
             int at = f[sq[i]]++;
-            tx[at] = fx[i], ty[at] = fy[i], thp[at] = fhp[i], ts[at] = fs[i];
+            tx[at] = fx[i], ty[at] = fy[i], thp[at] = fhp[i];
         }
     }
-    // Calls found with a place and a mask, for those from there on that are within reach.
+    // Calls found with a place and a bit for each of the few from there on that are within reach.
     // Static, with plain pointers, so that the compiler knows that what found writes doesn't move the columns.
     template <int SPAN, class Found>
-    static void near_(const int* first, const float* x, const float* y, float px, float py, float within, Found found) {
-        int column = std::min(std::max(int((px - within * 1.0001f) * PER + 2), 1), ACROSS - SPAN);
-        int row = std::min(std::max(int((py - within * 1.0001f) * PER + 2), 1), DOWN - SPAN);
+    static void near_(const int* first, const float* x, const float* y, float px, float py, float within, int square, Found found) {
         V x4 = V_(set1)(px), y4 = V_(set1)(py), reach = V_(set1)(within * within);
-        auto look = [&](int at, int left) {
-            // Leaves out those after the last one of a line.
-            static constexpr int LEFT[16] = {-1, -1, -1, -1, -1, -1, -1, -1};
-            V dx = V_(sub)(V_(loadu)(&x[at]), x4), dy = V_(sub)(V_(loadu)(&y[at]), y4);
-            V close = LESS(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)), reach);
-            found(at, V_(and)(close, V_(loadu)((const float*)&LEFT[8 - std::min(std::max(left, 0), 8)])));
-        };
-        for (int s = row * ACROSS + column, end = s + SPAN * ACROSS; s < end; s += ACROSS) {
-            int at = first[s - 1], to = first[s + SPAN - 1];
-            // Always eight, without asking how many there are, because a wrong guess of the processor costs more.
-            look(at, to - at);
-            if (WIDE == 4) look(at + 4, to - at - 4);
-            for (at += 8; at < to; at += WIDE) look(at, to - at);
-        }
-    }
-    void count_crowds() {
-        const int* first = this->first.data();
-        const float *x = this->x.data(), *y = this->y.data();
-        float* crowd = this->crowd.data();
-        for (int i = 0; i < ENEMIES; i++) {
-#ifdef __AVX2__
-            __m256i n = _mm256_setzero_si256();
-            near_<3>(first, x, y, x[i], y[i], 16, [&](int, V close) { n = _mm256_sub_epi32(n, _mm256_castps_si256(close)); });
-            __m128i four = _mm_add_epi32(_mm256_castsi256_si128(n), _mm256_extracti128_si256(n, 1));
-#else
-            __m128i four = _mm_setzero_si128();
-            near_<3>(first, x, y, x[i], y[i], 16, [&](int, V close) { four = _mm_sub_epi32(four, _mm_castps_si128(close)); });
-#endif
-            four = _mm_add_epi32(four, _mm_shuffle_epi32(four, 14));
-            crowd[i] = float(_mm_cvtsi128_si32(_mm_add_epi32(four, _mm_shuffle_epi32(four, 1))));
+        for (int line = 0; line < SPAN; line++) {
+            const int* starts = &first[square + line * ACROSS - 1];
+            size_t at = unsigned(starts[0]), to = unsigned(starts[SPAN]);
+            // The first few are looked at without asking whether there are any, because a wrong guess of the processor costs more.
+            do {
+                V dx = V_(sub)(V_(loadu)(&x[at]), x4), dy = V_(sub)(V_(loadu)(&y[at]), y4);
+                unsigned bits = V_(movemask)(LESS(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)), reach));
+                found(at, bits & unsigned(~(~0ull << std::min<size_t>(to - at, 32))));
+            } while ((at += WIDE) < to);
         }
     }
 };
+// How many of the lowest eight bits are set. Without AVX2 there may be no instruction for it, and four bits fit in a table.
+int ones(unsigned bits) {
+#ifdef __AVX2__
+    return int(_mm_popcnt_u32(bits));
+#else
+    return int(0x4332322132212110ull >> bits * 4 & 7);
+#endif
+}
 // Things that fly in a line until their time is up.
 struct Flying {
     Columns c;
-    std::vector<int> life;
+    std::vector<int> life, dead;
     void push(float x, float y, float vx, float vy, int time) {
         c.push(x, y, vx, vy);
         life.push_back(time);
     }
-    template <class Keep> void age(Keep keep) {
-        for (size_t i = 0; i < life.size();) {
-            int left = --life[i];
-            if (keep(c.x[i], c.y[i]) && left > 0) { i++; continue; }
-            drop(c, i);
-            life[i] = life.back();
+    // Takes one off every life and removes those that have none left.
+    void age() {
+        N one = N_(set1_epi32)(1);
+        int n = int(life.size()), i = 0;
+        for (; i + WIDE <= n; i += WIDE) {
+            N left = N_(sub_epi32)(LOAD_N(&life[i]), one);
+            STORE_N(&life[i], left);
+            for (unsigned bits = V_(movemask)(CAST_N(N_(cmpgt_epi32)(one, left))); bits; bits &= bits - 1) dead.push_back(i + first_bit(bits));
+        }
+        for (; i < n; i++)
+            if (--life[i] <= 0) dead.push_back(i);
+        for (; !dead.empty(); dead.pop_back()) {
+            drop(c, dead.back());
+            life[dead.back()] = life.back();
             life.pop_back();
         }
     }
@@ -459,32 +472,46 @@ double game_tuned(int frames, Sum& sum) {
     double t = median(frames, [&] {
         for (int i = ENEMIES - missing; i < ENEMIES; i++) {
             dice.roll();
-            e.x[i] = dice.sx * 0.75f, e.y[i] = dice.sy * 0.75f, e.hp[i] = 3, e.speed[i] = 60;
+            e.x[i] = dice.sx * 0.75f, e.y[i] = dice.sy * 0.75f, e.hp[i] = 3;
         }
         hero.turn();
         e.sort();
-        e.count_crowds();
+        const int* first = e.first.data();
+        float *x = e.x.data(), *y = e.y.data(), *vx = e.vx.data(), *vy = e.vy.data(), *hp = e.hp.data();
         V px = V_(set1)(hero.x), py = V_(set1)(hero.y);
+        int square[WIDE];
+        float crowds[WIDE];
         for (int i = 0; i < ENEMIES; i += WIDE) {
-            V dx = V_(sub)(px, V_(loadu)(&e.x[i])), dy = V_(sub)(py, V_(loadu)(&e.y[i]));
+            Sorted::squares(x + i, y + i, 16.002f, 3, square);
+            for (int k = 0; k < WIDE; k++) {
+                int crowd = 0;
+                Sorted::near_<3>(first, x, y, x[i + k], y[i + k], 16, square[k], [&](size_t, unsigned bits) { crowd += ones(bits); });
+                crowds[k] = float(crowd);
+            }
+            V dx = V_(sub)(px, V_(loadu)(x + i)), dy = V_(sub)(py, V_(loadu)(y + i));
             V far_ = V_(sqrt)(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)));
-            V pace = V_(div)(V_(loadu)(&e.speed[i]), V_(loadu)(&e.crowd[i])), moves = LESS(V_(set1)(4), far_);
-            V_(storeu)(&e.vx[i], V_(and)(moves, V_(mul)(V_(div)(dx, far_), pace)));
-            V_(storeu)(&e.vy[i], V_(and)(moves, V_(mul)(V_(div)(dy, far_), pace)));
+            V pace = V_(div)(V_(set1)(60), V_(loadu)(crowds)), moves = LESS(V_(set1)(4), far_);
+            V_(storeu)(vx + i, V_(and)(moves, V_(mul)(V_(div)(dx, far_), pace)));
+            V_(storeu)(vy + i, V_(and)(moves, V_(mul)(V_(div)(dy, far_), pace)));
         }
         for (int i = 0; i < 100; i++) {
             dice.roll();
             shots.push(hero.x, hero.y, (dice.sx - 2048) * 0.125f, (dice.sy - 1019) * 0.25f, 64 + dice.sx / 64);
         }
-        const int* first = e.first.data();
-        float *x = e.x.data(), *y = e.y.data(), *vx = e.vx.data(), *vy = e.vy.data(), *hp = e.hp.data();
-        shots.age([=](float sx, float sy) {
-            bool hit = false;
-            Sorted::near_<2>(first, x, y, sx, sy, 8, [&](int at, V close) {
-                for (unsigned bits = V_(movemask)(close); bits; bits &= bits - 1) hp[at + first_bit(bits)] -= 1, hit = true;
-            });
-            return !hit;
-        });
+        // With room to read past the end.
+        size_t n = shots.life.size();
+        shots.c.x.reserve(n + WIDE), shots.c.y.reserve(n + WIDE);
+        const float *sx = shots.c.x.data(), *sy = shots.c.y.data();
+        int* life = shots.life.data();
+        for (size_t i = 0; i < n; i += WIDE) {
+            Sorted::squares(sx + i, sy + i, 8.001f, 2, square);
+            for (size_t k = i; k < std::min(i + WIDE, n); k++)
+                Sorted::near_<2>(first, x, y, sx[k], sy[k], 8, square[k - i], [&](size_t at, unsigned bits) {
+                    // A shot that hits is in its last frame.
+                    for (; bits; bits &= bits - 1) hp[at + first_bit(bits)] -= 1, life[k] = 1;
+                });
+        }
+        shots.age();
         for (int i = 0; i < ENEMIES; i += WIDE) {
             V dx = V_(sub)(px, V_(loadu)(&e.x[i])), dy = V_(sub)(py, V_(loadu)(&e.y[i]));
             V close = LESS(V_(add)(V_(mul)(dx, dx), V_(mul)(dy, dy)), V_(set1)(144));
@@ -501,9 +528,9 @@ double game_tuned(int frames, Sum& sum) {
             } else {
                 hurt++;
             }
-            for (Column* column : {&e.x, &e.y, &e.hp, &e.speed, &e.vx, &e.vy}) (*column)[i] = (*column)[last];
+            for (Column* column : {&e.x, &e.y, &e.hp, &e.vx, &e.vy}) (*column)[i] = (*column)[last];
         }
-        sparks.age([](float, float) { return true; });
+        sparks.age();
         hero.move();
         for (int i = 0; i < ENEMIES - missing; i++) x[i] += vx[i] * DT;
         for (int i = 0; i < ENEMIES - missing; i++) y[i] += vy[i] * DT;

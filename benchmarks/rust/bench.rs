@@ -498,12 +498,12 @@ struct Sorted {
     /// Where each square's enemies start, one further along: square s starts at first[s - 1].
     first: Vec<u32>,
     square: Vec<u32>,
-    /// x, y, hp and speed, and the ones from before they were sorted. All have room to read past the end.
-    now: [Vec<f32>; 4],
-    old: [Vec<f32>; 4],
+    /// x, y and hp, and the ones from before they were sorted. All have room to read past the end. The speed isn't
+    /// stored, because it is always 60.
+    now: [Vec<f32>; 3],
+    old: [Vec<f32>; 3],
     vx: Vec<f32>,
     vy: Vec<f32>,
-    crowd: Vec<f32>,
 }
 impl Sorted {
     fn new() -> Sorted {
@@ -515,91 +515,101 @@ impl Sorted {
             old: std::array::from_fn(|_| room()),
             vx: room(),
             vy: room(),
-            crowd: room(),
         }
     }
     fn sort(&mut self) {
         std::mem::swap(&mut self.now, &mut self.old);
         self.first.fill(0);
-        let [xs, ys, hps, speeds] = self.old.each_ref().map(|column| &column[..ENEMIES]);
-        for i in 0..ENEMIES {
-            let at = (ys[i] * PER + 2.0) as i32 * ACROSS as i32 + (xs[i] * PER + 2.0) as i32;
-            self.square[i] = at as u32;
-            self.first[at as usize] += 1;
+        let [xs, ys, hps] = self.old.each_ref().map(|column| &column[..ENEMIES]);
+        for i in (0..ENEMIES).step_by(4) {
+            let four = squares(load(xs, i), load(ys, i), 0.0, 1);
+            self.square[i..i + 4].copy_from_slice(&four);
+            four.iter().for_each(|at| self.first[*at as usize] += 1);
         }
         let mut n = 0;
         for first in &mut self.first {
             n += std::mem::replace(first, n);
         }
-        let [x, y, hp, speed] = self.now.each_mut().map(|column| &mut column[..ENEMIES]);
+        let [x, y, hp] = self.now.each_mut().map(|column| &mut column[..ENEMIES]);
         for i in 0..ENEMIES {
             let first = &mut self.first[self.square[i] as usize];
             let at = *first as usize;
             *first += 1;
-            (x[at], y[at], hp[at], speed[at]) = (xs[i], ys[i], hps[i], speeds[i]);
+            (x[at], y[at], hp[at]) = (xs[i], ys[i], hps[i]);
         }
     }
-    /// Calls `found` with a place and a mask, for the four from there on that are within reach.
+    /// Calls `found` with a place and a bit for each of the four from there on that are within reach.
     #[inline(always)]
-    fn near<const SPAN: usize>(first: &[u32], xs: &[f32], ys: &[f32], at: (f32, f32), within: f32, mut found: impl FnMut(usize, __m128)) {
-        let corner = |v: f32, end: usize| (((v - within * 1.0001) * PER + 2.0) as i32).clamp(1, (end - SPAN) as i32) as usize;
-        let (column, row) = (corner(at.0, ACROSS), corner(at.1, DOWN));
-        let mut look = |at_: usize, left: usize| {
-            // Leaves out those after the last one of a line.
-            const LEFT: [i32; 8] = [-1, -1, -1, -1, 0, 0, 0, 0];
+    fn near<const SPAN: usize>(
+        first: &[u32],
+        xs: &[f32],
+        ys: &[f32],
+        at: (f32, f32),
+        within: f32,
+        square: u32,
+        mut found: impl FnMut(usize, u32),
+    ) {
+        for line in 0..SPAN {
+            // `squares` only gives squares on the map, and `sort` leaves room for this after the last enemy.
             unsafe {
-                // `sort` leaves room for this after the last enemy.
-                let dx = _mm_sub_ps(_mm_loadu_ps(xs.as_ptr().add(at_)), _mm_set1_ps(at.0));
-                let dy = _mm_sub_ps(_mm_loadu_ps(ys.as_ptr().add(at_)), _mm_set1_ps(at.1));
-                let far = _mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy));
-                let real = _mm_loadu_ps(LEFT.as_ptr().add(4 - left.min(4)).cast());
-                found(at_, _mm_and_ps(_mm_cmplt_ps(far, _mm_set1_ps(within * within)), real));
+                let starts = first.as_ptr().add(square as usize + line * ACROSS - 1);
+                let (mut from, to) = (*starts as usize, *starts.add(SPAN) as usize);
+                // The first four are looked at without asking whether there are any, because a wrong guess of the
+                // processor costs more.
+                loop {
+                    let dx = _mm_sub_ps(_mm_loadu_ps(xs.as_ptr().add(from)), _mm_set1_ps(at.0));
+                    let dy = _mm_sub_ps(_mm_loadu_ps(ys.as_ptr().add(from)), _mm_set1_ps(at.1));
+                    let far = _mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy));
+                    let bits = _mm_movemask_ps(_mm_cmplt_ps(far, _mm_set1_ps(within * within))) as u32;
+                    found(from, bits & !(!0u64 << (to - from).min(32)) as u32);
+                    from += 4;
+                    if from >= to {
+                        break;
+                    }
+                }
             }
+        }
+    }
+}
+/// The first of the squares to search for four places, or their own squares when `reach` is 0 and `span` 1.
+fn squares(x: __m128, y: __m128, reach: f32, span: usize) -> [u32; 4] {
+    let mut four = [0; 4];
+    unsafe {
+        let square = |v, end: usize| {
+            let at = _mm_add_ps(_mm_mul_ps(v, _mm_set1_ps(PER)), _mm_set1_ps(2.0 - reach * PER));
+            _mm_cvttps_epi32(_mm_min_ps(_mm_max_ps(at, _mm_set1_ps(1.0)), _mm_set1_ps((end - span) as f32)))
         };
-        for line in row..row + SPAN {
-            let s = line * ACROSS + column;
-            let (from, to) = unsafe { (*first.get_unchecked(s - 1) as usize, *first.get_unchecked(s + SPAN - 1) as usize) };
-            // Always eight, without asking how many there are, because a wrong guess of the processor costs more.
-            look(from, to - from);
-            look(from + 4, (to - from).saturating_sub(4));
-            let mut i = from + 8;
-            while i < to {
-                look(i, to - i);
-                i += 4;
-            }
-        }
+        let line = _mm_madd_epi16(square(y, DOWN), _mm_set1_epi32(ACROSS as i32));
+        _mm_storeu_si128(four.as_mut_ptr().cast(), _mm_add_epi32(line, square(x, ACROSS)));
     }
-    fn count_crowds(&mut self) {
-        let (x, y) = (&self.now[0][..], &self.now[1][..]);
-        for i in 0..ENEMIES {
-            unsafe {
-                let mut n = _mm_setzero_si128();
-                Sorted::near::<3>(&self.first, x, y, (x[i], y[i]), 16.0, |_, close| n = _mm_sub_epi32(n, _mm_castps_si128(close)));
-                n = _mm_add_epi32(n, _mm_shuffle_epi32::<14>(n));
-                self.crowd[i] = _mm_cvtsi128_si32(_mm_add_epi32(n, _mm_shuffle_epi32::<1>(n))) as f32;
-            }
-        }
-    }
+    four
 }
 /// Things that fly in a line until their time is up.
 #[derive(Default)]
 struct Flying {
     c: Columns,
     life: Vec<i32>,
+    dead: Vec<usize>,
 }
 impl Flying {
     fn push(&mut self, x: f32, y: f32, (vx, vy): (f32, f32), life: i32) {
         self.c.push(x, y, vx, vy);
         self.life.push(life);
     }
-    fn age(&mut self, mut keep: impl FnMut(f32, f32) -> bool) {
-        let mut i = 0;
-        while i < self.life.len() {
-            self.life[i] -= 1;
-            if keep(self.c.x[i], self.c.y[i]) && self.life[i] > 0 {
-                i += 1;
-                continue;
+    /// Takes one off every life and removes those that have none left.
+    fn age(&mut self) {
+        for (at, four) in self.life.chunks_mut(4).enumerate() {
+            let mut bits = 0;
+            for (k, life) in four.iter_mut().enumerate() {
+                *life -= 1;
+                bits |= u32::from(*life <= 0) << k;
             }
+            while bits != 0 {
+                self.dead.push(at * 4 + bits.trailing_zeros() as usize);
+                bits &= bits - 1;
+            }
+        }
+        while let Some(i) = self.dead.pop() {
             self.c.remove(i);
             self.life.swap_remove(i);
         }
@@ -623,20 +633,28 @@ fn game_tuned(frames: usize, sum: &mut Sum) -> f64 {
     let t = median(frames, || {
         for i in ENEMIES - missing..ENEMIES {
             let (x, y) = dice.place();
-            for (column, value) in e.now.iter_mut().zip([x, y, 3.0, 60.0]) {
+            for (column, value) in e.now.iter_mut().zip([x, y, 3.0]) {
                 column[i] = value;
             }
         }
         hero.turn();
         e.sort();
-        e.count_crowds();
-        let [x, y, hp, speed] = &mut e.now;
+        let [x, y, hp] = &mut e.now;
         let (px, py) = unsafe { (_mm_set1_ps(hero.x), _mm_set1_ps(hero.y)) };
         for i in (0..ENEMIES).step_by(4) {
+            let square = squares(load(x, i), load(y, i), 16.002, 3);
+            let mut crowds = [0.0; 4];
+            for k in 0..4 {
+                let mut crowd = 0;
+                // How many of four bits are set, from a table, because not every processor has an instruction for it.
+                let count = |_, bits| crowd += (0x4332_3221_3221_2110u64 >> (bits * 4)) as i32 & 7;
+                Sorted::near::<3>(&e.first, x, y, (x[i + k], y[i + k]), 16.0, square[k], count);
+                crowds[k] = crowd as f32;
+            }
             unsafe {
                 let (dx, dy) = (_mm_sub_ps(px, load(x, i)), _mm_sub_ps(py, load(y, i)));
                 let far = _mm_sqrt_ps(_mm_add_ps(_mm_mul_ps(dx, dx), _mm_mul_ps(dy, dy)));
-                let pace = _mm_div_ps(load(speed, i), load(&e.crowd, i));
+                let pace = _mm_div_ps(_mm_set1_ps(60.0), load(&crowds, 0));
                 let moves = _mm_cmpgt_ps(far, _mm_set1_ps(4.0));
                 let v = |d| _mm_and_ps(moves, _mm_mul_ps(_mm_div_ps(d, far), pace));
                 _mm_storeu_ps(e.vx[i..i + 4].as_mut_ptr(), v(dx));
@@ -648,18 +666,25 @@ fn game_tuned(frames: usize, sum: &mut Sum) -> f64 {
             let v = ((dice.sx - 2048) as f32 * 0.125, (dice.sy - 1019) as f32 * 0.25);
             shots.push(hero.x, hero.y, v, 64 + dice.sx / 64);
         }
-        shots.age(|sx, sy| {
-            let mut hit = false;
-            Sorted::near::<2>(&e.first, x, y, (sx, sy), 8.0, |at, close| {
-                let mut bits = unsafe { _mm_movemask_ps(close) } as u32;
-                while bits != 0 {
-                    hp[at + bits.trailing_zeros() as usize] -= 1.0;
-                    hit = true;
-                    bits &= bits - 1;
-                }
-            });
-            !hit
-        });
+        for i in (0..shots.life.len()).step_by(4) {
+            let four = |column: &[f32]| match column[i..].first_chunk::<4>() {
+                Some(four) => load(four, 0),
+                None => load(&std::array::from_fn::<f32, 4, _>(|k| column.get(i + k).copied().unwrap_or(0.0)), 0),
+            };
+            let square = squares(four(&shots.c.x), four(&shots.c.y), 8.001, 2);
+            for (k, life) in shots.life[i..].iter_mut().take(4).enumerate() {
+                let at = (shots.c.x[i + k], shots.c.y[i + k]);
+                Sorted::near::<2>(&e.first, x, y, at, 8.0, square[k], |at, mut bits| {
+                    while bits != 0 {
+                        hp[at + bits.trailing_zeros() as usize] -= 1.0;
+                        // A shot that hits is in its last frame.
+                        *life = 1;
+                        bits &= bits - 1;
+                    }
+                });
+            }
+        }
+        shots.age();
         for i in (0..ENEMIES).step_by(4) {
             let mut bits = unsafe {
                 let (dx, dy) = (_mm_sub_ps(px, load(x, i)), _mm_sub_ps(py, load(y, i)));
@@ -681,11 +706,11 @@ fn game_tuned(frames: usize, sum: &mut Sum) -> f64 {
             } else {
                 hurt += 1;
             }
-            for column in [&mut *x, &mut *y, &mut *hp, &mut *speed, &mut e.vx, &mut e.vy] {
+            for column in [&mut *x, &mut *y, &mut *hp, &mut e.vx, &mut e.vy] {
                 column[i] = column[ENEMIES - 1 - gone];
             }
         }
-        sparks.age(|_, _| true);
+        sparks.age();
         hero.go();
         for (at, v) in [(x, &e.vx), (y, &e.vy)] {
             at[..ENEMIES - missing].iter_mut().zip(v).for_each(|(at, v)| *at += v * DT);
@@ -693,7 +718,7 @@ fn game_tuned(frames: usize, sum: &mut Sum) -> f64 {
         shots.c.go();
         sparks.c.go();
     });
-    let [x, y, hp, _] = &e.now;
+    let [x, y, hp] = &e.now;
     (0..ENEMIES - missing).for_each(|i| sum.add(&[x[i], y[i], e.vx[i], e.vy[i], hp[i]]));
     shots.c.sum(sum);
     sparks.c.sum(sum);
