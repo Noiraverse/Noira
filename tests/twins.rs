@@ -11,6 +11,14 @@ use std::process::Command;
 
 use noira::{check, compile, read_scene};
 
+/// Whether this processor can take eight entities at a time.
+fn wide() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return std::arch::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    false
+}
+
 #[test]
 fn compiled_games_play_the_same() {
     let (changed, seed) = games::asked();
@@ -67,18 +75,15 @@ fn compiled_games_play_the_same() {
             (out.status.code(), text(out.stdout), errors)
         };
         let run = play(Command::new(env!("CARGO_BIN_EXE_noira")).arg("run"));
-        let mut compiled = vec![play(Command::new(&program).env("TWIN", i.to_string()))];
-        #[cfg(target_arch = "x86_64")]
-        if std::arch::is_x86_feature_detected!("avx2") {
-            compiled.push(play(Command::new(&program).env("TWIN", format!("{i} wide"))));
-        }
+        let names = [Some(i.to_string()), wide().then(|| format!("{i} wide"))];
+        let compiled = names.into_iter().flatten().map(|name| play(Command::new(&program).env("TWIN", name)));
         stopped += usize::from(run.0 == Some(1));
         for b in run.1.bytes().chain(run.2.concat().bytes()).filter(|b| *b != b'\r') {
             all = (all ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
         }
-        for (which, compiled) in compiled.iter().enumerate() {
+        for (which, compiled) in compiled.enumerate() {
             let first = run.1.lines().zip(compiled.1.lines()).find(|(a, b)| a != b);
-            assert!(run == *compiled, "{} {which}: {first:?}\n{:?}\n{:?}", own.display(), run.2, compiled.2);
+            assert!(run == compiled, "{} {which}: {first:?}\n{:?}\n{:?}", own.display(), run.2, compiled.2);
         }
         assert_eq!(run.1.is_empty(), *length == 0 || run.0 == Some(1) && *length == 1, "{}", own.display());
     }
