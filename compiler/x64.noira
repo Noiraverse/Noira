@@ -42,7 +42,14 @@ fn windows() -> [text]
     push(out, f)
   for f in ["win_WaitForSingleObject:ii:i", "win_WideCharToMultiByte:iiiiiiii:i", "win_WriteConsoleW:iiiii:b"]
     push(out, f)
-  push(out, "win_WriteFile:iiiii:b")
+  for f in ["win_AssignProcessToJobObject:ii:b", "win_CreateJobObjectW:ii:i", "win_CreateWaitableTimerExW:iiii:i"]
+    push(out, f)
+  for f in ["win_GetFileAttributesExW:iii:b", "win_QueryPerformanceCounter:i:b", "win_QueryPerformanceFrequency:i:b"]
+    push(out, f)
+  for f in ["win_ResumeThread:i:i", "win_SetInformationJobObject:iiii:b", "win_SetWaitableTimer:iiiiii:b"]
+    push(out, f)
+  for f in ["win_TerminateProcess:ii:b", "win_WriteFile:iiiii:b"]
+    push(out, f)
   return out
 
 # The other functions that only the runtime has.
@@ -819,16 +826,28 @@ fn add_builtin(w: Writer, a: Code, e: Expr)
 fn in_runtime(name: text, kind: text) -> text
   if name == "args"
     return "words"
+  if name == "can_read"
+    return "is_readable"
+  if name == "changed_at"
+    return "time_of_change"
+  if name == "clock"
+    return "microseconds"
   if name == "exists"
     return "is_there"
   if name == "exit"
     return "quit"
+  if name == "exit_code"
+    return "@code_of_started"
+  if name == "finished"
+    return "@is_finished"
   if name == "from_bytes"
     return "@text_of_bytes"
   if name == "int"
     return "@int_of_number"
   if name == "join"
     return "join_texts"
+  if name == "kill"
+    return "@kill_started"
   if name == "pop"
     return "@pop_item"
   if name == "print"
@@ -841,10 +860,14 @@ fn in_runtime(name: text, kind: text) -> text
     return "@read_text"
   if name == "run"
     return "@run_program"
+  if name == "sleep"
+    return "rest_for"
   if name == "slice" and kind == "text"
     return "@text_slice"
   if name == "slice"
     return "@list_slice"
+  if name == "start"
+    return "@start_program"
   if name == "text"
     return "text_of_" + kind
   if name == "write_bytes"

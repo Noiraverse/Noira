@@ -10,16 +10,22 @@ use crate::check::did_you_mean;
 /// `i` int, `n` number, `b` bool, `t` text, `I` list of ints, `T` list of texts, `-` nothing. The others depend on
 /// what they get: `l` any list, `s` text or a list, `e` an item of the first value, `=` the type of the first value,
 /// `v` int, number or bool, `c` int or number.
-pub const BUILTINS: [(&str, &str, char); 23] = [
+pub const BUILTINS: [(&str, &str, char); 31] = [
     ("args", "", 'T'),
     ("bit_and", "ii", 'i'),
     ("bit_or", "ii", 'i'),
+    ("can_read", "t", 'b'),
+    ("changed_at", "t", 'i'),
+    ("clock", "", 'i'),
     ("embed", "t", 't'),
     ("exists", "t", 'b'),
     ("exit", "i", '-'),
+    ("exit_code", "i", 'i'),
+    ("finished", "i", 'b'),
     ("from_bytes", "I", 't'),
     ("int", "c", 'i'),
     ("join", "Tt", 't'),
+    ("kill", "i", '-'),
     ("length", "s", 'i'),
     ("number", "c", 'n'),
     ("pop", "l", 'e'),
@@ -30,7 +36,9 @@ pub const BUILTINS: [(&str, &str, char); 23] = [
     ("run", "tT", 'i'),
     ("shift_left", "ii", 'i'),
     ("shift_right", "ii", 'i'),
+    ("sleep", "i", '-'),
     ("slice", "sii", '='),
+    ("start", "tTtt", 'i'),
     ("text", "v", 't'),
     ("write_bytes", "tI", '-'),
     ("write_file", "tt", '-'),

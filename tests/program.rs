@@ -30,7 +30,7 @@ fn compiler() -> &'static Path {
 #[test]
 fn programs_do_what_they_should() {
     std::thread::scope(|s| {
-        for name in ["language", "stops"] {
+        for name in ["language", "stops", "watch"] {
             s.spawn(move || {
                 let program = build(&format!("tests/programs/{name}.noira"), name);
                 check_output(name, &program);
@@ -45,9 +45,14 @@ fn check_output(name: &str, program: &Path) {
     let mut got = String::new();
     for words in expected.lines().filter_map(|l| l.strip_prefix("$")) {
         let mut run = Command::new(program);
-        let out = run.args(words.split_whitespace()).current_dir(program.with_extension("files")).output().unwrap();
+        let me = format!("../{}", program.file_name().unwrap().to_str().unwrap());
+        let out = run
+            .args(words.split_whitespace().map(|w| if w == "ME" { &me } else { w }))
+            .current_dir(program.with_extension("files"))
+            .output()
+            .unwrap();
         let (text, errors) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-        let errors = errors.replace('\r', "");
+        let errors = errors.replace('\r', "").replace(&me, "ME");
         got += &format!("${words}\n{text}{errors}exit {}\n", out.status.code().unwrap());
     }
     assert_eq!(got, expected, "{}", program.display());
@@ -83,7 +88,7 @@ fn noira_builds_itself() {
     }
     std::thread::scope(|s| {
         let own: &[&str] = if cfg!(windows) { &[] } else { &["linux"] };
-        for name in ["language", "stops", "numbers", "system"].iter().chain(own) {
+        for name in ["language", "stops", "numbers", "system", "watch", "tied"].iter().chain(own) {
             let second = &second;
             s.spawn(move || {
                 let file = format!("tests/programs/{name}.noira");

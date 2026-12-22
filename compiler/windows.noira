@@ -235,10 +235,11 @@ fn find_program(program: text) -> text
     return ""
   return text_of_wide(out)
 
-fn run_program(program: text, given: [text], at: int) -> int
+# With `tied`, the program ends when this one does.
+fn launch(program: text, given: [text], folder: text, output: text, tied: bool, at: int) -> int
   let line: [int] = []
   let path = find_program(program)
-  let bad = path == "" or is_script(path) or has_zero(program)
+  let bad = path == "" or is_script(path) or has_zero(program) or has_zero(folder)
   for i in 0..length(program)
     if program[i] == 34
       bad = true
@@ -248,16 +249,108 @@ fn run_program(program: text, given: [text], at: int) -> int
     push(line, 32)
     add_word(line, word, false)
   # How to start it, which begins with its own size, and room for what Windows says about it.
-  let start = alloc(104)
-  store(start, 104)
+  let how = alloc(104)
+  store(how, 104)
+  let file = 0
+  if output != ""
+    # A file that the program gets too: the size of this, nothing, and yes.
+    let shared = alloc(24)
+    store(shared, 24)
+    store(shared + 16, 1)
+    file = -1
+    if not has_zero(output)
+      file = win_CreateFileW(wide(output), 1073741824, 7, shared, 2, 128, 0)
+    if file == -1
+      stop(at, "can't write `" + output + "`.")
+    # 256 in the second half of these 8 bytes: it gets this input, and the file for its output and mistakes.
+    store(how + 56, shift_left(256, 32))
+    store(how + 80, win_GetStdHandle(-10))
+    store(how + 88, file)
+    store(how + 96, file)
+  let where = 0
+  if folder != ""
+    where = wide(folder)
+  # 4 lets it wait until it is tied.
+  let flags = 0
+  if tied
+    flags = 4
   let made = alloc(24)
-  if bad or not win_CreateProcessW(0, wide(from_bytes(line)), 0, 0, 1, 0, 0, 0, start, made)
+  if bad or not win_CreateProcessW(0, wide(from_bytes(line)), 0, 0, 1, flags, 0, where, how, made)
     stop(at, "can't run `" + program + "`.")
+  if file != 0
+    win_CloseHandle(file)
+  if tied
+    win_AssignProcessToJobObject(group(), load(made))
+    win_ResumeThread(load(made + 8))
   win_CloseHandle(load(made + 8))
-  win_WaitForSingleObject(load(made), 4294967295)
+  return load(made)
+
+# Windows ends all programs in this group when this program ends, however that happens. What they start themselves
+# isn't in it.
+fn group() -> int
+  let place = globals() + 56
+  if load(place) == 0
+    store(place, win_CreateJobObjectW(0, 0))
+    let limits = alloc(144)
+    store(limits + 16, 12288)
+    win_SetInformationJobObject(load(place), 9, limits, 144)
+  return load(place)
+
+fn look_for_end(started: int, wait_for_it: bool)
+  if load(started + 8) == 1
+    return
+  let longest = 0
+  if wait_for_it
+    longest = 4294967295
+  if half(win_WaitForSingleObject(load(started), longest)) != 0
+    return
   let code = globals() + 24
   store(code, 0)
-  win_GetExitCodeProcess(load(made), code)
-  win_CloseHandle(load(made))
+  win_GetExitCodeProcess(load(started), code)
+  win_CloseHandle(load(started))
+  store(started + 8, 1)
   # The code has a sign in half of 8 bytes.
-  return shift_right(shift_left(load(code), 32), 32)
+  store(started + 16, shift_right(shift_left(load(code), 32), 32))
+
+fn end_now(started: int)
+  win_TerminateProcess(load(started), 1)
+
+# Files that change.
+
+# In steps of 100 nanoseconds.
+fn time_of_change(path: text) -> int
+  let about = alloc(40)
+  if has_zero(path) or not win_GetFileAttributesExW(wide(path), 0, about)
+    return -1
+  return load(about + 20)
+
+fn is_readable(path: text) -> bool
+  let file = open(path, 2147483648, 3)
+  if file == -1
+    return false
+  win_CloseHandle(file)
+  return true
+
+# Time.
+
+fn microseconds() -> int
+  let now = globals() + 24
+  let second = globals() + 32
+  win_QueryPerformanceCounter(now)
+  win_QueryPerformanceFrequency(second)
+  # In two parts, because all of it times a million would be too large after some days.
+  return load(now) / load(second) * 1000000 + load(now) % load(second) * 1000000 / load(second)
+
+fn rest_for(time: int)
+  if time <= 0
+    return
+  # 2 asks for an exact timer, which Windows has since 2018. The usual one can be 15 milliseconds late.
+  let timer = win_CreateWaitableTimerExW(0, 0, 2, 2031619)
+  if timer == 0
+    timer = win_CreateWaitableTimerExW(0, 0, 0, 2031619)
+  # Below 0 means from now on, in steps of 100 nanoseconds. No longer than 30 years.
+  let until = globals() + 24
+  store(until, smaller(time, 1000000000000000) * -10)
+  win_SetWaitableTimer(timer, until, 0, 0, 0, 0)
+  win_WaitForSingleObject(timer, 4294967295)
+  win_CloseHandle(timer)

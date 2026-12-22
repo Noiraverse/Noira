@@ -23,11 +23,13 @@ record Branch yes:[text] no:[text]
 
 fn builtins() -> [Builtin]
   let out: [Builtin] = []
-  for f in ["args::T", "bit_and:ii:i", "bit_or:ii:i", "embed:t:t", "exists:t:b", "exit:i:-", "from_bytes:I:t", "int:c:i", "join:Tt:t"]
+  for f in ["args::T", "bit_and:ii:i", "bit_or:ii:i", "can_read:t:b", "changed_at:t:i", "clock::i", "embed:t:t", "exists:t:b", "exit:i:-"]
+    push(out, builtin(f))
+  for f in ["exit_code:i:i", "finished:i:b", "from_bytes:I:t", "int:c:i", "join:Tt:t", "kill:i:-"]
     push(out, builtin(f))
   for f in ["length:s:i", "number:c:n", "pop:l:e", "print:t:-", "print_error:t:-", "push:le:-", "read_file:t:t"]
     push(out, builtin(f))
-  for f in ["run:tT:i", "shift_left:ii:i", "shift_right:ii:i", "slice:sii:=", "text:v:t", "write_bytes:tI:-", "write_file:tt:-"]
+  for f in ["run:tT:i", "shift_left:ii:i", "shift_right:ii:i", "sleep:i:-", "slice:sii:=", "start:tTtt:i", "text:v:t", "write_bytes:tI:-", "write_file:tt:-"]
     push(out, builtin(f))
   return out
 

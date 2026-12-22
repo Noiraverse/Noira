@@ -1,0 +1,47 @@
+noira 1
+# Starts itself, looks at what it does and stops it. `ME` in `watch.out` is this program.
+fn main()
+  let words = args()
+  if words[0] == "say"
+    print("here " + text(exists("mark")))
+    print_error("a mistake")
+    exit(7)
+  else if words[0] == "stay"
+    sleep(60000000)
+  else if words[0] == "bad"
+    print(text(finished(1)))
+  else if words[0] == "folder"
+    start(words[1], ["say"], "no such folder", "")
+  else if words[0] == "output"
+    start(words[1], ["say"], "", "no/such/file")
+  else
+    watch(words[0])
+    print(text(exit_code(-4)))
+
+fn watch(me: text)
+  write_file("mark", "")
+  let a = start(me, ["say"], "", "said")
+  let b = start(me, ["say"], "..", "said there")
+  print(text(a) + text(b) + " " + text(exit_code(b)) + text(exit_code(a)) + text(exit_code(a)) + text(finished(a)))
+  print(read_file("said") + read_file("said there"))
+  print(text(exit_code(start(me, ["say"], "", ""))))
+  # Stopping it again does nothing.
+  let c = start(me, ["stay"], "", "")
+  print(text(finished(c)))
+  kill(c)
+  print(text(finished(c)) + text(exit_code(c) != 0))
+  kill(c)
+  kill(a)
+  print(text(exit_code(a)))
+  let before = clock()
+  sleep(20000)
+  sleep(0)
+  sleep(-5)
+  let after = clock() - before
+  print(text(after >= 19900 and after < 2000000))
+  let first = changed_at("said")
+  sleep(50000)
+  print(text(first > 0) + text(changed_at("said") == first) + text(changed_at("no such file")))
+  write_file("said", "more")
+  print(text(changed_at("said") != first))
+  print(text(can_read("said")) + text(can_read("no such file")) + text(can_read(".")) + text(can_read("")))

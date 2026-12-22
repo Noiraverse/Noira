@@ -34,7 +34,7 @@ A test fails when a word or function is missing here.
 | Lists and text | `push`, `pop`, `length`, `slice`, `join`, `from_bytes` |
 | Conversion | `int`, `number`, `text` |
 | Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `print`, `print_error`, `run`, `exit` |
+| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `print`, `print_error`, `run`, `exit`, `start`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep` |
 | Can't be names | `all`, `component`, `expect`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
 
 `embed("level.txt")` is the text of a file next to the program's first file, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. A bad index, a division by 0 and the like stop the program with the file, line and column.
@@ -42,6 +42,13 @@ A test fails when a word or function is missing here.
 ## Versions
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.0.56
+
+- **New in programs:** `start(program, args, folder, output)` starts another program and goes on, and gives its number back. `""` as the folder means the current one, and `""` as the output lets both print to the same place. `finished` says whether it has ended, `exit_code` waits for that, and `kill` ends it. It also ends when the program that started it does, except in programs built with Rust.
+- **New in programs:** `changed_at(path)` is a number that changes when a file does, or -1 without one. `can_read(path)` says whether `read_file` would work right now.
+- **New in programs:** `clock()` and `sleep(time)`, in microseconds.
+- **Changed:** programs can't have functions with these names anymore.
 
 ### 0.0.48
 

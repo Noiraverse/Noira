@@ -1,0 +1,21 @@
+noira 1
+# A started program ends together with the one that started it, even when that one is stopped from outside. `ME` in
+# `tied.out` is this program.
+fn main()
+  let words = args()
+  if words[0] == "late"
+    print("late")
+    sleep(700000)
+    write_file("late", "it went on")
+  else if words[0] == "middle"
+    start(words[1], ["late"], "", "started")
+    sleep(60000000)
+  else
+    write_file("late", "it ended")
+    write_file("started", "")
+    let middle = start(words[0], ["middle", words[0]], "", "")
+    while read_file("started") == ""
+      sleep(5000)
+    kill(middle)
+    sleep(1000000)
+    print(read_file("late"))

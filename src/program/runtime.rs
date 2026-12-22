@@ -217,6 +217,64 @@ fn run(at: At, program: &T, args: &L<T>) -> i64 {
     status.map_or_else(|_| stop(at, &format!("can't run `{program}`.")), |s| i64::from(s.code().unwrap_or(-1)))
 }
 
+// The programs that `start` started. The first one is 1.
+// shortcut: they go on when this program is stopped from outside. The ones that Noira's own compiler builds don't.
+thread_local!(static STARTED: RefCell<Vec<std::process::Child>> = const { RefCell::new(vec![]) });
+fn start(at: At, program: &T, args: &L<T>, folder: &T, output: &T) -> i64 {
+    let (name, folder, output) = (show(program), show(folder), show(output));
+    let mut path = std::path::PathBuf::from(&name);
+    // It is meant from here, not from its new folder.
+    if path.components().count() > 1 {
+        path = std::path::absolute(&path).unwrap_or(path);
+    }
+    let mut run = std::process::Command::new(path);
+    run.args(args.borrow().iter().map(show));
+    if !folder.is_empty() {
+        run.current_dir(folder);
+    }
+    if !output.is_empty() {
+        let file = std::fs::File::create(&output).and_then(|f| Ok((f.try_clone()?, f)));
+        let (a, b) = file.unwrap_or_else(|_| stop(at, &format!("can't write `{output}`.")));
+        run.stdout(a).stderr(b);
+    }
+    let child = run.spawn().unwrap_or_else(|_| stop(at, &format!("can't run `{name}`.")));
+    STARTED.with_borrow_mut(|all| {
+        all.push(child);
+        all.len() as i64
+    })
+}
+fn started<A>(at: At, which: i64, then: impl FnOnce(&mut std::process::Child) -> A) -> A {
+    STARTED.with_borrow_mut(|all| match usize::try_from(which - 1).ok().and_then(|i| all.get_mut(i)) {
+        Some(child) => then(child),
+        None => stop(at, &format!("no started program has the number {which}.")),
+    })
+}
+fn finished(at: At, which: i64) -> bool {
+    started(at, which, |c| !matches!(c.try_wait(), Ok(None)))
+}
+fn exit_code(at: At, which: i64) -> i64 {
+    started(at, which, |c| c.wait().ok().and_then(|s| s.code()).map_or(-1, i64::from))
+}
+fn kill(at: At, which: i64) {
+    started(at, which, |c| {
+        let _ = c.kill();
+        let _ = c.wait();
+    });
+}
+fn changed_at(path: &T) -> i64 {
+    let time = std::fs::metadata(show(path)).and_then(|m| m.modified()).ok();
+    let time = time.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    time.map_or(-1, |t| t.as_nanos() as i64)
+}
+fn can_read(path: &T) -> bool {
+    // Linux opens a folder, and only says no when it is read.
+    std::fs::File::open(show(path)).is_ok_and(|mut f| std::io::Read::read(&mut f, &mut []).is_ok())
+}
+fn clock() -> i64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_micros() as i64
+}
+
 fn main() {
     // As much as the deepest calls need.
     let program = std::thread::Builder::new().stack_size(1 << 30).spawn(f_main);

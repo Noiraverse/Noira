@@ -17,7 +17,8 @@ noira 1
 #   f64_...                  numbers with 64 bits, which are kept as those bits in an int. `f64_add(a, b)` and the like
 #                            round as the processor does. `f64_to_int` drops the part after the dot
 #   globals                  the address of 64 bytes: where free memory starts, where it ends, the list of file
-#                            names, room for what the system gives back, and on Linux where the stack began
+#                            names, room for what the system gives back (24 and 32), on Linux where the stack began (40), the
+#                            started programs (48), and on Windows what ends them (56)
 #
 # What depends on the system is in `windows.noira` and `linux.noira`, which have the same functions. Each program gets
 # one of them.
@@ -382,3 +383,44 @@ fn smaller(a: int, b: int) -> int
 
 fn write_items(path: text, items: [int], at: int)
   write_text(path, text_of_bytes(items, at), at)
+
+# Programs that this one started. Each has 24 bytes: what the system calls it, 1 once it has ended, and its exit code.
+# The files of each system have `launch`, `look_for_end`, which can also wait for it, and `end_now`.
+
+fn run_program(program: text, given: [text], at: int) -> int
+  let started = alloc(24)
+  store(started, launch(program, given, "", "", false, at))
+  look_for_end(started, true)
+  return load(started + 16)
+
+fn start_program(program: text, given: [text], folder: text, output: text, at: int) -> int
+  let place = globals() + 48
+  if load(place) == 0
+    store(place, new_list(0))
+  let started = alloc(24)
+  store(started, launch(program, given, folder, output, true, at))
+  push_item(load(place), started)
+  return load(load(place))
+
+fn started_program(which: int, at: int) -> int
+  let all_started = load(globals() + 48)
+  if all_started == 0 or which < 1 or which > load(all_started)
+    stop(at, "no started program has the number " + text(which) + ".")
+  return load(load(all_started + 16) + which * 8 - 8)
+
+fn is_finished(which: int, at: int) -> bool
+  let started = started_program(which, at)
+  look_for_end(started, false)
+  return load(started + 8) == 1
+
+fn code_of_started(which: int, at: int) -> int
+  let started = started_program(which, at)
+  look_for_end(started, true)
+  return load(started + 16)
+
+fn kill_started(which: int, at: int)
+  let started = started_program(which, at)
+  look_for_end(started, false)
+  if load(started + 8) == 0
+    end_now(started)
+    look_for_end(started, true)
