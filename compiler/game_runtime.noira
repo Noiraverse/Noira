@@ -10,9 +10,9 @@ noira 1
 # 0 is no thing. `kind` is a component: it counts in the list that `new_world` gets.
 #
 # These come from the compiler, and only the runtimes have them: `bits` and `number_at` turn a number into its 32 bits
-# and back, and `root` is the square root.
+# and back, `root` is the square root, and `f64_add` and the like work with 64-bit numbers.
 
-record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] lists:[[int]] taken=0 held:[text] pressed:[text] count_whole=false count_int=0 count_number=0.0
+record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] lists:[[int]] taken=0 held:[text] pressed:[text] count_whole=false count_int=0 count_number=0.0 circle:[int] rest=0
 
 # `names` are the components, and `position` says which of them is Position. `x` and `y` are its two fields.
 fn new_world(names: [text], seed: int, position: int, x: [number], y: [number]) -> World
@@ -20,6 +20,8 @@ fn new_world(names: [text], seed: int, position: int, x: [number], y: [number]) 
   for name in names
     push(w.has, [])
     push(w.squares, Squares())
+  # 2 / pi in digits of 24 bits.
+  w.circle = [10680707, 7228996, 1387004, 2578385, 16069853, 12639074, 9804092, 4427841, 16666979, 11263675, 12935607]
   return w
 
 # Bits.
@@ -87,6 +89,192 @@ fn clamped(at: number, velocity: number, low: number, high: number) -> number
 # Whether two boxes touch. Each is x, y, width and height.
 fn boxes_touch(ax: number, ay: number, aw: number, ah: number, bx: number, by: number, bw: number, bh: number) -> bool
   return positive(ax - bx) < (aw + bw) / 2.0 and positive(ay - by) < (ah + bh) / 2.0
+
+# Sine and cosine, with the same bits as Rust's libm 0.2.16 for every number there is. The constants and the order of
+# every sum come from there, and from FreeBSD's msun before it. 64-bit numbers are kept as their bits in an int.
+
+fn sine(w: World, n: number) -> number
+  let size = bit_and(bits(n), 2147483647)
+  # Below 2^-12, both are the same.
+  if size < 964689920
+    return n
+  if size >= 2139095040
+    return n - n
+  let turns = quarters(w, n)
+  let rest = w.rest
+  if turns == 0
+    return near_sine(rest)
+  if turns == 1
+    return near_cosine(rest)
+  if turns == 2
+    return -near_sine(rest)
+  return -near_cosine(rest)
+
+fn cosine(w: World, n: number) -> number
+  let size = bit_and(bits(n), 2147483647)
+  if size < 964689920
+    return 1.0
+  if size >= 2139095040
+    return n - n
+  let turns = quarters(w, n)
+  let rest = w.rest
+  if turns == 0
+    return near_cosine(rest)
+  if turns == 1
+    return -near_sine(rest)
+  if turns == 2
+    return -near_cosine(rest)
+  return near_sine(rest)
+
+# The bits of a 64-bit number, whose halves are short enough to write.
+fn halves(high: int, low: int) -> int
+  return shift_left(high, 32) + low
+
+fn opposite(n: int) -> int
+  return n + shift_left(1, 63)
+
+# Good up to an eighth of a circle.
+fn near_sine(x: int) -> number
+  let z = f64_multiply(x, x)
+  let r = f64_add(halves(3207201017, 3804948340), f64_multiply(z, halves(1053216135, 2352694951)))
+  let s = f64_multiply(z, x)
+  let first = f64_add(halves(3217380693, 1422634103), f64_multiply(z, halves(1065423120, 2305751986)))
+  let last = f64_multiply(f64_multiply(s, f64_multiply(z, z)), r)
+  return f64_to_number(f64_add(f64_add(x, f64_multiply(s, first)), last))
+
+fn near_cosine(x: int) -> number
+  let z = f64_multiply(x, x)
+  let zz = f64_multiply(z, z)
+  let r = f64_add(halves(3210133639, 3893304871), f64_multiply(z, halves(1056543554, 3773714537)))
+  let first = f64_add(halves(1072693248, 0), f64_multiply(z, halves(3219128319, 4245446273)))
+  let middle = f64_add(first, f64_multiply(zz, halves(1067799891, 3775216194)))
+  return f64_to_number(f64_add(middle, f64_multiply(f64_multiply(zz, z), r)))
+
+# How many quarters of a circle this is, from 0 to 3 because whole circles don't matter. What is left goes into `rest`.
+fn quarters(w: World, n: number) -> int
+  let size = bit_and(bits(n), 2147483647)
+  let x = f64_of_number(n)
+  w.rest = x
+  if size <= 1061752794
+    return 0
+  if size <= 1088565717
+    let turns = 4
+    if size <= 1075235811
+      turns = 1
+    else if size <= 1081824209
+      turns = 2
+    else if size <= 1085271519
+      turns = 3
+    if n < 0.0
+      turns = -turns
+    w.rest = f64_subtract(x, f64_multiply(f64_of_int(turns), halves(1073291771, 1413754136)))
+    return bit_and(turns, 3)
+  if size < 1305022427
+    # Adding 1.5 * 2^52 and taking it away again rounds to a whole number.
+    let large = halves(1127743488, 0)
+    let turns = f64_subtract(f64_add(f64_multiply(x, halves(1071931184, 1841940611)), large), large)
+    let rest = f64_subtract(x, f64_multiply(turns, halves(1073291771, 1342177280)))
+    w.rest = f64_subtract(rest, f64_multiply(turns, halves(1045500084, 1629119075)))
+    return bit_and(f64_to_int(turns), 3)
+  let turns = many_quarters(w, size)
+  if n < 0.0
+    w.rest = opposite(w.rest)
+    turns = -turns
+  return bit_and(turns, 3)
+
+# For numbers from 2^28 quarters up. This multiplies by 2 / pi exactly, in digits of 24 bits.
+fn many_quarters(w: World, size: int) -> int
+  let power = shift_right(size, 23) - 150
+  let whole = bit_and(size, 8388607) + 8388608
+  # These digits of 2 / pi would only add whole circles.
+  let skip = (power - 3) / 24
+  # The first digit is times 2^up, which is from 2^-21 to 2^2.
+  let up = power - 24 * (skip + 1)
+  let digits = take_list(w)
+  let turns = quarter_digits(w, digits, whole, skip, up, 4)
+  # Zeros in front would leave too few digits.
+  let zeros = zeros_in_front(digits)
+  if zeros > 0
+    turns = quarter_digits(w, digits, whole, skip, up, 4 + zeros)
+    zeros = zeros_in_front(digits)
+  # Times pi / 2, from the smallest part to the largest.
+  let sum = 0
+  for i in 0..length(digits) - zeros
+    let at = length(digits) - 1 - i
+    let part = 0
+    for k in 0..4
+      if at - k >= zeros
+        let digit = f64_multiply(f64_of_int(digits[at - k]), shift_left(1023 + up - 24 * (at - k), 52))
+        part = f64_add(part, f64_multiply(quarter_part(k), digit))
+    sum = f64_add(sum, part)
+  done(w, digits)
+  w.rest = sum
+  if turns < 0
+    w.rest = opposite(sum)
+    return -turns
+  return turns
+
+# pi / 2 in parts of 24 bits.
+fn quarter_part(k: int) -> int
+  if k == 0
+    return halves(1073291771, 1073741824)
+  if k == 1
+    return halves(1047807021, 0)
+  if k == 2
+    return halves(1022903960, 2147483648)
+  return halves(997772369, 1610612736)
+
+fn zeros_in_front(digits: [int]) -> int
+  let zeros = 0
+  while digits[zeros] == 0
+    zeros += 1
+  return zeros
+
+# Fills `digits` with how far it is to the nearest quarter, and gives back which one that is. It is negative when the
+# number is below that quarter.
+fn quarter_digits(w: World, digits: [int], whole: int, skip: int, up: int, count: int) -> int
+  while length(digits) < count
+    push(digits, 0)
+  let carry = 0
+  for i in 0..count
+    let at = count - 1 - i
+    let n = whole * w.circle[skip + at] + carry
+    carry = shift_right(n, 24)
+    digits[at] = n
+    if at > 0
+      digits[at] = bit_and(n, 16777215)
+  # The dot is inside the second digit when `up` is above 0, and inside or right after the first one when it isn't.
+  let first = shift_left(1, 24)
+  let turns = 0
+  let above = false
+  if up > 0
+    first = shift_left(1, 24 - up)
+    turns = shift_left(digits[0], up) + digits[1] / first
+    digits[0] = 0
+    digits[1] = digits[1] % first
+    above = digits[1] * 2 >= first
+  else
+    let one = shift_left(1, -up)
+    turns = digits[0] / one
+    digits[0] = digits[0] % one
+    above = digits[0] * 2 >= one or up == 0 and digits[1] * 2 >= first
+  # Only what is left after whole circles, but never 0, so that its sign can tell something.
+  turns = turns % 4 + 4
+  if not above
+    return turns
+  # It is nearer to the next quarter: 1 minus what is after the dot.
+  let borrow = 0
+  for i in 0..count - 1
+    let at = count - 1 - i
+    let one = shift_left(1, 24)
+    if at == 1
+      one = first
+    if digits[at] + borrow > 0
+      digits[at] = one - digits[at] - borrow
+      borrow = 1
+  if up < 0
+    digits[0] = shift_left(1, -up) - digits[0] - borrow
+  return -turns - 1
 
 # Chance. The same numbers as NoirEngine's for the same seed (PCG32).
 

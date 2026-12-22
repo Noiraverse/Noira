@@ -288,3 +288,28 @@ fn games_stop_with_the_same_words() {
         }
     }
 }
+
+#[test]
+fn sines_and_cosines_are_the_same() {
+    let got = lines(&build("angles", "angles"), &[]);
+    let mut random = Random::new(11);
+    let edges =
+        [0u32, 1 << 23, 0x3980_0000, 0x3f49_0fda, 0x4016_cbe3, 0x407b_53d1, 0x40af_eddf, 0x40e2_31d5, 0x4dc9_0fdb];
+    let edges = edges.into_iter().chain([0x7f80_0000]);
+    let mut asked: Vec<u32> = edges.flat_map(|edge| [edge.wrapping_sub(1), edge, edge + 1]).collect();
+    for _ in 0..5000 {
+        asked.push(random.next());
+        asked.push(random.between(-10.0, 10.0).to_bits());
+        asked.push(random.between(-9999.0, 9999.0).to_bits());
+        asked.push((random.below(99_999) as f32 * 1.570_796_4).to_bits());
+        asked.push(0x4dc9_0fdb + random.below(834_072_613) as u32);
+    }
+    for (b, got) in asked.iter().zip(&got) {
+        let n = f32::from_bits(*b);
+        let got: Vec<i64> = got.split(' ').map(|w| w.parse().unwrap()).collect();
+        assert_eq!(got[..2], [bits(sin(n)), bits(cos(n))], "{n}");
+        // Working them out must not take more and more memory.
+        assert!(got[2] <= 1);
+    }
+    assert_eq!(got.len(), asked.len());
+}

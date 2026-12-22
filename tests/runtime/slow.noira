@@ -1,5 +1,5 @@
 noira 1
-# The three functions that only the compiler in Noira gives to runtimes, in plain Noira. They are slow and exact, so
+# Functions that only the compiler in Noira gives to runtimes, in plain Noira. They are slow and exact, so
 # that `game_runtime.noira` can also be built and tested with the compiler in Rust.
 
 fn bits(n: number) -> int
@@ -83,3 +83,125 @@ fn root(n: number) -> number
     out /= 2.0
     power += 1
   return out
+
+# Numbers with 64 bits: a sign, 11 bits for the power and 52 for the digits. These leave out what isn't a number, what
+# is too large and what is too small for all its digits, because the runtime has none of them.
+
+# `n * 2^power` with the sign, rounded to so many bits. If any bits were lost on the way, the last bit of `n` is set.
+fn round_to(n: int, power: int, count: int) -> [int]
+  while n >= shift_left(1, 61)
+    n = bit_or(shift_right(n, 1), bit_and(n, 1))
+    power += 1
+  while n < shift_left(1, 60)
+    n *= 2
+    power -= 1
+  let unit = shift_left(1, 61 - count)
+  let out = n / unit
+  let rest = n % unit * 2
+  if rest > unit or rest == unit and out % 2 == 1
+    out += 1
+  power += 61 - count
+  if out == shift_left(1, count)
+    out /= 2
+    power += 1
+  return [out, power]
+
+fn f64_with(negative: bool, n: int, power: int) -> int
+  let sign = 0
+  if negative
+    sign = shift_left(1, 63)
+  if n == 0
+    return sign
+  let r = round_to(n, power, 53)
+  return sign + shift_left(r[1] + 1075, 52) + r[0] - shift_left(1, 52)
+
+fn f64_power(n: int) -> int
+  return bit_and(shift_right(n, 52), 2047) - 1075
+
+fn f64_digits(n: int) -> int
+  if n * 2 == 0
+    return 0
+  return bit_and(n, shift_left(1, 52) - 1) + shift_left(1, 52)
+
+fn f64_of_int(n: int) -> int
+  if n < 0
+    return f64_with(true, -n, 0)
+  return f64_with(false, n, 0)
+
+fn f64_of_number(n: number) -> int
+  let b = bits(n)
+  let negative = b >= 2147483648
+  if n == 0.0
+    return f64_with(negative, 0, 0)
+  return f64_with(negative, bit_and(b, 8388607) + 8388608, bit_and(shift_right(b, 23), 255) - 150)
+
+fn f64_to_number(n: int) -> number
+  if f64_digits(n) == 0
+    return number_at(bit_and(shift_right(n, 32), 2147483648))
+  let r = round_to(f64_digits(n), f64_power(n), 24)
+  let b = shift_left(r[1] + 150, 23) + r[0] - 8388608
+  if n < 0
+    b += 2147483648
+  return number_at(b)
+
+fn f64_to_int(n: int) -> int
+  let out = f64_digits(n)
+  let power = f64_power(n)
+  if power < -62
+    out = 0
+  else if power < 0
+    out = shift_right(out, -power)
+  else
+    out = shift_left(out, power)
+  if n < 0
+    return -out
+  return out
+
+fn f64_multiply(a: int, b: int) -> int
+  let half = shift_left(1, 27)
+  let x = f64_digits(a)
+  let y = f64_digits(b)
+  # Like multiplying on paper, with two digits each.
+  let low = x % half * (y % half)
+  let middle = x / half * (y % half) + x % half * (y / half) + low / half
+  let high = x / half * (y / half) + middle / half
+  let rest = middle % half * half + low % half
+  let unit = shift_left(1, 46)
+  let n = shift_left(high, 8) + rest / unit
+  if rest % unit > 0
+    n = bit_or(n, 1)
+  return f64_with(a < 0 and b >= 0 or a >= 0 and b < 0, n, f64_power(a) + f64_power(b) + 46)
+
+fn f64_add(a: int, b: int) -> int
+  if f64_digits(b) == 0
+    if f64_digits(a) == 0 and a != b
+      return 0
+    return a
+  if f64_digits(a) == 0
+    return b
+  let large = a
+  let small = b
+  if f64_power(b) > f64_power(a)
+    large = b
+    small = a
+  let apart = f64_power(large) - f64_power(small)
+  let x = shift_left(f64_digits(large), 8)
+  let y = shift_left(f64_digits(small), 8)
+  if apart > 62
+    y = 1
+  else if apart > 0
+    let all_of_it = y
+    y = shift_right(y, apart)
+    if shift_left(y, apart) != all_of_it
+      y = bit_or(y, 1)
+  if large < 0
+    x = -x
+  if small < 0
+    y = -y
+  let n = x + y
+  if n < 0
+    return f64_with(true, -n, f64_power(large) - 8)
+  return f64_with(false, n, f64_power(large) - 8)
+
+fn f64_subtract(a: int, b: int) -> int
+  return f64_add(a, b + shift_left(1, 63))
