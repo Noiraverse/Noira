@@ -11,6 +11,7 @@ noira 1
 #
 # In the tests of the compiler itself, the first word says what runs: `noira`, or the path of a program that it built. A
 # line `@ main.na` writes a file first, with what comes after the `|` of the lines under it. It stays there for later runs.
+# `@ main.na base.na` makes a changed copy: `|-12` leaves line 12 of the other file out, and `|+12 x` puts `x` before it.
 
 record Tests compiler="" folder="" write=false count=0 failed:[text]
 
@@ -37,15 +38,19 @@ fn main()
   for name in ["chase", "follow", "game", "hits", "spray"]
     push(games, built(t, "benchmarks/rules/" + name + "/main.na", "rules-" + name))
   compare(t, "tests/all/examples.out", games, "")
-  for name in ["command", "mistakes", "scenes", "playing", "replays", "programs"]
+  for name in ["command", "mistakes", "scenes", "playing", "replays", "programs", "random_games", "random_reloads"]
     let folder = t.folder + "/" + name
     make_folder(folder)
+    if name == "random_reloads"
+      copy_with_uses("compiler", "reload.noira", t.folder, [])
+      copy_with_uses("tests/play", "merging.noira", t.folder, [t.folder + "/reload.noira"])
+      built(t, t.folder + "/merging.noira", name + "/merging")
     compare(t, "tests/all/" + name + ".out", [], folder)
   test_runtime(t)
+  test_broken(t)
   if not write
     test_readme(t)
     test_huge(t)
-    test_broken(t)
     test_itself(t)
     test_live(t)
     test_two(t)
@@ -84,6 +89,8 @@ fn compare(t: Tests, file: text, programs: [text], folder: text)
         i += 1
       let place = folder + "/" + words[1]
       make_folder(slice(place, 0, last_slash(place)))
+      if length(words) > 2
+        content = changed(read_file(folder + "/" + words[2]), content)
       write_file(place, join(content, ""))
       continue
     let expected: [text] = []
@@ -118,6 +125,35 @@ fn compare(t: Tests, file: text, programs: [text], folder: text)
       fail(t, file + " " + line, join(expected, "\n"), join(got, "\n"))
   if t.write
     write_file(file, join(recorded, "\n") + "\n")
+
+fn changed(base: text, changes: [text]) -> [text]
+  let out: [text] = []
+  let lines = lines_of(base)
+  let next = 0
+  for i in 0..length(lines) + 1
+    let kept = i < length(lines)
+    while next < length(changes) and number_in(changes[next]) == i + 1
+      let change = changes[next]
+      if change[0] == 45
+        kept = false
+      else
+        let from = 1
+        while change[from] != 32
+          from += 1
+        push(out, slice(change, from + 1, length(change)))
+      next += 1
+    if kept
+      push(out, lines[i] + "\n")
+  return out
+
+# In `-12` or `+12 x`.
+fn number_in(change: text) -> int
+  let n = 0
+  let i = 1
+  while change[i] >= 48 and change[i] <= 57
+    n = n * 10 + change[i] - 48
+    i += 1
+  return n
 
 fn output_of(t: Tests, program: text, given: [text], folder: text, short: bool) -> [text]
   let said = t.folder + "/said.txt"
@@ -330,40 +366,46 @@ fn holds(what: text, part: text) -> bool
       return true
   return false
 
-# Leaves words of real files out, or puts others there. Noira may say anything about them, but must not crash.
+# Puts other words in the place of some in real files, or leaves them out. `tests/recorded.rs` makes the same files, and
+# `tests/all/broken.out` has the hash of everything that is said about 40 of them.
 fn test_broken(t: Tests)
-  let folder = t.folder + "/broken"
-  make_folder(folder)
+  let odd = ["\"", "$", "(", "]", from_bytes([9]), "\n", "é", "#", "0.1.2", "..", from_bytes([13, 10]), "-"]
   let random = 1
-  for name in ["asteroids", "flappy", "swarm", "language"]
+  let before = lines_of(read_file("tests/all/broken.out"))
+  let now: [text] = []
+  for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm", "language"]
+    let folder = t.folder + "/broken/" + name
+    make_folder(folder)
     let source = "tests/programs/language.noira"
     let what = "typed"
-    if name != "language"
+    if name == "language"
+      write_file(folder + "/shapes.na", read_file("tests/programs/shapes.noira"))
+    else
       source = "examples/" + name + "/main.na"
       what = "game-typed"
-      make_folder(folder + "/" + name)
-      write_file(folder + "/" + name + "/main.scene", read_file("examples/" + name + "/main.scene"))
-    else
-      make_folder(folder + "/" + name)
-      write_file(folder + "/" + name + "/shapes.na", read_file("tests/programs/shapes.noira"))
+      write_file(folder + "/main.scene", read_file("examples/" + name + "/main.scene"))
     let words = pieces_of(read_file(source))
     let given = [what]
-    for i in 0..200
+    for i in 0..400
       random = random * 48271 % 2147483647
       let at = random % length(words)
       random = random * 48271 % 2147483647
       let other = words[random % length(words)]
-      if i % 2 == 0
+      random = random * 48271 % 2147483647
+      if i % 3 == 1
+        other = odd[random % length(odd)]
+      if i % 3 == 2
         other = ""
-      let file = folder + "/" + name + "/" + text(i) + ".na"
-      write_file(file, join(slice(words, 0, at), "") + other + join(slice(words, at + 1, length(words)), ""))
-      push(given, file)
-      if length(given) == 41
-        let code = exit_code(start(t.compiler, given, "", folder + "/said.txt"))
-        let said = read_file(folder + "/said.txt")
-        let right = code == 0 and count_lines(folder + "/said.txt", "== ") == 40
-        check_that(t, "broken files: " + name + " up to " + text(i), right, slice(said, length(said) - least(length(said), 500), length(said)))
+      write_file(folder + "/" + text(i) + ".na", join(slice(words, 0, at), "") + other + join(slice(words, at + 1, length(words)), ""))
+      push(given, text(i) + ".na")
+      if i % 40 == 39
+        let got = output_of(t, t.compiler, given, folder, true)
+        push(now, name + " up to " + text(i) + ": " + got[0])
+        let right = got[1] == "exit 0" and (t.write or length(before) >= length(now) and before[length(now) - 1] == now[length(now) - 1])
+        check_that(t, "broken files: " + now[length(now) - 1], right, got[1])
         given = [what]
+  if t.write
+    write_file("tests/all/broken.out", join(now, "\n") + "\n")
 
 # Cut after each space, end of a line, bracket, dot and comma.
 fn pieces_of(what: text) -> [text]

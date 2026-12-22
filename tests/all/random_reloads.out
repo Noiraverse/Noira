@@ -1,0 +1,4547 @@
+@ 0-0/main.na
+|noira 1
+|component A p=1 q="x" s=true
+|component B p=0
+|component C p=false s=true
+|on start
+|  for i in 0..1
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  for i in 0..1
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = -0
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = true
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 0-0/main.scene
+|noir-scene 1
+|[e1]
+|Position x=2
+|A q="a b" s=false
+|C p=true
+|[e2]
+|B
+|C p=true s=true
+|[e5]
+|B p=1
+|C p=true s=true
+$ noira build 0-0/main.na --out 0-0.exe
+0-0.exe
+exit 0
+$ 0-0.exe --frames 0 --save 0-0.start
+0 frames, hash dcacef7f432f6838
+exit 0
+$ 0-0.exe --frames 11 --hashes --save 0-0.now
+0 5897d0b03ee8eaae
+1 160121d424136d98
+2 9a347ade8bb869fb
+3 acb613e981325134
+4 8c2e1c2cb32f86db
+5 1fb3041b05da44be
+6 0a8cb2d0a8ab9ee4
+7 d6ee2aa1b2c7887c
+8 096891413e118b1d
+9 98b8d777a62bb817
+10 6bf6591e5a4e91cf
+exit 0
+@ 0-1/main.na
+|noira 1
+|component A p=0 q=-7 r=false
+|component B p=-7 q="" r=0 s=true
+|component C q="" r:A s=true
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      B
+|  for i in 0..2
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.q = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.A.r = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 0-1/main.scene
+|noir-scene 1
+|[e0]
+|Position x=2
+|A p=2.5
+|B p=1 q="é = 1" r=2.5 s=false
+|C r=e0
+|[e5]
+|Position x=1
+|A p=2.5 q=-0 r=false
+|[e2]
+|A p=2.5 q=2.5
+|B
+|C
+|[e4]
+|Position x=0
+|A p=2.5 q=-0
+|B p=1
+|C q="é = 1" s=true
+|[e1]
+|A p=-7 q=0
+$ noira build 0-1/main.na --out 0-1.exe
+0-1.exe
+exit 0
+$ 0-1.exe --frames 0 --save 0-1.start
+0 frames, hash 0afa9cbbce8f4e52
+exit 0
+$ merging.exe 0-0.start 0-0.now 0-1.start
+exit 0
+$ 0-1.exe --load 0-0.start.merged --frames 2 --hashes --save 0-1.now
+0 8960d9f58f22e0e2
+1 f3c01932d78595aa
+exit 0
+@ 0-2/main.na
+|noira 1
+|component A p=0 q="a b" r:A
+|component B p=-7 r:A
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+@ 0-2/main.scene
+|noir-scene 1
+|[e1]
+$ noira build 0-2/main.na --out 0-2.exe
+0-2.exe
+exit 0
+$ 0-2.exe --frames 0 --save 0-2.start
+0 frames, hash b438fd1a9827a784
+exit 0
+$ merging.exe 0-1.start 0-1.now 0-2.start
+exit 0
+$ 0-2.exe --load 0-1.start.merged --frames 9 --hashes --save 0-2.now
+0 a8b6b1f500b577a1
+1 5528038f92dd5d94
+2 23baf9334d2794a2
+3 a0486a64707aba46
+4 712c91e3547b37d4
+5 991f851f8698a8a2
+6 66209930f99fb1da
+7 d2f9f134d35b627f
+8 21a8e6d13173f6b9
+exit 0
+@ 0-3/main.na
+|noira 1
+|component A p=2.5 r:A s=false
+|component B p=2.5 q="" r:A
+|component C q="" r:A
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..2
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+@ 0-3/main.scene
+|noir-scene 1
+|[e2]
+|A p=-7 r=e0
+|B p=-7
+|C q="" r=e3
+|[e0]
+|A r=e2
+|B q="é = 1" r=e0
+|[e3]
+|A s=false
+|B p=2.5 q="x" r=e0
+$ noira build 0-3/main.na --out 0-3.exe
+0-3.exe
+exit 0
+$ 0-3.exe --frames 0 --save 0-3.start
+0 frames, hash b320dbb0747cf148
+exit 0
+$ merging.exe 0-2.start 0-2.now 0-3.start
+exit 0
+$ 0-3.exe --load 0-2.start.merged --frames 12 --hashes --save 0-3.now
+0 c481d317593a0a38
+1 534e7bbfd71d2852
+2 b953ecfbc8914198
+3 d85a81fb6c6dc70d
+4 51b5d5b45015d4bf
+5 b94dc4aaa1b21fe0
+6 aceb2704c4262f22
+7 d31f0de54f9e3eb9
+8 b5889c916d659440
+9 37d9465645c42ce4
+10 0be35129ef09d98c
+11 27f779c2b19cc584
+exit 0
+@ 0-4/main.na
+|noira 1
+|component A p=-0 q=0 r:A s=#10203040
+|component C p=2.5 q="x" r:A s=true
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = #10203040
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 0-4/main.scene
+|noir-scene 1
+|[e5]
+|C p=-0 q="a b" s=true
+$ noira build 0-4/main.na --out 0-4.exe
+0-4.exe
+exit 0
+$ 0-4.exe --frames 0 --save 0-4.start
+0 frames, hash 4b5c2ed96bd8b17e
+exit 0
+$ merging.exe 0-3.start 0-3.now 0-4.start
+exit 0
+$ 0-4.exe --load 0-3.start.merged --frames 4 --hashes --save 0-4.now
+0 7ff5fc2138cd557a
+1 b38277e3e5038cee
+2 db308ac69137ad62
+3 da004295b4e60fbd
+exit 0
+@ 0-5/main.na
+|noira 1
+|component A q="x" r:A s=false
+|component B p=-0 r:whole=3 s:A
+|component C p=-0 q="" r:A s=true
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      B
+|  for i in 0..1
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.B.r = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.s = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 0-5/main.scene
+|noir-scene 1
+$ noira build 0-5/main.na --out 0-5.exe
+0-5.exe
+exit 0
+$ 0-5.exe --frames 0 --save 0-5.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 0-4.start 0-4.now 0-5.start
+exit 0
+$ 0-5.exe --load 0-4.start.merged --frames 9 --hashes --save 0-5.now
+0 a90b67cc4b049912
+1 dbcce967419883b4
+2 356db935c810a26a
+3 70ff3a55466874cf
+4 f9b38da3a5f3f4cb
+5 4953b445d9f3c844
+6 178e5f36ab9e2e9d
+7 be54e9d730cad2c6
+8 f890afd9f3e5bc60
+exit 0
+@ 1-0/main.na
+|noira 1
+|component A p=0 q="" r:A
+|component B p=1 q="é = 1" r:A
+|component C p=2.5 q="" r:A s=true
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 1-0/main.scene
+|noir-scene 1
+$ noira build 1-0/main.na --out 1-0.exe
+1-0.exe
+exit 0
+$ 1-0.exe --frames 0 --save 1-0.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ 1-0.exe --frames 7 --hashes --save 1-0.now
+0 fdc4dd3206e6c1a1
+1 65ff2e90aefd8bd0
+2 12c8ea29e840bcf0
+3 dd6e9a540241bda5
+4 e94b398c55049e88
+5 acf0fe9fb03f9794
+6 c57aa2d830c0bb8c
+exit 0
+@ 1-1/main.na
+|noira 1
+|component A p=1 r:A s=false
+|component C p=-7 q="" r:A s=false
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 1-1/main.scene
+|noir-scene 1
+|[e5]
+|[e0]
+|C p=1 q="é = 1" s=true r=e4
+|[e4]
+|Position x=0
+|A r=e2
+|[e2]
+|A p=1 r=e4
+$ noira build 1-1/main.na --out 1-1.exe
+1-1.exe
+exit 0
+$ 1-1.exe --frames 0 --save 1-1.start
+0 frames, hash 9eb9843bbaa32733
+exit 0
+$ merging.exe 1-0.start 1-0.now 1-1.start
+exit 0
+$ 1-1.exe --load 1-0.start.merged --frames 12 --hashes --save 1-1.now
+0 2f380130b2559367
+1 53974d1f1bf7398e
+2 4f5dec5fb1fa1783
+3 a4f9b4a941da895d
+4 ab1a955be869bde1
+5 2247b9dea936e87b
+6 993df225c76c299f
+7 24986bdcb89a2e54
+8 ac818bea57760c1b
+9 2961b1bdd43b492f
+10 30b8baeeed471d08
+11 43c36a7b836133a0
+exit 0
+@ 1-2/main.na
+|noira 1
+|component A p=0 q=""
+|component B p=-0 r:A s=false
+|component C q="" s=false
+|on start
+|  for i in 0..1
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "é = 1"
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 1-2/main.scene
+|noir-scene 1
+|[e3]
+|A p=0 q="é = 1"
+|B
+|[e1]
+|Position x=0
+|A
+|[e2]
+|Position x=1
+|A
+$ noira build 1-2/main.na --out 1-2.exe
+1-2.exe
+exit 0
+$ 1-2.exe --frames 0 --save 1-2.start
+0 frames, hash ed09bd777adf48f2
+exit 0
+$ merging.exe 1-1.start 1-1.now 1-2.start
+exit 0
+$ 1-2.exe --load 1-1.start.merged --frames 2 --hashes --save 1-2.now
+0 5b610559c9aa9607
+1 0ea80c6e03dbf17f
+exit 0
+@ 1-3/main.na
+|noira 1
+|component A p=-0 q="" r:A
+|component B p:A q="é = 1" r:A s=true
+|component C p:A r:A s=true
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..2
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 1-3/main.scene
+|noir-scene 1
+|[e2]
+|A q="x" r=e2
+|B q="x" s=false r=e2
+|C
+$ noira build 1-3/main.na --out 1-3.exe
+1-3.exe
+exit 0
+$ 1-3.exe --frames 0 --save 1-3.start
+0 frames, hash 2db0cb6c3cddf6b0
+exit 0
+$ merging.exe 1-2.start 1-2.now 1-3.start
+exit 0
+$ 1-3.exe --load 1-2.start.merged --frames 4 --hashes --save 1-3.now
+0 e1b8e09915eccf30
+1 f04850c975da94f0
+2 41f53582bbef745d
+3 0bc30305dce684f5
+exit 0
+@ 1-4/main.na
+|noira 1
+|component A p=2.5 r:A s=false
+|component C p=0 r:A
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+@ 1-4/main.scene
+|noir-scene 1
+|[e5]
+|C r=e3
+|[e4]
+|A
+|C p=1
+|[e2]
+|A s=true
+|C r=e3
+|[e3]
+|A
+|C r=e4
+$ noira build 1-4/main.na --out 1-4.exe
+1-4.exe
+exit 0
+$ 1-4.exe --frames 0 --save 1-4.start
+0 frames, hash db477dc710b9ab52
+exit 0
+$ merging.exe 1-3.start 1-3.now 1-4.start
+exit 0
+$ 1-4.exe --load 1-3.start.merged --frames 1 --hashes --save 1-4.now
+0 9f4bd83f0e5aa7a7
+exit 0
+@ 1-5/main.na
+|noira 1
+|component A q="x" r:A s=true
+|component B p=-7 q="" r:A s=false
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+@ 1-5/main.scene
+|noir-scene 1
+|[e5]
+|[e1]
+|A q="é = 1" r=e2
+|B p=-7
+|[e2]
+|A s=true
+|B p=-7 s=true
+$ noira build 1-5/main.na --out 1-5.exe
+1-5.exe
+exit 0
+$ 1-5.exe --frames 0 --save 1-5.start
+0 frames, hash 2cd75e6108f77d21
+exit 0
+$ merging.exe 1-4.start 1-4.now 1-5.start
+exit 0
+$ 1-5.exe --load 1-4.start.merged --frames 2 --hashes --save 1-5.now
+0 439348720deb9d04
+1 7102c27b7ccf7333
+exit 0
+@ 2-0/main.na
+|noira 1
+|component A p=2.5 q="x" r:whole=3 s=false
+|component B p:A s=true
+|component C q="a b" r:A s=false
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      B
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 2-0/main.scene
+|noir-scene 1
+|[e1]
+|A p=-0
+|C s=false r=e1
+|[e2]
+|Position x=1
+|B s=true
+|C r=e1
+|[e4]
+|B s=false
+|C
+|[e3]
+|B s=false
+|C q="x" s=false r=e1
+$ noira build 2-0/main.na --out 2-0.exe
+2-0.exe
+exit 0
+$ 2-0.exe --frames 0 --save 2-0.start
+0 frames, hash 4a56c4f95a14d756
+exit 0
+$ 2-0.exe --frames 8 --hashes --save 2-0.now
+0 bc9a24f9a788c7fb
+1 23f10f4cbe5ffaef
+2 e9e7bc130e53e614
+3 ec12ecddee60cc68
+4 c2aa95ab3a88c8df
+5 2d5e77ace11e4f9d
+6 ae0564eee5bab7d6
+7 59749ccc5b71b161
+exit 0
+@ 2-1/main.na
+|noira 1
+|component A p=-0 r:whole=1 s=true
+|component B p=1 q="a b" s=false
+|component C r:whole=1
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      B
+|  for i in 0..2
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.r = 3
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.r = 3
+@ 2-1/main.scene
+|noir-scene 1
+|[e1]
+|Position x=0
+|C r=1
+|[e5]
+|A p=-0 r=3 s=false
+|B q="é = 1" s=true
+|C
+|[e2]
+|A p=2.5
+|[e4]
+|A r=0 s=false
+|B p=-7
+$ noira build 2-1/main.na --out 2-1.exe
+2-1.exe
+exit 0
+$ 2-1.exe --frames 0 --save 2-1.start
+0 frames, hash 8ee3e44e8189316e
+exit 0
+$ merging.exe 2-0.start 2-0.now 2-1.start
+exit 0
+$ 2-1.exe --load 2-0.start.merged --frames 10 --hashes --save 2-1.now
+0 b093611d2a343a92
+1 308679d165c6d866
+2 8a2d1b621404726e
+3 6d33fc30f7dc77be
+4 587ffdb94e8c55c5
+5 d9e363fe4a9fa85c
+6 13ea996052276e02
+7 07be76e150e10612
+8 39b4852122f382c2
+9 b99286373f887fcd
+exit 0
+@ 2-2/main.na
+|noira 1
+|component A p=1 q="é = 1" r:A s=true
+|component B p=false q="é = 1" r:A s=false
+|component C p="x" s:A
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..2
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = false
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.C.s = pick(all A)
+@ 2-2/main.scene
+|noir-scene 1
+$ noira build 2-2/main.na --out 2-2.exe
+2-2.exe
+exit 0
+$ 2-2.exe --frames 0 --save 2-2.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 2-1.start 2-1.now 2-2.start
+exit 0
+$ 2-2.exe --load 2-1.start.merged --frames 3 --hashes --save 2-2.now
+0 665fdf033ed6ca2e
+1 6e05ecff6f7db75c
+2 8257de2342f4caa9
+exit 0
+@ 2-3/main.na
+|noira 1
+|component A p=-0 q="é = 1" r=#ffffff s=true
+|component B q=""
+|component C p:whole=1 q="a b" r=#ffffff s=false
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = #10203040
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "a b"
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = #ffffff
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 2-3/main.scene
+|noir-scene 1
+|[e4]
+|A
+|B
+|C q="a b" r=#10203040 s=false
+|[e2]
+|A p=-0 q="é = 1"
+|C q="é = 1" r=#10203040 s=false
+$ noira build 2-3/main.na --out 2-3.exe
+2-3.exe
+exit 0
+$ 2-3.exe --frames 0 --save 2-3.start
+0 frames, hash a82897ede6656bc5
+exit 0
+$ merging.exe 2-2.start 2-2.now 2-3.start
+exit 0
+$ 2-3.exe --load 2-2.start.merged --frames 6 --hashes --save 2-3.now
+0 e57cff8f7c51e068
+1 6ee9907fd1c967e5
+2 d3cf970237986880
+3 e042b3d263879ea0
+4 7e707eb61fa45c9b
+5 7b25c8ca35ddf295
+exit 0
+@ 2-4/main.na
+|noira 1
+|component A q="" s=1
+|component B p=#ffffff q="x" r:A s=false
+|component C p=-0 q="a b" r=#ffffff
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      B
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.A.s = -0
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = #10203040
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.r = #ffffff
+@ 2-4/main.scene
+|noir-scene 1
+|[e0]
+|Position x=1
+|B q="a b" s=true r=e2
+|[e3]
+|B q="" s=false
+|C p=-0 q="x" r=#ffffff
+|[e2]
+|A
+|B
+|C p=2.5 q=""
+$ noira build 2-4/main.na --out 2-4.exe
+2-4.exe
+exit 0
+$ 2-4.exe --frames 0 --save 2-4.start
+0 frames, hash 7d0337071c7581e9
+exit 0
+$ merging.exe 2-3.start 2-3.now 2-4.start
+exit 0
+$ 2-4.exe --load 2-3.start.merged --frames 6 --hashes --save 2-4.now
+0 671a5f792469c280
+1 1b51eb0027d66c25
+2 58a3a10db53ddd59
+3 687123530e77631b
+4 5ccdbeb16884a1f4
+5 5bd98ad7af07d4ac
+exit 0
+@ 2-5/main.na
+|noira 1
+|component A p=-7 r:A s=-0
+|component B p=true q="" r:A s=false
+|component C p=1 q="a b" r:A s=false
+|on start
+|  for i in 0..1
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..2
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = -0
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = true
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 2-5/main.scene
+|noir-scene 1
+$ noira build 2-5/main.na --out 2-5.exe
+2-5.exe
+exit 0
+$ 2-5.exe --frames 0 --save 2-5.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 2-4.start 2-4.now 2-5.start
+exit 0
+$ 2-5.exe --load 2-4.start.merged --frames 7 --hashes --save 2-5.now
+0 1e3a65fce46cbc04
+1 4b6e938907e4b1b7
+2 5c4c15662bb8726f
+3 95e18288d34e451a
+4 49a5eb5da101775d
+5 e2089bc61160af53
+6 8fd82e65ef532291
+exit 0
+@ 3-0/main.na
+|noira 1
+|component A p=1 r:A s:A
+|component B p=#10203040 q="a b" r:A s=true
+|component C p=0 s=false
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = #ffffff
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 3-0/main.scene
+|noir-scene 1
+$ noira build 3-0/main.na --out 3-0.exe
+3-0.exe
+exit 0
+$ 3-0.exe --frames 0 --save 3-0.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ 3-0.exe --frames 9 --hashes --save 3-0.now
+0 8a6803226b3f0b5d
+1 75b2c2baa828b0ff
+2 dd95da9d59cdfe64
+3 4fbe8d814f7eb7bf
+4 33bf2f7a635b5bd5
+5 b450d334ab753bf6
+6 2cb0926b84b0c66c
+7 a669e7a9c8a8e5fb
+8 3fb81fe298ee4834
+exit 0
+@ 3-1/main.na
+|noira 1
+|component A p=0 q="" r:A s="é = 1"
+|component B p=-7 r:A s=true
+|component C p=2.5 q="a b" r:A s=false
+|on start
+|  for i in 0..1
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..2
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = "é = 1"
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 3-1/main.scene
+|noir-scene 1
+|[e3]
+|A p=2.5 q="a b" r=e3
+|B r=e3
+|C p=2.5 s=false r=e3
+|[e5]
+|C p=-7 q="x" s=true
+$ noira build 3-1/main.na --out 3-1.exe
+3-1.exe
+exit 0
+$ 3-1.exe --frames 0 --save 3-1.start
+0 frames, hash ceddffc4bb2fe47b
+exit 0
+$ merging.exe 3-0.start 3-0.now 3-1.start
+exit 0
+$ 3-1.exe --load 3-0.start.merged --frames 11 --hashes --save 3-1.now
+0 b7e0f731a5f54118
+1 755bc352d2b78485
+2 f78a38844a8872fe
+3 bc34fe081c68d341
+4 9e8f0605e26231b0
+5 f470cdf9051e2bf3
+6 adfbefca9ab30249
+7 a7d57186f41bd98e
+8 20f1cbcbb6493a12
+9 83f6fdcaebecad11
+10 d080fd22af610f92
+exit 0
+@ 3-2/main.na
+|noira 1
+|component A p:A q="x" r:A s=true
+|component B p=2.5 q="x" r:A s=true
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+@ 3-2/main.scene
+|noir-scene 1
+|[e3]
+|Position x=0
+|[e4]
+|Position x=0
+|[e0]
+|Position x=2
+|[e5]
+|B q="a b"
+$ noira build 3-2/main.na --out 3-2.exe
+3-2.exe
+exit 0
+$ 3-2.exe --frames 0 --save 3-2.start
+0 frames, hash 4f29c997f5334c5e
+exit 0
+$ merging.exe 3-1.start 3-1.now 3-2.start
+exit 0
+$ 3-2.exe --load 3-1.start.merged --frames 8 --hashes --save 3-2.now
+0 c594246fcef4bb30
+1 011a6aae27885c22
+2 c631278a8449ac38
+3 e7cb47bbf2cb1b62
+4 0753d7c3172aca21
+5 3aaec09778a83d9a
+6 893427913221521d
+7 7082aa01cf801faf
+exit 0
+@ 3-3/main.na
+|noira 1
+|component A q="x" s=false
+|component B p=0 q="" r:A s=false
+|component C p=-7 q="x" r:A
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+@ 3-3/main.scene
+|noir-scene 1
+|[e3]
+|Position x=0
+|B s=false
+|C q="a b"
+$ noira build 3-3/main.na --out 3-3.exe
+3-3.exe
+exit 0
+$ 3-3.exe --frames 0 --save 3-3.start
+0 frames, hash 398589761951d35d
+exit 0
+$ merging.exe 3-2.start 3-2.now 3-3.start
+exit 0
+$ 3-3.exe --load 3-2.start.merged --frames 11 --hashes --save 3-3.now
+0 f5fba7e590e84a24
+1 959e8813483e4c3f
+2 913d5166a49e3f64
+3 d410e9e409bee514
+4 5ce66544b2de5256
+5 4fc71ba978995878
+6 25f8696fea5c21ae
+7 b2209bf5d2d5abf1
+8 ca6fe55b7147c2b4
+9 308623771aad5ff6
+10 7ee784c0084ad457
+exit 0
+@ 3-4/main.na
+|noira 1
+|component A p=-0 q="a b" s=true
+|component B p=1 q="é = 1"
+|component C p=#10203040 q="a b" s=true
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "é = 1"
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = #10203040
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 3-4/main.scene
+|noir-scene 1
+$ noira build 3-4/main.na --out 3-4.exe
+3-4.exe
+exit 0
+$ 3-4.exe --frames 0 --save 3-4.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 3-3.start 3-3.now 3-4.start
+exit 0
+$ 3-4.exe --load 3-3.start.merged --frames 5 --hashes --save 3-4.now
+0 1c027f2d1f2ea960
+1 c97bf9a28d2a0d89
+2 db549a3b04b04d99
+3 024e457ad7d4df59
+4 9c99a442b42fedc4
+exit 0
+@ 3-5/main.na
+|noira 1
+|component A p=0 q="é = 1" r:A s=false
+|component B p=0 r:A s=false
+|component C p=0 q="" r:whole=0 s=false
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  for i in 0..2
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 3-5/main.scene
+|noir-scene 1
+|[e4]
+|Position x=1
+|B s=true
+$ noira build 3-5/main.na --out 3-5.exe
+3-5.exe
+exit 0
+$ 3-5.exe --frames 0 --save 3-5.start
+0 frames, hash 3f1c6f7d66e5a4a1
+exit 0
+$ merging.exe 3-4.start 3-4.now 3-5.start
+exit 0
+$ 3-5.exe --load 3-4.start.merged --frames 2 --hashes --save 3-5.now
+0 baca014cdec3baa8
+1 c3ec3f619d34eaee
+exit 0
+@ 4-0/main.na
+|noira 1
+|component A p=-7 q="x" r:A s=false
+|component B p=0 q="a b" r:A s=false
+|component C p=-0 q="" r:A s=true
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      B
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 4-0/main.scene
+|noir-scene 1
+|[e0]
+|Position x=2
+|A
+|B p=0 s=true
+|C q="x" s=true r=e0
+$ noira build 4-0/main.na --out 4-0.exe
+4-0.exe
+exit 0
+$ 4-0.exe --frames 0 --save 4-0.start
+0 frames, hash e9dea5abb3f07ba0
+exit 0
+$ 4-0.exe --frames 9 --hashes --save 4-0.now
+0 4f3961f8dbdcea42
+1 f96d0ad0d124e28e
+2 5df2062daa71a3ed
+3 033b4f4f3947fdee
+4 0cc893640c3c7123
+5 1722614886d2fd38
+6 84c79a22d2fb68f9
+7 310867481502fb29
+8 1f6a5e8d8809f25b
+exit 0
+@ 4-1/main.na
+|noira 1
+|component A q="x" s=false
+|component B p=-7 r:whole=3 s=true
+|component C p=0 q="" s=true
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.r = 3
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 4-1/main.scene
+|noir-scene 1
+|[e4]
+|B p=2.5 r=0 s=false
+|[e5]
+|B p=2.5
+$ noira build 4-1/main.na --out 4-1.exe
+4-1.exe
+exit 0
+$ 4-1.exe --frames 0 --save 4-1.start
+0 frames, hash b80f258e80989ca5
+exit 0
+$ merging.exe 4-0.start 4-0.now 4-1.start
+exit 0
+$ 4-1.exe --load 4-0.start.merged --frames 9 --hashes --save 4-1.now
+0 51577b2013f562c9
+1 c7b093a1e18aee7c
+2 a0c6b7eb95a06cf2
+3 92a613ea316573a8
+4 2160c46ec891d063
+5 e40793ed90e26d04
+6 eb01cf2532251c40
+7 5650b6ec00f19b48
+8 10ec81c0ff5d919a
+exit 0
+@ 4-2/main.na
+|noira 1
+|component A p=0 q="é = 1" r="é = 1" s=false
+|on start
+|  for i in 0..1
+|    spawn
+|      A
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = "x"
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+@ 4-2/main.scene
+|noir-scene 1
+$ noira build 4-2/main.na --out 4-2.exe
+4-2.exe
+exit 0
+$ 4-2.exe --frames 0 --save 4-2.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 4-1.start 4-1.now 4-2.start
+exit 0
+$ 4-2.exe --load 4-1.start.merged --frames 7 --hashes --save 4-2.now
+0 7018a6147ebd1c98
+1 0b71659f0e5240f1
+2 b7997022fe9a8739
+3 8a204f22917ce7c5
+4 aec93806ba0fac3d
+5 95b379861d3d4e45
+6 507cc4b8b8fd5e59
+exit 0
+@ 4-3/main.na
+|noira 1
+|component A p=-7 q="" r:A s=false
+|component B q="x" r:A s=false
+|component C p=-7 q=0 r:A s=true
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 4-3/main.scene
+|noir-scene 1
+|[e0]
+|A q="é = 1" r=e0
+|B q="a b" s=false r=e0
+|C p=0 q=2.5 r=e3
+|[e3]
+|Position x=1
+|A p=-0 q="x" r=e0
+|C q=0 r=e5
+|[e5]
+|Position x=2
+|A q="" r=e0
+|B s=true r=e3
+|C p=-7 q=2.5 s=false
+$ noira build 4-3/main.na --out 4-3.exe
+4-3.exe
+exit 0
+$ 4-3.exe --frames 0 --save 4-3.start
+0 frames, hash 827d175919422edf
+exit 0
+$ merging.exe 4-2.start 4-2.now 4-3.start
+exit 0
+$ 4-3.exe --load 4-2.start.merged --frames 6 --hashes --save 4-3.now
+0 aacc52022c2debea
+1 cc1d2086d7e73b8a
+2 7d59c2c54b051ee4
+3 23497dc046e98b97
+4 8a9e052e60c07de3
+5 d6eff3d8a6af918c
+exit 0
+@ 4-4/main.na
+|noira 1
+|component A p=0 q="é = 1" r=true
+|component B q="a b" r:A s=true
+|component C p=1 q="" r:A
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+@ 4-4/main.scene
+|noir-scene 1
+$ noira build 4-4/main.na --out 4-4.exe
+4-4.exe
+exit 0
+$ 4-4.exe --frames 0 --save 4-4.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 4-3.start 4-3.now 4-4.start
+exit 0
+$ 4-4.exe --load 4-3.start.merged --frames 8 --hashes --save 4-4.now
+0 ad2221e0841e3915
+1 e8c6bb7676c63766
+2 710e2d1a46b1f8b9
+3 ea0554baad9ff85b
+4 c773ef2326fc05cf
+5 ca49651f31f15f3f
+6 066c81e8d97b4064
+7 be19f3e179866a81
+exit 0
+@ 4-5/main.na
+|noira 1
+|component A p=1 q="a b" r=#ffffff s=true
+|component B q="" r:A s=true
+|component C q="é = 1" r:whole=3 s=false
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..2
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = #ffffff
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = 0
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 4-5/main.scene
+|noir-scene 1
+$ noira build 4-5/main.na --out 4-5.exe
+4-5.exe
+exit 0
+$ 4-5.exe --frames 0 --save 4-5.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 4-4.start 4-4.now 4-5.start
+exit 0
+$ 4-5.exe --load 4-4.start.merged --frames 10 --hashes --save 4-5.now
+0 54911fc3176d01fd
+1 11a3b2ddb7f87fc3
+2 f53f1ce8bd717240
+3 a213990e5a7ecff2
+4 e541853dc1888cb8
+5 59b9cbb493d5ce12
+6 d2d75e3edbc7afee
+7 2b7282e7558f2b31
+8 4271a0e09c111624
+9 bcfce93db2861157
+exit 0
+@ 5-0/main.na
+|noira 1
+|component A q:A r:A s=true
+|component B q="" r:A s=false
+|component C r:A s=true
+|on start
+|  for i in 0..1
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 5-0/main.scene
+|noir-scene 1
+|[e4]
+|A r=e5
+|B q="a b" s=false r=e5
+|C s=false
+|[e3]
+|Position x=0
+|B q="a b" r=e0
+|C r=e5
+|[e5]
+|A
+|B r=e4
+|[e2]
+|B r=e0
+|[e0]
+|A s=false q=e0
+|C r=e0
+$ noira build 5-0/main.na --out 5-0.exe
+5-0.exe
+exit 0
+$ 5-0.exe --frames 0 --save 5-0.start
+0 frames, hash 97dcbc286a08b14c
+exit 0
+$ 5-0.exe --frames 3 --hashes --save 5-0.now
+0 495512206cdfab33
+1 2db00f3c005f2e79
+2 f1231afe632c36a6
+exit 0
+@ 5-1/main.na
+|noira 1
+|component A q="a b" r:A s=true
+|component B p=0 q="x" s=false
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+@ 5-1/main.scene
+|noir-scene 1
+|[e0]
+|[e4]
+|B s=true
+|[e1]
+|A q="x" s=false r=e1
+|B
+|[e5]
+|Position x=1
+|[e3]
+|B
+$ noira build 5-1/main.na --out 5-1.exe
+5-1.exe
+exit 0
+$ 5-1.exe --frames 0 --save 5-1.start
+0 frames, hash 21d3f859e785fac8
+exit 0
+$ merging.exe 5-0.start 5-0.now 5-1.start
+exit 0
+$ 5-1.exe --load 5-0.start.merged --frames 3 --hashes --save 5-1.now
+0 b68b47eb5a36dfe5
+1 325063e0df5292fa
+2 9589a267bc89092d
+exit 0
+@ 5-2/main.na
+|noira 1
+|component A p=-7 q="a b" r:A s=false
+|component B q="a b" r:A s=false
+|component C p=0 s=#10203040
+|on start
+|  for i in 0..1
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.s = #10203040
+@ 5-2/main.scene
+|noir-scene 1
+$ noira build 5-2/main.na --out 5-2.exe
+5-2.exe
+exit 0
+$ 5-2.exe --frames 0 --save 5-2.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 5-1.start 5-1.now 5-2.start
+exit 0
+$ 5-2.exe --load 5-1.start.merged --frames 8 --hashes --save 5-2.now
+0 3007d191cd78d550
+1 501d4d9a76c72d39
+2 eec4db658ae4b81a
+3 143c7089ece7abfc
+4 f7b7d441f545cb4b
+5 8d55333bd3229967
+6 d2e60cb860795fdd
+7 1cc3bb3018aba7e7
+exit 0
+@ 5-3/main.na
+|noira 1
+|component A r:A s=false
+|component B p=-0 q="x" r=true s=false
+|component C r:A s=false
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = true
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 5-3/main.scene
+|noir-scene 1
+|[e0]
+|A r=e1
+|B r=false
+|[e2]
+|C s=true r=e1
+|[e1]
+|A s=false r=e0
+|B p=1 s=false
+$ noira build 5-3/main.na --out 5-3.exe
+5-3.exe
+exit 0
+$ 5-3.exe --frames 0 --save 5-3.start
+0 frames, hash 8a14b930427aa622
+exit 0
+$ merging.exe 5-2.start 5-2.now 5-3.start
+exit 0
+$ 5-3.exe --load 5-2.start.merged --frames 1 --hashes --save 5-3.now
+0 0fe5acc711fdf412
+exit 0
+@ 5-4/main.na
+|noira 1
+|component A p=-0 r:A s=true
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+@ 5-4/main.scene
+|noir-scene 1
+$ noira build 5-4/main.na --out 5-4.exe
+5-4.exe
+exit 0
+$ 5-4.exe --frames 0 --save 5-4.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 5-3.start 5-3.now 5-4.start
+exit 0
+$ 5-4.exe --load 5-3.start.merged --frames 5 --hashes --save 5-4.now
+0 acb8c8ba26e7fe18
+1 76a84261eb847141
+2 2ceaac99b85b33d7
+3 e38e91fadfc9fa1f
+4 a60815c7eba2ab87
+exit 0
+@ 5-5/main.na
+|noira 1
+|component A p=-0 q:whole=1 r:A s=false
+|component B p=0 r:A s=true
+|component C p=1 r:A
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = 3
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+@ 5-5/main.scene
+|noir-scene 1
+|[e2]
+|A s=false r=e2
+|B p=0
+|C
+|[e1]
+|B r=e2
+|C p=-0
+$ noira build 5-5/main.na --out 5-5.exe
+5-5.exe
+exit 0
+$ 5-5.exe --frames 0 --save 5-5.start
+0 frames, hash 40ee155b55966918
+exit 0
+$ merging.exe 5-4.start 5-4.now 5-5.start
+exit 0
+$ 5-5.exe --load 5-4.start.merged --frames 7 --hashes --save 5-5.now
+0 718026e5e5e2ae2f
+1 bf31f3968adb1bff
+2 5e02218c386b07d3
+3 7e9481ab81362ddc
+4 d5167722511e6110
+5 ab38ecaf2aa0f8d2
+6 5c676813e2a97368
+exit 0
+@ 6-0/main.na
+|noira 1
+|component A p=1 q="a b" r:A s=true
+|component C s=false
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 6-0/main.scene
+|noir-scene 1
+|[e0]
+|[e2]
+|A q="" s=true r=e2
+$ noira build 6-0/main.na --out 6-0.exe
+6-0.exe
+exit 0
+$ 6-0.exe --frames 0 --save 6-0.start
+0 frames, hash db5eed50e9eb1252
+exit 0
+$ 6-0.exe --frames 3 --hashes --save 6-0.now
+0 f3d834eb48e2c6c6
+1 a58b60af1a988e3b
+2 e34e06321a6ef170
+exit 0
+@ 6-1/main.na
+|noira 1
+|component A p=-0 r:A s=true
+|component B r:A s=0
+|component C q="" r:A
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = random(0, 9)
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+@ 6-1/main.scene
+|noir-scene 1
+|[e0]
+|A s=true r=e0
+|B r=e0
+|C q="a b"
+|[e1]
+|A s=false r=e3
+|[e3]
+|A p=2.5 r=e4
+|B s=1
+|[e2]
+|C r=e3
+|[e4]
+|A
+$ noira build 6-1/main.na --out 6-1.exe
+6-1.exe
+exit 0
+$ 6-1.exe --frames 0 --save 6-1.start
+0 frames, hash 4040cf56f7568339
+exit 0
+$ merging.exe 6-0.start 6-0.now 6-1.start
+exit 0
+$ 6-1.exe --load 6-0.start.merged --frames 7 --hashes --save 6-1.now
+0 c84df1ecd9750344
+1 e4eafa978548942e
+2 671772c2dcbe48bb
+3 86afaa92c7ff5e23
+4 40abec2628d3005a
+5 5bd88d66636c705a
+6 e84269fdd8294385
+exit 0
+@ 6-2/main.na
+|noira 1
+|component A p=1 q="" r:A s=true
+|component B r="é = 1" s=false
+|component C p=2.5 q="x" r:A
+|on start
+|  for i in 0..1
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.r = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+@ 6-2/main.scene
+|noir-scene 1
+|[e1]
+|B r=""
+|C q="é = 1" r=e2
+|[e5]
+|B r="a b"
+|[e2]
+|Position x=2
+|A q="x" r=e2
+|[e4]
+|B r="é = 1" s=true
+|C
+$ noira build 6-2/main.na --out 6-2.exe
+6-2.exe
+exit 0
+$ 6-2.exe --frames 0 --save 6-2.start
+0 frames, hash 07427cca46358118
+exit 0
+$ merging.exe 6-1.start 6-1.now 6-2.start
+exit 0
+$ 6-2.exe --load 6-1.start.merged --frames 4 --hashes --save 6-2.now
+0 53f464f9e451d181
+1 a6dc93eab51ba866
+2 2ff6c763b3d2a2c2
+3 824e95a1fb31721e
+exit 0
+@ 6-3/main.na
+|noira 1
+|component A p=#ffffff r:A s:whole=1
+|component B p=-0 q="é = 1" r:A s=true
+|component C q=-0 r:A s=true
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      B
+|  for i in 0..2
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = #ffffff
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = 1
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 6-3/main.scene
+|noir-scene 1
+$ noira build 6-3/main.na --out 6-3.exe
+6-3.exe
+exit 0
+$ 6-3.exe --frames 0 --save 6-3.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 6-2.start 6-2.now 6-3.start
+exit 0
+$ 6-3.exe --load 6-2.start.merged --frames 2 --hashes --save 6-3.now
+0 769420612574ecb5
+1 aa8a322a06e53297
+exit 0
+@ 6-4/main.na
+|noira 1
+|component A q="a b" r:A
+|component B p=-7 q="é = 1" r:A
+|component C p=1 q="x" r:A s=true
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..1
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.B.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 6-4/main.scene
+|noir-scene 1
+|[e2]
+|B q="x" r=e0
+|C p=1 s=true r=e0
+|[e0]
+|A q="a b"
+$ noira build 6-4/main.na --out 6-4.exe
+6-4.exe
+exit 0
+$ 6-4.exe --frames 0 --save 6-4.start
+0 frames, hash 8d63545e45945f59
+exit 0
+$ merging.exe 6-3.start 6-3.now 6-4.start
+exit 0
+$ 6-4.exe --load 6-3.start.merged --frames 9 --hashes --save 6-4.now
+0 b1db4b5be40a7500
+1 4eba11963d2aeb2d
+2 3ee141a5d093f009
+3 8ca3f87a52394b3d
+4 155bd94a74fc5403
+5 6e0ab09ac4281ba5
+6 863b23c53823b411
+7 e4a5f82b6e24f901
+8 ad61bfb2399eec8b
+exit 0
+@ 6-5/main.na
+|noira 1
+|component A p=2.5 r:A
+|component B p=1 r:A s=false
+|component C p:whole=1 q="x" s=false
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..1
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 6-5/main.scene
+|noir-scene 1
+|[e1]
+|A p=-7 r=e0
+|[e0]
+|Position x=0
+|A r=e1
+|B
+|[e3]
+|A r=e3
+|C q=""
+$ noira build 6-5/main.na --out 6-5.exe
+6-5.exe
+exit 0
+$ 6-5.exe --frames 0 --save 6-5.start
+0 frames, hash 4d213cc0b31a33cf
+exit 0
+$ merging.exe 6-4.start 6-4.now 6-5.start
+exit 0
+$ 6-5.exe --load 6-4.start.merged --frames 10 --hashes --save 6-5.now
+0 0ee8a2e2ddd8fd28
+1 755866977d0840a7
+2 5f86e2fbb632e9e6
+3 4fb35897bd27262a
+4 7f9aabf5e4ddf7f8
+5 896f3dcc3a27d478
+6 f09bc9ec95587f9d
+7 a9c9591e492fac15
+8 ead9b61359f7b06c
+9 a556dbbfbf0ec9bd
+exit 0
+@ 7-0/main.na
+|noira 1
+|component A p=1 q="a b" r:A s=false
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+@ 7-0/main.scene
+|noir-scene 1
+|[e0]
+|[e5]
+|A p=2.5 s=true
+|[e4]
+|A p=-7 q="x"
+|[e1]
+|Position x=1
+|A q=""
+$ noira build 7-0/main.na --out 7-0.exe
+7-0.exe
+exit 0
+$ 7-0.exe --frames 0 --save 7-0.start
+0 frames, hash 4db8061ed20a30c4
+exit 0
+$ 7-0.exe --frames 2 --hashes --save 7-0.now
+0 cb3093ed95f85cae
+1 17e4552bec4a7e9b
+exit 0
+@ 7-1/main.na
+|noira 1
+|component A p=1 q="" r=false
+|component B q="" r=#ffffff s=false
+|component C p=-7 q="x" r=false
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  for i in 0..2
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.B.r = #ffffff
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.r = true
+@ 7-1/main.scene
+|noir-scene 1
+$ noira build 7-1/main.na --out 7-1.exe
+7-1.exe
+exit 0
+$ 7-1.exe --frames 0 --save 7-1.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 7-0.start 7-0.now 7-1.start
+exit 0
+$ 7-1.exe --load 7-0.start.merged --frames 3 --hashes --save 7-1.now
+0 4abaad028bd61d09
+1 a9714fcd79ae27a0
+2 44a0d7d8ce8f7ff6
+exit 0
+@ 7-2/main.na
+|noira 1
+|component A p=2.5 q:whole=0 r:A
+|component C p=1 q="" r:A s=true
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 7-2/main.scene
+|noir-scene 1
+|[e0]
+|Position x=0
+|A p=2.5 r=e4
+|[e4]
+|A p=-0 r=e0
+|[e2]
+$ noira build 7-2/main.na --out 7-2.exe
+7-2.exe
+exit 0
+$ 7-2.exe --frames 0 --save 7-2.start
+0 frames, hash 3b0965ab79eac037
+exit 0
+$ merging.exe 7-1.start 7-1.now 7-2.start
+exit 0
+$ 7-2.exe --load 7-1.start.merged --frames 8 --hashes --save 7-2.now
+0 7a7154696515c9cb
+1 5328da19852f8b89
+2 7c3d70ee42e2ceb3
+3 6b631364345e2681
+4 0b376bd86074cd61
+5 06abffcaee0a810b
+6 d80d88c18bad023d
+7 db5c5658fb289051
+exit 0
+@ 7-3/main.na
+|noira 1
+|component A q="x"
+|component B p=-0 q="x" r:A s=true
+|component C q="é = 1" s=#10203040
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..1
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "é = 1"
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.C.s = #ffffff
+@ 7-3/main.scene
+|noir-scene 1
+|[e2]
+|C s=#10203040
+|[e4]
+|Position x=1
+|A
+|B q="x"
+|C q=""
+|[e5]
+|Position x=1
+|B q="é = 1" r=e4
+|C q="" s=#ffffff
+$ noira build 7-3/main.na --out 7-3.exe
+7-3.exe
+exit 0
+$ 7-3.exe --frames 0 --save 7-3.start
+0 frames, hash 767003f9427eeaa0
+exit 0
+$ merging.exe 7-2.start 7-2.now 7-3.start
+exit 0
+$ 7-3.exe --load 7-2.start.merged --frames 2 --hashes --save 7-3.now
+0 1267e6ac34f2895f
+1 64565bbbc38abaf1
+exit 0
+@ 7-4/main.na
+|noira 1
+|component A p=1 q=#ffffff r:A s=false
+|component B p=-0 q="é = 1" r:A
+|component C q="x" r:A
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.q = #ffffff
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+@ 7-4/main.scene
+|noir-scene 1
+|[e4]
+|B q="" r=e1
+|C q="é = 1" r=e1
+|[e1]
+|A r=e1
+|B p=0
+$ noira build 7-4/main.na --out 7-4.exe
+7-4.exe
+exit 0
+$ 7-4.exe --frames 0 --save 7-4.start
+0 frames, hash a068f5ad6c68a661
+exit 0
+$ merging.exe 7-3.start 7-3.now 7-4.start
+exit 0
+$ 7-4.exe --load 7-3.start.merged --frames 8 --hashes --save 7-4.now
+0 f86ff8a6150d9e50
+1 32df2eebf23d5b94
+2 8b53d29af3d4e1e2
+3 397b96e5c3653012
+4 6bd683b267b078ce
+5 a45d2a8a9b8c4277
+6 e6927a125d749167
+7 a2313bad34c9b7a4
+exit 0
+@ 7-5/main.na
+|noira 1
+|component A p=-7 q="é = 1" r:A s=false
+|component B p=1 q="x" r=1 s="a b"
+|component C p=1 q:A r:A s=true
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  for i in 0..1
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.B.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.B.r = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.s = ""
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 7-5/main.scene
+|noir-scene 1
+|[e1]
+|Position x=2
+|B p=-7 s=""
+|C
+|[e0]
+|[e2]
+|B s=""
+|C
+$ noira build 7-5/main.na --out 7-5.exe
+7-5.exe
+exit 0
+$ 7-5.exe --frames 0 --save 7-5.start
+0 frames, hash b631dc1cab659d29
+exit 0
+$ merging.exe 7-4.start 7-4.now 7-5.start
+exit 0
+$ 7-5.exe --load 7-4.start.merged --frames 4 --hashes --save 7-5.now
+0 d725d2246135176a
+1 1d53a840f57e17c2
+2 de67a861fcd2a9ad
+3 e387f87c45b06b77
+exit 0
+@ 8-0/main.na
+|noira 1
+|component A p=0 q="é = 1" r:A s=true
+|component B p=-7
+|component C p=2.5 q="é = 1" s=-7
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 1
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.C.s = random(0, 9)
+@ 8-0/main.scene
+|noir-scene 1
+|[e3]
+|A p=-0 q="a b" s=true
+|C p=-0 s=-0
+$ noira build 8-0/main.na --out 8-0.exe
+8-0.exe
+exit 0
+$ 8-0.exe --frames 0 --save 8-0.start
+0 frames, hash 1ac77e8172923139
+exit 0
+$ 8-0.exe --frames 6 --hashes --save 8-0.now
+0 a29e7f39143a6b08
+1 3bd14568ce4cccde
+2 fee8dfab1ba13dbd
+3 4756c843af4ef2c8
+4 1b28632665c4f69f
+5 2cf47c74c0127305
+exit 0
+@ 8-1/main.na
+|noira 1
+|component A q="a b" r:A s=true
+|component B p=-0 q="a b" r:A
+|component C p:A q:whole=3 r:A s=#ffffff
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..1
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = #ffffff
+@ 8-1/main.scene
+|noir-scene 1
+$ noira build 8-1/main.na --out 8-1.exe
+8-1.exe
+exit 0
+$ 8-1.exe --frames 0 --save 8-1.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ merging.exe 8-0.start 8-0.now 8-1.start
+exit 0
+$ 8-1.exe --load 8-0.start.merged --frames 5 --hashes --save 8-1.now
+0 49d8daee01c3478e
+1 68b1a491577101f6
+2 138f2fbab1ca4117
+3 d261bae343f512f8
+4 34c4599886e59013
+exit 0
+@ 8-2/main.na
+|noira 1
+|component A p=2.5 q="" r:A
+|component B q="" r:A s=false
+|component C p=-7 q=""
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "é = 1"
+@ 8-2/main.scene
+|noir-scene 1
+|[e3]
+|Position x=0
+|A p=0
+|B q="" r=e3
+|[e5]
+|B s=false
+|C p=-0 q="x"
+|[e4]
+|A p=2.5 r=e4
+|C q="a b"
+$ noira build 8-2/main.na --out 8-2.exe
+8-2.exe
+exit 0
+$ 8-2.exe --frames 0 --save 8-2.start
+0 frames, hash 9bb68e5183ba4e49
+exit 0
+$ merging.exe 8-1.start 8-1.now 8-2.start
+exit 0
+$ 8-2.exe --load 8-1.start.merged --frames 4 --hashes --save 8-2.now
+0 4c2c4fdadda747dc
+1 bc3fac0bfab200dc
+2 e16f6403f365423d
+3 606b0a6a0650f769
+exit 0
+@ 8-3/main.na
+|noira 1
+|component A p=1 q="a b" r:A s:A
+|component B q="é = 1" s=true
+|component C q="a b" r:A s=true
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 8-3/main.scene
+|noir-scene 1
+|[e2]
+|A q=""
+|B s=true
+|[e0]
+|B q="a b"
+$ noira build 8-3/main.na --out 8-3.exe
+8-3.exe
+exit 0
+$ 8-3.exe --frames 0 --save 8-3.start
+0 frames, hash 4a3c549c937afde3
+exit 0
+$ merging.exe 8-2.start 8-2.now 8-3.start
+exit 0
+$ 8-3.exe --load 8-2.start.merged --frames 7 --hashes --save 8-3.now
+0 ea99d255e6f6696b
+1 292aa0fe9af20e9d
+2 eb8ed9b91bacf17e
+3 60939a78e3f3d5f8
+4 18ef1af842085b74
+5 31f880009b1dd372
+6 0ba57c0e87455496
+exit 0
+@ 8-4/main.na
+|noira 1
+|component A p=0 q="a b" r:A s=true
+|component B p=2.5 q="é = 1" r:A s=false
+|component C p=-0 q="a b" r:A s:whole=3
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = 1
+@ 8-4/main.scene
+|noir-scene 1
+|[e0]
+|B s=false
+|C s=1
+|[e2]
+|A p=-7
+|B p=2.5 q="a b" r=e2
+$ noira build 8-4/main.na --out 8-4.exe
+8-4.exe
+exit 0
+$ 8-4.exe --frames 0 --save 8-4.start
+0 frames, hash 7baa2d84495e6004
+exit 0
+$ merging.exe 8-3.start 8-3.now 8-4.start
+exit 0
+$ 8-4.exe --load 8-3.start.merged --frames 4 --hashes --save 8-4.now
+0 355ed78457b172f9
+1 b5a2604243dbefc9
+2 6452003e0b5a00cf
+3 374850436da9996b
+exit 0
+@ 8-5/main.na
+|noira 1
+|component A p=1 q="" r:A s=true
+|component B p=-0 q="" r:A s:whole=1
+|component C p=0 q="é = 1" r:A
+|on start
+|  for i in 0..3
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      B
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = 0
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+@ 8-5/main.scene
+|noir-scene 1
+|[e5]
+|Position x=0
+|B s=1
+|C p=-0
+$ noira build 8-5/main.na --out 8-5.exe
+8-5.exe
+exit 0
+$ 8-5.exe --frames 0 --save 8-5.start
+0 frames, hash 97b5d0fd147d1760
+exit 0
+$ merging.exe 8-4.start 8-4.now 8-5.start
+exit 0
+$ 8-5.exe --load 8-4.start.merged --frames 3 --hashes --save 8-5.now
+0 c0e2012231ac2552
+1 c7f3ad47591bb23e
+2 f69a70f2815469a5
+exit 0
+@ 9-0/main.na
+|noira 1
+|component A p=0 q=false r:A s=true
+|component B p=0 q="é = 1" s=true
+|component C s=false
+|on start
+|  for i in 0..1
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.q = false
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 9-0/main.scene
+|noir-scene 1
+$ noira build 9-0/main.na --out 9-0.exe
+9-0.exe
+exit 0
+$ 9-0.exe --frames 0 --save 9-0.start
+0 frames, hash 1dc5f9c7e0550144
+exit 0
+$ 9-0.exe --frames 1 --hashes --save 9-0.now
+0 1e39ab5629383829
+exit 0
+@ 9-1/main.na
+|noira 1
+|component A p=2.5 r:A s=true
+|component B p=1 q="é = 1" r:A s=false
+|component C p=2.5 q="é = 1" r:A s=true
+|on start
+|  for i in 0..2
+|    spawn
+|      A
+|  for i in 0..1
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = random(0, 9)
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.C.q = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 9-1/main.scene
+|noir-scene 1
+|[e0]
+|A p=0 s=true r=e0
+|B p=-0 s=true r=e0
+$ noira build 9-1/main.na --out 9-1.exe
+9-1.exe
+exit 0
+$ 9-1.exe --frames 0 --save 9-1.start
+0 frames, hash 0eefde4b19212707
+exit 0
+$ merging.exe 9-0.start 9-0.now 9-1.start
+exit 0
+$ 9-1.exe --load 9-0.start.merged --frames 8 --hashes --save 9-1.now
+0 1d1732b581dcd5b7
+1 6a1c923596315a95
+2 69373b456242092a
+3 189d3eba0c549522
+4 93d8793b83e3152b
+5 5f4530c115455bef
+6 0621fb9a59de759b
+7 2bcd714a95e36e5a
+exit 0
+@ 9-2/main.na
+|noira 1
+|component A p=2.5 r:A s:whole=1
+|component B p:whole=3 q="a b" r:A s=true
+|component C p=0 r=#10203040 s=false
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.A.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.A.s = 1
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = 1
+|    else if random(0, 1) < 0.2
+|      thing.B.q = "a b"
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.B.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.C.r = #10203040
+|    else if random(0, 1) < 0.2
+|      thing.C.s = true
+@ 9-2/main.scene
+|noir-scene 1
+|[e2]
+|A r=e2
+|B p=3 q="a b" r=e2
+|C p=-7 s=false
+$ noira build 9-2/main.na --out 9-2.exe
+9-2.exe
+exit 0
+$ 9-2.exe --frames 0 --save 9-2.start
+0 frames, hash 419cc06ea0e91e19
+exit 0
+$ merging.exe 9-1.start 9-1.now 9-2.start
+exit 0
+$ 9-2.exe --load 9-1.start.merged --frames 4 --hashes --save 9-2.now
+0 feafa52e968f7790
+1 e95e7e590f58ed97
+2 cc9f05996823e15f
+3 8ad61f2d38595269
+exit 0
+@ 9-3/main.na
+|noira 1
+|component A p=0 q="é = 1"
+|component B p="x"
+|component C p=-7 s=true
+|on start
+|  for i in 0..1
+|    spawn
+|      A
+|  for i in 0..2
+|    spawn
+|      B
+|  for i in 0..1
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = -0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = ""
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.p = ""
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 9-3/main.scene
+|noir-scene 1
+|[e5]
+|Position x=0
+|A p=-7
+|B p=""
+|C
+|[e4]
+|A p=-7 q=""
+|[e3]
+|B p="a b"
+|[e2]
+|Position x=0
+|A p=0
+|B
+|C s=true
+$ noira build 9-3/main.na --out 9-3.exe
+9-3.exe
+exit 0
+$ 9-3.exe --frames 0 --save 9-3.start
+0 frames, hash 207b249bf1ebf51c
+exit 0
+$ merging.exe 9-2.start 9-2.now 9-3.start
+exit 0
+$ 9-3.exe --load 9-2.start.merged --frames 11 --hashes --save 9-3.now
+0 e638760d22ecc0c7
+1 4aa15a899c21d187
+2 a02a4787d3958a5c
+3 c0f10f011030a144
+4 b5b026d8fd56a0e6
+5 813a128ff5076e16
+6 924301b3704a9b48
+7 9fdae38dfc4e3768
+8 865e5e9c0886fd3e
+9 cebe0043d4771681
+10 58880bd443db3b43
+exit 0
+@ 9-4/main.na
+|noira 1
+|component A r="x" s=false
+|component B r:A
+|component C p=-7 q="x" r:A s=true
+|on start
+|  for i in 0..0
+|    spawn
+|      A
+|  for i in 0..3
+|    spawn
+|      B
+|  for i in 0..3
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.r = "é = 1"
+|    else if random(0, 1) < 0.2
+|      thing.A.s = false
+|  if random(0, 1) < 0.6
+|    spawn
+|      B
+|  for thing in all B
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.B.r = pick(all A)
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.C.q = ""
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 9-4/main.scene
+|noir-scene 1
+|[e5]
+|Position x=0
+|A r="" s=false
+|C p=1 s=false
+|[e4]
+|A r=""
+|B
+|C p=0 q="x"
+|[e1]
+|A r="x"
+|B r=e5
+|[e2]
+|A
+|C p=1 q="a b"
+$ noira build 9-4/main.na --out 9-4.exe
+9-4.exe
+exit 0
+$ 9-4.exe --frames 0 --save 9-4.start
+0 frames, hash 748c42c8c25ababd
+exit 0
+$ merging.exe 9-3.start 9-3.now 9-4.start
+exit 0
+$ 9-4.exe --load 9-3.start.merged --frames 6 --hashes --save 9-4.now
+0 30dc4c1b61329306
+1 059f7e73fc3e3b27
+2 82adaa5479e87497
+3 93e028820f570bb2
+4 9a459cd67882f4a3
+5 ff35586d35251654
+exit 0
+@ 9-5/main.na
+|noira 1
+|component A p=0 q="" s=true
+|component C q=true r:A s=true
+|on start
+|  for i in 0..1
+|    spawn
+|      A
+|  for i in 0..0
+|    spawn
+|      C
+|  spawn
+|    A
+|on tick
+|  spawn
+|    A
+|  if random(0, 1) < 0.6
+|    spawn
+|      A
+|  for thing in all A
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.A.p = 0 / 0
+|    else if random(0, 1) < 0.2
+|      thing.A.q = "x"
+|    else if random(0, 1) < 0.2
+|      thing.A.s = true
+|  if random(0, 1) < 0.6
+|    spawn
+|      C
+|  for thing in all C
+|    if random(0, 1) < 0.15
+|      destroy(thing)
+|    else if random(0, 1) < 0.2
+|      thing.C.q = false
+|    else if random(0, 1) < 0.2
+|      thing.C.r = pick(all A)
+|    else if random(0, 1) < 0.2
+|      thing.C.s = false
+@ 9-5/main.scene
+|noir-scene 1
+|[e4]
+|A p=-7 q="é = 1"
+|[e3]
+|Position x=0
+|A p=2.5 s=false
+|C q=false s=false r=e4
+|[e2]
+|Position x=2
+|A q="a b" s=true
+|C q=false s=false
+|[e1]
+$ noira build 9-5/main.na --out 9-5.exe
+9-5.exe
+exit 0
+$ 9-5.exe --frames 0 --save 9-5.start
+0 frames, hash c64fc050747851c1
+exit 0
+$ merging.exe 9-4.start 9-4.now 9-5.start
+exit 0
+$ 9-5.exe --load 9-4.start.merged --frames 4 --hashes --save 9-5.now
+0 7cb1704b223c2ec3
+1 3c380b9c44a35bed
+2 bdd8d327c4402777
+3 2aab4ae1dbb89d35
+exit 0
