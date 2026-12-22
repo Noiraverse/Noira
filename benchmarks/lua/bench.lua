@@ -8,7 +8,7 @@ local DT, PX, PY = 1 / 60, 1536, 764
 local ENEMIES, SHOTS = 10000, 1000
 
 -- os.clock counts whole milliseconds on Windows in LuaJIT, so ask the system there.
-if ffi then
+if ffi and ffi.os == "Windows" then
   ffi.cdef("int QueryPerformanceCounter(int64_t *); int QueryPerformanceFrequency(int64_t *);")
   local now = ffi.new("int64_t[1]")
   ffi.C.QueryPerformanceFrequency(now)

@@ -51,6 +51,20 @@ def first_line(*command):
     return run(*command).strip().splitlines()[0]
 
 
+def clang_version(name):
+    # Ubuntu puts its own name in front.
+    return re.search(r"version (\S+)", first_line(tool(name), "--version"))[1]
+
+
+def result(*command):
+    """What a program measured, `TIME HASH SUM`. Zig writes it to stderr, and Godot can have warnings after it."""
+    text = run(*command)
+    for line in reversed(text.splitlines()):
+        if re.match(r"\d+(\.\d+)?( |$)", line):
+            return line.split()
+    raise RuntimeError(f"{' '.join(map(str, command))}\nprinted no time:\n{text[-3000:]}")
+
+
 def tool(name):
     path = shutil.which(name)
     if not path:
@@ -121,7 +135,7 @@ CLANG = ["-O3", "-std=c++20", "-fno-math-errno", "-ffp-contract=off"]
 def clang():
     # -fno-math-errno lets sqrt be one instruction. No fused multiply-add, which would change the last digit.
     run(tool("clang++"), *CLANG, HERE / "cpp/bench.cpp", "-o", OUT / f"clang{EXE}")
-    return first_line(tool("clang++"), "--version").split()[2], lambda rule, style: [OUT / f"clang{EXE}", rule, style]
+    return clang_version("clang++"), lambda rule, style: [OUT / f"clang{EXE}", rule, style]
 
 
 def native():
@@ -132,7 +146,7 @@ def native():
 def c():
     flags = ["-O3", "-std=gnu17", "-fno-math-errno", "-ffp-contract=off"]
     run(tool("clang"), *flags, HERE / "c/bench.c", "-o", OUT / f"c{EXE}")
-    return first_line(tool("clang"), "--version").split()[2], lambda rule, style: [OUT / f"c{EXE}", rule, style]
+    return clang_version("clang"), lambda rule, style: [OUT / f"c{EXE}", rule, style]
 
 
 def d():
@@ -240,7 +254,10 @@ def processor():
 
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
             return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
-    return platform.processor() or platform.machine()
+    # Linux only gives the architecture otherwise, such as x86_64.
+    info = Path("/proc/cpuinfo")
+    model = re.search(r"model name\s*:\s*(.+)", info.read_text()) if info.exists() else None
+    return model[1].strip() if model else platform.processor() or platform.machine()
 
 
 def short_name(processor):
@@ -330,13 +347,21 @@ def main():
     for number in range(options.rounds):
         for rule in NOIRA:
             for style in STYLES:
-                for name, command in commands.items():
+                for name, command in commands.copy().items():
                     line = command(rule, style)
                     if not line or rule == GAME and name not in players or (name, rule, style) in slow:
                         continue
                     print(f"round {number + 1}: {rule}, {style}, {name}", file=sys.stderr)
                     began = monotonic()
-                    time, *answer = run(*line).strip().splitlines()[-1].split()
+                    try:
+                        time, *answer = result(*line)
+                    except RuntimeError as e:
+                        # The other languages still count.
+                        wrong.append(f"{name} doesn't run: {e}")
+                        del commands[name], results[name]
+                        times = {key: list for key, list in times.items() if key[0] != name}
+                        answers = {key: answer for key, answer in answers.items() if key[0] != name}
+                        continue
                     # One try has to do for the slowest, or five rounds would take hours.
                     if monotonic() - began > 20:
                         slow.add((name, rule, style))
@@ -376,7 +401,7 @@ def main():
     parts.append("WRONG:\n" + "\n".join(wrong) if wrong else "All versions of a rule gave the same answer.")
     text = "\n\n".join(parts) + "\n"
     print(text)
-    if options.only == ",".join(LANGUAGES):
+    if options.only == ",".join(LANGUAGES) and "Noira" in results:
         file = HERE / "results" / f"{short_name(where['processor'])}-noira-{results['Noira']['version']}"
         file.parent.mkdir(exist_ok=True)
         Path(f"{file}.md").write_text(f"# Results on {where['processor']}\n\n{text}", encoding="utf-8", newline="\n")
