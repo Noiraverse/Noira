@@ -20,7 +20,7 @@ use game_wide
 # `known` are things whose rows have been looked up already. `tallies` are the loops that `count_all` did already, and
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text]
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -571,6 +571,8 @@ fn write_set(w: GameWriter, s: Stmt)
   if not found
     remember(w, thing, row, at.index)
   line(w, list + "[trusted(" + row + ")] = " + value)
+  if is_noted(w, at.index)
+    note_set(w, at.index, at.name, at.type, row, value, place)
   if at.index == 0
     line(w, "moved(w, " + row + ")")
 
@@ -1060,9 +1062,34 @@ fn write_spawn(w: GameWriter, s: Stmt)
         if part.given[i].name == field.name
           value = values[next + i]
       line(w, "g." + column_code(w, index, field.name) + "[trusted(" + row + ")] = " + value)
+    if is_noted(w, index)
+      let place = text(s.line) + ", " + text(s.col)
+      line(w, "note_change(w, " + quoted(part.name) + ", trusted(" + row + "), 0, " + place + ")")
+      for field in w.components[index].fields
+        let value = "g." + column_code(w, index, field.name) + "[trusted(" + row + ")]"
+        note_set(w, index, field.name, field.type, row, value, place)
     next += length(part.given)
   if placed
     line(w, "moved(w, " + row + ")")
+
+# Whether an engine has this component and Noira doesn't know it. Only the engine can say which values it takes, so it
+# gets every change with the place in the game, in order.
+fn is_noted(w: GameWriter, index: int) -> bool
+  return index >= w.usual and index < w.noted
+
+fn note_set(w: GameWriter, index: int, name: text, type: Type?, row: text, value: text, place: text)
+  let bits = value
+  if is_kind(type, "text")
+    bits = "address(" + value + ")"
+  else if is_kind(type, "bool")
+    bits = "bool_bits(" + value + ")"
+  else if is_kind(type, "number") or is_kind(type, "whole")
+    bits = "bits(" + value + ")"
+  let what = quoted(w.components[index].name + " " + name)
+  line(w, "note_change(w, " + what + ", trusted(" + row + "), " + bits + ", " + place + ")")
+  # The engine keeps this one in radians, so what rules read back can be another number in the last digit.
+  if w.components[index].name == "Angle"
+    line(w, "g." + column_code(w, index, name) + "[trusted(" + row + ")] = there_and_back(" + value + ")")
 
 fn spawn_value(w: GameWriter, given: Given) -> text
   if given.value

@@ -57,6 +57,8 @@ class Library:
         self.actions = [rest for word, rest in about if word == "action"]
         self.fields = [rest.split(" ") for word, rest in about if word == "column"]
         kinds = ["q"] * 6 + ["f"] + ["B"] * len(self.names) + [ONE[f[2]] for f in self.fields]
+        # The last list has the changes to components that only this engine has.
+        kinds.append("q")
         places = (ctypes.c_int64 * len(kinds)).from_address(self.table[6])
         self.lists = [List(place, kind) for place, kind in zip(places, kinds)]
         self.has = [[] for _ in self.names]
@@ -92,7 +94,7 @@ class Library:
                 items = [lent(item) for item in items]
             columns.append(items)
         actions = [[lent(a.encode()) for a in self.actions if a in some] for some in (held, pressed)]
-        given = [self.ids, self.free, [], *actions, [], [], *self.has, *columns]
+        given = [self.ids, self.free, [], *actions, [], [], *self.has, *columns, []]
         for place, items in zip(self.lists, given):
             place.give(items)
         self.table[3], self.table[4], self.table[5] = self.frame, ctypes.c_int64(self.random).value, 0
@@ -101,6 +103,7 @@ class Library:
             sys.stderr.write(text_at(self.table[5]).decode() + "\n")
             sys.exit(1)
         taken = [place.take() for place in self.lists]
+        self.check(taken[-1])
         self.random = self.table[4] & WORD
         old = self.ids
         self.ids, self.free = taken[0], taken[1]
@@ -120,6 +123,27 @@ class Library:
                     item = text_at(item)
                 now.append(item)
             self.columns[i] = now
+
+    def check(self, changes):
+        """Prints every change to a component that only this engine has, and stops at the first one it doesn't allow."""
+        kinds = {f"{part} {name}": kind for part, name, kind, _ in self.fields}
+        for at in range(0, len(changes), 5):
+            what, thing, value, line, col = changes[at : at + 5]
+            what = text_at(what).decode()
+            if what in kinds:
+                kind = kinds[what]
+                if kind in ("number", "whole"):
+                    value = struct.unpack("<f", struct.pack("<I", value & 0xFFFFFFFF))[0]
+                elif kind == "text":
+                    value = text_at(value).decode()
+                elif kind == "color":
+                    value = f"#{value:08x}"
+            else:
+                value = "is new"
+            print(f"{line}:{col}: {what} of {thing & 0xFFFFFFFF}: {value}")
+            if what == "Door width" and not value > 0:
+                print(f"doors.na:{line}:{col}: Door: `width` must be above 0, got {value}.")
+                sys.exit(1)
 
     def new(self, old, row, use):
         """Whether what the rules left in a row counts. Only a column with a w can change for a thing that was there."""

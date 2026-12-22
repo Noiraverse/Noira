@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.95
+
+- **New:** `noira build --library --engine FILE` lets the rules in a library use components that only the engine has, such as `Body` in NoirEngine. `FILE` declares them as a game does. The engine gets every change to them with its line and column, and can refuse a value.
+
 ### 0.0.94
 
 - **New:** `noira build --library` also makes libraries for `mac`, as a `.dylib`. So it works for every system that Noira builds for.
@@ -65,7 +69,7 @@ A test fails when a word or function is missing here.
 
 ### 0.0.88
 
-- **New:** `noira build --library`, in the compiler in `compiler/`, turns a game's rules into a library for an engine, such as a `.dll` or `.so`. The engine keeps all things and calls the rules for each event, and the library never talks to the system. It works for `windows` and `linux` on x64. Engine components that Noira doesn't know, such as `Body`, can't be used in one yet. No engine uses this yet.
+- **New:** `noira build --library`, in the compiler in `compiler/`, turns a game's rules into a library for an engine, such as a `.dll` or `.so`. The engine keeps all things and calls the rules for each event, and the library never talks to the system. It works for `windows` and `linux` on x64. Engine components that Noira doesn't know, such as `Body`, can be used since 0.0.95. No engine uses this yet.
 
 ### 0.0.87
 

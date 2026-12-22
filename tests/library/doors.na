@@ -1,0 +1,25 @@
+noira 1
+# Rules for a component that only the engine has, for `library.py`. A door can't be 0 wide, which only the engine knows.
+component Clock turns=0
+
+on start
+  spawn
+    Clock
+  spawn
+    Position x=5
+    Door width=3
+  spawn
+    Door kind="iron" steps=2 color=#ff8000
+
+on tick
+  for clock in all Clock
+    clock.turns += 1
+    if clock.turns == 2
+      spawn
+        Door kind="glass" open=true
+  for door in all Door
+    door.width -= 0.5
+    door.steps += 1
+    if door.kind == "iron"
+      door.open = not door.open
+      door.kind = "rust"

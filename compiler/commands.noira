@@ -33,7 +33,10 @@ fn do_command(words: [text])
     build(words[1], words[3], words[5])
     return
   if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])
-    build_library(words[1], words[3], words[5])
+    build_library(words[1], words[3], words[5], "")
+    return
+  if length(words) == 8 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and words[6] == "--engine"
+    build_library(words[1], words[3], words[5], words[7])
     return
   # These are for the tests, which compare what they print with the Rust compiler.
   let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source", "game-plan", "library-source"], words[0])
@@ -79,8 +82,25 @@ fn is_game(path: text) -> bool
 
 # Reads a game and the scene next to it.
 fn read_game(path: text) -> ReadGame
+  return read_game_for(path, "")
+
+# The same for an engine with components of its own. The file `engine` has them, declared as in a game.
+fn read_game_for(path: text, engine: text) -> ReadGame
   let place = folder_of(path) + "main.scene"
   let out = ReadGame(file=path, components=engine_components())
+  let usual = length(out.components)
+  if engine != ""
+    if not exists(engine)
+      print_error("can't read " + engine)
+      exit(2)
+    let more = game_parse(read_file(engine))
+    add_mistakes(out, engine, more.mistakes)
+    if length(out.mistakes) > 0
+      return out
+    if more.game
+      for part in more.game.components
+        if index_of_component(out.components, part.name) < 0
+          push(out.components, part)
   let source = read_file(path)
   let entities: [Entity] = []
   if exists(place)
@@ -97,19 +117,35 @@ fn read_game(path: text) -> ReadGame
   if not game or length(out.mistakes) > 0
     return out
   out.game = game
-  let engine = length(out.components)
   add_mistakes(out, path, check_game(game, out.components, entities))
   if length(out.mistakes) > 0
     return out
+  # The game only needs those that its rules use.
+  let used: [Component] = []
+  let tree = game_tree(game)
+  for i in 0..length(out.components)
+    if i < usual or has_word(tree, out.components[i].name)
+      push(used, out.components[i])
+  out.components = used
+  let engines = length(used)
   for part in game.components
     push(out.components, part)
-  let starts = read_starts(out.components, engine, entities)
+  let starts = read_starts(out.components, engines, entities)
   add_mistakes(out, place, starts.mistakes)
   out.starts = starts.starts
   let skipped = skipped_parts(out.components, entities)
   if length(out.mistakes) == 0 and length(skipped) > 0
     out.skipped = "note: the scene also has " + join(skipped, ", ") + ", which Noira doesn't run yet."
   return out
+
+# Whether a text has this name in it, and not only as a part of a longer one.
+fn has_word(whole: text, name: text) -> bool
+  let last = length(whole) - length(name)
+  for i in 0..last + 1
+    if whole[i] == name[0] and slice(whole, i, i + length(name)) == name
+      if (i == 0 or not is_name(whole[i - 1])) and (i == last or not is_name(whole[i + length(name)]))
+        return true
+  return false
 
 fn add_mistakes(game: ReadGame, path: text, mistakes: [Mistake])
   for m in mistakes
@@ -154,13 +190,15 @@ fn build(path: text, out: text, system: text)
     write_program(out, checked(path), system)
   print(out)
 
-fn build_library(path: text, out: text, system: text)
+# `engine` is the file with the engine's own components, or empty.
+fn build_library(path: text, out: text, system: text, engine: text)
   if not is_game(path)
     print_error(path + " is a program, and only the rules of a game can be a library.")
     exit(1)
-  let game = read_game(path)
+  let game = read_game_for(path, engine)
   stop_with(game)
-  say_skipped(game)
+  if engine == ""
+    say_skipped(game)
   let kind = "library"
   if system == "windows"
     kind = "library-windows"

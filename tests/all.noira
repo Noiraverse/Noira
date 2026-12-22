@@ -310,10 +310,22 @@ fn test_library(t: Tests)
     python = "python"
   if is_command(t, python)
     play_library(t, python, "tests/library.py", [])
+    own_components(t, python)
   else
     print("There is no Python here, so no library was loaded into it.")
   if is_command(t, "node")
     play_library(t, "node", "tests/library.mjs", ["--for", "web"])
+
+# An engine with a component of its own gets every change to it, and can refuse one.
+fn own_components(t: Tests, python: text)
+  let library = t.folder + "/doors.dll"
+  let words = ["build", "tests/library/doors.na", "--out", library, "--library", "--engine", "tests/library/engine.na"]
+  output_of(t, t.compiler, words, "", false)
+  let got: [text] = []
+  for line in output_of(t, python, ["tests/library.py", library, "9"], "", false)
+    push(got, line)
+  let expected = lines_of(read_file("tests/library/doors.out"))
+  check_that(t, "a component that only the engine has", join(got, "\n") == join(expected, "\n"), join(got, "\n"))
 
 fn play_library(t: Tests, program: text, engine: text, more: [text])
   for name in ["main", "stops"]

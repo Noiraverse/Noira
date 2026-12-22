@@ -13,6 +13,8 @@ record ColumnUse name="" reads=false writes=false makes=false
 
 fn write_library(game: Game, components: [Component], starts: [Start], file: text) -> text
   let w = GameWriter(game=game, components=components)
+  w.usual = length(engine_components())
+  w.noted = length(components) - length(game.components)
   for start in starts
     if start.entity
       push(w.entities, start.entity)
@@ -67,6 +69,9 @@ fn uses_in(w: GameWriter, rules: [text]) -> [ColumnUse]
   # The variables that hold the row of a new thing.
   let new: [text] = []
   for l in rules
+    # What this tells the engine was written right above.
+    if where_is(l, "note_change(w") >= 0
+      continue
     let at = 0
     while at < length(l) and l[at] == 32
       at += 1
@@ -180,6 +185,8 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
         if u.makes
           how += "m"
         push(about, "column " + w.components[i].name + " " + field.name + " " + type_word(field) + " " + how)
+  # Last, so that an engine without components of its own can leave it alone.
+  line(w, "push(lists, address(w.changes))")
   line(w, "store(table + 48, load(address(lists) + 16))")
   line(w, "store(table + 56, address(" + quoted(join(about, "\n")) + "))")
   open_function(w, "main()")
@@ -203,6 +210,7 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
   line(w, "w.taken = 0")
   line(w, "store(address(w.sounds), 0)")
   line(w, "store(address(w.volumes), 0)")
+  line(w, "store(address(w.changes), 0)")
   line(w, "all_moved(w)")
   # Nothing needs those two lists anymore. New memory is always 0. When they were in new memory, this little bit is lost.
   line(w, "let at = load(globals())")
