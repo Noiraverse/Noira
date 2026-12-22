@@ -130,7 +130,7 @@ def native():
 
 
 def c():
-    flags = ["-O3", "-std=c17", "-fno-math-errno", "-ffp-contract=off"]
+    flags = ["-O3", "-std=gnu17", "-fno-math-errno", "-ffp-contract=off"]
     run(tool("clang"), *flags, HERE / "c/bench.c", "-o", OUT / f"c{EXE}")
     return first_line(tool("clang"), "--version").split()[2], lambda rule, style: [OUT / f"c{EXE}", rule, style]
 
