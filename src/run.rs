@@ -292,7 +292,7 @@ impl Run<'_> {
             "hypot" => Value::Number((n(0) * n(0) + n(1) * n(1)).sqrt()),
             "sin" => Value::Number(libm::sinf(n(0))),
             "cos" => Value::Number(libm::cosf(n(0))),
-            // Spelled out, because f32's own versions may pick either of 0 and -0.
+            // When one is NaN, or they are 0 and -0, the second one comes out. So do x86's own instructions for this.
             "min" => Value::Number(if n(0) < n(1) { n(0) } else { n(1) }),
             "max" => Value::Number(if n(0) > n(1) { n(0) } else { n(1) }),
             "sign" => Value::Number(f32::from(i8::from(n(0) > 0.0) - i8::from(n(0) < 0.0))),

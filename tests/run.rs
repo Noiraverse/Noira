@@ -1,7 +1,7 @@
 use std::fs;
 use std::process::Command;
 
-use noiralang::{Game, check, read_replay, read_scene};
+use noira::{Game, check, read_replay, read_scene};
 
 const SCENE: &str = "noir-scene 1
 view 320 180
@@ -41,6 +41,11 @@ fn values_come_out_right() {
         ("", "sign(-3) == -1 and sign(0) == 0 and sign(9) == 1"),
         ("", "min(2, 1) == 1 and max(2, 1) == 2 and abs(-2) == 2 and floor(-1.5) == -2"),
         ("", "sqrt(9) == 3 and hypot(3, 4) == 5 and sin(0) == 0 and cos(0) == 1"),
+        // Dividing by zero is no mistake.
+        (
+            "let inf = 1 / 0\nlet nan = 0 / 0",
+            "inf > 1 and -inf < 1 and nan != nan and min(nan, 1) == 1 and min(1, nan) != 1",
+        ),
         ("", "every(1) and frame() == 0 and count(all Enemy) == 1"),
         ("", "orc.hp == 7 and orc.n == 1 and orc.target == player and player.y == 20"),
         ("let l = [[1, 2], [3]]", "l[0][1] == 2 and l == [[1, 2], [3]] and l != [[1]]"),
@@ -257,4 +262,73 @@ fn the_command_prints_a_hash_for_each_frame() {
     assert_eq!(run(&["check", flappy]).0, 0);
     assert_eq!(run(&["run", "examples/nothing.noira"]).0, 2);
     assert_eq!(run(&["run", flappy, "--frames"]).0, 2);
+}
+
+/// Turns Noira's entity numbers into NoirEngine's, which uses the place of the last removed entity again.
+#[derive(Default)]
+struct Slots {
+    of: std::collections::BTreeMap<u32, usize>,
+    last: std::collections::BTreeMap<u32, String>,
+    free: Vec<usize>,
+    versions: Vec<u32>,
+    seen: u32,
+}
+
+impl Slots {
+    fn dump(&mut self, dump: &str) -> String {
+        let mut parts = dump.split("entity ");
+        let head = parts.next().unwrap();
+        let bodies: Vec<(u32, &str)> =
+            parts.map(|p| p.split_once('\n').map(|(id, body)| (id.parse().unwrap(), body)).unwrap()).collect();
+        // Both games spawn before they remove.
+        for (id, _) in &bodies {
+            if *id > self.seen {
+                self.seen = *id;
+                let slot = self.free.pop().unwrap_or_else(|| {
+                    self.versions.push(0);
+                    self.versions.len() - 1
+                });
+                self.of.insert(*id, slot);
+            }
+        }
+        // The engine's loops go by place, so that is the order things are removed in.
+        // A shot that hits comes right after the alien it hit.
+        let mut left: Vec<(u32, usize)> = self.of.iter().map(|(id, slot)| (*id, *slot)).collect();
+        left.retain(|(id, _)| bodies.iter().all(|b| b.0 != *id));
+        let was = |id: &u32, what: &str| self.last.get(id).is_some_and(|body| body.contains(what));
+        let shot = left.iter().find(|(id, _)| was(id, "Shot { up: true }")).map(|l| l.1);
+        left.sort_by_key(|(id, slot)| if was(id, "Alien") { (shot.unwrap_or(*slot), 0) } else { (*slot, 1) });
+        for (id, slot) in left {
+            self.of.remove(&id);
+            self.versions[slot] += 1;
+            self.free.push(slot);
+        }
+        self.last = bodies.iter().map(|(id, body)| (*id, body.to_string())).collect();
+        let mut placed: Vec<(usize, &str)> = bodies.iter().map(|(id, body)| (self.of[id], *body)).collect();
+        placed.sort();
+        let entity = |(slot, body): &(usize, &str)| format!("entity {slot}v{}\n{body}", self.versions[*slot]);
+        head.to_string() + &placed.iter().map(entity).collect::<String>()
+    }
+}
+
+#[test]
+fn recorded_games_match_noirengines_checkpoints() {
+    for (name, count) in [("flappy", 18), ("swarm", 22)] {
+        let (source, scene) = example(name);
+        let text = fs::read_to_string(format!("examples/{name}/exam.replay")).unwrap();
+        let replay = read_replay(&text).unwrap();
+        let mut game = game(&source, &scene);
+        let (mut slots, mut matched) = (Slots::default(), 0);
+        for frame in 0..replay.frames {
+            game.step(&replay.at(frame)).unwrap();
+            let dump = slots.dump(&game.dump());
+            let hash =
+                dump.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+            if let Some(line) = text.lines().find(|l| l.starts_with(&format!("checkpoint {} ", frame + 1))) {
+                assert!(line.ends_with(&format!(" {hash:016x}")), "{name}: {line}, not {hash:016x}\n{dump}");
+                matched += 1;
+            }
+        }
+        assert_eq!(matched, count, "{name}");
+    }
 }

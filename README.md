@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo/noira_logo.png" alt="Noira logo: a cream cat sitting between two grey curly braces" width="320"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/kynthesis/Noira/main/assets/logo/noira_logo.png" alt="Noira logo: a cream cat sitting between two grey curly braces" width="320"></p>
 
 # Noira
 
@@ -27,14 +27,22 @@ on tick
       enemy.vy = 0
 ```
 
-[examples/](examples) has this file, two small games ([Flappy](examples/flappy/main.noira) and [Swarm](examples/swarm/main.noira)) and two more short rules.
+[examples/](https://github.com/kynthesis/Noira/tree/main/examples) has this file, two small games ([Flappy](https://github.com/kynthesis/Noira/blob/main/examples/flappy/main.noira) and [Swarm](https://github.com/kynthesis/Noira/blob/main/examples/swarm/main.noira)) and two more short rules.
 
-## Check a file
+## Install
 
 You need [Rust](https://rustup.rs) 1.88 or newer.
 
 ```
-cargo run -- check examples/flappy/main.noira
+cargo install noira
+```
+
+The examples are in [the repository](https://github.com/kynthesis/Noira), so clone it to try the commands below.
+
+## Check a file
+
+```
+noira check examples/flappy/main.noira
 ```
 
 Noira also reads the `main.scene` next to the file, so it knows which entities exist and what they have. It lists every mistake with its line and column, and suggests a fix when it can:
@@ -49,7 +57,7 @@ A syntax error is reported alone, because the lines after it can't be read relia
 ## Run a file
 
 ```
-cargo run -- run examples/chase/main.noira
+noira run examples/chase/main.noira
 ```
 
 This plays the game at 60 frames a second, without a window and without input, and prints a hash of its state once a second. Edit `main.noira` or `main.scene` while it runs, and the game picks up the change when you save. Values the game has changed stay as they are, such as an enemy's position. Values it hasn't touched follow the file, so a new `speed=60` works at once. If the new version has a mistake, Noira prints it and the game plays on with the old one.
@@ -57,7 +65,7 @@ This plays the game at 60 frames a second, without a window and without input, a
 To test a game, play recorded input as fast as possible:
 
 ```
-cargo run -- run examples/flappy/main.noira --replay examples/flappy/exam.replay
+noira run examples/flappy/main.noira --replay examples/flappy/exam.replay
 ```
 
 It prints a hash after every frame, and at the end what each text in the scene says:
@@ -68,7 +76,7 @@ It prints a hash after every frame, and at the end what each text in the scene s
 score: SCORE 10
 ```
 
-The same file and input always give the same hashes on the same version of Noira. This replay and the one for Swarm were recorded with the Rust versions of these games in NoirEngine, and both end with the same result here. `--frames 600` plays 600 frames without input.
+The same file and input always give the same hashes on the same version of Noira. This replay and the one for Swarm were recorded with the Rust versions of these games in NoirEngine, and both match every checkpoint in the recordings here. `--frames 600` plays 600 frames without input.
 
 A mistake that only shows while the game runs, such as an index past the end of a list, stops it with the line and column.
 
@@ -96,4 +104,4 @@ NoirEngine support comes after that. Until then, Noira knows only these componen
 
 ## License
 
-[Apache 2.0](LICENSE)
+[Apache 2.0](https://github.com/kynthesis/Noira/blob/main/LICENSE)

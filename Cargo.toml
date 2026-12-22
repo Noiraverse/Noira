@@ -1,16 +1,20 @@
 [package]
-name = "noiralang"
-version = "0.0.2"
+name = "noira"
+version = "0.0.3"
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0"
 description = "An open-source, AI-first programming language for games, built on Rust for NoirEngine."
 repository = "https://github.com/kynthesis/Noira"
-publish = false
+readme = "README.md"
+keywords = ["language", "game", "gamedev", "scripting", "ai"]
+categories = ["game-development", "command-line-utilities"]
+include = ["/src", "/tests", "/examples", "/README.md", "/LICENSE"]
 
 [[bin]]
 name = "noira"
 path = "src/main.rs"
 
 [dependencies]
-libm = "0.2.16"
+# One exact version: another one may round sin and cos differently, and recorded games would play out differently.
+libm = "=0.2.16"

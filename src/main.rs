@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use noiralang::{Game, Replay, Rules, SceneEntity};
+use noira::{Game, Replay, Rules, SceneEntity};
 
 const USAGE: &str = "usage: noira check [main.noira]
        noira run [main.noira] [--frames N] [--replay FILE]
@@ -84,9 +84,9 @@ impl Files {
     }
     /// Checks both files. Prints the mistakes.
     fn load(&self) -> Result<(Rules, Vec<SceneEntity>), u8> {
-        let scene = noiralang::read_scene(self.entities.as_deref().unwrap_or_default());
+        let scene = noira::read_scene(self.entities.as_deref().unwrap_or_default());
         let scene = scene.map_err(|e| report(&self.scene, &[e]))?;
-        let rules = noiralang::check(&self.source, &scene).map_err(|e| report(&self.noira, &e))?;
+        let rules = noira::check(&self.source, &scene).map_err(|e| report(&self.noira, &e))?;
         Ok((rules, scene))
     }
     fn start(&self, seed: u64) -> Result<Game, u8> {
@@ -105,7 +105,7 @@ fn read(path: &Path) -> Result<String, u8> {
     })
 }
 
-fn report(path: &Path, errors: &[noiralang::Error]) -> u8 {
+fn report(path: &Path, errors: &[noira::Error]) -> u8 {
     for e in errors {
         eprintln!("{}:{e}", path.display());
     }
@@ -121,7 +121,7 @@ fn check(file: &str) -> Result<(), u8> {
 fn run(file: &str, frames: Option<u32>, replay: Option<&str>) -> Result<(), u8> {
     let files = Files::read(file)?;
     let replay = match replay {
-        Some(path) => Some(noiralang::read_replay(&read(Path::new(path))?).map_err(|e| {
+        Some(path) => Some(noira::read_replay(&read(Path::new(path))?).map_err(|e| {
             eprintln!("{path}:{e}");
             2
         })?),

@@ -91,6 +91,8 @@ struct Checker<'a> {
     moves: Vec<Kind>,
     /// Targets known to be there, as written: `enemy.target`.
     checked: Vec<String>,
+    /// Whether the expression checked last was one of them.
+    was_target: bool,
     /// How many times something has undone that.
     unsettled: usize,
     /// Every call in the program.
@@ -120,6 +122,7 @@ pub fn check(
         near: vec![],
         moves: vec![],
         checked: vec![],
+        was_target: false,
         unsettled: 0,
         calls: program.calls.iter().map(|(pos, name)| (*pos, name.as_str())).collect(),
         meanings: HashMap::new(),
@@ -662,8 +665,10 @@ impl<'a> Checker<'a> {
         if let Maybe(kind) = self.known(&t)
             && path(e).is_some_and(|p| self.checked.contains(&p))
         {
+            self.was_target = true;
             return Ok(Thing(kind));
         }
+        self.was_target = false;
         Ok(t)
     }
     fn unchecked(&mut self, e: &'a Expr) -> Result<Type> {
@@ -823,12 +828,20 @@ impl<'a> Checker<'a> {
         match &s.kind {
             StmtKind::Let(name, value) => {
                 let result = self.value(value);
+                let target = std::mem::take(&mut self.was_target);
                 // After a mistake the name still exists, so later lines don't report it again.
                 let t = result.unwrap_or_else(|e| {
                     self.errors.push(e);
                     self.var()
                 });
-                self.local(s.pos, name, t);
+                // A checked target can still be destroyed later, so its new name needs the same checks.
+                match t {
+                    Thing(kind) if target => {
+                        self.local(s.pos, name, Maybe(kind));
+                        self.checked.push(name.clone());
+                    }
+                    t => self.local(s.pos, name, t),
+                }
             }
             StmtKind::Assign(target, op, value) => {
                 let t = match &target.kind {

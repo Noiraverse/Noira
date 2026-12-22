@@ -1,6 +1,6 @@
 use std::fs;
 
-use noiralang::{Game, SceneEntity, check, read_scene};
+use noira::{Game, SceneEntity, check, read_scene};
 
 const SCENE: &str =
     "noir-scene 1\n[player]\nPosition x=1 y=1\nVelocity\n\n[score]\nCounter value=0\n\n[orc]\nPosition\nEnemy\n";
@@ -169,6 +169,10 @@ fn each_mistake_says_how_to_fix_it() {
         (
             "on tick\n  pick(all Enemy).target.hp = 1\n",
             "6:19: this target may be empty or destroyed. Give it a name with `let` and check that with `if`.",
+        ),
+        (
+            "on tick\n  if orc.target\n    let t = orc.target\n    t.hp = 1\n    a()\n    t.hp = 2\nfn a()\n  b()\nfn b()\n  clear(all Boss)\n",
+            "10:5: this target may be empty or destroyed. Check it first with `if t`.",
         ),
         // Capital letters are for components.
         ("component Bad Hp=1\n", "5:15: field names start with a small letter: write `hp`, not `Hp`."),

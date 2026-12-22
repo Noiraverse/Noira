@@ -111,6 +111,7 @@ pub struct Game {
     rules: Rules,
     scene: Vec<SceneEntity>,
     world: World,
+    seed: u64,
 }
 
 impl Game {
@@ -128,7 +129,7 @@ impl Game {
             pressed: HashSet::new(),
         };
         parts.into_iter().for_each(|p| world.spawn(p));
-        Ok(Game { rules, scene, world })
+        Ok(Game { rules, scene, world, seed })
     }
 
     /// Plays one frame. An action in `input` goes down, or up when it ends in `:up`.
@@ -241,6 +242,35 @@ impl Game {
         }
         hash.0
     }
+    /// The whole state as text, laid out like NoirEngine's `World::dump`. Entities have Noira's own numbers.
+    pub fn dump(&self) -> String {
+        let mut out = format!(
+            "frame {}\nseed {}\nrng {:016x} {:016x}\n",
+            self.world.frame,
+            self.seed,
+            self.world.random.0,
+            Random::STEP
+        );
+        let ids: HashMap<u32, &String> = self.world.names.iter().map(|(name, id)| (*id, name)).collect();
+        for t in &self.world.things {
+            out += &format!("entity {}\n", t.id);
+            let part = |(c, part): (&Component, &Option<Vec<Value>>)| {
+                // The engine leaves out an empty font.
+                let shown =
+                    |(f, v): &(&crate::ast::Field, &Value)| f.name != "font" || c.name != "Text" || v.text() != "";
+                let fields = c.fields.iter().zip(part.as_ref()?).filter(shown);
+                let fields: Vec<String> =
+                    fields.map(|(f, v)| format!("{}: {}", f.name, field_text(&f.default, v))).collect();
+                let all = if fields.is_empty() { String::new() } else { format!(" {{ {} }}", fields.join(", ")) };
+                Some(format!("  {0} {0}{all}\n", c.name))
+            };
+            let mut parts: Vec<String> = self.rules.components.iter().zip(&t.parts).filter_map(part).collect();
+            parts.extend(ids.get(&t.id).map(|name| format!("  Name Name({name:?})\n")));
+            parts.sort();
+            out += &parts.concat();
+        }
+        out
+    }
     pub fn frame(&self) -> u32 {
         self.world.frame
     }
@@ -264,6 +294,18 @@ impl Game {
         skipped.sort();
         skipped.dedup();
         skipped
+    }
+}
+
+fn field_text(default: &Default, value: &Value) -> String {
+    match value {
+        Value::Number(n) if matches!(default, Default::Whole(_)) => format!("{n}"),
+        Value::Number(n) => format!("{n:?}"),
+        Value::Bool(b) => format!("{b}"),
+        Value::Text(t) => format!("{t:?}"),
+        Value::Color(c) => format!("{c:?}"),
+        Value::Thing(id) => format!("{id}"),
+        Value::Nothing | Value::List(_) => unreachable!("fields don't hold these"),
     }
 }
 
