@@ -5,9 +5,9 @@ use crate::lex::{Line, Token};
 use crate::{Error, Pos, fail};
 
 /// Limits how deeply a file can nest, so that no input can overflow the stack.
-const MAX_DEPTH: usize = 64;
+pub const MAX_DEPTH: usize = 64;
 /// The same, for chains such as `1 + 1 + 1`.
-const MAX_CHAIN: usize = 256;
+pub const MAX_CHAIN: usize = 256;
 
 /// `expect`, `match`, `test` and `wait` don't do anything yet.
 pub const KEYWORDS: [&str; 24] = [
@@ -38,7 +38,7 @@ pub const KEYWORDS: [&str; 24] = [
 ];
 
 /// Binary operators, loosest first.
-const LEVELS: [&[(&str, Op)]; 5] = [
+pub const LEVELS: [&[(&str, Op)]; 5] = [
     &[("or", Op::Or)],
     &[("and", Op::And)],
     &[("==", Op::Eq), ("!=", Op::Ne), ("<=", Op::Le), (">=", Op::Ge), ("<", Op::Lt), (">", Op::Gt)],

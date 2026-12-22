@@ -1,0 +1,145 @@
+noira 1
+# Uses every part of the language that programs have.
+use shapes
+
+record Node value=0 name="none yet" half=0.5 low=-3 open=false left:Node right:Node items:[int]
+
+fn main()
+  numbers()
+  texts()
+  lists()
+  records()
+  loops()
+  files()
+  print("words: " + join(args(), "|"))
+
+fn numbers()
+  print(text(7 / 2) + " " + text(-7 / 2) + " " + text(-7 % 3) + " " + text(2 + 3 * 4 - 1))
+  print(text(7.0 / 2.0) + " " + text(0.1 + 0.2) + " " + text(-0.5) + " " + text(16777216.0 * 1000.0))
+  print(text(int(3.99)) + " " + text(int(-3.99)) + " " + text(number(7) / 2.0) + " " + text(int(5)))
+  # The largest int, and what comes after it.
+  let most = 999999999999999999 * 9 + 223372036854775807 + 9
+  print(text(most) + " " + text(most + 1) + " " + text(-most - 1))
+  print(text(bit_and(12, 10)) + " " + text(bit_or(12, 10)) + " " + text(shift_left(1, 40)) + " " + text(shift_right(-16, 2)))
+  print(text(1 < 2) + " " + text(1.5 >= 2.0) + " " + text(3 == 3 and not (2 != 2)) + " " + text(1.0 == 1.5))
+
+fn texts()
+  let word = "h\"i\\" + "\n" + "é"
+  print(word + " " + text(length(word)))
+  print(text(word[0]) + " " + slice("abcdef", 2, 4) + from_bytes([33, 63]) + slice("abc", 3, 3))
+  print(text("a" + "b" == "ab") + " " + text("a" == "b") + " " + text("a" != "b"))
+  let sum = ""
+  for part in ["x", "y", "z"]
+    sum += part
+  print(sum)
+
+fn lists()
+  let items = [3, 1, 2]
+  # A list is shared, not copied.
+  let same = items
+  push(same, 9)
+  items[0] = 30
+  items[1] += 4
+  print(shown(same) + " " + text(length(items)) + " " + text(pop(items)) + " " + shown(slice(items, 1, 3)))
+  let grid: [[int]] = []
+  for i in 0..3
+    push(grid, [i, i * i])
+  grid[2][0] = 7
+  print(shown(grid[2]) + shown(grid[1]))
+  # A loop also visits what is pushed on the way.
+  let todo = [3]
+  let seen = 0
+  for n in todo
+    seen += 1
+    if n > 0
+      push(todo, n - 1)
+  print(text(seen))
+
+fn shown(items: [int]) -> text
+  let out: [text] = []
+  for i in items
+    push(out, text(i))
+  return "[" + join(out, ", ") + "]"
+
+fn records()
+  let empty = Node()
+  print(empty.name + " " + text(empty.half) + " " + text(empty.low) + " " + text(empty.open) + " " + shown(empty.items))
+  let tree: Node? = none
+  for n in [5, 2, 8, 1, 9, 3]
+    tree = insert(tree, n)
+  let order: [int] = []
+  walk(tree, order)
+  print(shown(order))
+  if tree and tree.left and tree.left.left
+    print("left of left: " + text(tree.left.left.value))
+  if not tree
+    return
+  let twin = tree
+  twin.name = "twin"
+  print(tree.name + " " + text(tree == twin) + " " + text(tree == Node()) + " " + text(tree.right != none))
+  tree.left = none
+  tree.items = [1]
+  push(tree.items, 2)
+  print(text(depth(tree)) + " " + shown(twin.items))
+  print(text(area(Box(w=3, h=4))))
+
+fn insert(at: Node?, value: int) -> Node
+  if not at
+    return Node(value=value)
+  if value < at.value
+    at.left = insert(at.left, value)
+  else
+    at.right = insert(at.right, value)
+  return at
+
+fn walk(at: Node?, out: [int])
+  if at
+    walk(at.left, out)
+    push(out, at.value)
+    walk(at.right, out)
+
+fn depth(at: Node?) -> int
+  if not at
+    return 0
+  let left = depth(at.left)
+  let right = depth(at.right)
+  if left > right
+    return left + 1
+  return right + 1
+
+fn loops()
+  let n = 27
+  let steps = 0
+  while n != 1
+    steps += 1
+    if n % 2 == 0
+      n /= 2
+      continue
+    n = n * 3 + 1
+  print(text(steps) + " " + text(first_square_over(50)))
+  let sum = 0
+  for i in 5..0
+    sum += 1
+  for i in 0..10
+    if i == 6
+      break
+    sum += i
+  print(text(sum) + " " + text(said("a", false) and said("b", true)) + " " + text(said("c", true) or said("d", true)))
+
+fn said(what: text, gives: bool) -> bool
+  print("asked " + what)
+  return gives
+
+fn first_square_over(limit: int) -> int
+  let i = 0
+  while true
+    if i * i > limit
+      return i
+    i += 1
+
+fn files()
+  write_file("made.txt", "one\ntwo")
+  write_bytes("made.bin", [0, 255, 10])
+  let bytes = read_file("made.bin")
+  print(read_file("made.txt") + " " + text(length(bytes)) + " " + text(bytes[1]) + " " + text(exists("made.txt")))
+  print(text(exists("nothing.txt")))

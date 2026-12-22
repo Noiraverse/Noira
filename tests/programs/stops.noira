@@ -1,0 +1,46 @@
+noira 1
+# Each word makes the program stop in another way.
+fn main()
+  let zero = length(args()) - 1
+  let word = args()[0]
+  let items = [1, 2]
+  print("start")
+  if word == "index"
+    print(text(items[zero + 2]))
+  else if word == "below"
+    items[zero - 1] = 5
+  else if word == "one"
+    print(text("a"[zero + 1]))
+  else if word == "divide"
+    print(text(1 / zero))
+  else if word == "rest"
+    print(text(1 % zero))
+  else if word == "deep"
+    print(text(deeper(zero)))
+  else if word == "deepest"
+    print(text(down(9999)))
+  else if word == "slice"
+    print(slice("abc", 2, 4))
+  else if word == "pop"
+    let empty: [int] = []
+    print(text(pop(empty)))
+  else if word == "shift"
+    print(text(shift_left(1, 64)))
+  else if word == "byte"
+    print(from_bytes([1, 256]))
+  else if word == "large"
+    print(text(int(10000000000000000.0 * 10000.0)))
+  else if word == "read"
+    print(read_file("nothing.txt"))
+  else if word == "exit"
+    print_error("bye")
+    exit(7)
+  print("end")
+
+fn deeper(n: int) -> int
+  return deeper(n + 1) + 1
+
+fn down(n: int) -> int
+  if n == 1
+    return 1
+  return down(n - 1) + 1

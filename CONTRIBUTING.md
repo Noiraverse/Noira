@@ -1,0 +1,72 @@
+# Working on Noira
+
+Noira is a small programming language for games, made for [NoirEngine](https://github.com/kynthesis/NoirEngine). This crate is both a library and the `noira` command (`check`, `run`, `build`). The README describes the language.
+
+## Commands
+
+```
+cargo fmt --check                                  # CI fails on this
+cargo clippy --all-targets -- -D warnings          # and on any warning
+cargo test
+cargo test --test check good_code_passes           # one test
+cargo test --test twins -- --nocapture             # interpreter against compiled games
+cargo bench                                        # compiled rules against Rust written by hand
+
+cargo run -- check examples/flappy/main.na
+cargo run -- run examples/flappy/main.na --replay examples/flappy/exam.replay
+cargo run -- build examples/swarm/main.na          # writes a Cargo project to build/ next to the file
+cargo run -- build compiler/main.noira --out target/noira1.exe   # Noira's compiler in Noira
+bootstrap.bat                                      # the compiler, built by the last version of itself, without Rust
+bootstrap.bat verify                               # also from Rust, and both must give the same bytes
+```
+
+- `NOIRA_TWINS=500` tries more random programs than the usual 40, and `NOIRA_SEED=2` tries others. Use both after changing code generation.
+- `NOIRENGINE=../NoirEngine cargo test --test inside` tests `compile_module` in the real engine. Without `NOIRENGINE`, that test passes without doing anything.
+- `cargo run --release --manifest-path exam/Cargo.toml` scores Noira on 42 checks. It needs Python 3 and `gh`. `--only speed` runs a part of it, `--list` shows the items.
+- `python benchmarks/run.py --only noira,rust --rounds 1` compares with other languages. A full run writes to `benchmarks/results/`, and `benchmarks/charts.py` draws the charts from that.
+
+## Programs, and Noira in Noira
+
+The goal is that Noira builds itself, and that Rust goes away. A file with `fn main()` is a *program*, not a game. Programs have their own small parser, checker and code writer in `src/program/` and share only `lex.rs` with games. `runtime.rs` there is a template, like the ones below.
+
+- `compiler/` is the new compiler, written in Noira. Each part must do exactly what its Rust twin does, with the same error messages: change both. `tests/program.rs` compares what `noira1 tokens FILE`, `tree FILE` and `typed FILE` print with `program_tokens`, `program_tree` and `program_typed`.
+- `tests/programs/NAME.out` has a `$ words` line for each run, then the output and the exit code.
+- `compiler/x64.noira` writes machine code, `pe.noira` the Windows `.exe`, and `runtime.noira` goes into every program. That last one is Noira with a few extra functions for memory and Windows, listed in `x64.noira`. It does what `runtime.rs` does, so change both.
+- **The golden rule:** never accept or publish a `noira.exe` unless two unrelated compilers lead to the same bytes from the same source. Only `bootstrap.bat verify` checks that; stage 2 = stage 3 doesn't.
+- The file `stage0` names the released compiler that everything starts from. No compiler has been released yet, so `bootstrap.bat` only works after you put that one in `build/stage0` yourself. Change `stage0` only after `verify` accepted that version, in a commit of its own. Source in `compiler/` may only use what the compiler in `stage0` understands, so a new feature can be used there one release later.
+- `noira_builds_itself` compares two generations of the compiler, and what programs do when Noira and Rust build them. It only runs on Windows x64. `tests/programs/numbers.noira` takes a word to try 2 million numbers instead of 40,000.
+- The compiler's source spells out bytes as numbers, such as 10 for a new line, so that nothing is known only by a compiled compiler.
+- `FEATURES.md` lists every keyword and built-in function, and a test checks that. Add a section there for a version that changes what people can write.
+
+## The rule everything follows
+
+The same file and input must give the same state hash on every frame, to the last bit, on every OS and processor, whether the game is interpreted or compiled, with or without AVX2. They must also stop on the same mistakes with the same message. `tests/twins.rs` checks this on one machine, and CI compares the `same everywhere` lines between machines. So:
+
+- A change to what the language does nearly always has to be made in the interpreter (`run.rs`, `game.rs`) and in the generated code (`compile.rs`, `compiled.rs`, `alone.rs`, often also `fast.rs`, `module.rs`, `inside.rs`).
+- Evaluation order is part of the language; see the top of `run.rs`.
+- Math that both sides use belongs in `shared.rs`. No fused multiply-add and no reordered sums. `libm` is pinned to one exact version, also in the manifest that `compile.rs` writes.
+- Replays in `examples/` were recorded in NoirEngine, and `tests/run.rs` compares with its checkpoints. A changed hash there means that Noira no longer matches the engine.
+
+## How it fits together
+
+`lex` → `parse` (gives `ast`) → `check` (types, names, suggestions) → `rules::lower`, which replaces names with slots and component/field indexes. `lib.rs` connects these. The resulting `Rules` has three users:
+
+1. **Interpreter:** `run.rs` runs `Rules` on any `Host`. `game.rs` is the host for `noira run`: it has the entities, NoirEngine's frame steps (steering, motion, clamping), hashing and live reload. NoirEngine has a host of its own.
+2. **`compile()`**, for `noira build`: writes a whole Rust project, with a column for each field. `fast.rs` finds the loops that can safely run several entities at a time.
+3. **`compile_module()`** in `module.rs`: uses the same loops from `compile.rs`, but reaches the fields in NoirEngine's own memory. `Home` says where each component is.
+
+`engine.rs` lists the engine components that Noira knows by itself. The order matters, because the constants there index into it. With `check_with`, the host gives its own list instead.
+
+### Files that are templates
+
+Some files in `src/` are pasted into generated code with `include_str!`. `compiled.rs`, `alone.rs`, `inside.rs`, `lanes.rs` and `lanes8.rs` aren't modules of this crate, so `cargo build` and clippy don't check them. Only the generated programs do: run `twins`, and `inside` for `inside.rs` and `module.rs`. `shared.rs` is both a module here and copied.
+
+- `compiled.rs` goes into every game. After it comes `alone.rs` for a program or `inside.rs` for a module in the engine.
+- `lanes.rs` is cut at the line `// The instructions.`, and `lanes8.rs` replaces the rest for AVX2.
+- `with_avx2()` makes the AVX2 copy of a game by editing its text line by line: it looks for lines that start with `fn `, `pub fn `, `trait ` and `impl`, and for `#[inline(always)]`. Keep to those forms in the templates and in generated code.
+
+## Conventions here
+
+- Commits are named `v0.0.N: What changed`, and each one raises the version in `Cargo.toml` and `Cargo.lock`.
+- Error messages are for whoever wrote the game: they say where the mistake is and how to fix it. `tests/check.rs` and `tests/run.rs` compare their exact text.
+- Don't tune the versions in other languages in `benchmarks/` any further, and don't loosen the marks in `exam/`. They are fixed so that versions of Noira can be compared.

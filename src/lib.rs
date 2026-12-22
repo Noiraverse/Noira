@@ -14,6 +14,7 @@ mod lex;
 mod module;
 mod order;
 mod parse;
+mod program;
 mod rules;
 mod run;
 mod scene;
@@ -25,6 +26,9 @@ pub use compile::compile;
 pub use compile::with_avx2;
 pub use game::Game;
 pub use module::compile_module;
+pub use program::{Trouble, check_program, compile_program, is_program};
+#[doc(hidden)]
+pub use program::{program_tokens, program_tree, program_typed};
 pub use rules::{Rules, Value};
 pub use run::Host;
 pub use scene::{SceneComponent, SceneEntity, read_scene};
@@ -50,7 +54,7 @@ pub fn find_files(name: &std::path::Path) -> Vec<std::path::PathBuf> {
 ///
 /// Syntax errors stop at the first one. After that, every mistake is reported at once.
 pub fn check(source: &str, scene: &[SceneEntity]) -> Result<Rules, Vec<Error>> {
-    check_program(source, scene, &[], engine::components())
+    check_game(source, scene, &[], engine::components())
 }
 
 /// The same for a [`Host`] with other components than [`Game`] has. `components` holds a line for each, such as
@@ -64,7 +68,7 @@ pub fn check_with(
     others: &[SceneEntity],
     components: &str,
 ) -> Result<Rules, Vec<Error>> {
-    check_program(source, scene, others, declared(&format!("noira 1\n{components}")).map_err(|e| vec![e])?)
+    check_game(source, scene, others, declared(&format!("noira 1\n{components}")).map_err(|e| vec![e])?)
 }
 
 /// The components that a Noira file declares, without checking the rest of it.
@@ -72,12 +76,16 @@ pub fn declared(source: &str) -> Result<Vec<Component>, Error> {
     Ok(parse::parse(&lex::lex(source)?)?.components)
 }
 
-fn check_program(
+fn check_game(
     source: &str,
     scene: &[SceneEntity],
     others: &[SceneEntity],
     mut components: Vec<Component>,
 ) -> Result<Rules, Vec<Error>> {
+    if is_program(source) {
+        let message = "this is a program and not a game, because it has `fn main()`. `noira build` turns it into one.";
+        return Err(vec![Error { pos: Pos { line: 1, col: 1 }, message: message.into() }]);
+    }
     let program = lex::lex(source).and_then(|lines| parse::parse(&lines)).map_err(|e| vec![e])?;
     let checked = check::check(&program, &components, scene, others)?;
     components.extend(program.components.iter().cloned());

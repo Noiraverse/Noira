@@ -1,0 +1,143 @@
+noira 1
+# Writes a program for Windows: https://learn.microsoft.com/windows/win32/debug/pe-format. There is no time and no
+# folder in it, so the same program always gives the same bytes.
+use x64
+
+# Where the file starts in memory, and the sizes that everything is rounded up to there and in the file.
+fn page() -> int
+  return 4096
+fn block() -> int
+  return 512
+
+fn round_up(n: int, to: int) -> int
+  return (n + to - 1) / to * to
+
+# The parts of the program, in this order: the code, everything that never changes, and what does.
+fn exe(program: Program) -> [int]
+  let a = compile(program)
+  let code_at = page()
+  let fixed_at = code_at + round_up(length(a.code), page())
+  let imports_at = length(a.fixed)
+  let slots_at = add_imports(a, fixed_at)
+  let globals_at = fixed_at + round_up(length(a.fixed), page())
+  place_labels(a, code_at, fixed_at, fixed_at + slots_at, globals_at)
+  let code_size = round_up(length(a.code), block())
+  let fixed_size = round_up(length(a.fixed), block())
+  let out: [int] = []
+  # The start that DOS knows: `MZ`, and at 60 where the real start is.
+  add(out, 23117, 2)
+  add_zeros(out, 58)
+  add(out, 64, 4)
+  # `PE`, a 64-bit program with 3 parts, no time and no symbols, the size of what comes next, and what it is: a program
+  # that can be anywhere in memory.
+  add(out, 17744, 4)
+  add(out, 34404, 2)
+  add(out, 3, 2)
+  add_zeros(out, 12)
+  add(out, 240, 2)
+  add(out, 34, 2)
+  # 64 bits, the version of a linker, the sizes of the parts, where to start, and where the code is.
+  add(out, 523, 2)
+  add_zeros(out, 2)
+  add(out, code_size, 4)
+  add(out, fixed_size, 4)
+  add(out, page(), 4)
+  add(out, code_at, 4)
+  add(out, code_at, 4)
+  # 5368709120 is the usual place in memory. Then for Windows 6.0 and later.
+  add(out, 5368709120, 8)
+  add(out, page(), 4)
+  add(out, block(), 4)
+  add(out, 6, 2)
+  add_zeros(out, 6)
+  add(out, 6, 2)
+  add_zeros(out, 6)
+  # The size in memory and that of the headers, and no checksum.
+  add(out, globals_at + page(), 4)
+  add(out, block() * 2, 4)
+  add_zeros(out, 4)
+  # A program for the console. It can be anywhere in 64 bits, data can't run, and it knows about other sessions.
+  add(out, 3, 2)
+  add(out, 33120, 2)
+  # As much stack as the deepest calls need, and the usual heap, which nothing here uses.
+  add(out, 1073741824, 8)
+  add(out, page(), 8)
+  add(out, 1048576, 8)
+  add(out, page(), 8)
+  add_zeros(out, 4)
+  # 16 tables. Only the second is there, for the functions of Windows, and the thirteenth, for their addresses.
+  add(out, 16, 4)
+  add_zeros(out, 8)
+  add(out, fixed_at + imports_at, 4)
+  add(out, 40, 4)
+  add_zeros(out, 80)
+  add(out, fixed_at + slots_at, 4)
+  add(out, 8 * length(windows()) + 8, 4)
+  add_zeros(out, 24)
+  # Can run and be read, can be read, and can be read and written.
+  add_part(out, ".text", length(a.code), code_at, code_size, block() * 2, 1610612768)
+  add_part(out, ".rdata", length(a.fixed), fixed_at, fixed_size, block() * 2 + code_size, 1073741888)
+  add_part(out, ".data", 64, globals_at, 0, 0, 3221225600)
+  add_zeros(out, block() * 2 - length(out))
+  add_all_bytes(out, a.code, code_size)
+  add_all_bytes(out, a.fixed, fixed_size)
+  return out
+
+fn add_part(out: [int], name: text, size: int, at: int, in_file: int, from: int, what: int)
+  for i in 0..8
+    if i < length(name)
+      push(out, name[i])
+    else
+      push(out, 0)
+  add(out, size, 4)
+  add(out, at, 4)
+  add(out, in_file, 4)
+  add(out, from, 4)
+  add_zeros(out, 12)
+  add(out, what, 4)
+
+fn add_zeros(out: [int], count: int)
+  for i in 0..count
+    push(out, 0)
+
+fn add_all_bytes(out: [int], bytes: [int], size: int)
+  for b in bytes
+    push(out, b)
+  add_zeros(out, size - length(bytes))
+
+# The functions of Windows that a program uses. Gives back where Windows puts their addresses.
+fn add_imports(a: Code, fixed_at: int) -> int
+  let names = windows()
+  let table = length(a.fixed)
+  # One entry for kernel32.dll and an empty one, then the same list of names twice, then the names.
+  let list = table + 40
+  let slots = list + 8 * length(names) + 8
+  let at = slots + 8 * length(names) + 8
+  let places: [int] = []
+  let words: [int] = []
+  for line in names
+    push(places, at + length(words))
+    # A guess at its number, which can be 0. Every name starts at an even place.
+    add(words, 0, 2)
+    let name = builtin(line).name
+    for i in 4..length(name)
+      push(words, name[i])
+    push(words, 0)
+    if length(words) % 2 == 1
+      push(words, 0)
+  let library = at + length(words)
+  add(a.fixed, fixed_at + list, 4)
+  add_zeros(a.fixed, 8)
+  add(a.fixed, fixed_at + library, 4)
+  add(a.fixed, fixed_at + slots, 4)
+  add_zeros(a.fixed, 20)
+  for i in 0..2
+    for place in places
+      add(a.fixed, fixed_at + place, 8)
+    add_zeros(a.fixed, 8)
+  add_all_bytes(a.fixed, words, length(words))
+  let file = "kernel32.dll"
+  for i in 0..length(file)
+    push(a.fixed, file[i])
+  push(a.fixed, 0)
+  return slots

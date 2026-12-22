@@ -1,0 +1,464 @@
+noira 1
+# Turns the lines of a program's file into its records and functions. `src/program/parse.rs` does the same in Rust,
+# and a test compares them.
+use lex
+
+# `files` has the names of the files, without their folders. Everything says which of them it is in. `embed` looks for
+# files in `folder`.
+record Program folder="" files:[text] uses:[Use] records:[Record] functions:[Function]
+
+record Use file=0 line=0 col=0 name=""
+
+record Record file=0 line=0 col=0 name="" fields:[Field]
+
+# Without a starting value a record starts empty, and a list without items.
+record Field file=0 line=0 col=0 name="" type:Type default:Expr
+
+record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt]
+
+record Param file=0 line=0 col=0 name="" type:Type
+
+# The kind is int, number, bool, text, list, record, maybe or nothing. A record has a name, and a list an item.
+record Type kind="" name="" item:Type
+
+# let       name, type (nothing when none is written) and args: the value
+# set       op, such as `=` or `+=`, and args: the target and the value
+# if        arms. The last one has no condition when it is an `else`
+# while     args: the condition, and body
+# each      name, args: the list, and body
+# range     name, args: from and to, and body
+# call      args: the call
+# return    args: the value, if there is one
+# break and continue have nothing else.
+record Stmt file=0 line=0 col=0 kind="" name="" op="" type:Type args:[Expr] arms:[Arm] body:[Stmt]
+
+record Arm condition:Expr body:[Stmt]
+
+# int, number, bool    value: the number, its bits, or 1 and 0
+# text, name           name
+# none
+# list                 args
+# new                  name and given
+# call                 name and args
+# field                name and args: the record
+# index                args: the list and the index
+# neg, not             args: one
+# Everything else is an operator, such as `+` or `and`, with two args.
+# The checker fills in the type.
+record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given]
+
+record Given file=0 line=0 col=0 name="" value:Expr
+
+# `line` and `at` say which token comes next. After a mistake there are no tokens any more, so everything that is
+# still being read ends by itself. Only the first mistake counts.
+record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake
+
+# How deeply a file can nest, and how long `1 + 1 + 1` can get.
+fn max_depth() -> int
+  return 64
+fn max_chain() -> int
+  return 256
+
+# Adds what is in a file to the program. Gives back the mistake, if there is one.
+fn parse(lines: [Line], file: int, program: Program) -> Mistake?
+  if length(lines) == 0
+    return Mistake(file=file, line=1, col=1, message="this file is empty. Its first line must be `noira 1`.")
+  let first = lines[0]
+  let words = first.tokens
+  if length(words) != 2 or words[0].kind != "word" or words[0].text != "noira" or words[1].kind != "int" or words[1].value != 1
+    return Mistake(file=file, line=first.line, col=1, message="the first line must be `noira 1`.")
+  let p = Parser(lines=lines, file=file)
+  while p.line < length(lines) and not p.mistake
+    p.at = 0
+    let start = peek(p)
+    if lines[p.line].indent > 0
+      fail(p, start, "this line is indented, but nothing above it takes a block.")
+    else if eat(p, "use")
+      let name = read_name(p)
+      push(program.uses, Use(file=file, line=name.line, col=name.col, name=name.text))
+      next_line(p)
+    else if eat(p, "record")
+      push(program.records, read_record(p, start))
+    else if eat(p, "fn")
+      push(program.functions, read_function(p, start))
+    else if is(p, "on") or is(p, "component")
+      fail(p, start, "only games have this, and a file with `fn main()` is a program.")
+    else
+      fail(p, start, "a line here starts with `use`, `record` or `fn`" + found(p) + ".")
+  return p.mistake
+
+# Reading tokens.
+
+fn fail(p: Parser, at: Token, message: text)
+  if not p.mistake
+    p.mistake = Mistake(file=p.file, line=at.line, col=at.col, message=message)
+
+# The next token. At the end of a line it has the kind `end` and the place where the line ends.
+fn peek(p: Parser) -> Token
+  if p.mistake or p.line >= length(p.lines)
+    return Token(kind="end")
+  let line = p.lines[p.line]
+  if p.at < length(line.tokens)
+    return line.tokens[p.at]
+  return Token(kind="end", line=line.line, col=line.col)
+
+fn found(p: Parser) -> text
+  let token = peek(p)
+  if token.kind == "end"
+    return ", but the line ends here"
+  if token.kind == "color" or token.kind == "number"
+    return ", not a " + token.kind
+  if token.kind == "int"
+    return ", not `" + text(token.value) + "`"
+  if token.kind == "text"
+    return ", not `\"" + token.text + "\"`"
+  return ", not `" + token.text + "`"
+
+fn is(p: Parser, what: text) -> bool
+  let token = peek(p)
+  return (token.kind == "word" or token.kind == "sign") and token.text == what
+
+fn eat(p: Parser, what: text) -> bool
+  let yes = is(p, what)
+  if yes
+    p.at += 1
+  return yes
+
+fn need(p: Parser, what: text)
+  if not eat(p, what)
+    fail(p, peek(p), "expected `" + what + "`" + found(p) + ".")
+
+# Words that can't be names. Some belong to games, or don't do anything yet.
+fn is_keyword(word: text) -> bool
+  for part in [["all", "and", "break", "component", "continue", "else", "expect", "false", "fn", "for"], ["if", "in", "let", "match", "noira", "none", "not", "on", "or", "record", "return"], ["spawn", "test", "true", "use", "wait", "while", "within"]]
+    for keyword in part
+      if keyword == word
+        return true
+  return false
+
+fn read_name(p: Parser) -> Token
+  let token = peek(p)
+  if token.kind != "word"
+    fail(p, token, "expected a name" + found(p) + ".")
+  else if is_keyword(token.text)
+    fail(p, token, "`" + token.text + "` is a word Noira uses itself; pick another name.")
+  p.at += 1
+  return token
+
+fn read_type(p: Parser) -> Type
+  if eat(p, "[")
+    let type = Type(kind="list")
+    if deeper(p)
+      type.item = read_type(p)
+      p.depth -= 1
+    need(p, "]")
+    return type
+  let name = read_name(p).text
+  if name == "int" or name == "number" or name == "bool" or name == "text"
+    return Type(kind=name)
+  if eat(p, "?")
+    return Type(kind="maybe", name=name)
+  return Type(kind="record", name=name)
+
+# Moves to the next line, once this one has nothing left on it.
+fn next_line(p: Parser)
+  if peek(p).kind != "end"
+    fail(p, peek(p), "expected the end of the line" + found(p) + ".")
+  p.line += 1
+  p.at = 0
+
+# How far the next line is indented, or -1 when there is none.
+fn indent(p: Parser) -> int
+  if p.mistake or p.line >= length(p.lines)
+    return -1
+  return p.lines[p.line].indent
+
+# Goes one level down if that is still allowed. Whoever calls this goes up again with `p.depth -= 1`.
+fn deeper(p: Parser) -> bool
+  if p.depth == max_depth()
+    fail(p, peek(p), "this is nested too deeply; split it up.")
+  if p.mistake
+    return false
+  p.depth += 1
+  return true
+
+# Whether another item comes in a list that ends with `close`. `count` is how many there were.
+fn another(p: Parser, close: text, count: int) -> bool
+  if p.mistake or eat(p, close)
+    return false
+  if count > 0 and not eat(p, ",")
+    fail(p, peek(p), "expected `,` or `" + close + "`" + found(p) + ".")
+    return false
+  return true
+
+# Records and functions.
+
+fn read_record(p: Parser, start: Token) -> Record
+  let out = Record(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
+  while peek(p).kind != "end"
+    let name = read_name(p)
+    let field = Field(file=p.file, line=name.line, col=name.col, name=name.text)
+    if eat(p, ":")
+      let place = peek(p)
+      let type = read_type(p)
+      if type.kind == "record"
+        type.kind = "maybe"
+      else if type.kind != "list" and type.kind != "maybe"
+        fail(p, place, "give `" + name.text + "` a starting value instead, such as `" + name.text + "=0`.")
+      field.type = type
+    else
+      need(p, "=")
+      let default = read_unary(p)
+      field.default = default
+      field.type = Type(kind=type_of_default(p, default))
+    push(out.fields, field)
+  next_line(p)
+  return out
+
+fn type_of_default(p: Parser, default: Expr) -> text
+  let place = Token(line=default.line, col=default.col)
+  let value = default
+  if default.kind == "neg"
+    value = default.args[0]
+  let kind = value.kind
+  if kind != "int" and kind != "number" and kind != "bool" and kind != "text"
+    fail(p, place, "a field starts as a number, true, false or text.")
+  else if default.kind == "neg" and kind != "int" and kind != "number"
+    fail(p, place, "only a number can have a `-`.")
+  return kind
+
+fn read_function(p: Parser, start: Token) -> Function
+  let out = Function(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
+  need(p, "(")
+  while another(p, ")", length(out.params))
+    let name = read_name(p)
+    need(p, ":")
+    push(out.params, Param(file=p.file, line=name.line, col=name.col, name=name.text, type=read_type(p)))
+  out.gives = Type(kind="nothing")
+  if eat(p, "->")
+    out.gives = read_type(p)
+  out.body = read_block(p, 1)
+  return out
+
+# Finishes the current line and reads the block under it.
+fn read_block(p: Parser, level: int) -> [Stmt]
+  let out: [Stmt] = []
+  let head = Token(line=peek(p).line, col=2 * level - 1)
+  next_line(p)
+  if not deeper(p)
+    return out
+  while indent(p) >= level
+    if indent(p) > level
+      fail(p, peek(p), "this line is indented further than the block it is in.")
+    else
+      push(out, read_stmt(p, level))
+  if length(out) == 0
+    fail(p, head, "this line needs an indented block under it.")
+  p.depth -= 1
+  return out
+
+# Statements. The ones with a block end after it, and the others at the end of their line.
+
+fn read_stmt(p: Parser, level: int) -> Stmt
+  let start = peek(p)
+  let out = Stmt(file=p.file, line=start.line, col=start.col)
+  if eat(p, "if")
+    out.kind = "if"
+    push(out.arms, read_arm(p, level))
+    let more = true
+    while more and indent(p) == level and eat(p, "else")
+      if eat(p, "if")
+        push(out.arms, read_arm(p, level))
+      else
+        push(out.arms, Arm(body=read_block(p, level + 1)))
+        more = false
+    return out
+  if eat(p, "while")
+    out.kind = "while"
+    push(out.args, read_expr(p))
+    out.body = read_block(p, level + 1)
+    return out
+  if eat(p, "for")
+    out.kind = "each"
+    out.name = read_name(p).text
+    need(p, "in")
+    push(out.args, read_expr(p))
+    if eat(p, "..")
+      out.kind = "range"
+      push(out.args, read_expr(p))
+    out.body = read_block(p, level + 1)
+    return out
+  read_line_of(p, start, out)
+  next_line(p)
+  return out
+
+fn read_arm(p: Parser, level: int) -> Arm
+  let condition = read_expr(p)
+  return Arm(condition=condition, body=read_block(p, level + 1))
+
+fn read_line_of(p: Parser, start: Token, out: Stmt)
+  if eat(p, "let")
+    out.kind = "let"
+    out.name = read_name(p).text
+    out.type = Type(kind="nothing")
+    if eat(p, ":")
+      out.type = read_type(p)
+    need(p, "=")
+    push(out.args, read_expr(p))
+  else if eat(p, "return")
+    out.kind = "return"
+    if peek(p).kind != "end"
+      push(out.args, read_expr(p))
+  else if eat(p, "break")
+    out.kind = "break"
+  else if eat(p, "continue")
+    out.kind = "continue"
+  else if is(p, "else")
+    fail(p, start, "this `else` has no `if` right above it at the same indent.")
+  else
+    let target = read_expr(p)
+    push(out.args, target)
+    let kind = target.kind
+    for sign in ["=", "+=", "-=", "*=", "/="]
+      if eat(p, sign)
+        if kind != "name" and kind != "field" and kind != "index"
+          fail(p, start, "only a name, a field or an item of a list can be set.")
+        out.kind = "set"
+        out.op = sign
+        push(out.args, read_expr(p))
+        return
+    out.kind = "call"
+    if peek(p).kind != "end"
+      fail(p, peek(p), "expected the end of the line" + found(p) + ".")
+    else if kind != "call"
+      fail(p, start, "this line works out a value and then does nothing with it.")
+
+# Expressions.
+
+fn new_expr(p: Parser, at: Token, kind: text) -> Expr
+  return Expr(file=p.file, line=at.line, col=at.col, kind=kind)
+
+fn read_expr(p: Parser) -> Expr
+  if not deeper(p)
+    return Expr()
+  let out = read_binary(p, 0)
+  p.depth -= 1
+  return out
+
+# The operators of each level, loosest first. Longer signs are tokens of their own, so the order here doesn't matter.
+fn operators(level: int) -> [text]
+  if level == 0
+    return ["or"]
+  if level == 1
+    return ["and"]
+  if level == 2
+    return ["==", "!=", "<=", ">=", "<", ">"]
+  if level == 3
+    return ["+", "-"]
+  return ["*", "/", "%"]
+
+fn eat_operator(p: Parser, level: int) -> text
+  for sign in operators(level)
+    if eat(p, sign)
+      return sign
+  return ""
+
+fn read_binary(p: Parser, level: int) -> Expr
+  if level == 5
+    return read_unary(p)
+  let start = peek(p)
+  if level == 2 and eat(p, "not")
+    let out = new_expr(p, start, "not")
+    if deeper(p)
+      push(out.args, read_binary(p, 2))
+      p.depth -= 1
+    return out
+  let left = read_binary(p, level + 1)
+  for i in 0..max_chain()
+    let sign = eat_operator(p, level)
+    if sign == ""
+      return left
+    let both = new_expr(p, start, sign)
+    push(both.args, left)
+    push(both.args, read_binary(p, level + 1))
+    left = both
+  fail(p, peek(p), "this line is too long; split it up with `let`.")
+  return left
+
+fn read_unary(p: Parser) -> Expr
+  let start = peek(p)
+  if eat(p, "-")
+    let out = new_expr(p, start, "neg")
+    # There is always something in it, also after a mistake.
+    if deeper(p)
+      push(out.args, read_unary(p))
+      p.depth -= 1
+    else
+      push(out.args, Expr())
+    return out
+  let value = read_atom(p)
+  for i in 0..max_chain()
+    if eat(p, ".")
+      # A field's own place is the useful one: that is where a typo is.
+      let name = read_name(p)
+      let field = new_expr(p, name, "field")
+      field.name = name.text
+      push(field.args, value)
+      value = field
+    else if eat(p, "[")
+      let index = new_expr(p, start, "index")
+      push(index.args, value)
+      push(index.args, read_expr(p))
+      need(p, "]")
+      value = index
+    else
+      return value
+  fail(p, peek(p), "this line is too long; split it up with `let`.")
+  return value
+
+fn read_atom(p: Parser) -> Expr
+  let start = peek(p)
+  if eat(p, "(")
+    let inner = read_expr(p)
+    need(p, ")")
+    return inner
+  if eat(p, "[")
+    let list = new_expr(p, start, "list")
+    while another(p, "]", length(list.args))
+      push(list.args, read_expr(p))
+    return list
+  let out = new_expr(p, start, start.kind)
+  if start.kind == "int" or start.kind == "number"
+    out.value = start.value
+  else if start.kind == "text"
+    out.name = start.text
+  else if is(p, "true") or is(p, "false")
+    out.kind = "bool"
+    if start.text == "true"
+      out.value = 1
+  else if is(p, "none")
+    out.kind = "none"
+  else if start.kind == "word"
+    return read_named(p, out)
+  else
+    fail(p, start, "expected a value" + found(p) + ".")
+  p.at += 1
+  return out
+
+# A name, a call or a new record.
+fn read_named(p: Parser, out: Expr) -> Expr
+  out.name = read_name(p).text
+  out.kind = "name"
+  if not eat(p, "(")
+    return out
+  if out.name[0] < 65 or out.name[0] > 90
+    out.kind = "call"
+    while another(p, ")", length(out.args))
+      push(out.args, read_expr(p))
+    return out
+  out.kind = "new"
+  while another(p, ")", length(out.given))
+    let name = read_name(p)
+    need(p, "=")
+    push(out.given, Given(file=p.file, line=name.line, col=name.col, name=name.text, value=read_expr(p)))
+  return out
