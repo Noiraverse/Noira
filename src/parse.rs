@@ -1,7 +1,7 @@
 //! Turns lines of tokens into an [`ast::Program`](crate::ast::Program).
 
 use crate::ast::*;
-use crate::lex::{Line, Token};
+use crate::lex::{Line, Token, lex};
 use crate::{Error, Pos, fail};
 
 /// Limits how deeply a file can nest, so that no input can overflow the stack.
@@ -48,56 +48,49 @@ pub const LEVELS: [&[(&str, Op)]; 5] = [
 
 type Result<T> = std::result::Result<T, Error>;
 
-pub fn parse(lines: &[Line]) -> Result<Program> {
-    let start = Pos { line: 1, col: 1 };
-    let Some(first) = lines.first() else {
-        return fail(start, "this file is empty. Its first line must be `noira 1`.");
-    };
-    let header: Vec<&Token> = first.tokens.iter().map(|t| &t.1).collect();
-    match header[..] {
-        [Token::Word(w), Token::Number(1.0)] if w == "noira" => {}
-        [Token::Word(w), Token::Number(n)] if w == "noira" => {
-            return fail(
-                first.tokens[0].0,
-                format!("this file is for Noira {n}, but this version only reads `noira 1`."),
-            );
-        }
-        _ => return fail(first.tokens[0].0, "the first line must be `noira 1`."),
+/// Reads a file. After a mistake it goes on at the next line that can be read without knowing what that one meant.
+pub fn parse(source: &str) -> std::result::Result<Program, Vec<Error>> {
+    let (lines, mut errors) = lex(source);
+    if let Err(e) = header(&lines) {
+        // It may not be a Noira file at all.
+        let first = errors.into_iter().next().filter(|first| first.pos.line == e.pos.line);
+        return Err(vec![first.unwrap_or(e)]);
     }
-    let mut p = Parser { lines, line: 1, at: 0, depth: 0, calls: vec![] };
+    let mut p = Parser { lines: &lines, line: 1, at: 0, depth: 0, calls: vec![], errors: vec![] };
     let mut program = Program { components: vec![], handlers: vec![], functions: vec![], calls: vec![] };
+    let mut lost = false;
     while p.line < lines.len() {
         p.at = 0;
-        let pos = p.pos();
-        if lines[p.line].indent > 0 {
-            return fail(pos, "this line is indented, but nothing above it takes a block.");
+        let (start, known) = (p.line, ["component", "on", "fn"].iter().any(|word| p.is(word)));
+        let before = p.errors.len();
+        if let Err(e) = p.item(&mut program) {
+            // These lines probably belong to what went wrong just before.
+            if known || !lost {
+                p.mistake(e);
+            }
+            p.skip(start, 0);
         }
-        if p.eat("component") {
-            program.components.push(p.component(pos)?);
-        } else if p.eat("on") {
-            let event = if p.eat("start") {
-                Event::Start
-            } else if p.eat("tick") {
-                Event::Tick
-            } else if p.eat("late") {
-                Event::Late
-            } else {
-                return fail(p.pos(), format!("write `on start`, `on tick` or `on late`{}.", p.found()));
-            };
-            program.handlers.push(Handler { pos, event, body: p.block(1)? });
-        } else if p.eat("fn") {
-            let name = p.name()?.1;
-            p.need("(")?;
-            let params = p.items(")", Parser::name)?;
-            let first = p.calls.len();
-            let body = p.block(1)?;
-            program.functions.push(Function { pos, name, params, body, calls: first..p.calls.len() });
-        } else {
-            return fail(pos, format!("a line here starts with `component`, `on` or `fn`{}.", p.found()));
-        }
+        lost = p.errors.len() > before || lost && !known;
     }
+    errors.append(&mut p.errors);
     program.calls = p.calls;
-    Ok(program)
+    errors.sort_by_key(|e| e.pos);
+    if errors.is_empty() { Ok(program) } else { Err(errors) }
+}
+
+fn header(lines: &[Line]) -> Result<()> {
+    let Some(first) = lines.first() else {
+        return fail(Pos { line: 1, col: 1 }, "this file is empty. Its first line must be `noira 1`.");
+    };
+    let start = first.tokens.first().map_or(first.end, |t| t.0);
+    let words: Vec<&Token> = first.tokens.iter().map(|t| &t.1).collect();
+    match words[..] {
+        [Token::Word(w), Token::Number(1.0)] if w == "noira" => Ok(()),
+        [Token::Word(w), Token::Number(n)] if w == "noira" => {
+            fail(start, format!("this file is for Noira {n}, but this version only reads `noira 1`."))
+        }
+        _ => fail(start, "the first line must be `noira 1`."),
+    }
 }
 
 struct Parser<'a> {
@@ -107,9 +100,79 @@ struct Parser<'a> {
     depth: usize,
     /// The calls read so far.
     calls: Vec<(Pos, String)>,
+    errors: Vec<Error>,
 }
 
 impl Parser<'_> {
+    /// Reads a component, an event or a function.
+    fn item(&mut self, program: &mut Program) -> Result<()> {
+        let pos = self.pos();
+        if self.lines[self.line].indent > 0 {
+            return fail(pos, "this line is indented, but nothing above it takes a block.");
+        }
+        if self.eat("component") {
+            program.components.push(self.component(pos)?);
+        } else if self.eat("on") {
+            let event = if self.eat("start") {
+                Event::Start
+            } else if self.eat("tick") {
+                Event::Tick
+            } else if self.eat("late") {
+                Event::Late
+            } else {
+                return fail(self.pos(), format!("write `on start`, `on tick` or `on late`{}.", self.found()));
+            };
+            program.handlers.push(Handler { pos, event, body: self.block(1)? });
+        } else if self.eat("fn") {
+            let name = self.name()?.1;
+            self.need("(")?;
+            let params = self.items(")", Parser::name)?;
+            let first = self.calls.len();
+            let body = self.block(1)?;
+            program.functions.push(Function { pos, name, params, body, calls: first..self.calls.len() });
+        } else {
+            return fail(pos, format!("a line here starts with `component`, `on` or `fn`{}.", self.found()));
+        }
+        Ok(())
+    }
+
+    /// Keeps a mistake for later. In a broken line, the lexer has said what is wrong.
+    fn mistake(&mut self, e: Error) {
+        if !self.lines.iter().any(|line| line.broken && line.end.line == e.pos.line) {
+            self.errors.push(e);
+        }
+    }
+    /// Goes past what began at line `start` with this indent and has a mistake. Looks for others in the blocks in it.
+    fn skip(&mut self, start: usize, indent: usize) {
+        self.at = 0;
+        if self.line == start {
+            let head = ["if", "else", "for", "while", "on", "fn"].iter().any(|word| self.is(word));
+            self.line += 1;
+            if head {
+                self.look_into(indent + 1);
+            }
+        }
+        self.skip_deeper(indent);
+        while indent > 0 && self.indent() == Some(indent) && self.is("else") {
+            self.line += 1;
+            self.look_into(indent + 1);
+            self.skip_deeper(indent);
+        }
+    }
+    fn look_into(&mut self, indent: usize) {
+        // Too deep is a mistake that was reported already.
+        _ = self.deeper(|p| {
+            p.statements(indent);
+            Ok(())
+        });
+    }
+    fn skip_deeper(&mut self, indent: usize) {
+        while self.indent().is_some_and(|i| i > indent) {
+            self.line += 1;
+        }
+        self.at = 0;
+    }
+
     fn peek(&self) -> Option<&Token> {
         self.lines[self.line].tokens.get(self.at).map(|t| &t.1)
     }
@@ -155,7 +218,7 @@ impl Parser<'_> {
     }
     /// Moves to the next line, once this one has nothing left on it.
     fn next_line(&mut self) -> Result<()> {
-        if self.peek().is_some() {
+        if self.peek().is_some() || self.lines[self.line].broken {
             return fail(self.pos(), format!("expected the end of the line{}.", self.found()));
         }
         self.line += 1;
@@ -237,15 +300,36 @@ impl Parser<'_> {
         let head = Pos { line: self.pos().line, col: 1 + 2 * (indent - 1) };
         self.next_line()?;
         self.deeper(|p| {
-            let mut body = vec![];
-            while p.indent().is_some_and(|i| i >= indent) {
-                if p.indent() > Some(indent) {
-                    return fail(p.pos(), "this line is indented further than the block it is in.");
-                }
-                body.push(p.stmt(indent)?);
+            if p.indent().is_none_or(|i| i < indent) {
+                return fail(head, "this line needs an indented block under it.");
             }
-            if body.is_empty() { fail(head, "this line needs an indented block under it.") } else { Ok(body) }
+            Ok(p.statements(indent))
         })
+    }
+    /// Reads the lines with this indent. Keeps their mistakes and goes on after each of them.
+    fn statements(&mut self, indent: usize) -> Vec<Stmt> {
+        let (mut body, mut wrong) = (vec![], false);
+        while self.indent().is_some_and(|i| i >= indent) {
+            self.at = 0;
+            let (start, lonely) = (self.line, self.is("else"));
+            let result = if self.indent() > Some(indent) {
+                fail(self.pos(), "this line is indented further than the block it is in.")
+            } else {
+                self.stmt(indent)
+            };
+            match result {
+                Ok(s) => body.push(s),
+                Err(e) => {
+                    // An `else` may have lost its `if` to an earlier mistake.
+                    if !(lonely && wrong) {
+                        self.mistake(e);
+                    }
+                    wrong = true;
+                    self.skip(start, indent);
+                }
+            }
+        }
+        body
     }
 
     fn stmt(&mut self, indent: usize) -> Result<Stmt> {

@@ -204,6 +204,39 @@ fn all_mistakes_are_reported_at_once_in_order() {
     assert_eq!(lines, ["6", "8", "10"]);
 }
 
+/// One syntax error must not hide another, and must not cause others either.
+#[test]
+fn all_syntax_errors_are_reported_at_once() {
+    for (body, expected) in [
+        // In one block, in blocks inside each other and in different ones.
+        ("on tick\n  let a 1\n  let b = 2\n  let c = (3\non late\n  let = 4\n", &["6:9", "8:13", "10:7"][..]),
+        ("on tick\n  if a = 1\n    let b 1\n  else if c\n    let d 1\n  let e 1\n", &["6:8", "7:11", "9:11", "10:9"]),
+        ("fn f(a\n  let b 1\nfn g()\n  let c 1\n", &["5:7", "6:9", "8:9"]),
+        ("on tick\n  while true\n    let a 1\n", &["6:3", "7:11"]),
+        ("component A b\ncomponent C d=\non tick\n  let a 1\n", &["5:14", "6:15", "8:9"]),
+        // A line that can't even be split into words, next to other mistakes.
+        ("on tick\n  let a = $\n  let b = \"\n  if $\n    let c 1\n  let d 1\n", &["6:11", "7:11", "8:6", "10:9"]),
+        ("fn $\n  let a 1\ncomponent ?\n", &["5:4", "7:11"]),
+        // What follows from a mistake isn't one.
+        ("on tick\n  if a =\n    f()\n  else\n    f()\n", &["6:8"]),
+        ("on tick\n  if a\n  f()\n  else\n    let b 1\n", &["6:3", "9:11"]),
+        ("on tick\n  spwan\n    Position x=1 y=2\n    Velocity x=1\n", &["6:3"]),
+        ("on tick\n  spawn\n    Position x 1 y=2\n    Velocity x=1\n  let a 1\n", &["7:16", "9:9"]),
+        ("on tick\nlet a = 1\nif a\n  f()\nelse\n  f()\non late\n  let b 1\n", &["5:1", "12:9"]),
+        ("on tick\n      f()\n      f()\n  let a 1\n", &["6:7", "8:9"]),
+        // Wrong indents are often everywhere.
+        ("on tick\n\tif a\n\t\tf()\n\tf()\non late\n\tf()\n", &["6:1"]),
+        ("on tick\n   if a\n      f()\n   f()\non late\n   f()\n", &["6:4"]),
+        ("on tick\n if a\n  f()\n f()\non late\n f()\n", &["6:2"]),
+        // Types are only checked once everything can be read.
+        ("on tick\n  player.x = true\n  let a 1\n", &["7:9"]),
+    ] {
+        let found = errors(body);
+        let places: Vec<_> = found.iter().map(|e| e.splitn(3, ':').take(2).collect::<Vec<_>>().join(":")).collect();
+        assert_eq!(places, expected, "{body}\n{found:#?}");
+    }
+}
+
 #[test]
 fn huge_input_is_an_error_and_not_a_crash() {
     let n = 100_000;

@@ -54,7 +54,7 @@ main.na:10:35: a thing with `Enemy` has no field `sped`. Did you mean `speed`? I
 main.na:13:18: expected a number, but this is text.
 ```
 
-A syntax error is reported alone, because the lines after it can't be read reliably. The exit code is 0 when the file is fine, 1 when it has mistakes and 2 when a file can't be read.
+If the file has syntax errors, it lists all of those first, and checks names and types once they are fixed. Programs still stop at the first syntax error. The exit code is 0 when the file is fine, 1 when it has mistakes and 2 when a file can't be read.
 
 ## Run a file
 

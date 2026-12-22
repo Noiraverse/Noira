@@ -35,6 +35,5 @@ pub const SHORT: [(&str, &str, &str); 6] = [
 ];
 
 pub fn components() -> Vec<Component> {
-    let lines = crate::lex::lex(COMPONENTS).expect("valid source");
-    crate::parse::parse(&lines).expect("valid source").components
+    crate::parse::parse(COMPONENTS).expect("valid source").components
 }

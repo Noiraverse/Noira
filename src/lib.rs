@@ -53,7 +53,7 @@ pub fn find_files(name: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 /// Parses and checks a Noira file. `scene` is what [`read_scene`] found in its scene.
 ///
-/// Syntax errors stop at the first one. After that, every mistake is reported at once.
+/// Every mistake is reported at once, but the types and names are only checked in a file without syntax errors.
 pub fn check(source: &str, scene: &[SceneEntity]) -> Result<Rules, Vec<Error>> {
     check_game(source, scene, &[], engine::components())
 }
@@ -74,7 +74,7 @@ pub fn check_with(
 
 /// The components that a Noira file declares, without checking the rest of it.
 pub fn declared(source: &str) -> Result<Vec<Component>, Error> {
-    Ok(parse::parse(&lex::lex(source)?)?.components)
+    parse::parse(source).map(|program| program.components).map_err(|mut errors| errors.swap_remove(0))
 }
 
 fn check_game(
@@ -87,7 +87,7 @@ fn check_game(
         let message = "this is a program and not a game, because it has `fn main()`. `noira build` turns it into one.";
         return Err(vec![Error { pos: Pos { line: 1, col: 1 }, message: message.into() }]);
     }
-    let program = lex::lex(source).and_then(|lines| parse::parse(&lines)).map_err(|e| vec![e])?;
+    let program = parse::parse(source)?;
     let checked = check::check(&program, &components, scene, others)?;
     components.extend(program.components.iter().cloned());
     Ok(rules::lower(&program, components, &checked, scene))
