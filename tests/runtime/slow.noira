@@ -325,7 +325,7 @@ fn count_places(starts: [int], xs: [number], ys: [number], counts: [number], siz
   return from
 
 fn find_targets(ids: [int], things: [int], has: [bool], rows: [number], count: int, size: int) -> bool
-  let all = true
+  let whole = true
   for i in 0..count
     let row = bit_and(things[i], 4294967295) - 1
     if row < 0 or row >= size
@@ -334,5 +334,5 @@ fn find_targets(ids: [int], things: [int], has: [bool], rows: [number], count: i
       rows[i] = number_of_bits(4294967295)
     else
       rows[i] = number_of_bits(row)
-      all = all and has[row]
-  return all
+      whole = whole and has[row]
+  return whole
