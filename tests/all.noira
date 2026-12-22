@@ -193,10 +193,14 @@ fn last_slash(path: text) -> int
 fn make_folder(folder: text)
   if exists(folder)
     return
-  if exists("/proc/self/exe")
-    run("mkdir", ["-p", folder])
-  else
+  if on_windows()
     run("cmd", ["/c", "mkdir", with_backslashes(folder)])
+  else
+    run("mkdir", ["-p", folder])
+
+fn on_windows() -> bool
+  # Linux has the first, and what loads every program on a Mac is the second.
+  return not exists("/proc/self/exe") and not exists("/usr/lib/dyld")
 
 # `mkdir` on Windows takes what follows a / as an option.
 fn with_backslashes(path: text) -> text
@@ -296,10 +300,10 @@ fn test_runtime(t: Tests)
 # The same programs and games for browsers. Everything has to come out the same.
 fn test_web(t: Tests)
   let looked = 1
-  if exists("/proc/self/exe")
-    looked = exit_code(start("sh", ["-c", "command -v node"], "", t.folder + "/said.txt"))
-  else
+  if on_windows()
     looked = exit_code(start("cmd", ["/c", "where node"], "", t.folder + "/said.txt"))
+  else
+    looked = exit_code(start("sh", ["-c", "command -v node"], "", t.folder + "/said.txt"))
   if looked != 0
     print("There is no Node here, so nothing was tested for browsers.")
     return
