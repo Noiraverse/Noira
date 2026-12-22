@@ -74,6 +74,55 @@ jobs:
           name: hashes-${{ matrix.os }}
           path: hashes-${{ matrix.os }}.txt
 
+  # From here on there is no Rust. The last release of Noira's compiler builds this version of it, and that builds and
+  # runs the tests in Noira.
+  windows-without-rust:
+    name: without Rust (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v7
+      - name: Remove Rust
+        run: |
+          rustup self uninstall -y
+          where cargo rustc && exit /b 1
+          exit /b 0
+      - run: bootstrap.bat
+      - run: build\bootstrap\stage2.exe build tests/all.noira --out build/all.exe
+      - run: build\all.exe build/bootstrap/stage2.exe build/tests
+      # There is no release for Linux, so the other job starts from this one.
+      - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-linux --for linux
+      - uses: actions/upload-artifact@v7
+        with:
+          name: noira-linux
+          path: build/noira-linux
+
+  linux-without-rust:
+    name: without Rust (Linux)
+    needs: windows-without-rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Remove Rust
+        run: |
+          rustup self uninstall -y
+          ! command -v cargo rustc
+      - uses: actions/download-artifact@v8
+        with:
+          name: noira-linux
+          path: build
+      - run: chmod +x build/noira-linux
+      - name: Build Noira with itself
+        run: |
+          build/noira-linux build compiler/main.noira --out build/noira
+          cmp build/noira-linux build/noira
+      - run: build/noira build tests/all.noira --out build/all
+      - run: build/all build/noira build/tests
+
   same:
     name: same hashes everywhere
     needs: test
@@ -81,6 +130,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
+          pattern: hashes-*
           merge-multiple: true
       - run: |
           wc -l hashes-*.txt
