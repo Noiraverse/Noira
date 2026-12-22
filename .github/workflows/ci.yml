@@ -1,0 +1,70 @@
+# Tests Noira on Linux, Windows and macOS, with x86 and ARM processors. Then checks that every game,
+# run and compiled, gave the same hashes on all of them.
+#
+# A push tries 40 random programs. Every night it is 10,000 others.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 19 * * *"
+  workflow_dispatch:
+    inputs:
+      batches:
+        description: How many times 200 random programs
+        default: "50"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # ubuntu-24.04-arm and macos-latest are ARM.
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --no-fail-fast -- --nocapture | tee tests.txt
+      - name: Test many random programs
+        if: github.event_name != 'push'
+        env:
+          BATCHES: ${{ inputs.batches || '50' }}
+        run: |
+          # New programs every night, and the same ones on every machine.
+          first=$((GITHUB_RUN_NUMBER * 1000))
+          for i in $(seq 1 "$BATCHES"); do
+            NOIRA_SEED=$((first + i)) NOIRA_TWINS=200 cargo test --test twins -- --nocapture | tee -a tests.txt
+          done
+      - run: grep '^same everywhere' tests.txt > "hashes-${{ matrix.os }}.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hashes-${{ matrix.os }}
+          path: hashes-${{ matrix.os }}.txt
+
+  same:
+    name: same hashes everywhere
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: |
+          wc -l hashes-*.txt
+          for f in hashes-*.txt; do diff hashes-ubuntu-latest.txt "$f" || { echo "$f differs"; exit 1; }; done

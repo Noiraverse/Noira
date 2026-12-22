@@ -1,11 +1,11 @@
 //! `noira run` and compiled games must agree on every frame, to the last bit, and stop on the same mistakes.
 //!
-//! This plays the examples and randomly changed versions of them both ways. `NOIRA_TWINS=500` tries more of those.
+//! This plays the examples and randomly changed versions of them both ways. `NOIRA_TWINS=500` tries more of those,
+//! and `NOIRA_SEED=2` tries others.
 
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::time::{Duration, Instant};
 
 use noira::{Game, check, compile, read_replay, read_scene};
 
@@ -217,17 +217,17 @@ fn change(source: &str, random: &mut impl FnMut(usize) -> usize) -> String {
 }
 
 /// How many frames to play, or `None` when the checker refuses the program. A change can make a game grow
-/// without end, so this stops before its frames get slow.
+/// without end, so this stops before its frames get slow. It counts entities and not time, so that
+/// every machine plays the same frames.
 fn frames(twin: &Twin) -> Option<u32> {
     let scene = read_scene(&twin.scene).unwrap();
     let replay = read_replay(&twin.replay).unwrap();
     let mut game = Game::new(check(&twin.source, &scene).ok()?, scene, replay.seed).ok()?;
     for frame in 0..replay.frames.min(300) {
-        let start = Instant::now();
         if game.step(&replay.at(frame)).is_err() {
             return Some(frame + 1);
         }
-        if start.elapsed() > Duration::from_millis(100) {
+        if game.entities() > 1500 {
             return Some(frame);
         }
     }
@@ -250,7 +250,8 @@ fn compiled_games_play_the_same() {
 
     let originals = twins.len();
     let changed: usize = std::env::var("NOIRA_TWINS").map_or(40, |n| n.parse().unwrap());
-    let mut state = 1u64;
+    let seed: u64 = std::env::var("NOIRA_SEED").map_or(1, |n| n.parse().unwrap());
+    let mut state = seed;
     let mut random = |below: usize| {
         state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         (state >> 33) as usize % below
@@ -302,7 +303,7 @@ fn compiled_games_play_the_same() {
     assert!(cargo.unwrap().success(), "the compiled games don't build");
 
     let program = folder.join("target/release/twins").with_extension(std::env::consts::EXE_EXTENSION);
-    let mut stopped = 0;
+    let (mut stopped, mut all) = (0, 0xcbf2_9ce4_8422_2325u64);
     for (i, length) in lengths.iter().enumerate() {
         let own = folder.join(i.to_string());
         let play = |command: &mut Command| {
@@ -317,9 +318,14 @@ fn compiled_games_play_the_same() {
         let run = play(Command::new(env!("CARGO_BIN_EXE_noira")).arg("run"));
         let compiled = play(Command::new(&program).env("TWIN", i.to_string()));
         stopped += usize::from(run.0 == Some(1));
+        for b in run.1.bytes().chain(run.2.concat().bytes()).filter(|b| *b != b'\r') {
+            all = (all ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
+        }
         let first = run.1.lines().zip(compiled.1.lines()).find(|(a, b)| a != b);
         assert!(run == compiled, "{}: {first:?}\n{:?}\n{:?}", own.display(), run.2, compiled.2);
         assert_eq!(run.1.is_empty(), *length == 0 || run.0 == Some(1) && *length == 1, "{}", own.display());
     }
     println!("{} games, {stopped} of them stopped by a mistake", twins.len());
+    // Other systems must get the same. GitHub's machines compare these lines.
+    println!("same everywhere: seed {seed}, {changed} changed, {all:016x}");
 }

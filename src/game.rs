@@ -268,6 +268,10 @@ impl Game {
     pub fn frame(&self) -> u32 {
         self.world.frame
     }
+    /// How many entities there are.
+    pub fn entities(&self) -> usize {
+        self.world.things.len()
+    }
     /// The scene's entities that show a text, and what it says now.
     pub fn texts(&self) -> Vec<(&str, &str)> {
         let text = |e: &'_ SceneEntity| self.world.part(self.world.names[&e.id], TEXT).map(|part| part[0].text());
