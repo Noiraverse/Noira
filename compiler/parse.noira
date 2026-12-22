@@ -4,8 +4,8 @@ noira 1
 use lex
 
 # `files` has the names of the files, without their folders. Everything says which of them it is in. `embed` looks for
-# files in `folder`.
-record Program folder="" files:[text] uses:[Use] records:[Record] functions:[Function]
+# files in `folder`. `made` is for a game that became a program, which can also use what only runtimes have.
+record Program made=false folder="" files:[text] uses:[Use] records:[Record] functions:[Function]
 
 record Use file=0 line=0 col=0 name=""
 
@@ -55,8 +55,8 @@ record Given file=0 line=0 col=0 name="" value:Expr
 
 # `line` and `at` say which token comes next. After a mistake there are no tokens any more, so everything that is
 # still being read ends by itself. Only the first mistake counts. The parser for games puts it with the others in
-# `mistakes` and goes on. `calls` has every call that it read.
-record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake mistakes:[Mistake] calls:[Token]
+# `mistakes` and goes on. `calls` has every call that it read. Noira itself can nest as deeply as it wants to.
+record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake mistakes:[Mistake] calls:[Token] made=false
 
 # How deeply a file can nest, and how long `1 + 1 + 1` can get.
 fn max_depth() -> int
@@ -72,7 +72,7 @@ fn parse(lines: [Line], file: int, program: Program) -> Mistake?
   let words = first.tokens
   if length(words) != 2 or words[0].kind != "word" or words[0].text != "noira" or words[1].kind != "int" or words[1].value != 1
     return Mistake(file=file, line=first.line, col=1, message="the first line must be `noira 1`.")
-  let p = Parser(lines=lines, file=file)
+  let p = Parser(lines=lines, file=file, made=program.made)
   while p.line < length(lines) and not p.mistake
     p.at = 0
     let start = peek(p)
@@ -180,7 +180,7 @@ fn indent(p: Parser) -> int
 
 # Goes one level down if that is still allowed. Whoever calls this goes up again with `p.depth -= 1`.
 fn deeper(p: Parser) -> bool
-  if p.depth == max_depth()
+  if p.depth == max_depth() and not p.made
     fail(p, peek(p), "this is nested too deeply; split it up.")
   if p.mistake
     return false

@@ -129,7 +129,7 @@ fn wide_numbers_are_exact() {
         fs::write(open.join(file), source.replace(from, to)).unwrap();
     };
     change("main.noira", "return check(program)", "return check_with(program, machine())");
-    change("x64.noira", "if w.first > 0 and add_machine(", "if add_machine(");
+    change("x64.noira", "if machine and add_machine(", "if add_machine(");
     let open = build_with(compiler(), open.join("main.noira").to_str().unwrap(), "open");
     let out = Command::new(build_with(&open, "tests/programs/f64.noira", "f64")).output().unwrap();
     let got = String::from_utf8(out.stdout).unwrap();

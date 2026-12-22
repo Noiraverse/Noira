@@ -10,13 +10,14 @@ use pe
 use game_parse
 use game_scene
 use game_check
+use game_write
 use elf
 
 fn main()
   let words = args()
   if length(words) == 2 and words[0] == "check"
     if is_game(words[1])
-      checked_game(words[1])
+      stop_with(read_game(words[1]))
     else
       checked(words[1])
     print(words[1] + ": ok")
@@ -28,7 +29,7 @@ fn main()
     build(words[1], words[3], words[5])
     return
   # These are for the tests, which compare what they print with the Rust compiler.
-  let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed"], words[0])
+  let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source"], words[0])
   if not known
     print_error("usage: noira check FILE\n       noira build FILE --out PROGRAM [--for windows|linux]")
     exit(2)
@@ -38,13 +39,18 @@ fn main()
       print(shown_game(words[i]))
     else if words[0] == "game-typed"
       print(typed_game(words[i]))
+    else if words[0] == "game-source"
+      let game = read_game(words[i])
+      stop_with(game)
+      print(source_of(game))
     else if words[0] == "typed"
       print(typed(words[i]))
     else
       print(shown(words[i], words[0] == "tree"))
 
-# A game's rules, everything that it can have, and what its scene starts with.
-record CheckedGame game:Game components:[Component] starts:[Start]
+# A game's rules, everything that it can have, and what its scene starts with. Or everything that is wrong with them, as
+# lines that say in which file it is. `note` is for whoever builds it, and doesn't stop anything.
+record ReadGame file="" game:Game components:[Component] starts:[Start] mistakes:[text] note=""
 
 fn is_game(path: text) -> bool
   if not exists(path)
@@ -57,37 +63,48 @@ fn is_game(path: text) -> bool
     start = source[i] == 10
   return true
 
-# Reads a game and the scene next to it, or stops with everything that is wrong with them.
-fn checked_game(path: text) -> CheckedGame
+# Reads a game and the scene next to it.
+fn read_game(path: text) -> ReadGame
   let place = folder_of(path) + "main.scene"
+  let out = ReadGame(file=path, components=engine_components())
   let source = read_file(path)
   let entities: [Entity] = []
   if exists(place)
     let scene = read_scene(read_file(place))
     if scene.mistake
-      stop_with(place, [scene.mistake])
+      add_mistakes(out, place, [scene.mistake])
+      return out
     entities = scene.entities
   else
-    print_error("note: no " + place + " here, so no scene ids are known.")
+    out.note = "note: no " + place + " here, so no scene ids are known."
   let parsed = game_parse(source)
-  stop_with(path, parsed.mistakes)
+  add_mistakes(out, path, parsed.mistakes)
   let game = parsed.game
-  let out = CheckedGame(game=game, components=engine_components())
-  if not game
+  if not game or length(out.mistakes) > 0
     return out
+  out.game = game
   let engine = length(out.components)
-  stop_with(path, check_game(game, out.components, entities))
+  add_mistakes(out, path, check_game(game, out.components, entities))
+  if length(out.mistakes) > 0
+    return out
   for part in game.components
     push(out.components, part)
   let starts = read_starts(out.components, engine, entities)
-  stop_with(place, starts.mistakes)
+  add_mistakes(out, place, starts.mistakes)
   out.starts = starts.starts
   return out
 
-fn stop_with(path: text, mistakes: [Mistake])
+fn add_mistakes(game: ReadGame, path: text, mistakes: [Mistake])
   for m in mistakes
-    print_error(path + ":" + said(m))
-  if length(mistakes) > 0
+    push(game.mistakes, path + ":" + said(m))
+
+# Says what is wrong with a game, and stops if anything is.
+fn stop_with(game: ReadGame)
+  if game.note != ""
+    print_error(game.note)
+  for m in game.mistakes
+    print_error(m)
+  if length(game.mistakes) > 0
     exit(1)
 
 # The system that this compiler runs on. Only Linux has this file.
@@ -97,7 +114,15 @@ fn this_system() -> text
   return "windows"
 
 fn build(path: text, out: text, system: text)
-  let program = checked(path)
+  if is_game(path)
+    let game = read_game(path)
+    stop_with(game)
+    write_program(out, game_program(game), system)
+  else
+    write_program(out, checked(path), system)
+  print(out)
+
+fn write_program(out: text, program: Program, system: text)
   if system == "linux"
     write_bytes(out, elf(program))
     # Linux only runs files that are marked as programs.
@@ -106,7 +131,42 @@ fn build(path: text, out: text, system: text)
       exit(2)
   else
     write_bytes(out, exe(program))
-  print(out)
+
+# Builds a game for the system that this runs on. Gives back everything that is wrong with it, and then there is no program.
+fn build_game(path: text, out: text) -> [text]
+  let game = read_game(path)
+  if length(game.mistakes) == 0
+    write_program(out, game_program(game), this_system())
+  return game.mistakes
+
+fn source_of(game: ReadGame) -> text
+  if game.game
+    return write_game(game.game, game.components, game.starts, game.file)
+  return ""
+
+# The program that plays a game, together with the runtime for games.
+fn game_program(game: ReadGame) -> Program
+  let program = Program(made=true)
+  let sources = [source_of(game), embed("game_runtime.noira")]
+  let names = ["game.noira", "game_runtime.noira"]
+  for i in 0..2
+    push(program.files, names[i])
+    let lexed = lex(sources[i])
+    let mistake = lexed.mistake
+    if not mistake
+      mistake = parse(lexed.lines, i, program)
+    if mistake
+      mistake.file = i
+      stop_made(program, [mistake])
+  stop_made(program, check_with(program, machine()))
+  return program
+
+# Whatever is wrong here isn't the fault of the game.
+fn stop_made(program: Program, mistakes: [Mistake])
+  for m in mistakes
+    print_error("Noira made a mistake of its own. Please report it: " + program.files[m.file] + ":" + said(m))
+  if length(mistakes) > 0
+    exit(3)
 
 # Reads a program, or stops with everything that is wrong with it.
 fn checked(path: text) -> Program

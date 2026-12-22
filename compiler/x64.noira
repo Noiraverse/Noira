@@ -748,7 +748,10 @@ fn add_call(w: Writer, a: Code, e: Expr)
       if program.functions[i].name == name
         add_user_call(w, a, e, w.first + i)
         return
-  if w.first > 0 and add_machine(w, a, name)
+  let machine = w.first > 0
+  if program
+    machine = machine or program.made
+  if machine and add_machine(w, a, name)
     return
   add_builtin(w, a, e)
 

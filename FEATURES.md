@@ -59,7 +59,7 @@ A test fails when a word or function is missing here.
 ### 0.0.31
 
 - **New:** programs, with everything in the table above. `noira build` and `noira check` take them, and `--out FILE` says where the built program goes.
-- **New:** a compiler written in Noira, in `compiler/`. It has two commands: `check FILE`, and `build FILE --out PROGRAM` for Windows on x64, without Rust. `check` also takes games, with the scene next to them. It finds the same mistakes as the Rust compiler. It also builds itself, and gets the same bytes each time.
+- **New:** a compiler written in Noira, in `compiler/`. It has two commands: `check FILE`, and `build FILE --out PROGRAM` for Windows on x64, without Rust. Both also take games, with the scene next to them. Such a game plays exactly like one that Rust builds, but much slower, and it reads replays a little differently: only ordinary spaces separate words, and the message for a file that can't be opened is another one. It finds the same mistakes as the Rust compiler. It also builds itself, and gets the same bytes each time.
 - **New:** `bootstrap.bat` builds that compiler with an earlier one, and `bootstrap.bat verify` checks that Rust leads to the same bytes.
 - **Changed:** a file with `fn main()` is no longer read as a game.
 - **Used by the compiler:** most of what is new. This is allowed only now, because the Rust compiler still builds it. From here on, `stage0` names the version that has to understand the compiler's source.

@@ -502,6 +502,68 @@ fn all_things(w: World, kind: int) -> [int]
       push(out, w.ids[row])
   return out
 
+# A list like that one for a rule to keep, since loops use the other one again.
+fn own_list(w: World, list: [int]) -> [int]
+  let out = slice(list, 0, length(list))
+  done(w, list)
+  return out
+
+# `pick`, `count` and `clear` for everything with a component, and for a list of things that a rule has.
+
+fn pick_any(w: World, line: int, col: int, kind: int) -> int
+  let list = all_things(w, kind)
+  check_some(w, line, col, length(list))
+  let out = list[below(w, length(list))]
+  done(w, list)
+  return out
+
+fn count_any(w: World, kind: int) -> number
+  let count = 0
+  for has in w.has[kind]
+    if has
+      count += 1
+  return number(count)
+
+fn clear_any(w: World, kind: int)
+  let list = all_things(w, kind)
+  clear_living(w, list)
+  done(w, list)
+
+fn pick_living(w: World, line: int, col: int, list: [int]) -> int
+  let count = int(count_living(w, list))
+  check_some(w, line, col, count)
+  let left = below(w, count)
+  for thing in list
+    if is_here(w, thing)
+      if left == 0
+        return thing
+      left -= 1
+  return 0
+
+fn count_living(w: World, list: [int]) -> number
+  let count = 0
+  for thing in list
+    if is_here(w, thing)
+      count += 1
+  return number(count)
+
+fn clear_living(w: World, list: [int])
+  for thing in list
+    destroy_thing(w, thing)
+
+# Which way two actions push together: 1, -1, or 0 when both are held or none.
+fn push_of(w: World, more: text, less: text) -> number
+  let out = 0.0
+  if is_held(w, more)
+    out = 1.0
+  if is_held(w, less)
+    out -= 1.0
+  return out
+
+# There is no sound without a window.
+fn play_sound(w: World, name: text, volume: number)
+  return
+
 # Searching for what is nearby.
 
 # Which squares the things with one component are in. The world has no edge, so squares that are far apart can share a
@@ -613,6 +675,15 @@ fn near_things(w: World, kind: int, x: number, y: number, far: number) -> [int]
   for i in 0..length(out)
     out[i] = w.ids[out[i]]
   return out
+
+# Whether a thing is nearer to a place than `far`.
+fn is_near(w: World, thing: int, x: number, y: number, far: number) -> bool
+  let row = row_in(thing)
+  if not w.has[w.position][row]
+    return false
+  let dx = w.x[row] - x
+  let dy = w.y[row] - y
+  return dx * dx + dy * dy < far * far
 
 fn count_near(w: World, kind: int, x: number, y: number, far: number) -> int
   let out = near_rows(w, kind, x, y, far)
