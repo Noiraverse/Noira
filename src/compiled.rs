@@ -161,6 +161,8 @@ struct Grid {
     /// While it is built: each row with where it is, and its square.
     found: Vec<(u32, f32, f32)>,
     squares: Vec<u32>,
+    /// What `span` gave last, and for what.
+    last_span: std::cell::Cell<(f32, usize)>,
 }
 /// When a grid was asked for and built. A `World` has one for each of its grids.
 #[derive(Clone, Copy, Default)]
@@ -223,6 +225,7 @@ impl Grid {
                 count += 1;
             }
         }
+        self.last_span.set((f32::NAN, 0));
         self.first.clear();
         self.place.clear();
         self.rows.clear();
@@ -310,8 +313,14 @@ impl Grid {
     /// How many squares a search can touch from side to side.
     #[inline(always)]
     fn span(&self, within: f32) -> usize {
+        let (last, span) = self.last_span.get();
+        if last == within {
+            return span;
+        }
         let most = self.wide.max(self.high) as f32;
-        ((2.0 * self.reach(within) * self.scale + most * 1e-6).ceil() as usize).saturating_add(1).max(2)
+        let span = ((2.0 * self.reach(within) * self.scale + most * 1e-6).ceil() as usize).saturating_add(1).max(2);
+        self.last_span.set((within, span));
+        span
     }
     /// The first square of each search. `SPAN` is `span`, or 0 when that is another number.
     #[inline(always)]
@@ -489,7 +498,9 @@ impl World {
             self.spare.push(found);
             return;
         }
-        let grid = self.grids[component].clone();
+        // Safe because `each` only sets fields: `any_order` lets nothing else through, so the grid stays as it is.
+        // Counting one more user of it for every search takes longer than some searches.
+        let grid = unsafe { &*Rc::as_ptr(&self.grids[component]) };
         grid.search(x, y, within, |at, mut bits| {
             while bits != 0 {
                 each(self, grid.rows[at + bits.trailing_zeros() as usize] as usize);
