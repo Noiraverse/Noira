@@ -30,6 +30,14 @@ mod lanes {
         #[inline(always)] pub fn lt(self, o: F) -> M { M(unsafe { _mm256_cmp_ps::<_CMP_LT_OQ>(self.0, o.0) }) }
         #[inline(always)] pub fn le(self, o: F) -> M { M(unsafe { _mm256_cmp_ps::<_CMP_LE_OQ>(self.0, o.0) }) }
         #[inline(always)] pub fn eq(self, o: F) -> M { M(unsafe { _mm256_cmp_ps::<_CMP_EQ_OQ>(self.0, o.0) }) }
+        /// These across and `down` as the numbers of squares, in a grid this `wide`. Only for 0 to 32,767.
+        #[inline(always)] pub fn squares(self, down: F, wide: usize) -> [i32; LANES] {
+            unsafe {
+                let wide = _mm256_set1_epi32(wide as i32);
+                let lines = _mm256_madd_epi16(_mm256_cvttps_epi32(down.0), wide);
+                std::mem::transmute(_mm256_add_epi32(_mm256_cvttps_epi32(self.0), lines))
+            }
+        }
         /// Which ones have no fraction. Only right below 2^31.
         #[inline(always)] pub fn round(self) -> M {
             F(unsafe { _mm256_cvtepi32_ps(_mm256_cvttps_epi32(self.0)) }).eq(self)

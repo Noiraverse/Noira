@@ -12,6 +12,7 @@ mod fast;
 mod game;
 mod lex;
 mod module;
+mod order;
 mod parse;
 mod rules;
 mod run;

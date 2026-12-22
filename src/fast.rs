@@ -27,6 +27,18 @@ pub struct Fast {
     pub body: String,
     /// Whether it changes where things are.
     pub moves: bool,
+    /// Another way through the whole loop, when it can go in any order.
+    pub squares: Option<Squares>,
+}
+
+/// A loop that goes through a grid from square to square. A search for each thing then needs what the last one did.
+pub struct Squares {
+    /// Code that gives the grid, or `None` when the loop has to go through the rows.
+    pub grid: String,
+    /// How far the search in it goes.
+    pub within: String,
+    /// For the entities from `at` on in the grid.
+    pub body: String,
 }
 
 /// An entity that a rule in the loop can mean.
@@ -53,7 +65,7 @@ struct Lanes<'a> {
     gathered: Vec<FieldAt>,
     reached: Vec<(FieldAt, usize)>,
     before: Vec<String>,
-    counts: Vec<String>,
+    counts: Vec<(usize, String)>,
     /// What the loop goes over, and whether everything stays where it is on the way.
     component: usize,
     still: bool,
@@ -107,6 +119,7 @@ pub fn fast(compile: &Compile, own: usize, component: usize, body: &[Stmt]) -> O
     if continues(body) {
         start += "let mut go = on;\n";
     }
+    let squares = squares(&l, body);
     let (mut end, mut changed) = (String::new(), vec![]);
     for f in &l.fields {
         let (name, vec) = (compile.column(*f), compile.vec(*f));
@@ -134,14 +147,113 @@ pub fn fast(compile: &Compile, own: usize, component: usize, body: &[Stmt]) -> O
         let name = compile.column(*target);
         _ = writeln!(
             start,
-            "let {name}_{component} = {name}_here.and(M::new({name}.map(|row| bit(has{component}, row))));"
+            "let {name}_{component} = if covered{component} {{ {name}_here }} else {{ {name}_here.and(bits_of(has{component}, {name})) }};"
         );
     }
     if !l.targets.is_empty() {
         slices += "let ids = &w.ids[..rows];\n";
+        let mut reached: Vec<usize> = l.reached.iter().map(|r| r.1).collect();
+        reached.sort_unstable();
+        reached.dedup();
+        for c in reached {
+            _ = writeln!(slices, "let covered{c} = covered(has{c}, rows, w.free.len());");
+        }
     }
+    for i in 0..l.counts.len() {
+        _ = writeln!(start, "let near{i} = F::load(&counts{i}, row);");
+    }
+    let count = |(component, within): &(usize, String)| format!("w.count_all({}, {component}, {within})", l.component);
+    let counts = l.counts.iter().map(count).collect();
     let moves = l.written.iter().any(|f| f.component == position);
-    Some(Fast { before: l.before, counts: l.counts, slices, body: start + &l.out + &end + "true\n", moves })
+    Some(Fast { before: l.before, counts, slices, body: start + &l.out + &end + "true\n", moves, squares })
+}
+
+/// Code for `item` of each `i`.
+pub fn gather(of: &str, item: &str) -> String {
+    let zero = if of == "M" { "false" } else { "0.0" };
+    format!("{{ let mut all = [{zero}; LANES]; for i in 0..LANES {{ all[i] = {item}; }} {of}::new(all) }}")
+}
+fn squares(l: &Lanes, body: &[Stmt]) -> Option<Squares> {
+    let compile = l.compile;
+    // A mistake must be the first one in the order of the rows, so nothing in here may make one.
+    let ([(component, within)], []) = (&l.counts[..], &l.targets[..]) else { return None };
+    if *component != l.component || l.out.contains("break 'fast") {
+        return None;
+    }
+    let mut others: Vec<usize> = l.fields.iter().map(|f| f.component).filter(|c| c != component).collect();
+    others.sort_unstable();
+    others.dedup();
+    let mut code = String::from(
+        "let some = LANES.min(grid.rows.len() - at);
+// The last ones may be fewer. Then one of them is worked out more than once.
+let mut each = [0; LANES];
+for i in 0..LANES { each[i] = grid.rows[at + i.min(some - 1)] as usize; }
+let on = M::all(true);
+",
+    );
+    _ = writeln!(
+        code,
+        "let near0 = if span == 3 {{ grid.counts::<3>(at, {within}, 3) }} else {{ grid.counts::<0>(at, {within}, span) }};"
+    );
+    if continues(body) {
+        code += "let mut go = on;\n";
+    }
+    let mut end = String::new();
+    for f in &l.fields {
+        let (name, vec) = (compile.column(*f), format!("all_{}", compile.vec(*f)));
+        let of = if compile.is_bool(*f) { "M" } else { "F" };
+        let load = match compile.rules.known.position.iter().position(|at| at == f) {
+            Some(0) => "F::load(&grid.xs, at)".into(),
+            Some(_) => "F::load(&grid.ys, at)".into(),
+            None if sets_first(body, *f) == Some(true) => {
+                format!("{of}::all({})", if of == "M" { "false" } else { "0.0" })
+            }
+            None => gather(of, &compile.item(*f, &vec, "each[i]")),
+        };
+        _ = writeln!(code, "let mut {name} = {load};");
+        if l.written.contains(f) {
+            let set = compile.set_changed(*f, &vec, "each[i]", "new[i]");
+            _ = writeln!(end, "let new = {name}.get(); for i in 0..some {{ {set} }}");
+        }
+    }
+    Some(Squares {
+        grid: format!("w.in_squares({component}, {within}, &{others:?})"),
+        within: within.clone(),
+        body: code + &l.out + &end,
+    })
+}
+
+/// Whether this sets a field of its own entity in any case, before anything reads it. `None` when it does neither.
+fn sets_first(body: &[Stmt], field: FieldAt) -> Option<bool> {
+    let clean = |e: &Expr| if reads(e, field) { Some(false) } else { None };
+    body.iter().find_map(|s| match s {
+        Stmt::Let(_, value) | Stmt::SetSlot(_, _, value) => clean(value),
+        Stmt::SetField { at, op, value, .. } if *at == field => Some(op.is_none() && !reads(value, field)),
+        Stmt::SetField { value, .. } => clean(value),
+        Stmt::If(arms, otherwise) => {
+            if arms.iter().any(|(condition, _)| reads(condition, field)) {
+                return Some(false);
+            }
+            let ways: Vec<_> = arms.iter().map(|arm| &arm.1).chain([otherwise]).map(|b| sets_first(b, field)).collect();
+            match ways.iter().filter(|way| **way == Some(true)).count() {
+                0 if !ways.contains(&Some(false)) => None,
+                n => Some(n == ways.len()),
+            }
+        }
+        Stmt::ForEach { .. } => None,
+        _ => Some(false),
+    })
+}
+fn reads(e: &Expr, field: FieldAt) -> bool {
+    match e {
+        Expr::Value(_) | Expr::Slot(_) | Expr::Scene(_) | Expr::All(_) => false,
+        Expr::Field(_, inner, at) => *at == field || reads(inner, field),
+        Expr::Neg(inner) | Expr::Not(inner) => reads(inner, field),
+        Expr::Index(_, a, b) | Expr::Binary(_, a, b) => reads(a, field) || reads(b, field),
+        Expr::List(_, args) | Expr::Builtin(_, _, args) | Expr::Call(_, _, args) => {
+            args.iter().any(|a| reads(a, field))
+        }
+    }
 }
 
 /// Whether this can change what is near something.
@@ -289,12 +401,9 @@ impl Lanes<'_> {
                 }
                 // The plain loop reports a thing that is nowhere.
                 add(&mut self.fields, self.compile.rules.known.position[0]);
-                let times = self.mask(&format!("F::load(&counts{}, row)", self.counts.len()));
-                self.counts.push(format!("w.count_all({}, {component}, {within})", self.component));
-                let (sum, step) = (format!("s{slot}"), format!("F::all({step:?})"));
-                _ = writeln!(self.out, "let some = {mask}.and(F::all(0.0).lt({times}));");
-                _ = writeln!(self.out, "if !some.but(small({sum}, {step}, {times})).none() {{ break 'fast false; }}");
-                _ = writeln!(self.out, "{sum} = some.pick({sum} + {step} * {times}, {sum});");
+                let times = format!("near{}", self.counts.len());
+                self.counts.push((*component, within));
+                _ = writeln!(self.out, "s{slot} = {mask}.pick(add_counts(s{slot}, {step:?}, {times}), s{slot});");
             }
             Stmt::Continue => _ = writeln!(self.out, "go = go.but({mask});"),
             _ => return None,
@@ -373,9 +482,9 @@ impl Lanes<'_> {
                             self.reached.push((target, component));
                         }
                         let rows = self.compile.column(target);
-                        let item = self.compile.item(*at, &format!("all_{}", self.compile.vec(*at)), "row");
+                        let item = self.compile.item(*at, &format!("all_{}", self.compile.vec(*at)), &format!("{rows}[i]"));
                         format!(
-                            "{{ if !{mask}.but({rows}_{component}).none() {{ break 'fast false; }} F::new({rows}.map(|row| {item})) }}"
+                            "{{ if !{mask}.but({rows}_{component}).none() {{ break 'fast false; }} {} }}", gather("F", &item)
                         )
                     }
                     Who::Outer(thing) => self.once(format!(

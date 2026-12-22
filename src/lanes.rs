@@ -46,6 +46,16 @@ impl M {
 pub fn lane_bits(bits: &[u64], row: usize) -> i32 {
     (bits[row / 64] >> (row % 64)) as i32 & ((1 << LANES) - 1)
 }
+/// How many bits are set, of the lowest eight.
+#[inline(always)]
+pub fn ones(bits: i32) -> u32 {
+    if LANES == 8 {
+        return bits.count_ones();
+    }
+    // Without its own instruction, looking it up is faster: this has the answer for every four bits.
+    let four = |bits: i32| (0x4332_3221_3221_2110u64 >> ((bits & 15) * 4)) as u32 & 7;
+    four(bits) + four(bits >> 4)
+}
 #[rustfmt::skip]
 mod signs {
     use super::*;
@@ -89,6 +99,14 @@ mod lanes {
         #[inline(always)] pub fn lt(self, o: F) -> M { M(unsafe { _mm_cmplt_ps(self.0, o.0) }) }
         #[inline(always)] pub fn le(self, o: F) -> M { M(unsafe { _mm_cmple_ps(self.0, o.0) }) }
         #[inline(always)] pub fn eq(self, o: F) -> M { M(unsafe { _mm_cmpeq_ps(self.0, o.0) }) }
+        /// These across and `down` as the numbers of squares, in a grid this `wide`. Only for 0 to 32,767.
+        #[inline(always)] pub fn squares(self, down: F, wide: usize) -> [i32; LANES] {
+            unsafe {
+                let wide = _mm_set1_epi32(wide as i32);
+                let lines = _mm_madd_epi16(_mm_cvttps_epi32(down.0), wide);
+                std::mem::transmute(_mm_add_epi32(_mm_cvttps_epi32(self.0), lines))
+            }
+        }
         /// Which ones have no fraction. Only right below 2^31.
         #[inline(always)] pub fn round(self) -> M {
             M(unsafe { _mm_cmpeq_ps(_mm_cvtepi32_ps(_mm_cvttps_epi32(self.0)), self.0) })
@@ -147,6 +165,9 @@ mod lanes {
         #[inline(always)] pub fn neg_(self) -> F { F(self.0.map(|n| -n)) }
         #[inline(always)] pub fn abs(self) -> F { F(self.0.map(f32::abs)) }
         #[inline(always)] pub fn sqrt(self) -> F { F(self.0.map(f32::sqrt)) }
+        #[inline(always)] pub fn squares(self, down: F, wide: usize) -> [i32; LANES] {
+            from_fn(|i| down.0[i] as i32 * wide as i32 + self.0[i] as i32)
+        }
         #[inline(always)] pub fn floor(self) -> F { F(self.0.map(f32::floor)) }
         #[inline(always)] pub fn min(self, o: F) -> F { F(from_fn(|i| super::shared::min(self.0[i], o.0[i]))) }
         #[inline(always)] pub fn max(self, o: F) -> F { F(from_fn(|i| super::shared::max(self.0[i], o.0[i]))) }

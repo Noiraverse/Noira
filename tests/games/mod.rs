@@ -404,6 +404,80 @@ pub fn change(source: &str, random: &mut impl FnMut(usize) -> usize) -> String {
     lines.join("\n") + "\n"
 }
 
+/// Searches that go from square to square: crowds, a wide world, places that aren't numbers, and near searches next to
+/// far ones in the same frame.
+const SQUARES: &str = "noira 1
+component Bee hits=0 speed=3 seen=false
+component Dart life=9
+component Far sum=0
+on start
+  for i in 0..150
+    spawn
+      Position x=random(0, 60) y=random(0, 40)
+      Velocity
+      Bee speed=random(1, 5)
+  for i in 0..40
+    spawn
+      Position x=random(-900000, 900000) y=random(-3, 3)
+      Velocity
+      Bee
+on tick
+  if frame() == 60
+    spawn
+      Position x=1 / 0 y=5
+      Velocity
+      Bee
+    spawn
+      Position x=0 / 0 y=5
+      Velocity
+      Bee
+  let wide = frame() % 5 * 25
+  for bee in all Bee
+    let crowd = 0
+    for other in all Bee near bee within 4
+      crowd += 1
+    let speed = bee.speed / (crowd + 1)
+    if bee.x > 30
+      bee.vx = -speed
+      bee.vy = speed
+    else
+      bee.vx = speed
+      bee.vy = 0
+  for bee in all Bee
+    let crowd = 0
+    for other in all Bee near bee within wide
+      crowd += 2
+    if crowd > 20
+      bee.vy = crowd
+  for i in 0..9
+    spawn
+      Position x=random(0, 60) y=random(0, 40)
+      Velocity x=random(-90, 90) y=9
+      Dart
+  let sums = pick(all Far)
+  for dart in all Dart
+    let found = 0
+    let hit = false
+    for bee in all Bee near dart within 2 + frame() % 3 * 40
+      bee.hits += 1
+      bee.seen = bee.x > dart.x
+      found += 1
+      hit = true
+    dart.life -= 1
+    sums.sum += found
+    if hit and found < 9 or dart.life < 0
+      destroy(dart)
+  for bee in all Bee near player within -30
+    bee.speed = max(1, bee.speed * 0.5)
+  for bee in all Bee
+    if bee.hits > 400
+      bee.hits = 0
+      bee.x = random(0, 60)
+      for other in all Bee near bee within 6
+        other.hits -= 1
+        if other.seen
+          other.speed += 0.25
+";
 /// Has too many entities after its first frame, which still has to be played.
 const FULL: &str = "noira 1
 on tick
@@ -464,11 +538,14 @@ pub fn games(changed: usize, random: &mut impl FnMut(usize) -> usize) -> (Vec<Tw
     let replay = "noir-replay 1\nseed 7\nframes 60\ninput 3 right\n".to_string();
     twins.push(Twin { source: HITS.into(), scene: EVERYTHING_SCENE.into(), replay });
 
+    let replay = "noir-replay 1\nseed 9\nframes 120\ninput 5 right\n".to_string();
+    twins.push(Twin { source: SQUARES.into(), scene: format!("{EVERYTHING_SCENE}[far]\nFar\n"), replay });
+
     let originals = twins.len();
     let mut lengths: Vec<u32> = twins.iter().map(|t| frames(t).expect("the examples are right")).collect();
     while twins.len() < originals + changed {
-        // The last three use the most of the language, so they get more turns.
-        let from = &twins[if random(2) == 0 { originals - 1 - random(3) } else { random(originals) }];
+        // The last four use the most of the language, so they get more turns.
+        let from = &twins[if random(2) == 0 { originals - 1 - random(4) } else { random(originals) }];
         let source = change(&from.source, random);
         let twin = Twin { source, scene: from.scene.clone(), replay: from.replay.clone() };
         if let Some(length) = frames(&twin)

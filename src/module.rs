@@ -221,6 +221,11 @@ impl Compile<'_> {
     fn is_u32(&self, at: FieldAt) -> bool {
         matches!(self.default(at), Default::Whole(_)) && self.home(at.component) != Home::Columns
     }
+    /// NoirEngine is about to keep a `Counter`'s numbers in a type of its own, so that they can go past 16,777,216.
+    fn is_count(&self, at: FieldAt) -> bool {
+        let [value, _, end_at, _] = self.rules.known.counter;
+        (at == value || at == end_at) && matches!(self.home(at.component), Home::Type(_))
+    }
     fn place(&self, at: FieldAt, vec: &str, row: &str) -> String {
         self.vec_and_field(at).1.map_or(format!("{vec}[{row}]"), |field| format!("{vec}[{row}].{field}"))
     }
@@ -232,6 +237,7 @@ impl Compile<'_> {
         let place = self.place(at, vec, row);
         match self.default(at) {
             Default::Whole(_) if self.is_u32(at) => format!("({place} as f32)"),
+            _ if self.is_count(at) => format!("f32::from({place})"),
             Default::Target(_) => format!("Thing({place})"),
             Default::Text(_) if self.home(at.component) == Home::Lent => format!("{place}.clone()"),
             Default::Text(_) if self.homes.is_some() => format!("Text::from(&*{place})"),
@@ -247,6 +253,7 @@ impl Compile<'_> {
         let place = self.place(at, vec, row);
         match (self.default(at), self.home(at.component)) {
             (Default::Whole(_), _) if self.is_u32(at) => format!("{place} = {value} as u32;"),
+            _ if self.is_count(at) => format!("{place} = f32::into({value});"),
             (Default::Target(_), _) => format!("{place} = {value}.0;"),
             (Default::Text(_), Home::Type(_)) => format!("str::clone_into(&{value}, &mut {place});"),
             _ => format!("{place} = {value};"),
@@ -289,19 +296,23 @@ impl Compile<'_> {
         if self.vec_and_field(at).1.is_none() && !self.is_u32(at) {
             return format!("{of}::load(&{vec}, row)");
         }
-        format!("{of}::new(std::array::from_fn(|i| {}))", self.item(at, vec, "row + i"))
+        crate::fast::gather(of, &self.item(at, vec, "row + i"))
     }
     /// A line that stores `name` in those rows.
     pub fn store(&self, at: FieldAt, vec: &str, name: &str) -> String {
         if self.vec_and_field(at).1.is_none() && !self.is_u32(at) {
             return format!("{name}.store({vec}, row);");
         }
-        let mut set = self.set_item(at, vec, "row + i", "new[i]");
+        format!("let new = {name}.get(); for i in 0..LANES {{ {} }}", self.set_changed(at, vec, "row + i", "new[i]"))
+    }
+    /// A line that sets the field in one row, if it isn't that already.
+    pub fn set_changed(&self, at: FieldAt, vec: &str, row: &str, value: &str) -> String {
+        let set = self.set_item(at, vec, row, value);
         if self.is_u32(at) {
             // The engine can hold whole numbers that an `f32` can't. Those that no rule changed stay as they are.
-            set = format!("if new[i] != {} {{ {set} }}", self.item(at, vec, "row + i"));
+            return format!("if {value} != {} {{ {set} }}", self.item(at, vec, row));
         }
-        format!("let new = {name}.get(); for i in 0..LANES {{ {set} }}")
+        set
     }
 
     /// The components that the rules use, each marked.

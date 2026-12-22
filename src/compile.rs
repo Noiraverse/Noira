@@ -2,6 +2,7 @@
 //!
 //! Each field of each component is a column with a row for every entity. Rules become plain Rust loops over them.
 
+use std::collections::HashMap;
 use std::fmt::Write;
 
 use crate::ast::{Default, Op};
@@ -95,7 +96,7 @@ pub fn lanes8() -> String {
 pub fn with_avx2(game: &str) -> String {
     let mut out = String::new();
     // A trait's functions can't have it, nor what they call. They are small and get it from where they are used.
-    let mut in_trait = false;
+    let (mut in_trait, mut inside) = (false, false);
     for line in game.lines() {
         let code = line.trim_start();
         if !line.starts_with(' ') {
@@ -103,11 +104,16 @@ pub fn with_avx2(game: &str) -> String {
                 || line.starts_with("impl Thing ")
                 || line.starts_with("impl") && line.contains(" for ");
         }
-        let line = if in_trait { line.into() } else { line.replace("#[inline(always)]", "#[inline]") };
-        if !in_trait && (code.starts_with("fn ") || code.starts_with("pub fn ")) {
-            out += "#[target_feature(enable = \"avx2,popcnt\")]\n";
+        // Nor can those that always end up inside another one, and those that hardly ever run don't need it.
+        if code == "#[inline(always)]" || code == "#[cold]" {
+            inside = true;
+        } else if code.starts_with("fn ") || code.starts_with("pub fn ") {
+            if !in_trait && !inside {
+                out += "#[target_feature(enable = \"avx2,popcnt\")]\n";
+            }
+            inside = false;
         }
-        out += &line;
+        out += line;
         out.push('\n');
     }
     out.replace("super::lanes::", "super::lanes8::")
@@ -122,6 +128,9 @@ pub struct Compile<'a> {
     pub kinds: Vec<Kind>,
     /// What `break` leaves in each loop around the line at hand. A fast loop is two loops in Rust.
     breaks: Vec<String>,
+    /// The names of things that are in the game for certain at the line at hand, with components they have. The row of
+    /// name 3 is called `r3`.
+    sure: HashMap<usize, Vec<usize>>,
     /// Where each component is, for rules that run inside NoirEngine.
     pub homes: Option<Vec<Home>>,
     /// The scene's entities that those rules mean by their ids.
@@ -220,8 +229,12 @@ pub fn shared_fields(count: usize) -> (String, String) {
     /// How many times searches went through one of those.
     checked: usize,
     away: Vec<bool>,
-    /// For each component, where the things with it are.
-    grids: [Grid; {count}],
+    /// For each component, where the things with it are, when that was found out, and the rows to take out of it.
+    grids: [Rc<Grid>; {count}],
+    uses: [Use; {count}],
+    forgotten: [Vec<u32>; {count}],
+    /// Lists for `near` that are free to use again.
+    spare: Vec<Vec<u32>>,
     /// For each component, a bit for each row, which says whether that has it.
     has: [Vec<u64>; {count}],
     /// For each component that rules search for, how often a thing with it moved.
@@ -241,7 +254,10 @@ pub fn shared_fields(count: usize) -> (String, String) {
             counts: vec![],
             checked: 0,
             away: vec![],
-            grids: std::array::from_fn(|_| Grid::default()),
+            grids: std::array::from_fn(|_| Rc::default()),
+            uses: [Use::default(); {count}],
+            forgotten: [const {{ Vec::new() }}; {count}],
+            spare: vec![],
             has: [const {{ Vec::new() }}; {count}],
             shifts: [0; {count}],
             touched: false,
@@ -249,13 +265,34 @@ pub fn shared_fields(count: usize) -> (String, String) {
     );
     (fields, empty)
 }
+fn destroys(s: &Stmt) -> bool {
+    matches!(s, Stmt::Call(Expr::Builtin(_, name, _)) if name == "destroy" || name == "clear")
+}
+/// Whether a line in here gives this name another value.
+fn sets(body: &[Stmt], slot: usize) -> bool {
+    body.iter().any(|s| match s {
+        Stmt::SetSlot(other, ..) => *other == slot,
+        Stmt::If(arms, otherwise) => arms.iter().any(|(_, body)| sets(body, slot)) || sets(otherwise, slot),
+        Stmt::ForEach { body, .. } | Stmt::ForRange { body, .. } => sets(body, slot),
+        _ => false,
+    })
+}
 fn at(pos: Pos) -> String {
     format!("pos({}, {})", pos.line, pos.col)
 }
 
 impl<'a> Compile<'a> {
     pub fn new(rules: &'a Rules, homes: Option<Vec<Home>>) -> Compile<'a> {
-        Compile { rules, out: String::new(), wanted: vec![], kinds: vec![], breaks: vec![], homes, named: vec![] }
+        Compile {
+            rules,
+            out: String::new(),
+            wanted: vec![],
+            kinds: vec![],
+            breaks: vec![],
+            sure: HashMap::new(),
+            homes,
+            named: vec![],
+        }
     }
     /// Every rule, and the functions they use.
     pub fn rules(&mut self) {
@@ -457,13 +494,36 @@ impl World {{
             f.params.iter().enumerate().map(|(i, kind)| format!(", mut s{i}: {}", rust_type(kind))).collect();
         self.line(0, &format!("\nfn {name}(w: &mut World{params}) -> Result<{}, Error> {{", rust_type(&f.gives)));
         self.kinds = vec![Kind::Nothing; f.slots];
+        self.sure.clear();
         self.kinds[..f.params.len()].clone_from_slice(&f.params);
         self.body(1, &f.body);
         self.line(1, if f.gives == Kind::Nothing { "Ok(())" } else { "unreachable!()" });
         self.line(0, "}");
     }
     fn body(&mut self, indent: usize, body: &[Stmt]) {
-        body.iter().for_each(|s| self.stmt(indent, s));
+        for s in body {
+            self.stmt(indent, s);
+            if self.can(std::slice::from_ref(s), &destroys) {
+                self.sure.clear();
+            }
+        }
+    }
+    /// Forgets what the line at hand makes certain, when it isn't in every round of a loop.
+    fn enter(&mut self, body: &[Stmt]) {
+        if self.can(body, &destroys) {
+            self.sure.clear();
+        }
+        self.sure.retain(|slot, _| !sets(body, *slot));
+    }
+    pub fn is_sure(&self, thing: &Expr, component: usize) -> bool {
+        matches!(thing, Expr::Slot(slot) if self.sure.get(slot).is_some_and(|has| has.contains(&component)))
+    }
+    /// Code for the row of a thing that must have a component.
+    fn row(&mut self, pos: Pos, thing: &Expr, component: usize) -> String {
+        match thing {
+            Expr::Slot(slot) if self.is_sure(thing, component) => format!("r{slot}"),
+            _ => format!("{{ let thing = {}; w.at({}, thing, {component})? }}", self.expr(thing), at(pos)),
+        }
     }
     fn stmt(&mut self, indent: usize, s: &Stmt) {
         match s {
@@ -474,6 +534,7 @@ impl World {{
             }
             Stmt::SetSlot(slot, op, value) => {
                 let value = self.expr(value);
+                self.sure.remove(slot);
                 self.line(
                     indent,
                     &match op {
@@ -483,11 +544,21 @@ impl World {{
                 );
             }
             Stmt::SetField { pos, thing, at: field, op, value } => {
-                let (thing, value) = (self.expr(thing), self.expr(value));
-                let row = format!("let row = w.at({}, thing, {})?;", at(*pos), field.component);
                 self.line(indent, "{");
-                self.line(indent + 1, &format!("let thing = {thing};"));
-                self.line(indent + 1, &format!("let value = {value};"));
+                let row = match thing {
+                    Expr::Slot(_) if self.is_sure(thing, field.component) => {
+                        let row = format!("let row = {};", self.row(*pos, thing, field.component));
+                        let value = self.expr(value);
+                        self.line(indent + 1, &format!("let value = {value};"));
+                        row
+                    }
+                    _ => {
+                        let (thing, value) = (self.expr(thing), self.expr(value));
+                        self.line(indent + 1, &format!("let thing = {thing};"));
+                        self.line(indent + 1, &format!("let value = {value};"));
+                        format!("let row = w.at({}, thing, {})?;", at(*pos), field.component)
+                    }
+                };
                 if let Some(op) = op {
                     self.line(indent + 1, &row);
                     self.line(indent + 1, &format!("let value = {};", self.changed(*field, *op)));
@@ -540,7 +611,11 @@ impl World {{
                     let (thing, within) = (self.expr(&near.thing), self.expr(&near.within));
                     self.line(indent + 1, &format!("let thing = {thing};"));
                     self.line(indent + 1, &format!("let within = {within};"));
-                    self.line(indent + 1, &format!("let row = w.at({}, thing, POSITION)?;", at(near.pos)));
+                    let row = match &near.thing {
+                        Expr::Slot(slot) if self.is_sure(&near.thing, self.position()) => format!("r{slot}"),
+                        _ => format!("w.at({}, thing, POSITION)?", at(near.pos)),
+                    };
+                    self.line(indent + 1, &format!("let row = {row};"));
                     self.line(indent + 1, "let ((x, y), limit) = (w.place(row), within * within);");
                 }
                 // The checker makes sure that none of these move on the way, so the near ones can all be found first.
@@ -548,6 +623,19 @@ impl World {{
                 if let (Some(component), true, Some((sum, step))) = (all, search && !spawns, only_counts(body)) {
                     self.line(indent + 1, &format!("let n = w.count_near({component}, x, y, within) as f32;"));
                     self.line(indent + 1, &format!("s{sum} = add_times(s{sum}, {step:?}, n);"));
+                    self.line(indent, "}");
+                    return;
+                }
+                self.enter(body);
+                if let (Some(component), true) = (all, search && !spawns)
+                    && crate::order::any_order(self, *slot, component, body)
+                {
+                    self.line(indent + 1, &format!("w.each_near({component}, x, y, within, |w, r{slot}| {{"));
+                    self.sure.insert(*slot, vec![component, self.position()]);
+                    self.line(indent + 2, &format!("let mut s{slot} = Thing(w.ids[r{slot}]);"));
+                    self.body(indent + 2, body);
+                    self.sure.remove(slot);
+                    self.line(indent + 1, "});");
                     self.line(indent, "}");
                     return;
                 }
@@ -581,13 +669,22 @@ impl World {{
                         } else if let Some(fast) = &fast {
                             self.fast_loop(indent + 1, fast, spawns);
                         } else {
-                            self.line(indent + 1, "for row in 0..rows {");
+                            self.line(indent + 1, "let mut from = 0;");
+                            self.line(indent + 1, "loop {");
+                            self.line(indent + 2, &format!("let row = next(&w.has[{component}], from, rows);"));
+                            self.line(indent + 2, "if row == rows { break; }");
+                            self.line(indent + 2, "from = row + 1;");
                         }
-                        self.line(indent + 2, &format!("if !bit(&w.has[{component}], row) {{ continue; }}"));
+                        if search || fast.is_some() {
+                            self.line(indent + 2, &format!("if !bit(&w.has[{component}], row) {{ continue; }}"));
+                        }
                         if spawns {
                             self.line(indent + 2, "if w.born[row] > started { continue; }");
                         }
-                        self.line(indent + 2, &format!("let mut s{slot} = Thing(w.ids[row]);"));
+                        self.line(indent + 2, &format!("let (r{slot}, mut s{slot}) = (row, Thing(w.ids[row]));"));
+                        let mut has = vec![component];
+                        has.extend(search.then_some(position));
+                        self.sure.insert(*slot, has);
                     }
                     None => {
                         self.line(indent + 1, "for each in items.iter() {");
@@ -605,21 +702,23 @@ impl World {{
                 self.breaks.push(label);
                 self.body(indent + 2, body);
                 self.breaks.pop();
+                self.sure.remove(slot);
                 self.line(indent + 1, "}");
                 if let Some(fast) = &fast {
                     self.line(indent + 1, "}");
                     for i in 0..fast.counts.len() {
-                        self.line(indent + 1, &format!("w.counts.push(counts{i});"));
+                        self.line(indent + 1, &format!("if counts{i}.capacity() > 0 {{ w.counts.push(counts{i}); }}"));
                     }
                 }
                 if search {
                     // Keeps its room for the next search.
-                    self.line(indent + 1, "w.grids[0].spare.push(found);");
+                    self.line(indent + 1, "w.spare.push(found);");
                 }
                 self.line(indent, "}");
             }
             Stmt::ForRange { pos, slot, from, to, body } => {
                 let (from, to) = (self.expr(from), self.expr(to));
+                self.enter(body);
                 self.line(
                     indent,
                     &format!("for i in {{ let from = {from}; let to = {to}; range({}, from, to)? }} {{", at(*pos)),
@@ -682,19 +781,24 @@ impl World {{
 
     /// Starts a loop over the rows that takes four at a time where it can. What follows is for the other rows.
     fn fast_loop(&mut self, indent: usize, fast: &crate::fast::Fast, spawns: bool) {
-        for (i, count) in fast.counts.iter().enumerate() {
-            self.line(indent, &format!("let counts{i} = {count};"));
-        }
         self.line(indent, "let mut next = 0;");
-        self.line(indent, &format!("'loop{}: while next < rows {{", self.breaks.len()));
-        self.line(indent + 1, "let ready = 'ready: {");
-        for (i, value) in fast.before.iter().enumerate() {
-            self.line(indent + 2, &format!("let u{i} = {value};"));
+        if let Some(squares) = &fast.squares {
+            self.line(indent, &format!("if let Some(grid) = {} {{", squares.grid));
+            self.ready(indent + 1, fast);
+            fast.slices.lines().for_each(|line| self.line(indent + 2, line));
+            self.line(indent + 2, &format!("let span = grid.span({});", squares.within));
+            self.line(indent + 2, "for at in (0..grid.rows.len()).step_by(LANES) {");
+            squares.body.lines().for_each(|line| self.line(indent + 3, line));
+            self.line(indent + 2, "}");
+            self.line(indent + 2, "next = rows;");
+            self.line(indent + 1, "}");
+            self.line(indent, "}");
         }
-        let names: String = (0..fast.before.len()).map(|i| format!("u{i}, ")).collect();
-        self.line(indent + 2, &format!("Some(({names}))"));
-        self.line(indent + 1, "};");
-        self.line(indent + 1, &format!("if let Some(({names})) = ready {{"));
+        for (i, count) in fast.counts.iter().enumerate() {
+            self.line(indent, &format!("let counts{i} = if next < rows {{ {count} }} else {{ vec![] }};"));
+        }
+        self.line(indent, &format!("'loop{}: while next < rows {{", self.breaks.len()));
+        self.ready(indent + 1, fast);
         fast.slices.lines().for_each(|line| self.line(indent + 2, line));
         let old = "(w.spawned == started || w.born[next..next + LANES].iter().all(|born| *born <= started)) && ";
         let old = if spawns { old } else { "" };
@@ -709,6 +813,18 @@ impl World {{
         self.line(indent + 1, "let some = next..rows.min(next + LANES);");
         self.line(indent + 1, "next += LANES;");
         self.line(indent + 1, "for row in some {");
+    }
+
+    /// Works out what is the same for the whole loop, and starts a block for when that went well.
+    fn ready(&mut self, indent: usize, fast: &crate::fast::Fast) {
+        self.line(indent, "let ready = 'ready: {");
+        for (i, value) in fast.before.iter().enumerate() {
+            self.line(indent + 1, &format!("let u{i} = {value};"));
+        }
+        let names: String = (0..fast.before.len()).map(|i| format!("u{i}, ")).collect();
+        self.line(indent + 1, &format!("Some(({names}))"));
+        self.line(indent, "};");
+        self.line(indent, &format!("if let Some(({names})) = ready {{"));
     }
 
     fn truth(&mut self, e: &Expr) -> String {
@@ -727,8 +843,8 @@ impl World {{
             }
             Expr::All(component) => format!("w.all({component})"),
             Expr::Field(pos, thing, field) => {
-                let (thing, get) = (self.expr(thing), self.get(*field, "w", "row"));
-                format!("{{ let thing = {thing}; let row = w.at({}, thing, {})?; {get} }}", at(*pos), field.component)
+                let (row, get) = (self.row(*pos, thing, field.component), self.get(*field, "w", "row"));
+                format!("{{ let row = {row}; {get} }}")
             }
             Expr::Index(pos, list, index) => {
                 let (list, index) = (self.expr(list), self.expr(index));

@@ -1,6 +1,6 @@
 // The first part is the same for every game. What the rules became is below it.
 
-use super::lanes::{F, LANES, M, lane_bits};
+use super::lanes::{F, LANES, M, lane_bits, ones};
 use super::shared::*;
 use std::rc::Rc;
 
@@ -57,6 +57,19 @@ const fn pos(line: usize, col: usize) -> Pos {
 fn bit(has: &[u64], row: usize) -> bool {
     has[row / 64] >> (row % 64) & 1 == 1
 }
+/// The first row from `from` on that has a component, or `rows` when there is none.
+#[inline(always)]
+fn next(has: &[u64], from: usize, rows: usize) -> usize {
+    let mut row = from;
+    while row < rows {
+        let bits = has[row / 64] >> (row % 64);
+        if bits != 0 {
+            return rows.min(row + bits.trailing_zeros() as usize);
+        }
+        row = (row / 64 + 1) * 64;
+    }
+    rows
+}
 fn mark(has: &mut [u64], row: usize) {
     has[row / 64] |= 1 << (row % 64);
 }
@@ -67,6 +80,7 @@ fn living<T: Here + Clone>(w: &World, items: &List<T>) -> Vec<T> {
     items.iter().filter(|i| i.here(w)).cloned().collect()
 }
 /// The same as adding `step` to `sum` `times` times.
+#[inline(always)]
 fn add_times(mut sum: f32, step: f32, times: f32) -> f32 {
     // Whole numbers this small are exact, so one step gives the same as many.
     if sum.fract() == 0.0 && sum.abs() + step.abs() * times <= MAX_WHOLE {
@@ -78,9 +92,20 @@ fn add_times(mut sum: f32, step: f32, times: f32) -> f32 {
     }
     sum
 }
-/// Where `add_times` can do it in one step.
-fn small(sum: F, step: F, times: F) -> M {
-    sum.round().and((sum.abs() + step.abs() * times).le(F::all(MAX_WHOLE)))
+/// `add_times` for each of these.
+#[inline(always)]
+fn add_counts(sum: F, step: f32, times: F) -> F {
+    let more = F::all(step) * times;
+    // Where it can be done in one step. `round` is only right for small numbers, so it looks at them after the other.
+    let small = (sum.abs() + more.abs()).le(F::all(MAX_WHOLE)).and(sum.round());
+    if small.not().none() {
+        return F::all(0.0).lt(times).pick(sum + more, sum);
+    }
+    let (mut sum, times) = (sum.get(), times.get());
+    for i in 0..LANES {
+        sum[i] = add_times(sum[i], step, times[i]);
+    }
+    F::new(sum)
 }
 fn all_whole(n: F, of: M) -> bool {
     of.but(n.round().and(F::all(0.0).le(n)).and(n.le(F::all(MAX_WHOLE)))).none()
@@ -89,24 +114,40 @@ fn all_whole(n: F, of: M) -> bool {
 #[inline(always)]
 fn targets(ids: &[u64], column: &[u64], row: usize) -> ([usize; LANES], M) {
     let targets: [u64; LANES] = *column[row..].first_chunk().expect("the loop stops in time");
-    let rows = targets.map(|id| (Thing(id).row(), id));
-    let here = rows.map(|(row, id)| ids.get(row) == Some(&id));
-    (rows.map(|(row, _)| if row < ids.len() { row } else { 0 }), M::new(here))
+    // No `map`, here and in other loops like this, because Rust compiles that without AVX2.
+    let (mut rows, mut here) = ([0; LANES], [false; LANES]);
+    for i in 0..LANES {
+        let row = Thing(targets[i]).row();
+        if row < ids.len() {
+            (rows[i], here[i]) = (row, ids[row] == targets[i]);
+        }
+    }
+    (rows, M::new(here))
+}
+/// Which of these rows have a component.
+#[inline(always)]
+fn bits_of(has: &[u64], rows: [usize; LANES]) -> M {
+    let mut all = [false; LANES];
+    for i in 0..LANES {
+        all[i] = bit(has, rows[i]);
+    }
+    M::new(all)
+}
+/// Whether everything in the game has a component. A row that is free has none.
+#[inline(always)]
+fn covered(has: &[u64], rows: usize, free: usize) -> bool {
+    has.iter().map(|word| word.count_ones() as usize).sum::<usize>() + free == rows
 }
 
 /// Where things are, so that a search looks only at the squares around it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Grid {
-    /// The `World::moves` it was last searched at, how often, how often at the one before, and the one the
-    /// squares are right for.
-    asked: u64,
-    times: u32,
-    before: u32,
-    built: u64,
-    left: f64,
-    top: f64,
+    left: f32,
+    top: f32,
     /// Squares per unit.
-    scale: f64,
+    scale: f32,
+    /// How far off a place can be after rounding.
+    slack: f32,
     wide: usize,
     high: usize,
     /// Where each square's rows start in `rows`.
@@ -115,109 +156,221 @@ struct Grid {
     /// Where those are. One that moved or vanished since is at NaN, which is near nothing. A few more NaNs follow.
     xs: Vec<f32>,
     ys: Vec<f32>,
-    /// Where each row is in `rows`, or past the end.
+    /// Where each row is in `rows`. Empty until something has to be found that way.
     place: Vec<u32>,
-    /// While it is built: each row and its square.
-    found: Vec<(u32, u32)>,
-    /// Lists that are free to use again.
-    spare: Vec<Vec<u32>>,
+    /// While it is built: each row with where it is, and its square.
+    found: Vec<(u32, f32, f32)>,
+    squares: Vec<u32>,
+}
+/// When a grid was asked for and built. A `World` has one for each of its grids.
+#[derive(Clone, Copy, Default)]
+struct Use {
+    /// The `World::moves` it was last searched at, how often, how often at the one before, and the one the
+    /// squares are right for.
+    asked: u64,
+    times: u32,
+    before: u32,
+    built: u64,
 }
 /// Building a grid costs about as much as this many searches without one.
 const WORTH_A_GRID: u32 = 4;
+/// A search always tests this many at once, because a test costs less than finding out how many there are.
+const AT_ONCE: usize = 8;
 
 impl Grid {
-    /// `place` says where a row is.
+    /// `places` says where the rows from one on are, and `place` where one row is.
     #[inline(always)]
-    fn build(&mut self, within: f32, rows: usize, has: &[u64], placed: &[u64], place: impl Fn(usize) -> (f32, f32)) {
-        let (mut left, mut top, mut right, mut bottom) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-        self.found.resize(rows, (0, 0));
+    fn build(
+        &mut self,
+        within: f32,
+        rows: usize,
+        has: &[u64],
+        placed: &[u64],
+        places: impl Fn(usize) -> (F, F),
+        place: impl Fn(usize) -> (f32, f32),
+    ) {
+        let whole = rows / LANES * LANES;
+        let (far, big) = (F::all(f32::MAX), F::all(f32::INFINITY));
+        let (mut low_x, mut low_y, mut high_x, mut high_y) = (big, big, -big, -big);
+        // The ones to look at come first, one after the other. What kinds of things are in the rows is often mixed,
+        // and then the processor can't guess where the next one is. So this asks for 64 rows at once.
+        self.found.resize(rows, (0, 0.0, 0.0));
         let mut count = 0;
-        for row in 0..rows {
-            let (x, y) = place(row);
-            // A thing that is nowhere, or infinitely far away, is near nothing. No `if`, because what is in the
-            // rows is often mixed, and then the processor can't guess the way it goes.
-            let real = bit(has, row) & bit(placed, row) & x.is_finite() & y.is_finite();
-            self.found[count] = (row as u32, 0);
-            count += usize::from(real);
-            (left, right) = (if real { left.min(x) } else { left }, if real { right.max(x) } else { right });
-            (top, bottom) = (if real { top.min(y) } else { top }, if real { bottom.max(y) } else { bottom });
+        for first in (0..rows).step_by(64) {
+            let mut real = 0u64;
+            for start in (first..rows.min(first + 64)).step_by(LANES) {
+                let (x, y) = if start < whole {
+                    places(start)
+                } else {
+                    let mut at = ([f32::NAN; LANES], [f32::NAN; LANES]);
+                    for i in 0..rows - start {
+                        (at.0[i], at.1[i]) = place(start + i);
+                    }
+                    (F::new(at.0), F::new(at.1))
+                };
+                // A thing that is nowhere, or infinitely far away, is near nothing.
+                let here = M::of(lane_bits(has, start) & lane_bits(placed, start));
+                let here = here.and(x.abs().le(far)).and(y.abs().le(far));
+                real |= (here.bits() as u64) << (start % 64);
+                (low_x, high_x) = (low_x.min(here.pick(x, big)), high_x.max(here.pick(x, -big)));
+                (low_y, high_y) = (low_y.min(here.pick(y, big)), high_y.max(here.pick(y, -big)));
+            }
+            while real != 0 {
+                let row = first + real.trailing_zeros() as usize;
+                real &= real - 1;
+                let (x, y) = place(row);
+                self.found[count] = (row as u32, x, y);
+                count += 1;
+            }
         }
-        self.found.truncate(count);
         self.first.clear();
-        self.rows.clear();
         self.place.clear();
-        self.place.resize(rows, u32::MAX);
+        self.rows.clear();
+        self.rows.resize(count, 0);
         for places in [&mut self.xs, &mut self.ys] {
             places.clear();
-            places.resize(count + LANES, f32::NAN);
+            places.resize(count + AT_ONCE, f32::NAN);
         }
         if count == 0 {
-            (self.wide, self.high) = (0, 0);
             return;
         }
-        // Never many more squares than things.
-        (self.left, self.top) = (f64::from(left), f64::from(top));
-        let (width, height) = (f64::from(right) - self.left, f64::from(bottom) - self.top);
-        let least = (width * height / count as f64).sqrt().max(width.max(height) / count as f64);
-        self.scale = 1.0 / least.max(f64::from(within.abs()).min(1e30) * 2.0).max(1e-30);
-        self.wide = (width * self.scale) as usize + 1;
-        self.high = (height * self.scale) as usize + 1;
-        self.first.resize(self.wide * self.high + 1, 0);
-        self.rows.resize(count, 0);
-        for (row, square) in &mut self.found {
-            let (x, y) = place(*row as usize);
-            let across = ((f64::from(x) - self.left) * self.scale) as i32 as usize;
-            let down = ((f64::from(y) - self.top) * self.scale) as i32 as usize;
-            *square = (down * self.wide + across) as u32;
-            self.first[*square as usize] += 1;
+        let least = |n: F| n.get().into_iter().fold(f32::INFINITY, f32::min);
+        let (left, top, right, bottom) = (least(low_x), least(low_y), -least(-high_x), -least(-high_y));
+        (self.left, self.top) = (left, top);
+        self.slack = [left, top, right, bottom].into_iter().fold(0.0, |far: f32, n| far.max(n.abs())) * 5e-7 + 1e-18;
+        // A square is a little wider than the search, and there are never many more squares than things.
+        let (width, height) = (f64::from(right) - f64::from(left), f64::from(bottom) - f64::from(top));
+        let most = (count * 2) as f64;
+        let least = (width * height / most).sqrt().max(width.max(height) / most.min(30_000.0));
+        let side = least.max(self.reach(within).into()).min(1e37) * 1.001;
+        let side = side * (1.0 + width.max(height) / side * 1e-6);
+        self.scale = (1.0 / side) as f32;
+        // No search has to think about fewer than three.
+        self.wide = (width / side) as usize + 3;
+        self.high = (height / side) as usize + 3;
+        // Each square's rows are counted two further on. After the sums and the filling, they start at its own number.
+        self.first.resize(self.wide * self.high + 2, 0);
+        self.squares.resize(count, 0);
+        let (scale, most_x, most_y) = (self.scale, (self.wide - 1) as f32, (self.high - 1) as f32);
+        for (square, (_, x, y)) in self.squares.iter_mut().zip(&self.found[..count]) {
+            // Safe because they are real numbers from 0 to a few thousand.
+            let whole = |n: f32| unsafe { n.to_int_unchecked::<i32>() };
+            let (across, down) = (whole(((x - left) * scale).min(most_x)), whole(((y - top) * scale).min(most_y)));
+            *square = (down * self.wide as i32 + across) as u32;
+        }
+        for square in &self.squares {
+            self.first[*square as usize + 2] += 1;
         }
         let mut total = 0;
         for first in &mut self.first {
             total += *first;
             *first = total;
         }
-        for (row, square) in self.found.iter().rev() {
-            let first = &mut self.first[*square as usize];
-            *first -= 1;
-            let (at, row) = (*first as usize, *row as usize);
-            self.rows[at] = row as u32;
-            (self.xs[at], self.ys[at]) = place(row);
-            self.place[row] = at as u32;
+        let (rows, xs, ys) = (&mut self.rows[..count], &mut self.xs[..count], &mut self.ys[..count]);
+        for (square, found) in self.squares.iter().zip(&self.found) {
+            let first = &mut self.first[*square as usize + 1];
+            let at = *first as usize;
+            *first += 1;
+            (rows[at], xs[at], ys[at]) = *found;
         }
     }
+    /// How far to look for what is nearer than `within`. A little further, because distances are rounded.
+    #[inline(always)]
+    fn reach(&self, within: f32) -> f32 {
+        within.abs() * 1.00001 + self.slack
+    }
     /// For what is no longer where it was.
-    fn forget(&mut self, row: usize) {
-        if let Some(x) = self.place.get(row).and_then(|at| self.xs.get_mut(*at as usize)) {
-            *x = f32::NAN;
+    fn forget(&mut self, rows: &mut Vec<u32>) {
+        if self.place.is_empty() {
+            let count = self.rows.iter().max().map_or(0, |row| *row as usize + 1);
+            self.place.resize(count, u32::MAX);
+            for (at, row) in self.rows.iter().enumerate() {
+                self.place[*row as usize] = at as u32;
+            }
+        }
+        for row in rows.drain(..) {
+            if let Some(x) = self.place.get(row as usize).and_then(|at| self.xs.get_mut(*at as usize)) {
+                *x = f32::NAN;
+            }
         }
     }
     /// Gives a place in `rows` and which of those from there on are near, one bit each.
     #[inline(always)]
-    fn search(&self, x: f32, y: f32, within: f32, mut near: impl FnMut(usize, i32)) {
+    fn search(&self, x: f32, y: f32, within: f32, near: impl FnMut(usize, i32)) {
+        // For most searches this is a number that Rust knows, and then nothing in them has to be guessed.
+        match self.span(within) {
+            2 => self.lines(self.starts::<2>(F::all(x), F::all(y), within, 2)[0], 2, 2, x, y, within, near),
+            3 => self.lines(self.starts::<3>(F::all(x), F::all(y), within, 3)[0], 3, 3, x, y, within, near),
+            span => {
+                let start = self.starts::<0>(F::all(x), F::all(y), within, span)[0];
+                self.lines(start, span.min(self.wide), span.min(self.high), x, y, within, near);
+            }
+        }
+    }
+    /// How many squares a search can touch from side to side.
+    #[inline(always)]
+    fn span(&self, within: f32) -> usize {
+        let most = self.wide.max(self.high) as f32;
+        ((2.0 * self.reach(within) * self.scale + most * 1e-6).ceil() as usize).saturating_add(1).max(2)
+    }
+    /// The first square of each search. `SPAN` is `span`, or 0 when that is another number.
+    #[inline(always)]
+    fn starts<const SPAN: usize>(&self, x: F, y: F, within: f32, span: usize) -> [i32; LANES] {
+        let span = if SPAN > 0 { SPAN } else { span };
+        let reach = F::all(self.reach(within));
+        // Never outside of the grid, where there is nothing. A place that is not a number is near nothing anyway.
+        let (scale, zero) = (F::all(self.scale), F::all(0.0));
+        let last = |count: usize| count.saturating_sub(span) as f32;
+        let x = ((x - reach - F::all(self.left)) * scale).max(zero).min(F::all(last(self.wide)));
+        let y = ((y - reach - F::all(self.top)) * scale).max(zero).min(F::all(last(self.high)));
+        x.squares(y, self.wide)
+    }
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn lines(
+        &self,
+        start: i32,
+        across: usize,
+        down: usize,
+        x: f32,
+        y: f32,
+        within: f32,
+        mut near: impl FnMut(usize, i32),
+    ) {
         if self.rows.is_empty() {
             return;
         }
-        // A little wider, because the distance is rounded.
-        let reach = f64::from(within.abs()) * 1.00001 + 1e-18;
-        // The first and the last square. The last is before the first when it is all to one side, or not a number.
-        let squares = |at: f32, start: f64, count: usize| {
-            let square = |at: f64| (at - start) * self.scale;
-            let (from, to) = (square(f64::from(at) - reach), square(f64::from(at) + reach));
-            if to >= 0.0 && from < count as f64 { (from.max(0.0) as i32, (to as i32).min(count as i32 - 1)) } else { (0, -1) }
-        };
-        let ((left, right), (top, bottom)) = (squares(x, self.left, self.wide), squares(y, self.top, self.high));
-        if right < left || bottom < top {
-            return;
-        }
         let (xs, ys, limit) = (F::all(x), F::all(y), F::all(within * within));
-        for down in top..=bottom {
-            let line = down as usize * self.wide;
-            let to = self.first[line + right as usize + 1] as usize;
-            for at in (self.first[line + left as usize] as usize..to).step_by(LANES) {
-                let (dx, dy) = (F::load(&self.xs, at) - xs, F::load(&self.ys, at) - ys);
-                near(at, (dx * dx + dy * dy).lt(limit).bits() & ((1 << (to - at).min(LANES)) - 1));
+        for line in 0..down {
+            let line = start as usize + line * self.wide;
+            let (mut at, to) = (self.first[line] as usize, self.first[line + across] as usize);
+            loop {
+                let mut bits = 0;
+                for i in (0..AT_ONCE).step_by(LANES) {
+                    let (dx, dy) = (F::load(&self.xs, at + i) - xs, F::load(&self.ys, at + i) - ys);
+                    bits |= (dx * dx + dy * dy).lt(limit).bits() << i;
+                }
+                near(at, bits & ((1 << (to - at).min(AT_ONCE)) - 1));
+                at += AT_ONCE;
+                if at >= to {
+                    break;
+                }
             }
         }
+    }
+    /// How many are near each of the things from `at` on. `SPAN` is as in `starts`.
+    #[inline(always)]
+    fn counts<const SPAN: usize>(&self, at: usize, within: f32, span: usize) -> F {
+        let starts = self.starts::<SPAN>(F::load(&self.xs, at), F::load(&self.ys, at), within, span);
+        let (across, down) = if SPAN > 0 { (SPAN, SPAN) } else { (span.min(self.wide), span.min(self.high)) };
+        // No `from_fn`, because Rust compiles that without AVX2.
+        let mut counts = [0.0; LANES];
+        for i in 0..LANES.min(self.rows.len() - at) {
+            let mut count = 0;
+            self.lines(starts[i], across, down, self.xs[at + i], self.ys[at + i], within, |_, bits| count += ones(bits));
+            counts[i] = count as f32;
+        }
+        F::new(counts)
     }
 }
 
@@ -225,42 +378,49 @@ impl World {
     /// Gets a grid ready for this many searches, when it is worth it.
     fn has_grid(&mut self, component: usize, within: f32, searches: u32) -> bool {
         let rows = self.ids.len();
-        if self.grids[component].built == self.moves {
+        if self.uses[component].built == self.moves {
             // Checking what changed costs more and more. At some point a new grid is cheaper.
             self.checked += self.changed.len();
             if self.checked > rows * 2 {
                 self.all_moved();
             }
         }
-        let grid = &mut self.grids[component];
-        if grid.asked != self.moves {
-            (grid.asked, grid.before, grid.times) = (self.moves, grid.times, 0);
+        let used = &mut self.uses[component];
+        if used.asked != self.moves {
+            (used.asked, used.before, used.times) = (self.moves, used.times, 0);
         }
-        grid.times = grid.times.saturating_add(searches);
-        if rows >= 64 && grid.times.max(grid.before) > WORTH_A_GRID && grid.built != self.moves {
+        used.times = used.times.saturating_add(searches);
+        if rows >= 64 && used.times.max(used.before) > WORTH_A_GRID && used.built != self.moves {
             if !self.changed.is_empty() {
                 // A new grid has these in the right squares. Any other grid has to be built again too, but only once.
                 self.all_moved();
             }
+            let used = &mut self.uses[component];
+            (used.asked, used.built) = (self.moves, self.moves);
+            self.forgotten[component].clear();
             let mut grid = std::mem::take(&mut self.grids[component]);
-            grid.asked = self.moves;
-            grid.built = self.moves;
-            grid.build(within, rows, &self.has[component], &self.has[POSITION], |row| self.place(row));
+            let (has, placed) = (&self.has[component], &self.has[POSITION]);
+            let own = Rc::make_mut(&mut grid);
+            own.build(within, rows, has, placed, |row| self.places(row), |row| self.place(row));
             self.grids[component] = grid;
             return true;
         }
-        grid.built == self.moves
+        let built = used.built == self.moves;
+        if built && !self.forgotten[component].is_empty() {
+            Rc::make_mut(&mut self.grids[component]).forget(&mut self.forgotten[component]);
+        }
+        built
     }
     /// How many `near` finds.
     fn count_near(&mut self, component: usize, x: f32, y: f32, within: f32) -> usize {
         if !self.has_grid(component, within, 1) {
             let found = self.near(component, x, y, within);
             let count = found.len();
-            self.grids[0].spare.push(found);
+            self.spare.push(found);
             return count;
         }
         let mut count = 0;
-        self.grids[component].search(x, y, within, |_, bits| count += bits.count_ones() as usize);
+        self.grids[component].search(x, y, within, |_, bits| count += ones(bits) as usize);
         count + self.changed.iter().filter(|row| self.is_near(component, **row as usize, x, y, within)).count()
     }
     /// What `count_near` gives for each thing with `of`. This goes from square to square, so that one search needs
@@ -273,10 +433,9 @@ impl World {
         let mut rest = 0..rows;
         if of == component && self.has_grid(component, within, rows as u32) {
             let grid = &self.grids[component];
-            for (at, row) in grid.rows.iter().enumerate() {
-                let mut count = 0;
-                grid.search(grid.xs[at], grid.ys[at], within, |_, bits| count += bits.count_ones());
-                counts[*row as usize] = count as f32;
+            for (i, rows) in grid.rows.chunks(LANES).enumerate() {
+                let near = grid.counts::<0>(i * LANES, within, grid.span(within)).get();
+                rows.iter().zip(near).for_each(|(row, near)| counts[*row as usize] = near);
             }
             if self.changed.is_empty() {
                 rest = 0..0;
@@ -288,6 +447,55 @@ impl World {
         }
         counts
     }
+    /// The grid with all of these, when that can stand in for going through the rows: everything with this
+    /// component is in it, and has the `others` too.
+    #[inline(always)]
+    fn in_squares(&mut self, component: usize, within: f32, others: &[usize]) -> Option<Rc<Grid>> {
+        // Safe because both halves of a game run only where their instructions are.
+        #[allow(unused_unsafe)]
+        if !unsafe { self.has_grid(component, within, self.ids.len() as u32) } || !self.changed.is_empty() {
+            return None;
+        }
+        let mut count = 0;
+        for (i, own) in self.has[component].iter().enumerate() {
+            count += own.count_ones() as usize;
+            if others.iter().any(|other| own & !self.has[*other][i] != 0) {
+                return None;
+            }
+        }
+        let grid = self.grids[component].clone();
+        (count == grid.rows.len()).then_some(grid)
+    }
+    /// Does something with each row that `near` finds, in any order.
+    #[inline(always)]
+    fn each_near(&mut self, component: usize, x: f32, y: f32, within: f32, mut each: impl FnMut(&mut World, usize)) {
+        // Mostly the last search left a grid that is still right.
+        let used = &mut self.uses[component];
+        let right = used.built == self.moves && self.forgotten[component].is_empty() && self.changed.is_empty();
+        // Safe because both halves of a game run only where their instructions are.
+        #[allow(unused_unsafe)]
+        if right {
+            used.times = used.times.saturating_add(1);
+        } else if !unsafe { self.has_grid(component, within, 1) } {
+            let found = unsafe { self.near(component, x, y, within) };
+            found.iter().for_each(|row| each(self, *row as usize));
+            self.spare.push(found);
+            return;
+        }
+        let grid = self.grids[component].clone();
+        grid.search(x, y, within, |at, mut bits| {
+            while bits != 0 {
+                each(self, grid.rows[at + bits.trailing_zeros() as usize] as usize);
+                bits &= bits - 1;
+            }
+        });
+        for i in 0..self.changed.len() {
+            let row = self.changed[i] as usize;
+            if self.is_near(component, row, x, y, within) {
+                each(self, row);
+            }
+        }
+    }
     #[inline(always)]
     fn is_near(&self, component: usize, row: usize, x: f32, y: f32, within: f32) -> bool {
         let (at_x, at_y) = self.place(row);
@@ -298,7 +506,7 @@ impl World {
     fn near(&mut self, component: usize, x: f32, y: f32, within: f32) -> Vec<u32> {
         let rows = self.ids.len();
         let limit = within * within;
-        let mut found = self.grids[0].spare.pop().unwrap_or_default();
+        let mut found = self.spare.pop().unwrap_or_default();
         found.clear();
         if self.has_grid(component, within, 1) {
             let grid = &self.grids[component];
@@ -354,12 +562,16 @@ impl World {
     #[inline(always)]
     fn forget(&mut self, row: usize) {
         for component in (0..COMPONENTS.len()).filter(|c| SEARCHED[*c]) {
-            self.grids[component].forget(row);
+            // Only if something looks for it again before everything moves.
+            if bit(&self.has[component], row) {
+                self.forgotten[component].push(row as u32);
+            }
         }
     }
     fn all_moved(&mut self) {
         self.moves += 1;
         self.shifts.iter_mut().for_each(|shifts| *shifts += 1);
+        self.forgotten.iter_mut().for_each(Vec::clear);
         self.touched = true;
         self.checked = 0;
         for row in self.changed.drain(..) {
