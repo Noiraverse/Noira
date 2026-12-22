@@ -1,4 +1,4 @@
-// The four rules in C++. Usage: bench <rule> <plain|tuned>. See ../README.md for what every version must do.
+// The four rules and the game in C++. Usage: bench <rule> <plain|tuned>. See ../README.md for what every version must do.
 #include <algorithm>
 #include <bit>
 #include <chrono>

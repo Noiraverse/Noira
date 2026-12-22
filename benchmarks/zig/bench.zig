@@ -1,4 +1,4 @@
-//! The four rules in Zig. Usage: bench <rule> <plain|tuned>. See ../README.md for what every version must do.
+//! The four rules and the game in Zig. Usage: bench <rule> <plain|tuned>. See ../README.md for what every version must do.
 const std = @import("std");
 
 const DT: f32 = 1.0 / 60.0;

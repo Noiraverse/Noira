@@ -1,4 +1,4 @@
-//! The four rules in Rust. Usage: bench <rule> <plain|tuned>. See ../README.md for what every version must do.
+//! The four rules and the game in Rust. Usage: bench <rule> <plain|tuned>. See ../README.md for what every version must do.
 use std::arch::x86_64::*;
 use std::time::Instant;
 

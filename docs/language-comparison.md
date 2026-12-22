@@ -1,6 +1,6 @@
 # Noira next to other languages
 
-What Noira 0.0.11 has and doesn't have, beside eleven languages people write games in. For speed, see [benchmarks](../benchmarks/README.md).
+What Noira 0.0.11 has and doesn't have, beside eleven languages people write games in. For speed, see [the benchmarks](../benchmarks/README.md), which also have C, D and Nim.
 
 | Mark | Meaning |
 |---|---|

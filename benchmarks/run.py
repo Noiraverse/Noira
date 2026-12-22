@@ -27,7 +27,7 @@ EXE = ".exe" if os.name == "nt" else ""
 RULES = ["chase", "follow", "hits", "spray"]
 GAME = "game"
 # The game is long to write, so only these have it. Noira without compiling would need seconds for each frame.
-WITH_GAME = ["noira", "rust", "clang", "native", "msvc", "zig"]
+WITH_GAME = ["noira", "rust", "clang", "native", "msvc", "c", "zig", "odin"]
 STYLES = ["plain", "tuned"]
 # What Noira's bench adds up: the numbers of components, and the columns that count for each.
 MOVING = ["c0_x", "c0_y", "c1_x", "c1_y"]
@@ -120,6 +120,25 @@ def native():
     return "", lambda rule, style: [OUT / f"native{EXE}", rule, style]
 
 
+def c():
+    flags = ["-O3", "-std=c17", "-fno-math-errno", "-ffp-contract=off"]
+    run(tool("clang"), *flags, HERE / "c/bench.c", "-o", OUT / f"c{EXE}")
+    return first_line(tool("clang"), "--version").split()[2], lambda rule, style: [OUT / f"c{EXE}", rule, style]
+
+
+def d():
+    flags = ["-O3", "-release", "-boundscheck=off", "-mcpu=x86-64", f"-of={OUT / f'd{EXE}'}", f"-od={OUT / 'd-parts'}"]
+    run(tool("ldc2"), *flags, HERE / "d/bench.d")
+    return re.search(r"\(([\d.]+)\)", first_line(tool("ldc2"), "--version"))[1], lambda rule, style: [OUT / f"d{EXE}", rule, style]
+
+
+def nim():
+    # `danger` leaves out the checks, as in Zig's ReleaseFast.
+    flags = ["-d:danger", "--cc:clang", "--passC:-O3 -fno-math-errno -ffp-contract=off", "--hints:off"]
+    run(tool("nim"), "c", *flags, f"--nimcache:{OUT / 'nim-parts'}", f"-o:{OUT / f'nim{EXE}'}", HERE / "nim/bench.nim")
+    return first_line(tool("nim"), "--version").split()[3], lambda rule, style: [OUT / f"nim{EXE}", rule, style]
+
+
 def msvc():
     root = Path(os.environ.get("ProgramFiles(x86)", "")) / "Microsoft Visual Studio"
     found = sorted(root.glob("*/*/VC/Auxiliary/Build/vcvars64.bat"))
@@ -191,8 +210,11 @@ LANGUAGES = {
     "clang": ("C++ (Clang)", clang),
     "native": ("C++ (Clang, only for this processor)", native),
     "msvc": ("C++ (Microsoft)", msvc),
+    "c": ("C (Clang)", c),
     "zig": ("Zig", zig),
     "odin": ("Odin", odin),
+    "d": ("D", d),
+    "nim": ("Nim", nim),
     "go": ("Go", go),
     "csharp": ("C#", csharp),
     "node": ("TypeScript (Node)", node),
