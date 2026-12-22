@@ -19,12 +19,16 @@ pub enum Value {
     List(Rc<Vec<Value>>),
 }
 
-/// The largest number below which an f32 can hold every whole number.
-pub const MAX_WHOLE: f32 = 16_777_216.0;
-
-/// Whether a `whole` field can hold this.
-pub fn is_whole_field(n: f32) -> bool {
-    n.fract() == 0.0 && (0.0..=MAX_WHOLE).contains(&n)
+/// The type of a value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    Nothing,
+    Number,
+    Bool,
+    Text,
+    Color,
+    Thing,
+    List(Box<Kind>),
 }
 
 #[derive(Debug)]
@@ -43,6 +47,8 @@ pub struct Rules {
 pub struct Function {
     /// How many names it needs room for. Its parameters are the first ones.
     pub slots: usize,
+    pub params: Vec<Kind>,
+    pub gives: Kind,
     pub body: Vec<Stmt>,
 }
 
@@ -55,6 +61,7 @@ pub struct FieldAt {
 
 #[derive(Debug)]
 pub enum Stmt {
+    Let(usize, Expr),
     SetSlot(usize, Option<Op>, Expr),
     SetField { pos: Pos, thing: Expr, at: FieldAt, op: Option<Op>, value: Expr },
     If(Vec<(Expr, Vec<Stmt>)>, Vec<Stmt>),
@@ -86,7 +93,8 @@ pub enum Expr {
     Slot(usize),
     /// An index into `Rules::ids`.
     Scene(usize),
-    List(Vec<Expr>),
+    /// The kind is that of an item.
+    List(Kind, Vec<Expr>),
     /// Every entity that has the component.
     All(usize),
     Field(Pos, Box<Expr>, FieldAt),
@@ -99,21 +107,31 @@ pub enum Expr {
     Builtin(Pos, String, Vec<Expr>),
 }
 
-/// What the checker found each `thing.field` to mean: a component and a field in it.
-pub type Meanings = HashMap<Pos, (String, String)>;
+/// What the checker found out.
+#[derive(std::default::Default)]
+pub struct Checked {
+    /// What each `thing.field` means: a component and a field in it.
+    pub meanings: HashMap<Pos, (String, String)>,
+    /// The kinds of each function's parameters, and of what it gives back.
+    pub functions: HashMap<String, (Vec<Kind>, Kind)>,
+    /// The kind of the items in each `[...]`.
+    pub lists: HashMap<Pos, Kind>,
+}
 
 /// `components` has the engine's components first. The program must have passed the checker.
 pub fn lower(
     program: &ast::Program,
     components: Vec<ast::Component>,
-    meanings: &Meanings,
+    checked: &Checked,
     scene: &[SceneEntity],
 ) -> Rules {
     let ids = scene.iter().map(|e| e.id.clone()).collect();
     let mut rules = Rules { components, ids, start: vec![], tick: vec![], late: vec![], functions: vec![] };
-    let mut l = Lower { rules: &rules, program, meanings, locals: vec![], slots: 0 };
-    let functions = program.functions.iter().map(|f| l.function(&f.params, &f.body)).collect();
-    let handlers: Vec<_> = program.handlers.iter().map(|h| (h.event, l.function(&[], &h.body))).collect();
+    let mut l = Lower { rules: &rules, program, checked, locals: vec![], slots: 0 };
+    let functions = program.functions.iter();
+    let functions = functions.map(|f| l.function(&f.params, checked.functions[&f.name].clone(), &f.body)).collect();
+    let handlers: Vec<_> =
+        program.handlers.iter().map(|h| (h.event, l.function(&[], (vec![], Kind::Nothing), &h.body))).collect();
     rules.functions = functions;
     for (event, body) in handlers {
         match event {
@@ -128,7 +146,7 @@ pub fn lower(
 struct Lower<'a> {
     rules: &'a Rules,
     program: &'a ast::Program,
-    meanings: &'a Meanings,
+    checked: &'a Checked,
     /// The names in reach. Each one's slot is its place in this list.
     locals: Vec<&'a str>,
     slots: usize,
@@ -137,12 +155,12 @@ struct Lower<'a> {
 const CHECKED: &str = "the checker accepts only names that exist";
 
 impl<'a> Lower<'a> {
-    fn function(&mut self, params: &'a [(Pos, String)], body: &'a [ast::Stmt]) -> Function {
+    fn function(&mut self, params: &'a [(Pos, String)], kinds: (Vec<Kind>, Kind), body: &'a [ast::Stmt]) -> Function {
         self.slots = 0;
         params.iter().for_each(|p| _ = self.local(&p.1));
         let body = self.body(body);
         self.locals.clear();
-        Function { slots: self.slots, body }
+        Function { slots: self.slots, params: kinds.0, gives: kinds.1, body }
     }
     fn local(&mut self, name: &'a str) -> usize {
         self.locals.push(name);
@@ -160,7 +178,7 @@ impl<'a> Lower<'a> {
     }
     /// Turns `inner.name` into the thing it reads and the field.
     fn thing_field(&mut self, pos: Pos, inner: &'a ast::Expr) -> (Expr, FieldAt) {
-        let (component, field) = &self.meanings[&pos];
+        let (component, field) = &self.checked.meanings[&pos];
         let component = self.component(component);
         let at = FieldAt { component, field: self.field(component, field) };
         // In `thing.Component.field`, the thing is one step further in. No field name starts with a capital.
@@ -187,7 +205,7 @@ impl<'a> Lower<'a> {
         match &s.kind {
             StmtKind::Let(name, value) => {
                 let value = self.expr(value);
-                Stmt::SetSlot(self.local(name), None, value)
+                Stmt::Let(self.local(name), value)
             }
             StmtKind::Assign(target, op, value) => match &target.kind {
                 ExprKind::Field(inner, _) => {
@@ -244,7 +262,9 @@ impl<'a> Lower<'a> {
                 Some(slot) => Expr::Slot(slot),
                 None => Expr::Scene(self.rules.ids.iter().position(|id| id == name).expect(CHECKED)),
             },
-            ExprKind::List(items) => Expr::List(items.iter().map(|i| self.expr(i)).collect()),
+            ExprKind::List(items) => {
+                Expr::List(self.checked.lists[&e.pos].clone(), items.iter().map(|i| self.expr(i)).collect())
+            }
             ExprKind::All(component) => Expr::All(self.component(component)),
             ExprKind::Field(inner, _) => {
                 let (thing, at) = self.thing_field(e.pos, inner);

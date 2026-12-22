@@ -4,7 +4,7 @@
 
 An open-source, AI-first programming language for games, built on Rust for [NoirEngine](https://github.com/kynthesis/NoirEngine). Designed for less code, instant reloads and fast native builds.
 
-**Status:** early design, not usable yet. Noira can check a game file and run its rules without a window. It can't draw, play sound or compile yet. The syntax will change.
+**Status:** early design, not usable yet. Noira can check a game file, run its rules without a window and compile them to a program. It can't draw or play sound yet. The syntax will change.
 
 ## What it looks like
 
@@ -80,6 +80,16 @@ The same file and input always give the same hashes on the same version of Noira
 
 A mistake that only shows while the game runs, such as an index past the end of a list, stops it with the line and column.
 
+## Build a program
+
+```
+noira build examples/swarm/main.noira
+```
+
+This turns the game into Rust code in a `build` folder next to it, has Cargo compile that, and prints where the program is. The scene is built in. The program has no window yet, so it takes the same `--frames` and `--replay` options as `noira run` and prints the same hashes.
+
+The tests play every example both ways, along with 40 randomly changed programs, and compare each frame. The speed of compiled games hasn't been measured yet.
+
 ## The language so far
 
 - The first line is `noira 1`. Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
@@ -96,9 +106,8 @@ Noira has no `while` loop and no recursion, so every tick finishes. It has no gl
 
 ## What's next
 
-1. Compile a game file to Rust.
-2. Test that the compiled game and `noira run` give identical results on every frame.
-3. Make the compiled loops fast and publish measurements.
+1. Make the compiled loops fast.
+2. Measure compiled games against the same games in Rust, and publish the numbers.
 
 NoirEngine support comes after that. Until then, Noira knows only these components of the engine: `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp`. It names any others in the scene and leaves them out.
 

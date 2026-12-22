@@ -111,7 +111,7 @@ pub fn read_value(text: &str, default: &Default, target: impl Fn(&str, &str) -> 
     let (value, expected) = match default {
         Default::Number(_) => (number().map(Value::Number), "a number".to_string()),
         Default::Whole(_) => (
-            number().filter(|n| crate::rules::is_whole_field(*n)).map(Value::Number),
+            number().filter(|n| crate::shared::is_whole_field(*n)).map(Value::Number),
             "a whole number from 0 to 16777216".to_string(),
         ),
         Default::Bool(_) => (text.parse().ok().map(Value::Bool), "true or false".to_string()),

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ast::*;
 use crate::engine::SHORT;
-use crate::rules::Meanings;
+use crate::rules::{self, Checked};
 use crate::{Error, Pos, SceneEntity, fail};
 
 type Result<T> = std::result::Result<T, Error>;
@@ -97,7 +97,8 @@ struct Checker<'a> {
     unsettled: usize,
     /// Every call in the program.
     calls: Vec<(Pos, &'a str)>,
-    meanings: Meanings,
+    out: Checked,
+    lists: Vec<(Pos, Type)>,
     /// Conditions whose type wasn't known yet, such as a function's own parameter.
     conditions: Vec<(Pos, Type)>,
     gives: Type,
@@ -109,7 +110,7 @@ pub fn check(
     program: &Program,
     engine: &[Component],
     scene: &[SceneEntity],
-) -> std::result::Result<Meanings, Vec<Error>> {
+) -> std::result::Result<Checked, Vec<Error>> {
     let mut c = Checker {
         engine,
         components: HashMap::new(),
@@ -125,7 +126,8 @@ pub fn check(
         was_target: false,
         unsettled: 0,
         calls: program.calls.iter().map(|(pos, name)| (*pos, name.as_str())).collect(),
-        meanings: HashMap::new(),
+        out: Checked::default(),
+        lists: vec![],
         conditions: vec![],
         gives: Nothing,
         errors: vec![],
@@ -198,7 +200,14 @@ pub fn check(
         }
     }
     c.errors.sort_by_key(|e| e.pos);
-    if c.errors.is_empty() { Ok(c.meanings) } else { Err(c.errors) }
+    if !c.errors.is_empty() {
+        return Err(c.errors);
+    }
+    let mut out = std::mem::take(&mut c.out);
+    out.lists = c.lists.iter().map(|(pos, item)| (*pos, c.kind(item))).collect();
+    let kinds = |s: &Signature| (s.params.iter().map(|p| c.kind(p)).collect(), c.kind(&s.gives));
+    out.functions = c.functions.iter().map(|(name, s)| (name.to_string(), kinds(s))).collect();
+    Ok(out)
 }
 
 /// Adds `f` to `order` after everything it calls. In `seen`, false means "still being visited".
@@ -372,6 +381,18 @@ impl<'a> Checker<'a> {
             Var(i) => self.vars[*i].as_ref().map_or(Var(*i), |t| self.known(t)),
             List(item) => List(Box::new(self.known(item))),
             t => t.clone(),
+        }
+    }
+    /// The type in the form the rules keep. What nothing tells can be anything, since no value ever gets there.
+    fn kind(&self, t: &Type) -> rules::Kind {
+        match self.known(t) {
+            Number | Var(_) => rules::Kind::Number,
+            Bool => rules::Kind::Bool,
+            Text => rules::Kind::Text,
+            Color => rules::Kind::Color,
+            Thing(_) | Maybe(_) => rules::Kind::Thing,
+            List(item) => rules::Kind::List(Box::new(self.kind(&item))),
+            Nothing => rules::Kind::Nothing,
         }
     }
     fn contains(t: &Type, var: usize) -> bool {
@@ -619,7 +640,7 @@ impl<'a> Checker<'a> {
             if !self.components_of(&kind).contains(&component) {
                 return fail(inner.pos, format!("{} never has a `{component}`.", self.describe(&Thing(kind))));
             }
-            self.meanings.insert(pos, (component.into(), name.into()));
+            self.out.meanings.insert(pos, (component.into(), name.into()));
             return Ok((kind, component, t));
         }
         let kind = self.thing(inner)?;
@@ -627,7 +648,7 @@ impl<'a> Checker<'a> {
             return fail(pos, format!("`{name}` is a component; add the field you want, as in `.{name}.field`."));
         }
         let (component, field, t) = self.short_field(pos, &kind, name)?;
-        self.meanings.insert(pos, (component.into(), field.into()));
+        self.out.meanings.insert(pos, (component.into(), field.into()));
         Ok((kind, component, t))
     }
 
@@ -693,6 +714,7 @@ impl<'a> Checker<'a> {
                 for i in items {
                     self.want(i, &item)?;
                 }
+                self.lists.push((e.pos, item.clone()));
                 List(Box::new(item))
             }
             ExprKind::All(component) => {

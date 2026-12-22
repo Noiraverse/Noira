@@ -9,6 +9,7 @@ use crate::ast::{Default, Op};
 use crate::engine::*;
 use crate::game::World;
 use crate::rules::*;
+use crate::shared;
 use crate::{Error, Pos, fail};
 
 type Result<T> = std::result::Result<T, Error>;
@@ -67,6 +68,7 @@ impl Run<'_> {
     }
     fn stmt(&mut self, s: &Stmt, slots: &mut [Value]) -> Result<Flow> {
         match s {
+            Stmt::Let(slot, value) => slots[*slot] = self.eval(value, slots)?,
             Stmt::SetSlot(slot, op, value) => {
                 let value = self.eval(value, slots)?;
                 slots[*slot] = match op {
@@ -126,13 +128,7 @@ impl Run<'_> {
             }
             Stmt::ForRange { pos, slot, from, to, body } => {
                 let (from, to) = (self.eval(from, slots)?.number(), self.eval(to, slots)?.number());
-                for end in [from, to] {
-                    if end.fract() != 0.0 || end.abs() > MAX_WHOLE {
-                        let message = "a range goes between whole numbers up to 16777216, and one of these is";
-                        return fail(*pos, format!("{message} {end}. `floor` drops the part after the dot."));
-                    }
-                }
-                for i in from as i32..to as i32 {
+                for i in shared::range(*pos, from, to)? {
                     slots[*slot] = Value::Number(i as f32);
                     match self.body(body, slots)? {
                         Flow::Next | Flow::Continue => {}
@@ -168,20 +164,13 @@ impl Run<'_> {
         Ok(Flow::Next)
     }
 
-    /// What to call a thing in an error.
-    fn who(&self, id: u32) -> String {
-        let name = self.world.names.iter().find(|(_, named)| **named == id);
-        name.map_or("this thing".into(), |(name, _)| format!("`{name}`"))
-    }
     fn part(&self, pos: Pos, id: u32, component: usize) -> Result<&Vec<Value>> {
         if let Some(part) = self.world.part(id, component) {
             return Ok(part);
         }
-        let who = self.who(id);
-        if self.world.get(id).is_none() {
-            return fail(pos, format!("{who} was destroyed, so it can't be used here. Check it first with `if`."));
-        }
-        fail(pos, format!("{who} has no `{}`.", self.rules.components[component].name))
+        let name = self.world.names.iter().find(|(_, named)| **named == id).map(|(name, _)| name.as_str());
+        let alive = self.world.get(id).is_some();
+        Err(shared::missing(pos, name, alive, &self.rules.components[component].name))
     }
     fn field(&self, pos: Pos, id: u32, at: FieldAt) -> Result<&Value> {
         Ok(&self.part(pos, id, at.component)?[at.field])
@@ -189,12 +178,10 @@ impl Run<'_> {
     /// A `whole` field takes only whole numbers.
     fn fits(&self, pos: Pos, at: FieldAt, value: &Value) -> Result<()> {
         let field = &self.rules.components[at.component].fields[at.field];
-        if let (Default::Whole(_), Value::Number(n)) = (&field.default, value)
-            && !is_whole_field(*n)
-        {
-            return fail(pos, format!("`{}` holds a whole number from 0 to 16777216, and this is {n}.", field.name));
+        match (&field.default, value) {
+            (Default::Whole(_), Value::Number(n)) => shared::whole(pos, &field.name, *n),
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// Whether a condition holds. A thing counts as true while it is in the game.
@@ -211,7 +198,7 @@ impl Run<'_> {
             Expr::Value(value) => value.clone(),
             Expr::Slot(slot) => slots[*slot].clone(),
             Expr::Scene(i) => Value::Thing(self.things[*i]),
-            Expr::List(items) => {
+            Expr::List(_, items) => {
                 Value::List(Rc::new(items.iter().map(|i| self.eval(i, slots)).collect::<Result<_>>()?))
             }
             Expr::All(component) => {
@@ -224,17 +211,7 @@ impl Run<'_> {
             Expr::Index(pos, list, index) => {
                 let list = self.eval(list, slots)?;
                 let index = self.eval(index, slots)?.number();
-                let (list, whole) = (list.list(), index.fract() == 0.0 && index >= 0.0);
-                match list.get(index as usize) {
-                    Some(item) if whole => item.clone(),
-                    _ => {
-                        let (size, s) = (list.len(), if list.len() == 1 { "" } else { "s" });
-                        return fail(
-                            *pos,
-                            format!("this list has {size} item{s}, counted from 0, and none at {index}."),
-                        );
-                    }
-                }
+                shared::item(*pos, list.list(), index)?
             }
             Expr::Neg(inner) => Value::Number(-self.eval(inner, slots)?.number()),
             Expr::Not(inner) => Value::Bool(!self.truth(inner, slots)?),
@@ -288,31 +265,18 @@ impl Run<'_> {
             "abs" => Value::Number(n(0).abs()),
             "floor" => Value::Number(n(0).floor()),
             "sqrt" => Value::Number(n(0).sqrt()),
-            // Not libm's `hypotf`: compiled loops can do this one for many things at once. It overflows above 1e19.
-            "hypot" => Value::Number((n(0) * n(0) + n(1) * n(1)).sqrt()),
-            "sin" => Value::Number(libm::sinf(n(0))),
-            "cos" => Value::Number(libm::cosf(n(0))),
-            // When one is NaN, or they are 0 and -0, the second one comes out. So do x86's own instructions for this.
-            "min" => Value::Number(if n(0) < n(1) { n(0) } else { n(1) }),
-            "max" => Value::Number(if n(0) > n(1) { n(0) } else { n(1) }),
-            "sign" => Value::Number(f32::from(i8::from(n(0) > 0.0) - i8::from(n(0) < 0.0))),
+            "hypot" => Value::Number(shared::hypot(n(0), n(1))),
+            "sin" => Value::Number(shared::sin(n(0))),
+            "cos" => Value::Number(shared::cos(n(0))),
+            "min" => Value::Number(shared::min(n(0), n(1))),
+            "max" => Value::Number(shared::max(n(0), n(1))),
+            "sign" => Value::Number(shared::sign(n(0))),
             "frame" => Value::Number(self.world.frame as f32),
-            "every" => {
-                if !is_whole_field(n(0)) || n(0) == 0.0 {
-                    return fail(
-                        pos,
-                        format!("`every` takes a whole number of frames from 1 up, and this is {}.", n(0)),
-                    );
-                }
-                Value::Bool(self.world.frame.is_multiple_of(n(0) as u32))
-            }
+            "every" => Value::Bool(shared::every(pos, self.world.frame, n(0))?),
             "random" => Value::Number(self.world.random.between(n(0), n(1))),
             "pick" => {
-                let items = self.living(&args[0]);
-                if items.is_empty() {
-                    return fail(pos, "there is nothing to pick from. Check that `count(...)` is above 0 first.");
-                }
-                items[self.world.random.next() as usize % items.len()].clone()
+                let items: Vec<Value> = self.living(&args[0]).into_iter().cloned().collect();
+                shared::pick(pos, &mut self.world.random, &items)?
             }
             "count" => Value::Number(self.living(&args[0]).len() as f32),
             "destroy" => {
@@ -330,8 +294,7 @@ impl Run<'_> {
                     let (p, s) = (self.part(pos, args[i].thing(), POSITION)?, self.part(pos, args[i].thing(), SPRITE)?);
                     Ok([p[0].number(), p[1].number(), s[0].number(), s[1].number()])
                 };
-                let ([ax, ay, aw, ah], [bx, by, bw, bh]) = (shape(0)?, shape(1)?);
-                Value::Bool((ax - bx).abs() < (aw + bw) / 2.0 && (ay - by).abs() < (ah + bh) / 2.0)
+                Value::Bool(shared::overlap(shape(0)?, shape(1)?))
             }
             "add" => {
                 let id = args[0].thing();
@@ -366,10 +329,8 @@ impl Run<'_> {
     /// A counter that would pass its `end_at` stops there, and shows `end_text`.
     fn set_counter(&mut self, pos: Pos, id: u32, to: f32) -> Result<Value> {
         let part = self.part(pos, id, COUNTER)?;
-        let (now, end) = (part[0].number(), part[2].number());
-        let passed = now < end && to > end || now > end && to < end;
-        let to = if end >= 0.0 && passed { end } else { to };
-        let text = if end >= 0.0 && to == end { part[3].clone() } else { format!("{}{to}", part[1].text()).into() };
+        let (to, ended) = shared::counter(part[0].number(), to, part[2].number());
+        let text = if ended { part[3].clone() } else { format!("{}{to}", part[1].text()).into() };
         self.world.part_mut(id, COUNTER).expect("read just above")[0] = Value::Number(to);
         self.world.show(id, text);
         Ok(Value::Number(to))
@@ -380,8 +341,7 @@ impl Run<'_> {
         let again = self.world.part(id, AGAIN).expect("just found");
         let (wait, ticks) = (again[2].number(), again[3].number());
         let mut actions = again[0].text().split_whitespace();
-        let asked = ticks >= wait && actions.any(|a| self.world.pressed.contains(a));
-        let ticks = if asked { 0.0 } else { (ticks + 1.0).min(wait) };
+        let (ticks, asked) = shared::again(ticks, wait, actions.any(|a| self.world.pressed.contains(a)));
         let text = if ticks >= wait { again[1].clone() } else { String::new().into() };
         self.world.part_mut(id, AGAIN).expect("just found")[3] = Value::Number(ticks);
         self.world.show(id, text);

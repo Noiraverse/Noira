@@ -9,10 +9,8 @@ use crate::engine::*;
 use crate::rules::{Function, Rules, Value, starting_value};
 use crate::run::Run;
 use crate::scene::read_value;
+use crate::shared::{DT, Hash, Hashed, Play, Random, clamp};
 use crate::{Error, Pos, SceneEntity};
-
-/// A frame is always this long, in seconds, so that a game plays the same everywhere.
-const DT: f32 = 1.0 / 60.0;
 
 /// For each of the rules' components, its field values if the entity has it.
 pub type Parts = Vec<Option<Vec<Value>>>;
@@ -88,8 +86,7 @@ impl World {
             };
             for axis in 0..2 {
                 let (at, low, high) = (p[axis].number(), limits[axis * 2].number(), limits[axis * 2 + 1].number());
-                let to = (at + v[axis].number() * DT).max(low).min(high);
-                v[axis] = Value::Number((to - at) / DT);
+                v[axis] = Value::Number(clamp(at, v[axis].number(), low, high));
             }
         }
     }
@@ -117,8 +114,8 @@ pub struct Game {
 impl Game {
     /// Sets up the scene. Errors are mistakes in the scene file.
     pub fn new(rules: Rules, scene: Vec<SceneEntity>, seed: u64) -> Result<Game, Vec<Error>> {
-        let names = scene.iter().zip(1..).map(|(e, id)| (e.id.clone(), id)).collect();
-        let parts = starting_parts(&rules, &scene, &names)?;
+        let names = first_names(&scene);
+        let parts = scene_parts(&rules, &scene)?;
         let mut world = World {
             things: vec![],
             names,
@@ -228,16 +225,13 @@ impl Game {
 
     /// A number that differs when any part of the game's state differs.
     pub fn hash(&self) -> u64 {
-        let mut hash = Hash(0xcbf2_9ce4_8422_2325);
-        hash.number(self.world.frame);
-        hash.bytes(&self.world.random.0.to_le_bytes());
-        hash.number(self.world.next);
+        let mut hash = Hash::new(self.world.frame, &self.world.random, self.world.next);
         for t in &self.world.things {
             hash.number(t.id);
             for (component, part) in t.parts.iter().enumerate() {
                 let Some(part) = part else { continue };
                 hash.number(component as u32);
-                part.iter().for_each(|v| hash.value(v));
+                part.iter().for_each(|v| v.add_to(&mut hash));
             }
         }
         hash.0
@@ -324,6 +318,40 @@ fn by_id(scene: &[SceneEntity], names: &HashMap<String, u32>, parts: Vec<Parts>)
     scene.iter().map(|e| names[&e.id]).zip(parts).collect()
 }
 
+impl Play for Game {
+    fn step(&mut self, input: &[&str]) -> Result<(), Error> {
+        Game::step(self, input)
+    }
+    fn hash(&self) -> u64 {
+        Game::hash(self)
+    }
+    fn texts(&self) -> Vec<(&str, &str)> {
+        Game::texts(self)
+    }
+}
+
+impl Hashed for Value {
+    fn add_to(&self, hash: &mut Hash) {
+        match self {
+            Value::Number(n) => n.add_to(hash),
+            Value::Bool(b) => b.add_to(hash),
+            Value::Text(t) => t.add_to(hash),
+            Value::Color(c) => c.add_to(hash),
+            Value::Thing(id) => id.add_to(hash),
+            Value::Nothing | Value::List(_) => unreachable!("fields don't hold these"),
+        }
+    }
+}
+
+/// The numbers the scene's entities get when a game starts.
+fn first_names(scene: &[SceneEntity]) -> HashMap<String, u32> {
+    scene.iter().zip(1..).map(|(e, id)| (e.id.clone(), id)).collect()
+}
+/// What each entity in the scene has when a game starts.
+pub fn scene_parts(rules: &Rules, scene: &[SceneEntity]) -> Result<Vec<Parts>, Vec<Error>> {
+    starting_parts(rules, scene, &first_names(scene))
+}
+
 /// What each entity in the scene starts with, or every mistake in the scene's values.
 fn starting_parts(
     rules: &Rules,
@@ -360,60 +388,4 @@ fn starting_parts(
         all.push(parts);
     }
     if errors.is_empty() { Ok(all) } else { Err(errors) }
-}
-
-/// The same random numbers as NoirEngine's for the same seed (PCG32).
-#[derive(Clone)]
-pub struct Random(u64);
-
-impl Random {
-    const STEP: u64 = (0xda3e_39cb_94b9_5bdb << 1) | 1;
-
-    pub fn new(seed: u64) -> Random {
-        let mut r = Random(0);
-        r.next();
-        r.0 = r.0.wrapping_add(seed);
-        r.next();
-        r
-    }
-    pub fn next(&mut self) -> u32 {
-        let old = self.0;
-        self.0 = old.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(Self::STEP);
-        let mixed = (((old >> 18) ^ old) >> 27) as u32;
-        mixed.rotate_right((old >> 59) as u32)
-    }
-    /// From `min` up to but not including `max`.
-    pub fn between(&mut self, min: f32, max: f32) -> f32 {
-        let part = (self.next() >> 8) as f32 / (1 << 24) as f32;
-        let v = min + (max - min) * part;
-        if v >= max && max > min { max.next_down() } else { v }
-    }
-}
-
-/// FNV-1a, 64 bits.
-struct Hash(u64);
-
-impl Hash {
-    fn bytes(&mut self, bytes: &[u8]) {
-        for b in bytes {
-            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3);
-        }
-    }
-    fn number(&mut self, n: u32) {
-        self.bytes(&n.to_le_bytes());
-    }
-    fn value(&mut self, value: &Value) {
-        match value {
-            // Which NaN a sum gives differs between machines, and no rule can tell them apart.
-            Value::Number(n) => self.number(if n.is_nan() { f32::NAN.to_bits() } else { n.to_bits() }),
-            Value::Bool(b) => self.number(u32::from(*b)),
-            Value::Text(t) => {
-                self.number(t.len() as u32);
-                self.bytes(t.as_bytes());
-            }
-            Value::Color(c) => self.bytes(c),
-            Value::Thing(id) => self.number(*id),
-            Value::Nothing | Value::List(_) => unreachable!("fields don't hold these"),
-        }
-    }
 }

@@ -1,12 +1,12 @@
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use noira::{Game, Replay, Rules, SceneEntity};
+use noira::{Game, Rules, SEED, SceneEntity};
 
 const USAGE: &str = "usage: noira check [main.noira]
        noira run [main.noira] [--frames N] [--replay FILE]
+       noira build [main.noira]
 
 check  Looks for mistakes in a Noira file and the `main.scene` next to it.
 run    Plays the game without a window, 60 frames a second, until you press Ctrl+C.
@@ -15,10 +15,11 @@ run    Plays the game without a window, 60 frames a second, until you press Ctrl
   --frames N     play N frames as fast as possible, and print a hash of the game after each one
   --replay FILE  the same, with the input and the number of frames in a NoirEngine replay
 
+build  Makes a program of the game with Cargo, and prints where it is. The Rust code is in `build` next to
+       the game. The program has no window yet. It takes the same two options and gives the same results.
+
 Exits with 0 when all went well, 1 when the game has a mistake, 2 when a file can't be read.";
 
-/// Used when no replay gives one.
-const SEED: u64 = 42;
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
 fn main() -> ExitCode {
@@ -33,10 +34,12 @@ fn command(args: &[String]) -> u8 {
     let result = match args[..] {
         ["check"] => check("main.noira"),
         ["check", file] if !file.starts_with('-') => check(file),
-        ["run", ref options @ ..] => match read_options(options) {
-            Some((file, frames, replay)) => run(file, frames, replay),
+        ["run", ref options @ ..] => match noira::read_options(options) {
+            Some((file, frames, replay)) => run(file.unwrap_or("main.noira"), frames, replay),
             None => usage(),
         },
+        ["build"] => build("main.noira"),
+        ["build", file] if !file.starts_with('-') => build(file),
         ["help" | "--help" | "-h"] => {
             println!("{USAGE}");
             Ok(())
@@ -49,20 +52,6 @@ fn command(args: &[String]) -> u8 {
 fn usage() -> Result<(), u8> {
     eprintln!("{USAGE}");
     Err(2)
-}
-
-fn read_options<'a>(options: &[&'a str]) -> Option<(&'a str, Option<u32>, Option<&'a str>)> {
-    let (mut file, mut frames, mut replay) = (None, None, None);
-    let mut options = options.iter();
-    while let Some(option) = options.next() {
-        match *option {
-            "--frames" if frames.is_none() => frames = Some(options.next()?.parse().ok()?),
-            "--replay" if replay.is_none() => replay = Some(*options.next()?),
-            name if file.is_none() && !name.starts_with('-') => file = Some(name),
-            _ => return None,
-        }
-    }
-    Some((file.unwrap_or("main.noira"), frames, replay))
 }
 
 /// The two files of a game, as text.
@@ -120,45 +109,70 @@ fn check(file: &str) -> Result<(), u8> {
 
 fn run(file: &str, frames: Option<u32>, replay: Option<&str>) -> Result<(), u8> {
     let files = Files::read(file)?;
-    let replay = match replay {
-        Some(path) => Some(noira::read_replay(&read(Path::new(path))?).map_err(|e| {
-            eprintln!("{path}:{e}");
-            2
-        })?),
-        None => None,
-    };
-    let game = files.start(replay.as_ref().map_or(SEED, |r| r.seed))?;
-    let skipped = game.skipped();
-    if !skipped.is_empty() {
-        eprintln!("note: the scene also has {}, which Noira doesn't run yet.", skipped.join(", "));
-    }
+    let replay = noira::load_replay(replay)?;
+    let mut game = files.start(replay.as_ref().map_or(SEED, |r| r.seed))?;
+    note_skipped(&game);
     match frames.or(replay.as_ref().map(|r| r.frames)) {
-        Some(frames) => run_fast(game, &files, frames, replay.as_ref()),
+        Some(frames) => match noira::play(&mut game, file, frames, replay.as_ref()) {
+            0 => Ok(()),
+            code => Err(code),
+        },
         None => run_live(game, files, file),
     }
 }
 
-fn run_fast(mut game: Game, files: &Files, frames: u32, replay: Option<&Replay>) -> Result<(), u8> {
-    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-    // Printing fails when whatever reads the output has had enough, as `head` does.
-    let stopped = |_| 0;
-    let mut result = Ok(());
-    for frame in 0..frames {
-        let input = replay.map_or(vec![], |r| r.at(frame));
-        if let Err(e) = game.step(&input) {
-            result = Err((frame, e));
-            break;
+fn note_skipped(game: &Game) {
+    let skipped = game.skipped();
+    if !skipped.is_empty() {
+        eprintln!("note: the scene also has {}, which Noira doesn't run yet.", skipped.join(", "));
+    }
+}
+
+/// Turns the game into a Rust project in `build` next to it, and lets Cargo make a program of that.
+fn build(file: &str) -> Result<(), u8> {
+    let files = Files::read(file)?;
+    note_skipped(&files.start(SEED)?);
+    let (rules, scene) = files.load()?;
+    let folder = files.noira.parent().unwrap_or(Path::new("")).join("build");
+    let failed = |path: &Path, e: std::io::Error| {
+        eprintln!("{}: {e}", path.display());
+        2
+    };
+    std::fs::create_dir_all(folder.join("src")).map_err(|e| failed(&folder, e))?;
+    // The program is named after the game's folder, in letters that Cargo takes.
+    let full = std::fs::canonicalize(&folder).map_err(|e| failed(&folder, e))?;
+    let name = full.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().to_lowercase();
+    let name = "game-".to_string() + &name.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+    let project = noira::compile(&rules, &scene, &name, file).map_err(|e| report(&files.scene, &e))?;
+    for (path, text) in project {
+        let path = folder.join(path);
+        std::fs::write(&path, text).map_err(|e| failed(&path, e))?;
+    }
+    let target = folder.join("target");
+    let cargo = std::process::Command::new("cargo")
+        .args(["build", "--release", "--quiet", "--manifest-path"])
+        .arg(folder.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        .status();
+    match cargo {
+        Ok(status) if status.success() => {
+            let program = target.join("release").join(name + std::env::consts::EXE_SUFFIX);
+            println!("{}", program.display());
+            Ok(())
         }
-        writeln!(out, "{frame} {:016x}", game.hash()).map_err(stopped)?;
+        Ok(_) => {
+            eprintln!(
+                "Cargo couldn't build the Rust code in {}. That is a mistake in Noira, not in your game.",
+                folder.display()
+            );
+            Err(1)
+        }
+        Err(e) => {
+            eprintln!("`noira build` needs Cargo, which comes with Rust from https://rustup.rs: {e}");
+            Err(2)
+        }
     }
-    for (id, text) in game.texts() {
-        writeln!(out, "{id}: {text}").map_err(stopped)?;
-    }
-    out.flush().map_err(stopped)?;
-    result.map_err(|(frame, e)| {
-        eprintln!("the game stopped in frame {frame}:");
-        report(&files.noira, &[e])
-    })
 }
 
 fn run_live(mut game: Game, mut files: Files, file: &str) -> Result<(), u8> {
