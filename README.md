@@ -163,6 +163,10 @@ Noira has no `while` loop and no recursion, so every tick finishes. It has no gl
 
 Outside NoirEngine, Noira knows only these components of the engine: `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp`. It names any others in the scene and leaves them out.
 
+## Sponsor
+
+If Noira is useful to you, you can [sponsor its development on GitHub](https://github.com/sponsors/kynthesis).
+
 ## License
 
 [Apache 2.0](https://github.com/kynthesis/Noira/blob/main/LICENSE)
