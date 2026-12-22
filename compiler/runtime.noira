@@ -3,7 +3,7 @@ noira 1
 # to each program. `src/program/runtime.rs` does the same for the Rust compiler.
 #
 # A text is an address: 8 bytes with the length, then the bytes. A list is an address too: the length, how many items
-# there is room for, and the address of the items. Everything in a list, a record or a variable takes 8 bytes. Memory
+# there is room for, and the address of the items. Everything in a record or a variable takes 8 bytes. Memory
 # is never given back, and always starts as 0.
 #
 # Only the runtime has these functions:
@@ -14,12 +14,15 @@ noira 1
 #   bits, number_at          the 32 bits of a number, and back
 #   truncated                a number without the part after its dot
 #   root                     the square root of a number
+#   near_bits, both_bits, move_along      many things at once, as `lanes.noira` says. They trust their numbers
+#   lowest_bit               the place of the lowest bit that is 1. There has to be one
 #   f64_...                  numbers with 64 bits, which are kept as those bits in an int. `f64_add(a, b)` and the like
 #                            round as the processor does. `f64_to_int` drops the part after the dot
-#   globals                  the address of 72 bytes: where free memory starts, where it ends, the list of file
+#   globals                  the address of 80 bytes: where free memory starts, where it ends, the list of file
 #                            names, room for what the system gives back (24 and 32), on Linux where the stack began (40), the
 #                            started programs (48), on Windows what ends them (56), and
-#                            how many calls are inside each other (64)
+#                            how many calls are inside each other (64), and whether the
+#                            processor has AVX2 (72)
 #
 # What depends on the system is in `windows.noira` and `linux.noira`, which have the same functions. Each program gets
 # one of them.
@@ -31,7 +34,8 @@ fn alloc(size: int) -> int
   if need == 0
     need = 8
   let at = load(globals())
-  if at + need > load(globals() + 8)
+  # Something that looks at many items at once may look a little past the end.
+  if at + need + 64 > load(globals() + 8)
     let room = need + 16777216
     at = more_memory(room)
     store(globals() + 8, at + room)
@@ -43,11 +47,12 @@ fn new_text(size: int) -> int
   store(at, size)
   return at
 
-fn new_list(count: int) -> int
+# The items take `size` bytes each: 4 for a number, 1 for a bool and 8 for anything else.
+fn new_list(count: int, size: int) -> int
   let list = alloc(24)
   store(list, count)
   store(list + 8, count)
-  store(list + 16, alloc(count * 8))
+  store(list + 16, alloc(count * size))
   return list
 
 # Stopping.
@@ -77,36 +82,32 @@ fn bad_shift(by: int, at: int)
 # Lists. The items can be of any type, so they are passed as the 8 bytes they are.
 
 # `lower.noira` writes the rest of `push`. This is for when a list has no room left.
-fn make_room(list: int)
+fn make_room(list: int, size: int)
   let count = load(list)
   let room = count * 2 + 4
-  let items = alloc(room * 8)
-  copy(load(list + 16), items, count * 8)
+  let items = alloc(room * size)
+  copy(load(list + 16), items, count * size)
   store(list + 8, room)
   store(list + 16, items)
 
-# For a list that is only known by its address.
+# For a list with 8 bytes for each item, of which only the address is known.
 fn push_item(list: int, item: int)
   if load(list) == load(list + 8)
-    make_room(list)
+    make_room(list, 8)
   store(load(list + 16) + load(list) * 8, item)
   store(list, load(list) + 1)
 
-fn pop_item(list: int, at: int) -> int
-  let last = load(list) - 1
-  if last < 0
-    stop(at, "this list is empty, so nothing can be taken from it.")
-  store(list, last)
-  return load(load(list + 16) + last * 8)
+fn bad_pop(at: int)
+  stop(at, "this list is empty, so nothing can be taken from it.")
 
 fn check_slice(from: int, to: int, size: int, at: int)
   if from < 0 or to < from or to > size
     stop(at, "a slice from " + text(from) + " to " + text(to) + " doesn't fit in " + text(size) + ".")
 
-fn list_slice(list: int, from: int, to: int, at: int) -> int
+fn list_slice(list: int, from: int, to: int, size: int, at: int) -> int
   check_slice(from, to, load(list), at)
-  let out = new_list(to - from)
-  copy(load(list + 16) + from * 8, load(out + 16), (to - from) * 8)
+  let out = new_list(to - from, size)
+  copy(load(list + 16) + from * size, load(out + 16), (to - from) * size)
   return out
 
 # Text.
@@ -402,7 +403,7 @@ fn run_program(program: text, given: [text], at: int) -> int
 fn start_program(program: text, given: [text], folder: text, output: text, at: int) -> int
   let place = globals() + 48
   if load(place) == 0
-    store(place, new_list(0))
+    store(place, new_list(0, 8))
   let started = alloc(24)
   store(started, launch(program, given, folder, output, true, at))
   push_item(load(place), started)

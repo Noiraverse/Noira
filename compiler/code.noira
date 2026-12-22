@@ -1,0 +1,89 @@
+noira 1
+# Machine code on its way, for any processor.
+use lex
+use parse
+use check
+
+# `labels` has places in the code, or -1 before they are known. `fixes` are the places that need one. `fixed` has what
+# never changes, such as `texts`.
+record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant]
+
+# The 4 bytes at `at` become the distance to a label, or to a place in `fixed`, among the addresses of the functions of
+# Windows, or among the globals.
+record Fix at=0 kind="" to=0
+
+record Constant what="" at=0
+
+# Bytes.
+
+# The lowest bytes of a number, the lowest first.
+fn add(out: [int], n: int, count: int)
+  let rest = n
+  for i in 0..count
+    push(out, bit_and(rest, 255))
+    rest = shift_right(rest, 8)
+
+# An instruction. Each byte is written as two hexadecimal digits, `0` to `9` and `a` to `f`.
+fn put(a: Code, bytes: text)
+  let high = -1
+  for i in 0..length(bytes)
+    let c = bytes[i]
+    if c != 32
+      let digit = c - 48
+      if c >= 97
+        digit = c - 87
+      if high < 0
+        high = digit
+      else
+        push(a.code, high * 16 + digit)
+        high = -1
+
+# An instruction that ends with 4 bytes for a number.
+fn put_int(a: Code, bytes: text, n: int)
+  put(a, bytes)
+  add(a.code, n, 4)
+
+fn fix(a: Code, kind: text, to: int)
+  push(a.fixes, Fix(at=length(a.code), kind=kind, to=to))
+  add(a.code, 0, 4)
+
+fn new_label(a: Code) -> int
+  push(a.labels, -1)
+  return length(a.labels) - 1
+
+fn set_label(a: Code, label: int)
+  a.labels[label] = length(a.code)
+
+# A jump or call to a label.
+fn jump(a: Code, bytes: text, label: int)
+  put(a, bytes)
+  fix(a, "label", label)
+
+# Fills in all distances, once it is known where everything will be in memory. They count from the end of their 4
+# bytes, which is also the end of the instruction.
+fn place_labels(a: Code, code_at: int, fixed_at: int, windows_at: int, globals_at: int)
+  for f in a.fixes
+    let to = globals_at + f.to
+    if f.kind == "label"
+      to = code_at + a.labels[f.to]
+    else if f.kind == "fixed"
+      to = fixed_at + f.to
+    else if f.kind == "windows"
+      to = windows_at + f.to * 8
+    let far = to - (code_at + f.at + 4)
+    for i in 0..4
+      a.code[f.at + i] = bit_and(shift_right(far, i * 8), 255)
+
+# Where a text is in `fixed`.
+fn constant(a: Code, what: text) -> int
+  for t in a.texts
+    if t.what == what
+      return t.at
+  while length(a.fixed) % 8 != 0
+    push(a.fixed, 0)
+  let at = length(a.fixed)
+  add(a.fixed, length(what), 8)
+  for i in 0..length(what)
+    push(a.fixed, what[i])
+  push(a.texts, Constant(what=what, at=at))
+  return at

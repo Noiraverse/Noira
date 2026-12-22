@@ -237,3 +237,35 @@ fn f64_same(a: int, b: int) -> bool
     if n > most or n < -most
       return false
   return f64_place(a) == f64_place(b)
+
+fn truncated(n: number) -> int
+  return int(n)
+
+fn lowest_bit(n: int) -> int
+  let at = 0
+  while bit_and(shift_right(n, at), 1) == 0
+    at += 1
+  return at
+
+fn near_bits(xs: [number], ys: [number], from: int, to: int, x: number, y: number, limit: number) -> int
+  let out = 0
+  for i in 0..64
+    if from + i < to
+      let dx = xs[from + i] - x
+      let dy = ys[from + i] - y
+      if dx * dx + dy * dy < limit
+        out = bit_or(out, shift_left(1, i))
+  return out
+
+fn both_bits(a: [bool], b: [bool], from: int, to: int) -> int
+  let out = 0
+  for i in 0..64
+    if from + i < to
+      if a[from + i] and b[from + i]
+        out = bit_or(out, shift_left(1, i))
+  return out
+
+fn move_along(xs: [number], speeds: [number], a: [bool], b: [bool], count: int, long: number)
+  for i in 0..count
+    if a[i] and b[i]
+      xs[i] += speeds[i] * long

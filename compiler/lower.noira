@@ -139,6 +139,15 @@ fn tag_of_list(w: Whole, type: Type?) -> int
     return w.lists_at + length(w.lists) * 2 - 2
   return w.lists_at + 126
 
+# How many bytes an item of this list takes.
+fn size_of_item(type: Type?) -> int
+  if type
+    if is_number(type.item)
+      return 4
+    if is_kind(type.item, "bool")
+      return 1
+  return 8
+
 fn record_index(w: Whole, type: Type?) -> int
   if type
     for i in 0..length(w.records)
@@ -198,6 +207,8 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     let tag = tag_of_list(w, e.args[0].type)
     writes[tag] = true
     writes[tag + 1] = true
+  if e.name == "move_along"
+    writes[tag_of_list(w, e.args[0].type) + 1] = true
   if owner
     # Only runtimes have their own memory, and only what reads it doesn't change it.
     if not is_in(["load", "load_byte", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and"], e.name)
@@ -226,7 +237,7 @@ fn lower_start(w: Whole, files: [text]) -> Maker
   let names: [int] = []
   for name in files
     push(names, words(w, m, name))
-  let list = make_list(w, m, p, names, w.lists_at)
+  let list = make_list(w, m, p, names, w.lists_at, 8)
   add_op(m, Op(kind="store", args=[both(m, "add", false, pure(m, Op(kind="globals")), whole_number(m, 16)), list]))
   call_function(w, m, p, function_named(w, false, "main"), [], 0)
   call_function(w, m, p, function_named(w, true, "quit"), [whole_number(m, 0)], 0)
@@ -448,7 +459,7 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
     if op != ""
       v = operation(w, m, p, op, target, right, item_at(w, m, holder, index, tag, item), v)
   let items = items_of(w, m, holder, tag)
-  add_op(m, Op(kind="set_item", args=[items, index, v]))
+  add_op(m, Op(kind="set_item", args=[items, index, v], size=size_of_item(target.args[0].type)))
   wrote(w, m, p, tag + 1)
 
 # Memory of this kind changed. What runtimes do with addresses can be about any memory.
@@ -479,7 +490,13 @@ fn items_of(w: Whole, m: Maker, list: int, tag: int) -> int
 
 # An item that is certain to be there.
 fn item_at(w: Whole, m: Maker, list: int, index: int, tag: int, type: Type) -> int
-  let v = read_op(m, "item", is_number(type), [items_of(w, m, list, tag), index], 0, tag + 1, false)
+  let o = Op(kind="item", number=is_number(type), args=[items_of(w, m, list, tag), index], tag=tag + 1)
+  o.version = m.parts[m.at].versions[tag + 1]
+  if o.number
+    o.size = 4
+  else if is_kind(type, "bool")
+    o.size = 1
+  let v = pure(m, o)
   known_address(m, v, type)
   return v
 
@@ -545,7 +562,7 @@ fn value(w: Whole, m: Maker, p: Place, e: Expr) -> int
     let items: [int] = []
     for arg in e.args
       push(items, value(w, m, p, arg))
-    return make_list(w, m, p, items, tag_of_list(w, e.type))
+    return make_list(w, m, p, items, tag_of_list(w, e.type), size_of_item(e.type))
   if kind == "new"
     return make_record(w, m, p, e)
   if kind == "call"
@@ -677,7 +694,7 @@ fn make_record(w: Whole, m: Maker, p: Place, e: Expr) -> int
       given = given or g.name == f.name
     if not given and is_kind(f.type, "list")
       let nothing: [int] = []
-      start_field(m, out, i, make_list(w, m, p, nothing, tag_of_list(w, f.type)))
+      start_field(m, out, i, make_list(w, m, p, nothing, tag_of_list(w, f.type), size_of_item(f.type)))
     else if not given and default
       start_field(m, out, i, value(w, m, p, default))
   for g in e.given
@@ -691,12 +708,12 @@ fn start_field(m: Maker, holder: int, place: int, v: int)
   if not is_const(m, v) or m.ops[v].n != 0
     add_op(m, Op(kind="set_field", args=[holder, v], n=place * 8))
 
-fn make_list(w: Whole, m: Maker, p: Place, items: [int], tag: int) -> int
-  let list = call_function(w, m, p, function_named(w, true, "new_list"), [whole_number(m, length(items))], 0)
+fn make_list(w: Whole, m: Maker, p: Place, items: [int], tag: int, size: int) -> int
+  let list = call_function(w, m, p, function_named(w, true, "new_list"), [whole_number(m, length(items)), whole_number(m, size)], 0)
   if length(items) > 0
     let at = items_of(w, m, list, tag)
     for i in 0..length(items)
-      add_op(m, Op(kind="set_field", args=[at, items[i]], n=i * 8))
+      add_op(m, Op(kind="set_item", args=[at, whole_number(m, i), items[i]], size=size))
   return list
 
 # Calls.
@@ -721,7 +738,7 @@ fn can_inline(w: Whole, p: Place, callee: int) -> bool
   return w.owners[p.function] or not w.owners[callee] or not w.writes[callee][w.own]
 
 fn largest_inlined() -> int
-  return 60
+  return 70
 
 # A function of the runtime that has to do with what is written at `e`.
 fn call_named(w: Whole, m: Maker, p: Place, name: text, args: [int], e: Expr) -> int
@@ -804,6 +821,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if callee >= 0
     return call_function(w, m, p, callee, args, packed_place(e))
   if owner or w.free
+    if is_in(["near_bits", "both_bits", "move_along"], e.name)
+      return lower_lanes(w, m, p, e, args)
     let v = lower_machine(w, m, p, e.name, args)
     if v != -2
       return v
@@ -834,16 +853,18 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return args[0]
   if name == "int" and kind == "number"
     return lower_int(w, m, p, args[0], e)
+  if name == "pop"
+    return lower_pop(w, m, p, args[0], e)
   if name == "push"
     lower_push(w, m, p, args[0], args[1], e)
     return whole_number(m, 0)
+  if name == "slice" and kind == "list"
+    push(args, whole_number(m, size_of_item(e.args[0].type)))
   let twin = in_runtime(name, kind)
   if slice(twin, 0, 1) == "@"
     push(args, whole_number(m, packed_place(e)))
     twin = slice(twin, 1, length(twin))
   let out = call_named(w, m, p, twin, args, e)
-  if name == "pop"
-    changed(m, tag_of_list(w, e.args[0].type))
   if m.at >= 0 and is_number(e.type) and not m.ops[out].number
     return one(m, "number_at", true, out)
   return out
@@ -870,20 +891,56 @@ fn lower_push(w: Whole, m: Maker, p: Place, list: int, item: int, e: Expr)
   split(m, both(m, "eq", false, count, read_op(m, "field", false, [list], 8, tag, false)), full, fine)
   land(m, full)
   if m.at >= 0
-    call_named(w, m, p, "make_room", [list], e)
+    call_named(w, m, p, "make_room", [list, whole_number(m, size_of_item(e.args[0].type))], e)
     wrote(w, m, p, tag)
   leave(m, fine, -1)
   land(m, fine)
-  add_op(m, Op(kind="set_item", args=[items_of(w, m, list, tag), count, item]))
+  add_op(m, Op(kind="set_item", args=[items_of(w, m, list, tag), count, item], size=size_of_item(e.args[0].type)))
   wrote(w, m, p, tag + 1)
   add_op(m, Op(kind="set_field", args=[list, both(m, "add", false, count, whole_number(m, 1))]))
   wrote(w, m, p, tag)
+
+fn lower_pop(w: Whole, m: Maker, p: Place, list: int, e: Expr) -> int
+  let type = e.args[0].type
+  let tag = tag_of_list(w, type)
+  let last = both(m, "add", false, length_of(w, m, list, tag), whole_number(m, -1))
+  let empty = new_join(m)
+  let fine = new_join(m)
+  split(m, both(m, "lt", false, last, whole_number(m, 0)), empty, fine)
+  land(m, empty)
+  if m.at >= 0
+    call_named(w, m, p, "bad_pop", [whole_number(m, packed_place(e))], e)
+    m.at = -1
+  land(m, fine)
+  if m.at < 0
+    nowhere(m)
+    return whole_number(m, 0)
+  let item = plain("int")
+  if type and type.item
+    item = type.item
+  let out = item_at(w, m, list, last, tag, item)
+  add_op(m, Op(kind="set_field", args=[list, last]))
+  wrote(w, m, p, tag)
+  return out
+
+# What `lanes.noira` does. It gets the addresses of the items.
+fn lower_lanes(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
+  let given: [int] = []
+  for i in 0..length(args)
+    if is_kind(e.args[i].type, "list")
+      push(given, items_of(w, m, args[i], tag_of_list(w, e.args[i].type)))
+    else
+      push(given, args[i])
+  let out = add_op(m, Op(kind=e.name, args=given))
+  if e.name == "move_along"
+    wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)
+  return out
 
 # What only runtimes can do. -2 when it is something else.
 fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
   if name == "address" or name == "text_at"
     return args[0]
-  if name == "bits" or name == "f64_to_int" or name == "f64_of_int"
+  if name == "bits" or name == "lowest_bit" or name == "f64_to_int" or name == "f64_of_int"
     return one(m, name, false, args[0])
   if name == "f64_of_number" or name == "truncated"
     return one(m, name, false, args[0])

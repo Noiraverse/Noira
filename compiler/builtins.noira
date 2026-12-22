@@ -6,7 +6,7 @@ use check
 
 # How many bytes `globals` has room for.
 fn globals_size() -> int
-  return 72
+  return 80
 
 # How many calls can be inside each other.
 fn max_calls() -> int
@@ -41,6 +41,8 @@ fn machine() -> [text]
   for f in ["f64_add:ii:i", "f64_divide:ii:i", "f64_less:ii:b", "f64_multiply:ii:i", "f64_same:ii:b", "f64_subtract:ii:i"]
     push(out, f)
   for f in ["f64_of_int:i:i", "f64_of_number:n:i", "f64_to_int:i:i", "f64_to_number:i:n"]
+    push(out, f)
+  for f in ["near_bits:ssiinnn:i", "both_bits:ssii:i", "lowest_bit:i:i", "move_along:ssssin:-"]
     push(out, f)
   return out
 
@@ -88,8 +90,6 @@ fn in_runtime(name: text, kind: text) -> text
     return "@kill_started"
   if name == "own_path"
     return "path_of_this"
-  if name == "pop"
-    return "@pop_item"
   if name == "print"
     return "print_text"
   if name == "print_error"

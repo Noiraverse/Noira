@@ -11,22 +11,14 @@ use middle
 use registers
 use builtins
 use lower
-
-# `labels` has places in the code, or -1 before they are known. `fixes` are the places that need one. `fixed` has what
-# never changes, such as `texts`.
-record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant]
-
-# The 4 bytes at `at` become the distance to a label, or to a place in `fixed`, among the addresses of the functions of
-# Windows, or among the globals.
-record Fix at=0 kind="" to=0
-
-record Constant what="" at=0
+use code
+use lanes
 
 # A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
 # how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
 # `stops` are the functions `stop`, `bad_item`, `bad_byte` and `bad_shift`. `pool` has the numbers in `fixed`, and
-# `pool_at` where. The other lists come from the whole program, from `middle.noira` and from `registers.noira`.
-record Fast ops:[Op] parts:[Block] order:[int] words:[text] ends:[bool] stops:[int] takes_ints:[int] takes_numbers:[int] slots=0 kept:[int] savers:[int] saved:[int] labels:[int] room=0 out=0 late:[Late] pool:[int] pool_at:[int]
+# `pool_at` where. `lanes` are the labels of the three functions in `lanes.noira`. The other lists come from the whole program, from `middle.noira` and from `registers.noira`.
+record Fast ops:[Op] parts:[Block] order:[int] words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] slots=0 kept:[int] savers:[int] saved:[int] labels:[int] room=0 out=0 late:[Late] pool:[int] pool_at:[int]
 
 record Late label=0 op=0
 
@@ -76,20 +68,28 @@ fn compile(program: Program, system: text) -> Code
     add_linux_start(a)
     # push rax, so that the stack is as if this had been called
     put(a, "50")
+  add_question(a)
   let stops: [int] = []
   for name in ["stop", "bad_item", "bad_byte", "bad_shift"]
     push(stops, function_named(whole, true, name))
   let r = registers()
-  let first = Fast(words=whole.words, ends=whole.ends, stops=stops, takes_ints=r.takes_ints, takes_numbers=r.takes_numbers)
+  let lanes = [new_label(a), new_label(a), new_label(a)]
+  let first = Fast(words=whole.words, ends=whole.ends, stops=stops, lanes=lanes, takes_ints=r.takes_ints, takes_numbers=r.takes_numbers)
   write_code(next_function(first), a, lower_start(whole, program.files), r)
   for i in 0..length(whole.functions)
     set_label(a, i)
     write_code(next_function(first), a, lower_function(whole, i), r)
+  set_label(a, lanes[0])
+  add_near_bits(a)
+  set_label(a, lanes[1])
+  add_both_bits(a)
+  set_label(a, lanes[2])
+  add_move_along(a)
   return a
 
 # What stays the same for each function.
 fn next_function(f: Fast) -> Fast
-  let out = Fast(words=f.words, ends=f.ends, stops=f.stops, takes_ints=f.takes_ints, takes_numbers=f.takes_numbers)
+  let out = Fast(words=f.words, ends=f.ends, stops=f.stops, lanes=f.lanes, takes_ints=f.takes_ints, takes_numbers=f.takes_numbers)
   out.pool = f.pool
   out.pool_at = f.pool_at
   return out
@@ -105,80 +105,6 @@ fn add_linux_start(a: Code)
   put(a, "41 ba 22 40 00 00 49 c7 c0 ff ff ff ff 45 31 c9 0f 05")
   # lea rcx, [rax + 1 GB]; test rax, rax; cmovns rsp, rcx
   put(a, "48 8d 88 00 00 00 40 48 85 c0 48 0f 49 e1")
-
-# Bytes.
-
-# The lowest bytes of a number, the lowest first.
-fn add(out: [int], n: int, count: int)
-  let rest = n
-  for i in 0..count
-    push(out, bit_and(rest, 255))
-    rest = shift_right(rest, 8)
-
-# An instruction. Each byte is written as two hexadecimal digits, `0` to `9` and `a` to `f`.
-fn put(a: Code, bytes: text)
-  let high = -1
-  for i in 0..length(bytes)
-    let c = bytes[i]
-    if c != 32
-      let digit = c - 48
-      if c >= 97
-        digit = c - 87
-      if high < 0
-        high = digit
-      else
-        push(a.code, high * 16 + digit)
-        high = -1
-
-# An instruction that ends with 4 bytes for a number.
-fn put_int(a: Code, bytes: text, n: int)
-  put(a, bytes)
-  add(a.code, n, 4)
-
-fn fix(a: Code, kind: text, to: int)
-  push(a.fixes, Fix(at=length(a.code), kind=kind, to=to))
-  add(a.code, 0, 4)
-
-fn new_label(a: Code) -> int
-  push(a.labels, -1)
-  return length(a.labels) - 1
-
-fn set_label(a: Code, label: int)
-  a.labels[label] = length(a.code)
-
-# A jump or call to a label.
-fn jump(a: Code, bytes: text, label: int)
-  put(a, bytes)
-  fix(a, "label", label)
-
-# Fills in all distances, once it is known where everything will be in memory. They count from the end of their 4
-# bytes, which is also the end of the instruction.
-fn place_labels(a: Code, code_at: int, fixed_at: int, windows_at: int, globals_at: int)
-  for f in a.fixes
-    let to = globals_at + f.to
-    if f.kind == "label"
-      to = code_at + a.labels[f.to]
-    else if f.kind == "fixed"
-      to = fixed_at + f.to
-    else if f.kind == "windows"
-      to = windows_at + f.to * 8
-    let far = to - (code_at + f.at + 4)
-    for i in 0..4
-      a.code[f.at + i] = bit_and(shift_right(far, i * 8), 255)
-
-# Where a text is in `fixed`.
-fn constant(a: Code, what: text) -> int
-  for t in a.texts
-    if t.what == what
-      return t.at
-  while length(a.fixed) % 8 != 0
-    push(a.fixed, 0)
-  let at = length(a.fixed)
-  add(a.fixed, length(what), 8)
-  for i in 0..length(what)
-    push(a.fixed, what[i])
-  push(a.texts, Constant(what=what, at=at))
-  return at
 
 # Instructions. `pre` is a byte in front or 0, and `op` one byte, or two when it is above 255. `wide` ones work with 8
 # bytes. https://www.felixcloutier.com/x86/
@@ -659,8 +585,10 @@ fn spot_of(f: Fast, a: Code, o: Op) -> Spot
     return Spot(global=true, more=o.n)
   let out = Spot(base=held(f, a, o.args[0], 0), more=o.n)
   if o.kind == "item" or o.kind == "set_item" or o.kind == "byte"
-    if o.kind != "byte"
+    if o.kind != "byte" and o.size == 8
       out.scale = 3
+    else if o.size == 4
+      out.scale = 2
     let index = f.ops[o.args[1]]
     if index.kind == "const" and index.n >= 0 and index.n < 1000000
       out.more += shift_left(index.n, out.scale)
@@ -680,6 +608,9 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     let spot = spot_of(f, a, o)
     if o.number
       op_spot(a, 243, false, 3856, to - 16, spot, 0)
+    else if o.size == 1
+      # movzx
+      op_spot(a, 0, false, 4022, to, spot, 0)
     else
       op_spot(a, 0, true, 139, to, spot, 0)
     move(f, a, o.place, to)
@@ -708,6 +639,18 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     write_saves(f, a, o, false)
     if kind == "same_bytes"
       move(f, a, o.place, 0)
+  else if kind == "near_bits" or kind == "both_bits" or kind == "move_along"
+    write_saves(f, a, o, true)
+    give_values(f, a, o.args)
+    let which = 0
+    if kind == "both_bits"
+      which = 1
+    else if kind == "move_along"
+      which = 2
+    # call
+    jump(a, "e8", f.lanes[which])
+    write_saves(f, a, o, false)
+    move(f, a, o.place, 0)
   else if kind == "system"
     write_system(f, a, o)
   else if kind == "windows"
@@ -741,7 +684,15 @@ fn write_store(f: Fast, a: Code, o: Op)
   let spot = spot_of(f, a, o)
   let v = o.args[length(o.args) - 1]
   let value = f.ops[v]
-  if value.kind == "const" and (value.number or fits_half(value.n))
+  if o.size == 1
+    if value.kind == "const"
+      op_spot(a, 0, false, 198, 0, spot, 1)
+      push(a.code, value.n)
+    else
+      # rdx always has a name for its last byte.
+      bring(f, a, 2, v)
+      op_spot(a, 0, false, 136, 2, spot, 0)
+  else if value.kind == "const" and (value.number or fits_half(value.n))
     # mov [spot], n
     op_spot(a, 0, not value.number, 199, 0, spot, 4)
     add(a.code, value.n, 4)
@@ -967,6 +918,9 @@ fn write_change(f: Fast, a: Code, o: Op)
     op_reg(a, 102, false, 3966, held(f, a, v, 16) - 16, to)
   else if kind == "number_at"
     op_reg(a, 102, false, 3950, to - 16, held(f, a, v, 0))
+  else if kind == "lowest_bit"
+    # bsf
+    op_reg(a, 0, true, 4028, to, held(f, a, v, 0))
   else if kind == "number_of"
     # xorps to, to; cvtsi2ss to, v
     let reg = held(f, a, v, 0)

@@ -276,17 +276,16 @@ fn write_frame(w: GameWriter, starts: [Start])
   # Slows down what would leave its `Clamp`, then moves everything.
   line(w, "let second = 60.0")
   line(w, "let long = 1.0 / second")
-  open_block(w, "for row in 0..length(w.ids)")
-  open_block(w, "if w.has[0][row] and w.has[1][row]")
   if makes(w, starts, 7)
+    open_block(w, "for row in 0..length(w.ids)")
+    open_block(w, "if w.has[0][row] and w.has[1][row]")
     open_block(w, "if w.has[7][row]")
     for axis in ["x", "y"]
       let values = "g.c0_" + axis + "[row], g.c1_" + axis + "[row], g.c7_min_" + axis + "[row], g.c7_max_" + axis + "[row]"
       line(w, "g.c1_" + axis + "[row] = clamped(" + values + ")")
-    w.indent -= 1
-  line(w, "g.c0_x[row] += g.c1_x[row] * long")
-  line(w, "g.c0_y[row] += g.c1_y[row] * long")
-  w.indent -= 2
+    w.indent -= 3
+  for axis in ["x", "y"]
+    line(w, "move_along(g.c0_" + axis + ", g.c1_" + axis + ", w.has[0], w.has[1], length(w.ids), long)")
   line(w, "all_moved(w)")
   line(w, "on_late(w, g)")
   line(w, "end_frame(w)")
@@ -618,29 +617,33 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
       let found = keep(w, "found", "search(w, " + kind + ", " + spot_code + ")")
       let limit = keep(w, "limit", far + " * " + far)
       let part = new_name(w, "part")
-      let at = new_name(w, "at")
       open_block(w, "for " + part + " in 0.." + found + ".parts")
-      open_block(w, "for " + at + " in " + found + ".from[" + part + "].." + found + ".to[" + part + "]")
-      let dx = keep(w, "dx", found + ".xs[" + at + "] - " + x)
-      let dy = keep(w, "dy", found + ".ys[" + at + "] - " + y)
-      open_block(w, "if " + dx + " * " + dx + " + " + dy + " * " + dy + " < " + limit)
+      let start = keep(w, "from", found + ".from[" + part + "]")
+      let stop = keep(w, "to", found + ".to[" + part + "]")
+      let lists = found + ".xs, " + found + ".ys, "
+      let at = open_bits(w, start, stop, "near_bits(" + lists + start + ", " + stop + ", " + x + ", " + y + ", " + limit + ")")
       known.row = keep(w, "row", found + ".rows[" + at + "]")
       known.thing = keep(w, "at", "w.ids[" + known.row + "]")
       write_round(w, s, item, known, "")
+      w.indent -= 1
+      line(w, start + " += 64")
       w.indent = depth
       w.known = after_body(w, before, s.body)
       return
     line(w, "let " + list + " = near_things(w, " + kind + ", " + spot_code + ")")
     spot_code = ""
   else if every and not near
-    if not can_do(w, s.body, "spawn", "") and not can_do(w, s.body, "destroy", "")
+    if not has_break(s.body) and not can_do(w, s.body, "spawn", "") and not can_do(w, s.body, "destroy", "")
       # Nothing comes or goes on the way, so this needs no list.
       let has = keep(w, "has", "w.has[" + kind + "]")
-      known.row = new_name(w, "row")
-      open_block(w, "for " + known.row + " in 0..length(" + has + ")")
-      open_block(w, "if " + has + "[" + known.row + "]")
+      let start = keep(w, "from", "0")
+      let stop = "length(" + has + ")"
+      let lists = has + ", " + has + ", "
+      known.row = open_bits(w, start, stop, "both_bits(" + lists + start + ", " + stop + ")")
       known.thing = keep(w, "at", "w.ids[" + known.row + "]")
       write_round(w, s, item, known, "")
+      w.indent -= 1
+      line(w, start + " += 64")
       w.indent = depth
       w.known = after_body(w, before, s.body)
       return
@@ -671,6 +674,16 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
   if every
     line(w, "done(w, " + list + ")")
   w.known = after_body(w, before, s.body)
+
+# Goes through every place that has a 1 in these bits, 64 places at a time. The line after its block has to go on to the
+# next 64. Gives back what the place is called.
+fn open_bits(w: GameWriter, from: text, to: text, get: text) -> text
+  open_block(w, "while " + from + " < " + to)
+  let bits = keep(w, "bits", get)
+  open_block(w, "while " + bits + " != 0")
+  let at = keep(w, "row", from + " + lowest_bit(" + bits + ")")
+  line(w, bits + " = bit_and(" + bits + ", " + bits + " - 1)")
+  return at
 
 # What a loop does with one thing or value.
 fn write_round(w: GameWriter, s: Stmt, item: Type, known: KnownRow, list: text)

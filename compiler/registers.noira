@@ -28,10 +28,12 @@ fn has_effect(o: Op) -> bool
   let kind = o.kind
   if starts_with(kind, "check_") or starts_with(kind, "set_") or starts_with(kind, "store")
     return true
-  return kind == "call" or kind == "copy" or kind == "system" or kind == "windows"
+  return kind == "call" or kind == "copy" or kind == "move_along" or kind == "system" or kind == "windows"
 
 # Whether other registers can have something else after this op.
 fn is_call(o: Op) -> bool
+  if o.kind == "near_bits" or o.kind == "both_bits" or o.kind == "move_along"
+    return true
   return o.kind == "call" or o.kind == "copy" or o.kind == "same_bytes" or o.kind == "system" or o.kind == "windows"
 
 fn is_compare(o: Op) -> bool
@@ -46,7 +48,7 @@ fn fold_address(m: Maker, o: Op)
   let by = 1
   if kind == "item" or kind == "set_item"
     which = 1
-    by = 8
+    by = o.size
   while true
     let inner = m.ops[o.args[which]]
     if inner.kind != "add" or not is_const(m, inner.args[1])

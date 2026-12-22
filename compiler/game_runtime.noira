@@ -10,7 +10,9 @@ noira 1
 # 0 is no thing. `kind` is a component: it counts in the list that `new_world` gets.
 #
 # These come from the compiler, and only the runtimes have them: `bits` and `number_at` turn a number into its 32 bits
-# and back, `root` is the square root, and `f64_add` and the like work with 64-bit numbers.
+# and back, `root` is the square root, `truncated` leaves out what is after the dot, and `f64_add` and the like work with
+# 64-bit numbers. `near_bits`, `both_bits` and `move_along` look at many things at once, and give a bit for each place in
+# a list where something is true. `lowest_bit` says which place comes first.
 
 record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false lists:[[int]] taken=0 held:[text] pressed:[text] count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text]
 
@@ -510,9 +512,13 @@ fn done(w: World, list: [int])
 fn all_things(w: World, kind: int) -> [int]
   let out = take_list(w)
   let has = w.has[kind]
-  for row in 0..length(has)
-    if has[row]
-      push(out, w.ids[row])
+  let from = 0
+  while from < length(has)
+    let bits = both_bits(has, has, from, length(has))
+    while bits != 0
+      push(out, w.ids[from + lowest_bit(bits)])
+      bits = bit_and(bits, bits - 1)
+    from += 64
   return out
 
 # A list like that one for a rule to keep, since loops use the other one again.
@@ -638,12 +644,12 @@ fn squares_room(s: Squares, size: int)
 
 # The row or column of squares for this x or y. A larger number never gives a smaller square, also where this is
 # rounded or cut off. So no search misses anything.
-fn square_of(at: number, side: number) -> int
-  let n = at / side
+fn square_of(at: number, scale: number) -> int
+  let n = at * scale
   if n > 1000000000.0
     return 1000000000
   if n > -1000000000.0
-    let whole = int(n)
+    let whole = truncated(n)
     if number(whole) > n
       return whole - 1
     return whole
@@ -658,13 +664,18 @@ fn list_things(w: World, kind: int)
   while length(s.places) < length(has)
     push(s.places, 0)
   let size = 0
-  for row in 0..length(has)
-    if has[row] and placed[row]
+  let from = 0
+  while from < length(has)
+    let bits = both_bits(has, placed, from, length(has))
+    while bits != 0
+      let row = from + lowest_bit(bits)
+      bits = bit_and(bits, bits - 1)
       s.rows[size] = row
       s.xs[size] = w.x[row]
       s.ys[size] = w.y[row]
       s.places[row] = size
       size += 1
+    from += 64
   s.size = size
   s.sorted = 0
   s.wide = 0
@@ -686,8 +697,9 @@ fn sort_squares(w: World, kind: int, side: number)
   for i in 0..wide * wide + 2
     starts[i] = 0
   let last = wide - 1
+  let scale = 1.0 / side
   for i in 0..s.size
-    let square = bit_and(square_of(s.ys[i], side), last) * wide + bit_and(square_of(s.xs[i], side), last)
+    let square = bit_and(square_of(s.ys[i], scale), last) * wide + bit_and(square_of(s.xs[i], scale), last)
     s.squares[i] = square
     starts[square + 2] += 1
   let sum = 0
@@ -742,11 +754,14 @@ fn count_near(w: World, kind: int, x: number, y: number, far: number) -> int
   let limit = far * far
   let count = 0
   for part in 0..s.parts
-    for i in s.from[part]..s.to[part]
-      let dx = s.xs[i] - x
-      let dy = s.ys[i] - y
-      if dx * dx + dy * dy < limit
+    let from = s.from[part]
+    let to = s.to[part]
+    while from < to
+      let bits = near_bits(s.xs, s.ys, from, to, x, y, limit)
+      while bits != 0
         count += 1
+        bits = bit_and(bits, bits - 1)
+      from += 64
   return count
 
 fn near_rows(w: World, kind: int, x: number, y: number, far: number) -> [int]
@@ -754,11 +769,14 @@ fn near_rows(w: World, kind: int, x: number, y: number, far: number) -> [int]
   let out = take_list(w)
   let limit = far * far
   for part in 0..s.parts
-    for i in s.from[part]..s.to[part]
-      let dx = s.xs[i] - x
-      let dy = s.ys[i] - y
-      if dx * dx + dy * dy < limit
-        push(out, s.rows[i])
+    let from = s.from[part]
+    let to = s.to[part]
+    while from < to
+      let bits = near_bits(s.xs, s.ys, from, to, x, y, limit)
+      while bits != 0
+        push(out, s.rows[from + lowest_bit(bits)])
+        bits = bit_and(bits, bits - 1)
+      from += 64
   if not s.ordered
     sort_rows(out)
   return out
@@ -777,10 +795,11 @@ fn search(w: World, kind: int, x: number, y: number, far: number) -> Squares
   let reach = positive(far) * 1.0001 + 0.00000000000000001
   let more_x = reach + positive(x) * 0.000001
   let more_y = reach + positive(y) * 0.000001
-  let left = square_of(x - more_x, s.side)
-  let right = square_of(x + more_x, s.side)
-  let top = square_of(y - more_y, s.side)
-  let bottom = square_of(y + more_y, s.side)
+  let scale = 1.0 / s.side
+  let left = square_of(x - more_x, scale)
+  let right = square_of(x + more_x, scale)
+  let top = square_of(y - more_y, scale)
+  let bottom = square_of(y + more_y, scale)
   let wide = s.wide
   if right - left + 1 >= wide or bottom - top + 1 >= wide
     look_at_all(s)

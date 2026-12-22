@@ -20,11 +20,11 @@ use check
 #   fadd, fsub, fmul, fdiv, fneg, feq, flt, fle                       numbers
 #   not            1 becomes 0 and 0 becomes 1
 #   bits, number_at, number_of, truncated, root                 as in `runtime.noira`; `number_of` takes an int
-#   f64_...        as in `runtime.noira`
+#   lowest_bit, f64_...        as in `runtime.noira`
 #   globals        an address
 #   field, item, byte, load, load_byte           read memory. A field is `n` bytes from the start of its record
 #   set_field, set_item, store, store_byte       write it, with the new value last
-#   copy, same_bytes
+#   copy, same_bytes, near_bits, both_bits, move_along
 #   call           the function number `n`
 #   system, windows                              ask the system. For Windows, `n` is the number of the function
 #   check_index    stops when the first value isn't below the second one, or is below 0. `n` is the place in the file
@@ -32,11 +32,11 @@ use check
 #   check_zero, check_shift                      stop when the value is 0, or isn't from 0 to 63
 #   check_depth    stops when there are too many calls inside each other. `tag` says how many are inlined here
 #
-# `number` says that the value is a number and not an int. `tag` is the kind of memory that the op reads, and `version`
+# An item takes `size` bytes. `number` says that the value is a number and not an int. `tag` is the kind of memory that the op reads, and `version`
 # counts how often that has changed. `safe` says that it can be read at any time, because its address is certain to be
 # one. `address` says that the value is such an address. `next` is the next op with the
 # same `hash`. The rest is for `registers.noira`: where the value is used first and last, how often, and where it is.
-record Op kind="" number=false args:[int] n=0 tag=-1 version=0 part=-1 safe=false next=-1 used=false start=-1 end=-1 weight=0.0 place=-1 address=false
+record Op kind="" number=false args:[int] n=0 size=8 tag=-1 version=0 part=-1 safe=false next=-1 used=false start=-1 end=-1 weight=0.0 place=-1 address=false
 
 # `how` it ends: `jump` to `yes`, `branch` to `yes` or `no` by `by`, `return` with `by`, or `stop`, when nothing gets
 # there. Nothing at all gets to one that is `gone`. `above` is the part that is always run before this one, and `depth` counts those. `fact` is an op that is known
