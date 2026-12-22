@@ -5,6 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use noira::{Game, check, read_scene};
+
 #[allow(dead_code)]
 #[path = "../src/shared.rs"]
 mod shared;
@@ -239,4 +241,50 @@ fn counters_are_the_same() {
         }
     }
     assert_eq!(got.len(), 20_000);
+}
+
+#[test]
+fn things_and_searches_are_the_same() {
+    let got = lines(&build("crowd", "crowd"), &[]);
+    let source = fs::read_to_string("tests/runtime/crowd.na").unwrap();
+    let scene = read_scene("noir-scene 1\n[middle]\nPosition x=0 y=0\n").unwrap();
+    let mut game = Game::new(check(&source, &scene).unwrap(), scene, SEED).unwrap();
+    for (frame, got) in got.iter().enumerate() {
+        game.step(&[]).unwrap();
+        assert_eq!(*got, format!("{frame} {:016x}", game.hash()));
+    }
+    assert_eq!(got.len(), 600);
+}
+
+/// Mistakes that stop a game, where Rust says the same.
+#[test]
+fn games_stop_with_the_same_words() {
+    let program = build("stopping", "stopping");
+    let at = Pos { line: 3, col: 14 };
+    let numbers = [f32::NAN, f32::INFINITY, -1.0, 0.5, 0.0, 1.0, 2.0, 16_777_216.0, 16_777_218.0, -16_777_216.0, -0.0];
+    for (i, n) in numbers.into_iter().enumerate() {
+        let n_of_every = every(at, 12, n).map(|yes| yes.to_string());
+        let wants = [
+            ("whole", whole(at, "hp", n).map(|()| String::new())),
+            ("range", range(at, 0.0, n).map(|_| String::new())),
+            ("every", n_of_every),
+            ("one", item(at, &[7], n).map(|_| (n as usize).to_string())),
+            ("two", item(at, &[7, 8], n).map(|_| (n as usize).to_string())),
+            ("some", some(at, &[1; 2][..i % 3]).map(|()| String::new())),
+            ("alive", Err(missing(at, None, true, "Tag"))),
+            ("named", Err(missing(at, Some("boss"), true, "Tag"))),
+            ("gone", Err(missing(at, None, false, "Tag"))),
+            ("named_gone", Err(missing(at, Some("boss"), false, "Tag"))),
+        ];
+        for (what, want) in wants {
+            let out = Command::new(&program).args([what, &i.to_string()]).output().unwrap();
+            let got =
+                (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap(), out.status.code());
+            let want = match want {
+                Ok(said) => (said + "\n", String::new(), Some(0)),
+                Err(e) => (String::new(), format!("the game stopped in frame 12:\nmain.na:{e}\n"), Some(1)),
+            };
+            assert_eq!(got, want, "{what} {n}");
+        }
+    }
 }
