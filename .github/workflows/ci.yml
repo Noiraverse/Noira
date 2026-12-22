@@ -123,7 +123,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Remove Rust
         run: |
-          rustup self uninstall -y
+          # On Macs, Rust comes from Homebrew, and rustup can't remove itself there.
+          rustup self uninstall -y || brew uninstall --force --ignore-dependencies rustup rust
+          rm -rf ~/.cargo ~/.rustup
           ! command -v cargo rustc
       - uses: actions/download-artifact@v8
         with:
