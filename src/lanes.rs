@@ -1,0 +1,145 @@
+//! Four numbers at a time, for compiled games. Each operation gives exactly what it gives for one number.
+
+use crate::shared;
+use std::ops::{Add, Div, Mul, Neg, Sub};
+
+pub use lanes::{F, M};
+
+/// x86 processors with 64 bits all have these instructions.
+#[cfg(target_arch = "x86_64")]
+mod lanes {
+    use std::arch::x86_64::*;
+
+    /// Four numbers.
+    #[derive(Clone, Copy)]
+    pub struct F(__m128);
+    /// Four yes-or-nos. All bits of one are the same.
+    #[derive(Clone, Copy)]
+    pub struct M(__m128);
+
+    #[rustfmt::skip]
+    impl F {
+        #[inline(always)] pub fn new([a, b, c, d]: [f32; 4]) -> F { F(unsafe { _mm_setr_ps(a, b, c, d) }) }
+        #[inline(always)] pub fn get(self) -> [f32; 4] { unsafe { std::mem::transmute(self.0) } }
+        #[inline(always)] pub fn add_(self, o: F) -> F { F(unsafe { _mm_add_ps(self.0, o.0) }) }
+        #[inline(always)] pub fn sub_(self, o: F) -> F { F(unsafe { _mm_sub_ps(self.0, o.0) }) }
+        #[inline(always)] pub fn mul_(self, o: F) -> F { F(unsafe { _mm_mul_ps(self.0, o.0) }) }
+        #[inline(always)] pub fn div_(self, o: F) -> F { F(unsafe { _mm_div_ps(self.0, o.0) }) }
+        #[inline(always)] pub fn neg_(self) -> F { F(unsafe { _mm_xor_ps(self.0, _mm_set1_ps(-0.0)) }) }
+        #[inline(always)] pub fn abs(self) -> F { F(unsafe { _mm_andnot_ps(_mm_set1_ps(-0.0), self.0) }) }
+        #[inline(always)] pub fn sqrt(self) -> F { F(unsafe { _mm_sqrt_ps(self.0) }) }
+        #[inline(always)] pub fn min(self, o: F) -> F { F(unsafe { _mm_min_ps(self.0, o.0) }) }
+        #[inline(always)] pub fn max(self, o: F) -> F { F(unsafe { _mm_max_ps(self.0, o.0) }) }
+        #[inline(always)] pub fn lt(self, o: F) -> M { M(unsafe { _mm_cmplt_ps(self.0, o.0) }) }
+        #[inline(always)] pub fn le(self, o: F) -> M { M(unsafe { _mm_cmple_ps(self.0, o.0) }) }
+        #[inline(always)] pub fn eq(self, o: F) -> M { M(unsafe { _mm_cmpeq_ps(self.0, o.0) }) }
+    }
+    #[rustfmt::skip]
+    impl M {
+        #[inline(always)] pub fn new(m: [bool; 4]) -> M {
+            // Spreads the four bytes out, and turns each 1 into all ones.
+            unsafe {
+                let (bytes, zero) = (_mm_cvtsi32_si128(i32::from_ne_bytes(m.map(u8::from))), _mm_setzero_si128());
+                let wide = _mm_unpacklo_epi16(_mm_unpacklo_epi8(bytes, zero), zero);
+                M(_mm_castsi128_ps(_mm_cmpgt_epi32(wide, zero)))
+            }
+        }
+        #[inline(always)] pub fn bits(self) -> i32 { unsafe { _mm_movemask_ps(self.0) } }
+        #[inline(always)] pub fn and(self, o: M) -> M { M(unsafe { _mm_and_ps(self.0, o.0) }) }
+        #[inline(always)] pub fn or(self, o: M) -> M { M(unsafe { _mm_or_ps(self.0, o.0) }) }
+        /// Those of these that aren't in `o`.
+        #[inline(always)] pub fn but(self, o: M) -> M { M(unsafe { _mm_andnot_ps(o.0, self.0) }) }
+        /// `a` where this is true and `b` elsewhere.
+        #[inline(always)] pub fn pick(self, a: F, b: F) -> F {
+            F(unsafe { _mm_or_ps(_mm_and_ps(self.0, a.0), _mm_andnot_ps(self.0, b.0)) })
+        }
+    }
+}
+
+// shortcut: other processors go through plain arrays, which Rust may or may not turn into their own four-at-a-time
+// instructions. Write this with NEON once games run on phones or Macs.
+#[cfg(not(target_arch = "x86_64"))]
+mod lanes {
+    use std::array::from_fn;
+
+    #[derive(Clone, Copy)]
+    pub struct F([f32; 4]);
+    #[derive(Clone, Copy)]
+    pub struct M([bool; 4]);
+
+    #[rustfmt::skip]
+    impl F {
+        #[inline(always)] pub fn new(n: [f32; 4]) -> F { F(n) }
+        #[inline(always)] pub fn get(self) -> [f32; 4] { self.0 }
+        #[inline(always)] pub fn add_(self, o: F) -> F { F(from_fn(|i| self.0[i] + o.0[i])) }
+        #[inline(always)] pub fn sub_(self, o: F) -> F { F(from_fn(|i| self.0[i] - o.0[i])) }
+        #[inline(always)] pub fn mul_(self, o: F) -> F { F(from_fn(|i| self.0[i] * o.0[i])) }
+        #[inline(always)] pub fn div_(self, o: F) -> F { F(from_fn(|i| self.0[i] / o.0[i])) }
+        #[inline(always)] pub fn neg_(self) -> F { F(self.0.map(|n| -n)) }
+        #[inline(always)] pub fn abs(self) -> F { F(self.0.map(f32::abs)) }
+        #[inline(always)] pub fn sqrt(self) -> F { F(self.0.map(f32::sqrt)) }
+        #[inline(always)] pub fn min(self, o: F) -> F { F(from_fn(|i| crate::shared::min(self.0[i], o.0[i]))) }
+        #[inline(always)] pub fn max(self, o: F) -> F { F(from_fn(|i| crate::shared::max(self.0[i], o.0[i]))) }
+        #[inline(always)] pub fn lt(self, o: F) -> M { M(from_fn(|i| self.0[i] < o.0[i])) }
+        #[inline(always)] pub fn le(self, o: F) -> M { M(from_fn(|i| self.0[i] <= o.0[i])) }
+        #[inline(always)] pub fn eq(self, o: F) -> M { M(from_fn(|i| self.0[i] == o.0[i])) }
+    }
+    #[rustfmt::skip]
+    impl M {
+        #[inline(always)] pub fn new(m: [bool; 4]) -> M { M(m) }
+        #[inline(always)] pub fn bits(self) -> i32 { (0..4).map(|i| i32::from(self.0[i]) << i).sum() }
+        #[inline(always)] pub fn and(self, o: M) -> M { M(from_fn(|i| self.0[i] && o.0[i])) }
+        #[inline(always)] pub fn or(self, o: M) -> M { M(from_fn(|i| self.0[i] || o.0[i])) }
+        #[inline(always)] pub fn but(self, o: M) -> M { M(from_fn(|i| self.0[i] && !o.0[i])) }
+        #[inline(always)] pub fn pick(self, a: F, b: F) -> F {
+            F(from_fn(|i| if self.0[i] { a.get()[i] } else { b.get()[i] }))
+        }
+    }
+}
+
+#[rustfmt::skip]
+impl F {
+    #[inline(always)] pub fn all(n: f32) -> F { F::new([n; 4]) }
+    #[inline(always)] pub fn load(column: &[f32], row: usize) -> F {
+        let n = &column[row..row + 4];
+        F::new([n[0], n[1], n[2], n[3]])
+    }
+    #[inline(always)] pub fn store(self, column: &mut [f32], row: usize) { column[row..row + 4].copy_from_slice(&self.get()); }
+    #[inline(always)] pub fn gt(self, o: F) -> M { o.lt(self) }
+    #[inline(always)] pub fn ge(self, o: F) -> M { o.le(self) }
+    #[inline(always)] pub fn ne(self, o: F) -> M { M::all(true).but(self.eq(o)) }
+    // These have no instruction that gives the same as `noira run`.
+    #[inline(always)] pub fn each(self, f: impl Fn(f32) -> f32) -> F { F::new(self.get().map(f)) }
+    #[inline(always)] pub fn floor(self) -> F { self.each(f32::floor) }
+    #[inline(always)] pub fn sign(self) -> F { self.each(shared::sign) }
+    #[inline(always)] pub fn sin(self) -> F { self.each(shared::sin) }
+    #[inline(always)] pub fn cos(self) -> F { self.each(shared::cos) }
+    #[inline(always)] pub fn rem(self, o: F) -> F {
+        let (a, b) = (self.get(), o.get());
+        F::new(std::array::from_fn(|i| a[i] % b[i]))
+    }
+    #[inline(always)] pub fn hypot(self, o: F) -> F { (self * self + o * o).sqrt() }
+}
+#[rustfmt::skip]
+impl M {
+    #[inline(always)] pub fn all(b: bool) -> M { M::new([b; 4]) }
+    #[inline(always)] pub fn load(column: &[bool], row: usize) -> M {
+        let b = &column[row..row + 4];
+        M::new([b[0], b[1], b[2], b[3]])
+    }
+    #[inline(always)] pub fn get(self) -> [bool; 4] { std::array::from_fn(|i| self.bits() >> i & 1 == 1) }
+    #[inline(always)] pub fn store(self, column: &mut [bool], row: usize) { column[row..row + 4].copy_from_slice(&self.get()); }
+    #[inline(always)] pub fn none(self) -> bool { self.bits() == 0 }
+    #[inline(always)] pub fn not(self) -> M { M::all(true).but(self) }
+    #[inline(always)] pub fn choose(self, a: M, b: M) -> M { self.and(a).or(b.but(self)) }
+    #[inline(always)] pub fn same(self, o: M) -> M { self.and(o).or(self.not().but(o)) }
+}
+#[rustfmt::skip]
+mod signs {
+    use super::*;
+    impl Add for F { type Output = F; #[inline(always)] fn add(self, o: F) -> F { self.add_(o) } }
+    impl Sub for F { type Output = F; #[inline(always)] fn sub(self, o: F) -> F { self.sub_(o) } }
+    impl Mul for F { type Output = F; #[inline(always)] fn mul(self, o: F) -> F { self.mul_(o) } }
+    impl Div for F { type Output = F; #[inline(always)] fn div(self, o: F) -> F { self.div_(o) } }
+    impl Neg for F { type Output = F; #[inline(always)] fn neg(self) -> F { self.neg_() } }
+}

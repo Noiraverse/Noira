@@ -53,7 +53,7 @@ pub struct Function {
 }
 
 /// A field of a component, both as indexes.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FieldAt {
     pub component: usize,
     pub field: usize,

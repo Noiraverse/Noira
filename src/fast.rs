@@ -1,0 +1,363 @@
+//! Finds the loops that can run for four entities at a time, and writes them that way.
+//!
+//! Such a loop changes only fields of the entity it is at, and doesn't read those fields from any other entity.
+//! So its rounds can't affect each other. Both sides of an `if` are worked out, and each entity keeps its own.
+//! Nothing is stored until a group of four is done. When one of the four would stop the game with a mistake,
+//! the group is left as it was and the plain loop does it again, which then reports the mistake.
+
+use std::collections::HashMap;
+use std::fmt::Write;
+
+use crate::ast::{Default, Op};
+use crate::compile::{Compile, literal};
+use crate::rules::*;
+
+/// The parts of a fast loop.
+pub struct Fast {
+    /// Values that are the same for every entity, worked out once before the loop.
+    pub before: Vec<String>,
+    /// The columns it uses.
+    pub slices: String,
+    /// For the four entities that start at `row`. Leaves the block `'fast` with `false` to give up on them.
+    pub body: String,
+    /// Whether it changes where things are.
+    pub moves: bool,
+}
+
+/// An entity that a rule in the loop can mean.
+#[derive(Clone)]
+enum Who {
+    /// The one the loop is at.
+    Own,
+    /// The one this target of it refers to.
+    Target(FieldAt),
+    /// The same one for the whole loop, as Rust code.
+    Outer(String),
+}
+
+struct Lanes<'a> {
+    compile: &'a Compile<'a>,
+    /// The names made in the loop, and what they are.
+    things: HashMap<usize, Who>,
+    values: HashMap<usize, Kind>,
+    /// The fields of its own entity that it uses, and those it changes.
+    fields: Vec<FieldAt>,
+    written: Vec<FieldAt>,
+    targets: Vec<FieldAt>,
+    /// The fields it reads from targets, and which components of which targets those are in.
+    gathered: Vec<FieldAt>,
+    reached: Vec<(FieldAt, usize)>,
+    before: Vec<String>,
+    masks: usize,
+    out: String,
+}
+
+/// `None` when the loop has to go one by one.
+pub fn fast(compile: &Compile, own: usize, component: usize, body: &[Stmt]) -> Option<Fast> {
+    let mut written = vec![];
+    writes(body, &mut written);
+    let mut l = Lanes {
+        compile,
+        things: HashMap::from([(own, Who::Own)]),
+        values: HashMap::new(),
+        fields: vec![],
+        written,
+        targets: vec![],
+        gathered: vec![],
+        reached: vec![],
+        before: vec![],
+        masks: 0,
+        out: String::new(),
+    };
+    l.body(body, "on")?;
+
+    // The columns as plain slices, so that Rust sees they don't overlap.
+    let mut slices = String::new();
+    let mut start = format!("let on = M::load(has{component}, row);\nif on.none() {{ break 'fast true; }}\n");
+    let mut needed: Vec<usize> = l.fields.iter().chain(&l.targets).map(|f| f.component).collect();
+    needed.sort_unstable();
+    needed.dedup();
+    for c in needed.iter().filter(|c| **c != component) {
+        _ = writeln!(start, "if !on.but(M::load(has{c}, row)).none() {{ break 'fast false; }}");
+    }
+    needed.push(component);
+    needed.extend(l.reached.iter().map(|r| r.1));
+    needed.sort_unstable();
+    needed.dedup();
+    for c in needed {
+        _ = writeln!(slices, "let has{c} = &w.has[{c}][..rows];");
+    }
+    if continues(body) {
+        start += "let mut go = on;\n";
+    }
+    let mut end = String::new();
+    for f in &l.fields {
+        let (name, of) = (compile.column(*f), if compile.is_bool(*f) { "M" } else { "F" });
+        _ = writeln!(start, "let mut {name} = {of}::load(all_{name}, row);");
+        if l.written.contains(f) {
+            _ = writeln!(slices, "let all_{name} = &mut w.{name}[..rows];");
+            _ = writeln!(end, "{name}.store(all_{name}, row);");
+        }
+    }
+    let mut read = l.gathered.clone();
+    l.fields.iter().filter(|f| !l.written.contains(f)).chain(&l.targets).for_each(|f| add(&mut read, *f));
+    for f in read {
+        let name = compile.column(f);
+        _ = writeln!(slices, "let all_{name} = &w.{name}[..rows];");
+    }
+    for f in &l.targets {
+        let name = compile.column(*f);
+        _ = writeln!(start, "let ({name}, {name}_here) = targets(ids, dead, all_{name}, row);");
+    }
+    for (target, component) in &l.reached {
+        let name = compile.column(*target);
+        _ = writeln!(start, "let {name}_{component} = {name}_here.and(M::new({name}.map(|row| has{component}[row])));");
+    }
+    if !l.targets.is_empty() {
+        slices += "let (ids, dead) = (Ids::new(&w.ids), if w.dying { Some(&w.dead[..rows]) } else { None });\n";
+    }
+    let moves = l.written.iter().any(|f| f.component == crate::engine::POSITION);
+    Some(Fast { before: l.before, slices, body: start + &l.out + &end + "true\n", moves })
+}
+
+/// Every field that is set in here.
+fn writes(body: &[Stmt], into: &mut Vec<FieldAt>) {
+    for s in body {
+        match s {
+            Stmt::SetField { at, .. } => into.push(*at),
+            Stmt::If(arms, otherwise) => {
+                arms.iter().for_each(|(_, body)| writes(body, into));
+                writes(otherwise, into);
+            }
+            _ => {}
+        }
+    }
+}
+fn continues(body: &[Stmt]) -> bool {
+    body.iter().any(|s| match s {
+        Stmt::Continue => true,
+        Stmt::If(arms, otherwise) => arms.iter().any(|(_, body)| continues(body)) || continues(otherwise),
+        _ => false,
+    })
+}
+fn add(list: &mut Vec<FieldAt>, at: FieldAt) {
+    if !list.contains(&at) {
+        list.push(at);
+    }
+}
+
+impl Lanes<'_> {
+    fn mask(&mut self, code: &str) -> String {
+        self.masks += 1;
+        _ = writeln!(self.out, "let m{} = {code};", self.masks);
+        format!("m{}", self.masks)
+    }
+    /// The name of a value that is worked out before the loop. `code` may leave the block `'ready` with `None`.
+    fn once(&mut self, code: String) -> String {
+        let at = self.before.iter().position(|b| *b == code).unwrap_or_else(|| {
+            self.before.push(code);
+            self.before.len() - 1
+        });
+        format!("u{at}")
+    }
+
+    /// `mask` names the entities that get here.
+    fn body(&mut self, body: &[Stmt], mask: &str) -> Option<()> {
+        let mut mask = mask.to_string();
+        for (i, s) in body.iter().enumerate() {
+            self.stmt(s, &mask)?;
+            if i + 1 < body.len() && continues(std::slice::from_ref(s)) {
+                mask = self.mask(&format!("{mask}.and(go)"));
+            }
+        }
+        Some(())
+    }
+    fn stmt(&mut self, s: &Stmt, mask: &str) -> Option<()> {
+        match s {
+            Stmt::Let(slot, value) => {
+                if let Some(who) = self.who(value) {
+                    self.things.insert(*slot, who);
+                    self.values.remove(slot);
+                    return Some(());
+                }
+                let (value, kind) = self.value(value, mask)?;
+                _ = writeln!(self.out, "let mut s{slot} = {value};");
+                self.things.remove(slot);
+                self.values.insert(*slot, kind);
+            }
+            Stmt::SetSlot(slot, op, value) => {
+                // A name from outside the loop carries something from one round to the next.
+                let kind = self.values.get(slot)?.clone();
+                let (value, _) = self.value(value, mask)?;
+                let name = format!("s{slot}");
+                let value = op.map_or(value.clone(), |op| binary(op, &name, &value));
+                _ = writeln!(self.out, "{name} = {};", choose(&kind, mask, &value, &name));
+            }
+            Stmt::SetField { thing, at, op, value, .. } => {
+                let Some(Who::Own) = self.who(thing) else { return None };
+                let kind = match self.compile.default(*at) {
+                    Default::Number(_) | Default::Whole(_) => Kind::Number,
+                    Default::Bool(_) => Kind::Bool,
+                    _ => return None,
+                };
+                let (value, _) = self.value(value, mask)?;
+                add(&mut self.fields, *at);
+                let name = self.compile.column(*at);
+                let value = op.map_or(value.clone(), |op| binary(op, &name, &value));
+                _ = writeln!(self.out, "{name} = {};", choose(&kind, mask, &value, &name));
+                if let Default::Whole(_) = self.compile.default(*at) {
+                    _ = writeln!(self.out, "if !all_whole({name}, {mask}) {{ break 'fast false; }}");
+                }
+            }
+            Stmt::If(arms, otherwise) => {
+                let mut rest = mask.to_string();
+                for (condition, body) in arms {
+                    let condition = self.truth(condition, &rest)?;
+                    let holds = self.mask(&condition);
+                    let here = self.mask(&format!("{rest}.and({holds})"));
+                    self.out += "{\n";
+                    self.body(body, &here)?;
+                    self.out += "}\n";
+                    rest = self.mask(&format!("{rest}.but({holds})"));
+                }
+                self.out += "{\n";
+                self.body(otherwise, &rest)?;
+                self.out += "}\n";
+            }
+            Stmt::Continue => _ = writeln!(self.out, "go = go.but({mask});"),
+            _ => return None,
+        }
+        Some(())
+    }
+
+    fn who(&self, e: &Expr) -> Option<Who> {
+        match e {
+            Expr::Slot(slot) => match self.things.get(slot) {
+                Some(who) => Some(who.clone()),
+                None if self.values.contains_key(slot) => None,
+                None => (self.compile.kinds[*slot] == Kind::Thing).then(|| Who::Outer(format!("s{slot}"))),
+            },
+            Expr::Scene(i) => Some(Who::Outer(format!("w.thing({})", i + 1))),
+            Expr::Field(_, thing, at) if matches!(self.compile.default(*at), Default::Target(_)) => {
+                let own = matches!(self.who(thing)?, Who::Own) && !self.written.contains(at);
+                own.then_some(Who::Target(*at))
+            }
+            _ => None,
+        }
+    }
+    fn truth(&mut self, e: &Expr, mask: &str) -> Option<String> {
+        match self.who(e) {
+            Some(Who::Own) => Some("M::all(true)".into()),
+            Some(Who::Target(at)) => {
+                add(&mut self.targets, at);
+                Some(format!("{}_here", self.compile.column(at)))
+            }
+            Some(Who::Outer(code)) => Some(self.once(format!("M::all({code}.here(w))"))),
+            None => self.value(e, mask).filter(|v| v.1 == Kind::Bool).map(|v| v.0),
+        }
+    }
+    fn number(&mut self, e: &Expr, mask: &str) -> Option<String> {
+        self.value(e, mask).filter(|v| v.1 == Kind::Number).map(|v| v.0)
+    }
+    /// Rust code for four numbers or four yes-or-nos.
+    fn value(&mut self, e: &Expr, mask: &str) -> Option<(String, Kind)> {
+        Some(match e {
+            Expr::Value(value @ Value::Number(_)) => (format!("F::all({})", literal(value)), Kind::Number),
+            Expr::Value(Value::Bool(b)) => (format!("M::all({b})"), Kind::Bool),
+            Expr::Slot(slot) => match self.values.get(slot) {
+                Some(kind) => (format!("s{slot}"), kind.clone()),
+                None if self.things.contains_key(slot) => return None,
+                None => match self.compile.kinds[*slot] {
+                    Kind::Number => (self.once(format!("F::all(s{slot})")), Kind::Number),
+                    Kind::Bool => (self.once(format!("M::all(s{slot})")), Kind::Bool),
+                    _ => return None,
+                },
+            },
+            Expr::Field(_, thing, at) => {
+                let name = self.compile.column(*at);
+                let kind = match self.compile.default(*at) {
+                    Default::Number(_) | Default::Whole(_) => Kind::Number,
+                    Default::Bool(_) => Kind::Bool,
+                    _ => return None,
+                };
+                let who = self.who(thing)?;
+                if let Who::Own = who {
+                    add(&mut self.fields, *at);
+                    return Some((name, kind));
+                }
+                // An earlier round may have changed it, or a later one may be about to.
+                if self.written.contains(at) || kind == Kind::Bool {
+                    return None;
+                }
+                let component = at.component;
+                let code = match who {
+                    Who::Target(target) => {
+                        add(&mut self.targets, target);
+                        add(&mut self.gathered, *at);
+                        if !self.reached.contains(&(target, component)) {
+                            self.reached.push((target, component));
+                        }
+                        let rows = self.compile.column(target);
+                        format!(
+                            "{{ if !{mask}.but({rows}_{component}).none() {{ break 'fast false; }} F::new({rows}.map(|row| all_{name}[row])) }}"
+                        )
+                    }
+                    Who::Outer(thing) => self.once(format!(
+                        "{{ let row = {thing}.row; if w.has[{component}].get(row) != Some(&true) {{ break 'ready None; }} F::all(w.{name}[row]) }}"
+                    )),
+                    Who::Own => unreachable!("returned above"),
+                };
+                (code, kind)
+            }
+            Expr::Neg(inner) => (format!("(-{})", self.number(inner, mask)?), Kind::Number),
+            Expr::Not(inner) => (format!("{}.not()", self.truth(inner, mask)?), Kind::Bool),
+            Expr::Binary(op @ (Op::And | Op::Or), a, b) => {
+                // The right side counts only for entities that the left side leaves open.
+                let a = self.truth(a, mask)?;
+                let a = self.mask(&a);
+                let (open, join) = if *op == Op::And { ("and", "and") } else { ("but", "or") };
+                let open = self.mask(&format!("{mask}.{open}({a})"));
+                let b = self.truth(b, &open)?;
+                (format!("{a}.{join}({b})"), Kind::Bool)
+            }
+            Expr::Binary(op, a, b) => {
+                let ((a, kind), (b, _)) = (self.value(a, mask)?, self.value(b, mask)?);
+                if kind == Kind::Bool {
+                    let not = if *op == Op::Ne { ".not()" } else { "" };
+                    return Some((format!("{a}.same({b}){not}"), Kind::Bool));
+                }
+                let math = matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Rem);
+                (binary(*op, &a, &b), if math { Kind::Number } else { Kind::Bool })
+            }
+            Expr::Builtin(_, name, args) => {
+                let args = args.iter().map(|a| self.number(a, mask)).collect::<Option<Vec<_>>>()?;
+                let code = match name.as_str() {
+                    "abs" | "floor" | "sqrt" | "sin" | "cos" | "sign" => format!("{}.{name}()", args[0]),
+                    "hypot" | "min" | "max" => format!("{}.{name}({})", args[0], args[1]),
+                    "frame" => self.once("F::all(w.frame as f32)".into()),
+                    _ => return None,
+                };
+                (code, Kind::Number)
+            }
+            _ => return None,
+        })
+    }
+}
+
+fn choose(kind: &Kind, mask: &str, new: &str, old: &str) -> String {
+    format!("{mask}.{}({new}, {old})", if *kind == Kind::Bool { "choose" } else { "pick" })
+}
+fn binary(op: Op, a: &str, b: &str) -> String {
+    let name = match op {
+        Op::Add | Op::Sub | Op::Mul | Op::Div => return format!("({a} {} {b})", op.sign()),
+        Op::Rem => "rem",
+        Op::Eq => "eq",
+        Op::Ne => "ne",
+        Op::Lt => "lt",
+        Op::Le => "le",
+        Op::Gt => "gt",
+        Op::Ge => "ge",
+        Op::And | Op::Or => unreachable!("these look at the right side only when they need it"),
+    };
+    format!("{a}.{name}({b})")
+}

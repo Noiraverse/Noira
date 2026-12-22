@@ -90,6 +90,63 @@ Again action=fire wait=20
 [total]
 Total
 ";
+/// Enough things for the grid behind `near`, some of them nowhere or very far away, and loops that take
+/// four at a time over things of different kinds.
+const CROWD: &str = "noira 1
+component Enemy hp=3 seen=0 n:whole=0 target:Enemy up=true
+component Total sum=0
+on start
+  for i in 0..300
+    spawn
+      Position x=random(-200, 500) y=random(0, 300)
+      Velocity x=random(-40, 40) y=random(-40, 40)
+      Enemy hp=random(1, 9)
+    if i % 7 == 0
+      spawn
+        Position x=i y=i
+    if i % 50 == 0
+      spawn
+        Position x=[0 / 0, 1 / 0, -1 / 0, 100000000, 0, -0][i / 50] y=5
+        Enemy
+  for e in all Enemy
+    e.target = pick(all Enemy)
+on tick
+  let t = pick(all Total)
+  let wave = sin(frame() / 10) * 20
+  for e in all Enemy near player within [30, 0, -25, 1000, 0.001, 1 / 0, 0 / 0, 90][frame() % 8]
+    t.sum = t.sum / 2 + e.hp
+  for i in 0..12
+    let center = pick(all Enemy)
+    for e in all Enemy near center within i * 6
+      e.seen += 1
+      t.sum = t.sum * 0.9 + e.x
+      if e.hp < 0
+        destroy(e)
+        continue
+      for other in all Enemy near e within 4
+        other.hp -= 0.05
+  for e in all Enemy
+    let far = 0
+    if e.up and e.target and e.target.hp > 1
+      far = hypot(e.target.x - e.x, e.target.y - e.y)
+      if far > 100 or not e.up
+        e.vx = (e.target.x - e.x) / far * 30 + wave
+        continue
+      e.vy = min(max(-e.vy, -50), 50) % 45
+    else if e.seen > 20 and player
+      e.vx = sign(player.x - e.x) * abs(e.vy) - floor(e.x / 9)
+      e.up = e.vx > 0 == e.up
+    e.seen *= 0.5
+    e.n += 1
+    if e.n >= 40
+      e.n = 0
+      e.up = not e.up
+  if every(5)
+    spawn
+      Position x=wave y=wave
+      Velocity x=9
+      Enemy target=pick(all Enemy)
+";
 const EVERYTHING_REPLAY: &str = "noir-replay 1
 seed 7
 frames 400
@@ -170,7 +227,7 @@ fn frames(twin: &Twin) -> Option<u32> {
         if game.step(&replay.at(frame)).is_err() {
             return Some(frame + 1);
         }
-        if start.elapsed() > Duration::from_millis(30) {
+        if start.elapsed() > Duration::from_millis(100) {
             return Some(frame);
         }
     }
@@ -188,6 +245,9 @@ fn compiled_games_play_the_same() {
     let scene = EVERYTHING_SCENE.to_string();
     twins.push(Twin { source: EVERYTHING.into(), scene, replay: EVERYTHING_REPLAY.into() });
 
+    let replay = "noir-replay 1\nseed 3\nframes 200\ninput 9 right\n".to_string();
+    twins.push(Twin { source: CROWD.into(), scene: EVERYTHING_SCENE.into(), replay });
+
     let originals = twins.len();
     let changed: usize = std::env::var("NOIRA_TWINS").map_or(40, |n| n.parse().unwrap());
     let mut state = 1u64;
@@ -197,8 +257,8 @@ fn compiled_games_play_the_same() {
     };
     let mut lengths: Vec<u32> = twins.iter().map(|t| frames(t).expect("the examples are right")).collect();
     while twins.len() < originals + changed {
-        // The last one uses the most of the language, so it gets every other turn.
-        let from = &twins[if random(2) == 0 { originals - 1 } else { random(originals) }];
+        // The last two use the most of the language, so they get more turns.
+        let from = &twins[if random(2) == 0 { originals - 1 - random(2) } else { random(originals) }];
         let source = change(&from.source, &mut random);
         let twin = Twin { source, scene: from.scene.clone(), replay: from.replay.clone() };
         if let Some(length) = frames(&twin)
@@ -229,7 +289,7 @@ fn compiled_games_play_the_same() {
         }
     }
     let main = format!(
-        "#![allow(warnings)]\nmod shared;\n{mods}\nfn main() -> std::process::ExitCode {{
+        "#![allow(warnings)]\nmod lanes;\nmod shared;\n{mods}\nfn main() -> std::process::ExitCode {{
     std::process::ExitCode::from(match &*std::env::var(\"TWIN\").unwrap() {{\n{arms}        _ => 99,\n    }})\n}}\n"
     );
     fs::write(folder.join("src/main.rs"), main).unwrap();

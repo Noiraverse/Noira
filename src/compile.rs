@@ -6,6 +6,7 @@ use std::fmt::Write;
 
 use crate::ast::Default;
 use crate::engine::POSITION;
+use crate::fast::fast;
 use crate::game::{Parts, scene_parts};
 use crate::rules::*;
 use crate::{Error, Pos, SceneEntity};
@@ -35,6 +36,7 @@ libm = \"=0.2.16\"
     let main = format!(
         "#![allow(warnings)]
 mod game;
+mod lanes;
 mod shared;
 
 fn main() -> std::process::ExitCode {{
@@ -46,13 +48,14 @@ fn main() -> std::process::ExitCode {{
         ("Cargo.toml", manifest),
         ("src/main.rs", main),
         ("src/shared.rs", include_str!("shared.rs").into()),
+        ("src/lanes.rs", include_str!("lanes.rs").into()),
         ("src/game.rs", game(rules, scene)?),
     ])
 }
 
 fn game(rules: &Rules, scene: &[SceneEntity]) -> Result<String, Vec<Error>> {
     let parts = scene_parts(rules, scene)?;
-    let mut c = Compile { rules, out: String::from(include_str!("compiled.rs")), wanted: vec![] };
+    let mut c = Compile { rules, out: String::from(include_str!("compiled.rs")), wanted: vec![], kinds: vec![] };
     c.world(scene, &parts);
     for (name, handlers) in [("on_start", &rules.start), ("on_tick", &rules.tick), ("on_late", &rules.late)] {
         // The braces keep each handler's names apart, but a `return` must end only its own handler.
@@ -71,11 +74,13 @@ fn game(rules: &Rules, scene: &[SceneEntity]) -> Result<String, Vec<Error>> {
     Ok(c.out)
 }
 
-struct Compile<'a> {
+pub struct Compile<'a> {
     rules: &'a Rules,
     out: String,
     /// The functions called so far.
     wanted: Vec<usize>,
+    /// What each name of the function at hand holds.
+    pub kinds: Vec<Kind>,
 }
 
 fn rust_type(kind: &Kind) -> String {
@@ -99,7 +104,7 @@ fn column_type(default: &Default) -> &'static str {
     }
 }
 /// A value as it is written in a column.
-fn literal(value: &Value) -> String {
+pub fn literal(value: &Value) -> String {
     match value {
         Value::Number(n) if !n.is_finite() => format!("f32::from_bits({})", n.to_bits()),
         Value::Number(n) => format!("({n:?}f32)"),
@@ -118,11 +123,77 @@ impl Compile<'_> {
     fn line(&mut self, indent: usize, text: &str) {
         _ = writeln!(self.out, "{}{text}", "    ".repeat(indent));
     }
-    fn column(&self, at: FieldAt) -> String {
+    pub fn column(&self, at: FieldAt) -> String {
         format!("c{}_{}", at.component, self.rules.components[at.component].fields[at.field].name)
     }
-    fn default(&self, at: FieldAt) -> &Default {
+    pub fn default(&self, at: FieldAt) -> &Default {
         &self.rules.components[at.component].fields[at.field].default
+    }
+    pub fn is_bool(&self, at: FieldAt) -> bool {
+        matches!(self.default(at), Default::Bool(_))
+    }
+    fn kind(&self, e: &Expr) -> Kind {
+        let default = |default: &Default| match default {
+            Default::Number(_) | Default::Whole(_) => Kind::Number,
+            Default::Bool(_) => Kind::Bool,
+            Default::Text(_) => Kind::Text,
+            Default::Color(_) => Kind::Color,
+            Default::Target(_) => Kind::Thing,
+        };
+        let item = |list: Kind| if let Kind::List(item) = list { *item } else { Kind::Nothing };
+        match e {
+            Expr::Value(Value::Bool(_)) | Expr::Not(_) => Kind::Bool,
+            Expr::Value(Value::Text(_)) => Kind::Text,
+            Expr::Value(Value::Color(_)) => Kind::Color,
+            Expr::Value(_) | Expr::Neg(_) => Kind::Number,
+            Expr::Slot(slot) => self.kinds[*slot].clone(),
+            Expr::Scene(_) => Kind::Thing,
+            Expr::List(item, _) => Kind::List(Box::new(item.clone())),
+            Expr::All(_) => Kind::List(Box::new(Kind::Thing)),
+            Expr::Field(_, _, at) => default(self.default(*at)),
+            Expr::Index(_, list, _) => item(self.kind(list)),
+            Expr::Binary(op, ..) => {
+                if matches!(op.sign(), "+" | "-" | "*" | "/" | "%") {
+                    Kind::Number
+                } else {
+                    Kind::Bool
+                }
+            }
+            Expr::Call(_, f, _) => self.rules.functions[*f].gives.clone(),
+            Expr::Builtin(_, name, args) => match name.as_str() {
+                "every" | "held" | "pressed" | "overlap" | "play_again" => Kind::Bool,
+                "pick" => item(self.kind(&args[0])),
+                "destroy" | "clear" | "show" | "stop" | "play" => Kind::Nothing,
+                _ => Kind::Number,
+            },
+        }
+    }
+    /// Whether this can change where anything is, also through what it calls.
+    fn moves(&self, body: &[Stmt]) -> bool {
+        let e = |e: &Expr| self.calls_move(e);
+        body.iter().any(|s| match s {
+            Stmt::Let(_, value) | Stmt::SetSlot(_, _, value) | Stmt::Call(value) => e(value),
+            Stmt::SetField { thing, at, value, .. } => at.component == POSITION || e(thing) || e(value),
+            Stmt::If(arms, otherwise) => arms.iter().any(|(c, body)| e(c) || self.moves(body)) || self.moves(otherwise),
+            Stmt::ForEach { list, near, body, .. } => {
+                e(list) || near.as_ref().is_some_and(|n| e(&n.thing) || e(&n.within)) || self.moves(body)
+            }
+            Stmt::ForRange { from, to, body, .. } => e(from) || e(to) || self.moves(body),
+            Stmt::Spawn(inits) => inits.iter().any(|i| i.fields.iter().any(|f| e(&f.2))),
+            Stmt::Return(value) => value.as_ref().is_some_and(e),
+            Stmt::Break | Stmt::Continue => false,
+        })
+    }
+    fn calls_move(&self, e: &Expr) -> bool {
+        match e {
+            Expr::Value(_) | Expr::Slot(_) | Expr::Scene(_) | Expr::All(_) => false,
+            Expr::Field(_, inner, _) | Expr::Neg(inner) | Expr::Not(inner) => self.calls_move(inner),
+            Expr::Index(_, a, b) | Expr::Binary(_, a, b) => self.calls_move(a) || self.calls_move(b),
+            Expr::List(_, args) | Expr::Builtin(_, _, args) => args.iter().any(|a| self.calls_move(a)),
+            Expr::Call(_, f, args) => {
+                args.iter().any(|a| self.calls_move(a)) || self.moves(&self.rules.functions[*f].body)
+            }
+        }
     }
 
     /// The columns, and what goes over all of them.
@@ -179,6 +250,12 @@ pub struct World {{
     ids: Vec<u32>,
     /// Destroyed, and gone once the frame ends.
     dead: Vec<bool>,
+    /// Whether anything is.
+    dying: bool,
+    /// Goes up whenever anything moves, or gets another row.
+    moves: u64,
+    /// For each component, where the things with it are.
+    grids: [Grid; {count}],
     /// For each component, whether each row has it.
     has: [Vec<bool>; {count}],
 {fields}}}
@@ -193,6 +270,9 @@ impl World {{
             pressed: HashSet::new(),
             ids: vec![],
             dead: vec![],
+            dying: false,
+            moves: 1,
+            grids: std::array::from_fn(|_| Grid::default()),
             has: [const {{ Vec::new() }}; {count}],
 {empty}        }};
 {spawn}        w
@@ -201,10 +281,13 @@ impl World {{
         self.ids.push(self.next);
         self.next += 1;
         self.dead.push(false);
+        self.moves += 1;
         self.has.iter_mut().for_each(|has| has.push(false));
 {push}        self.ids.len() - 1
     }}
     fn compact(&mut self) {{
+        self.moves += 1;
+        self.dying = false;
         keep(&mut self.ids, &self.dead);
         self.has.iter_mut().for_each(|has| keep(has, &self.dead));
 {keep}        self.dead.clear();
@@ -222,6 +305,8 @@ impl World {{
         let params: String =
             f.params.iter().enumerate().map(|(i, kind)| format!(", mut s{i}: {}", rust_type(kind))).collect();
         self.line(0, &format!("\nfn {name}(w: &mut World{params}) -> Result<{}, Error> {{", rust_type(&f.gives)));
+        self.kinds = vec![Kind::Nothing; f.slots];
+        self.kinds[..f.params.len()].clone_from_slice(&f.params);
         self.body(1, &f.body);
         self.line(1, if f.gives == Kind::Nothing { "Ok(())" } else { "unreachable!()" });
         self.line(0, "}");
@@ -232,6 +317,7 @@ impl World {{
     fn stmt(&mut self, indent: usize, s: &Stmt) {
         match s {
             Stmt::Let(slot, value) => {
+                self.kinds[*slot] = self.kind(value);
                 let value = self.expr(value);
                 self.line(indent, &format!("let mut s{slot} = {value};"));
             }
@@ -265,6 +351,9 @@ impl World {{
                 }
                 self.line(indent + 1, &row);
                 self.line(indent + 1, &format!("w.{column}[row] = value;"));
+                if field.component == POSITION {
+                    self.line(indent + 1, "w.moves += 1;");
+                }
                 self.line(indent, "}");
             }
             Stmt::If(arms, otherwise) => {
@@ -280,6 +369,9 @@ impl World {{
                 self.line(indent, "}");
             }
             Stmt::ForEach { slot, list, near, body } => {
+                let kind = self.kind(list);
+                let Kind::List(item) = kind else { unreachable!("the checker lets only lists through") };
+                self.kinds[*slot] = *item;
                 self.line(indent, "{");
                 match list {
                     // What is spawned on the way comes after `rows`.
@@ -296,9 +388,22 @@ impl World {{
                     self.line(indent + 1, &format!("let row = w.at({}, thing, {POSITION})?;", at(near.pos)));
                     self.line(indent + 1, "let (x, y, limit) = (w.c0_x[row], w.c0_y[row], within * within);");
                 }
+                // Where things are can't change on the way, so the near ones can all be found first.
+                let found = near.is_some() && matches!(list, Expr::All(_)) && !self.moves(body);
+                let fast = match list {
+                    Expr::All(component) if near.is_none() => fast(self, *slot, *component, body),
+                    _ => None,
+                };
                 match list {
                     Expr::All(component) => {
-                        self.line(indent + 1, "for row in 0..rows {");
+                        if found {
+                            self.line(indent + 1, &format!("let found = w.near({component}, rows, x, y, within);"));
+                            self.line(indent + 1, "for row in found.iter().map(|row| *row as usize) {");
+                        } else if let Some(fast) = &fast {
+                            self.fast_loop(indent + 1, fast);
+                        } else {
+                            self.line(indent + 1, "for row in 0..rows {");
+                        }
                         self.line(indent + 2, &format!("if !w.has[{component}][row] {{ continue; }}"));
                         self.line(indent + 2, &format!("let mut s{slot} = Thing {{ id: w.ids[row], row }};"));
                     }
@@ -308,7 +413,7 @@ impl World {{
                         self.line(indent + 2, &format!("let mut s{slot} = each.clone();"));
                     }
                 }
-                if near.is_some() {
+                if near.is_some() && !found {
                     self.line(indent + 2, &format!("let row = s{slot}.row;"));
                     self.line(indent + 2, &format!("if !w.has[{POSITION}][row] {{ continue; }}"));
                     self.line(indent + 2, "let (dx, dy) = (w.c0_x[row] - x, w.c0_y[row] - y);");
@@ -316,6 +421,13 @@ impl World {{
                 }
                 self.body(indent + 2, body);
                 self.line(indent + 1, "}");
+                if fast.is_some() {
+                    self.line(indent + 1, "}");
+                }
+                if found {
+                    // Keeps its room for the next search.
+                    self.line(indent + 1, "w.grids[0].spare.push(found);");
+                }
                 self.line(indent, "}");
             }
             Stmt::ForRange { pos, slot, from, to, body } => {
@@ -324,6 +436,7 @@ impl World {{
                     indent,
                     &format!("for i in {{ let from = {from}; let to = {to}; range({}, from, to)? }} {{", at(*pos)),
                 );
+                self.kinds[*slot] = Kind::Number;
                 self.line(indent + 1, &format!("let mut s{slot} = i as f32;"));
                 self.body(indent + 1, body);
                 self.line(indent, "}");
@@ -360,6 +473,32 @@ impl World {{
             Stmt::Break => self.line(indent, "break;"),
             Stmt::Continue => self.line(indent, "continue;"),
         }
+    }
+
+    /// Starts a loop over the rows that takes four at a time where it can. What follows is for the other rows.
+    fn fast_loop(&mut self, indent: usize, fast: &crate::fast::Fast) {
+        self.line(indent, "let ready = 'ready: {");
+        for (i, value) in fast.before.iter().enumerate() {
+            self.line(indent + 1, &format!("let u{i} = {value};"));
+        }
+        let names: String = (0..fast.before.len()).map(|i| format!("u{i}, ")).collect();
+        self.line(indent + 1, &format!("Some(({names}))"));
+        self.line(indent, "};");
+        self.line(indent, "let mut next = 0;");
+        self.line(indent, "while next < rows {");
+        self.line(indent + 1, &format!("if let Some(({names})) = ready {{"));
+        fast.slices.lines().for_each(|line| self.line(indent + 2, line));
+        self.line(indent + 2, "while next + 4 <= rows && 'fast: {");
+        self.line(indent + 3, "let row = next;");
+        fast.body.lines().for_each(|line| self.line(indent + 3, line));
+        self.line(indent + 2, "} { next += 4; }");
+        if fast.moves {
+            self.line(indent + 2, "w.moves += 1;");
+        }
+        self.line(indent + 1, "}");
+        self.line(indent + 1, "let some = next..rows.min(next + 4);");
+        self.line(indent + 1, "next += 4;");
+        self.line(indent + 1, "for row in some {");
     }
 
     fn truth(&mut self, e: &Expr) -> String {

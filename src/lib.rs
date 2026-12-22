@@ -8,6 +8,7 @@ mod ast;
 mod check;
 mod compile;
 mod engine;
+mod fast;
 mod game;
 mod lex;
 mod parse;

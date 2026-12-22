@@ -1,6 +1,6 @@
 [package]
 name = "noira"
-version = "0.0.4"
+version = "0.0.5"
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0"
@@ -9,7 +9,8 @@ repository = "https://github.com/kynthesis/Noira"
 readme = "README.md"
 keywords = ["language", "game", "gamedev", "scripting", "ai"]
 categories = ["game-development", "command-line-utilities"]
-include = ["/src", "/tests", "/examples/*/main.*", "/examples/*/exam.replay", "/README.md", "/LICENSE"]
+autobenches = false
+include = ["/src", "/tests", "/benches", "/examples/*/main.*", "/examples/*/exam.replay", "/README.md", "/LICENSE"]
 
 [[bin]]
 name = "noira"
@@ -18,3 +19,8 @@ path = "src/main.rs"
 [dependencies]
 # One exact version: another one may round sin and cos differently, and recorded games would play out differently.
 libm = "=0.2.16"
+
+# by_hand.rs is a part of it, not a benchmark of its own.
+[[bench]]
+name = "speed"
+harness = false
