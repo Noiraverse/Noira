@@ -1,0 +1,483 @@
+noira 1
+# Turns the lines of a game's file into its components, events and functions. `src/parse.rs` does the same in Rust, and
+# a test compares them.
+#
+# After a mistake this goes on at the next line that can be read without knowing what that one meant. Until then
+# `p.mistake` is set, so there are no tokens and everything that is still being read ends by itself.
+use lex
+use parse
+use check
+use game_lex
+
+# `calls` has every call, to built-in functions too, in the order they are written.
+record Game components:[Component] events:[Rule] functions:[Rule] calls:[Token]
+
+# A field's type is number, whole, bool, text or color. A `target` has the name of a component, and starts out empty.
+record Component line=0 col=0 name="" fields:[Field]
+
+# An event is called `start`, `tick` or `late`. A function's calls are those from `first` up to `last`. The checker
+# fills in `types`, one for each parameter, and `gives`.
+record Rule line=0 col=0 name="" params:[Token] body:[Stmt] first=0 last=0 types:[Type] gives:Type
+
+record ParsedGame game:Game mistakes:[Mistake]
+
+fn game_parse(source: text) -> ParsedGame
+  let lexed = game_lex(source)
+  let game = Game()
+  let out = ParsedGame(game=game)
+  let wrong = check_header(lexed.lines)
+  if wrong
+    # It may not be a Noira file at all.
+    if length(lexed.mistakes) > 0 and lexed.mistakes[0].line == wrong.line
+      wrong = lexed.mistakes[0]
+    push(out.mistakes, wrong)
+    return out
+  let p = Parser(lines=lexed.lines)
+  let lost = false
+  while p.line < length(p.lines)
+    p.at = 0
+    let start = p.line
+    let known = is(p, "component") or is(p, "on") or is(p, "fn")
+    let before = length(p.mistakes)
+    read_item(p, game)
+    let mistake = p.mistake
+    if mistake
+      # These lines probably belong to what went wrong just before.
+      if known or not lost
+        keep_mistake(p, mistake)
+      p.mistake = none
+      skip(p, start, 0)
+    lost = length(p.mistakes) > before or lost and not known
+  game.calls = p.calls
+  out.mistakes = lexed.mistakes
+  for m in p.mistakes
+    push(out.mistakes, m)
+  sorted(out.mistakes)
+  return out
+
+fn check_header(lines: [Line]) -> Mistake?
+  if length(lines) == 0
+    return Mistake(line=1, col=1, message="this file is empty. Its first line must be `noira 1`.")
+  let first = lines[0]
+  let words = first.tokens
+  let out = Mistake(line=first.line, col=first.col, message="the first line must be `noira 1`.")
+  if length(words) > 0
+    out.col = words[0].col
+  if length(words) != 2 or words[0].kind != "word" or words[0].text != "noira" or words[1].kind != "number"
+    return out
+  if words[1].value == 1065353216
+    return none
+  let version = text(number_of_bits(words[1].value))
+  out.message = "this file is for Noira " + version + ", but this version only reads `noira 1`."
+  return out
+
+# Reads a component, an event or a function.
+fn read_item(p: Parser, game: Game)
+  let start = peek(p)
+  if p.lines[p.line].indent > 0
+    fail(p, start, "this line is indented, but nothing above it takes a block.")
+  else if eat(p, "component")
+    let part = read_component(p, start)
+    if not p.mistake
+      push(game.components, part)
+  else if eat(p, "on")
+    let event = Rule(line=start.line, col=start.col)
+    for name in ["start", "tick", "late"]
+      if event.name == "" and eat(p, name)
+        event.name = name
+    if event.name == ""
+      fail(p, peek(p), "write `on start`, `on tick` or `on late`" + game_found(p) + ".")
+    event.body = game_block(p, 1)
+    if not p.mistake
+      push(game.events, event)
+  else if eat(p, "fn")
+    let rule = Rule(line=start.line, col=start.col, name=game_name(p).text)
+    game_need(p, "(")
+    while another_item(p, ")", length(rule.params))
+      push(rule.params, game_name(p))
+    rule.first = length(p.calls)
+    rule.body = game_block(p, 1)
+    rule.last = length(p.calls)
+    if not p.mistake
+      push(game.functions, rule)
+  else
+    fail(p, start, "a line here starts with `component`, `on` or `fn`" + game_found(p) + ".")
+
+# Mistakes.
+
+# In a broken line, the lexer has said what is wrong.
+fn keep_mistake(p: Parser, mistake: Mistake)
+  for line in p.lines
+    if line.broken and line.line == mistake.line
+      return
+  push(p.mistakes, mistake)
+
+# Goes past what began at line `start` with this indent and has a mistake. Looks for others in the blocks in it.
+fn skip(p: Parser, start: int, level: int)
+  p.at = 0
+  if p.line == start
+    let head = false
+    for word in ["if", "else", "for", "while", "on", "fn"]
+      if is(p, word)
+        head = true
+    p.line += 1
+    if head
+      look_into(p, level + 1)
+  skip_deeper(p, level)
+  while level > 0 and indent(p) == level and is(p, "else")
+    p.line += 1
+    look_into(p, level + 1)
+    skip_deeper(p, level)
+
+fn look_into(p: Parser, level: int)
+  # Too deep is a mistake that was reported already.
+  if deeper(p)
+    game_lines(p, level)
+    p.depth -= 1
+  p.mistake = none
+
+fn skip_deeper(p: Parser, level: int)
+  while indent(p) > level
+    p.line += 1
+  p.at = 0
+
+# Reading tokens.
+
+fn game_found(p: Parser) -> text
+  let token = peek(p)
+  if token.kind == "end"
+    return ", but the line ends here"
+  if token.kind == "color"
+    return ", not a color"
+  if token.kind == "number"
+    return ", not `" + text(number_of_bits(token.value)) + "`"
+  if token.kind == "text"
+    return ", not `\"" + token.text + "\"`"
+  return ", not `" + token.text + "`"
+
+fn game_need(p: Parser, what: text)
+  if not eat(p, what)
+    fail(p, peek(p), "expected `" + what + "`" + game_found(p) + ".")
+
+fn is_game_keyword(word: text) -> bool
+  for part in [["all", "and", "break", "component", "continue", "else", "expect", "false", "fn", "for", "if", "in"], ["let", "match", "not", "on", "or", "return", "spawn", "test", "true", "wait", "while", "noira"]]
+    if is_in(part, word)
+      return true
+  return false
+
+fn game_name(p: Parser) -> Token
+  let token = peek(p)
+  if token.kind == "word" and is_game_keyword(token.text)
+    fail(p, token, "`" + token.text + "` is a word Noira uses itself; pick another name.")
+    return token
+  return field_name(p)
+
+# NoirEngine has fields that are called `on` and the like.
+fn field_name(p: Parser) -> Token
+  let token = peek(p)
+  if token.kind != "word"
+    fail(p, token, "expected a name" + game_found(p) + ".")
+    return token
+  p.at += 1
+  return token
+
+# Moves to the next line, once this one has nothing left on it. After a mistake it stays, so that `skip` knows where.
+fn game_next_line(p: Parser)
+  if p.mistake
+    return
+  if peek(p).kind != "end" or p.lines[p.line].broken
+    fail(p, peek(p), "expected the end of the line" + game_found(p) + ".")
+    return
+  p.line += 1
+  p.at = 0
+
+# Whether another item comes in a list that ends with `close`. `count` is how many there were.
+fn another_item(p: Parser, close: text, count: int) -> bool
+  if p.mistake or eat(p, close)
+    return false
+  if count > 0 and not eat(p, ",")
+    fail(p, peek(p), "expected `,` or `" + close + "`" + game_found(p) + ".")
+    return false
+  return true
+
+fn read_component(p: Parser, start: Token) -> Component
+  let out = Component(line=start.line, col=start.col, name=game_name(p).text)
+  while peek(p).kind != "end"
+    let name = field_name(p)
+    let field = Field(line=name.line, col=name.col, name=name.text)
+    let whole = eat(p, ":")
+    if whole and not eat(p, "whole")
+      field.type = Type(kind="target", name=game_name(p).text)
+    else
+      game_need(p, "=")
+      read_start(p, field, whole)
+    push(out.fields, field)
+  game_next_line(p)
+  return out
+
+# Reads what a field starts as.
+fn read_start(p: Parser, field: Field, whole: bool)
+  let start = peek(p)
+  let minus = eat(p, "-")
+  let token = peek(p)
+  let out = Expr(line=start.line, col=start.col, kind=token.kind, name=token.text, value=token.value)
+  if token.kind == "number" and whole
+    # Above 2^24 a 32-bit number skips whole ones, so the value could silently change.
+    let n = number_of_bits(token.value)
+    if minus or n > 16777216.0 or number(int(n)) != n
+      fail(p, start, "a `whole` field holds 0, 1, 2 and so on, up to 16777216.")
+      return
+    out.kind = "whole"
+    out.value = int(n)
+  else if whole
+    fail(p, start, "expected a whole number" + game_found(p) + ".")
+    return
+  else if token.kind == "number"
+    if minus
+      out.value += 2147483648
+  else if minus or token.kind != "text" and token.kind != "color"
+    if minus or not is(p, "true") and not is(p, "false")
+      fail(p, start, "a field starts as a number, true, false, text or a color" + game_found(p) + ".")
+      return
+    out.kind = "bool"
+    out.name = ""
+    if token.text == "true"
+      out.value = 1
+  field.default = out
+  field.type = Type(kind=out.kind)
+  p.at += 1
+
+# Finishes the current line and reads the block under it.
+fn game_block(p: Parser, level: int) -> [Stmt]
+  let nothing: [Stmt] = []
+  let head = Token(line=peek(p).line, col=2 * level - 1)
+  game_next_line(p)
+  if not deeper(p)
+    return nothing
+  let out = nothing
+  if indent(p) < level
+    fail(p, head, "this line needs an indented block under it.")
+  else
+    out = game_lines(p, level)
+  p.depth -= 1
+  return out
+
+# Reads the lines with this indent. Keeps their mistakes and goes on after each of them.
+fn game_lines(p: Parser, level: int) -> [Stmt]
+  let out: [Stmt] = []
+  let wrong = false
+  while indent(p) >= level
+    p.at = 0
+    let start = p.line
+    let lonely = is(p, "else")
+    let depth = p.depth
+    if indent(p) > level
+      fail(p, peek(p), "this line is indented further than the block it is in.")
+    else
+      let stmt = game_stmt(p, level)
+      if not p.mistake
+        push(out, stmt)
+    let mistake = p.mistake
+    if mistake
+      # An `else` may have lost its `if` to an earlier mistake.
+      if not (lonely and wrong)
+        keep_mistake(p, mistake)
+      wrong = true
+      p.mistake = none
+      p.depth = depth
+      skip(p, start, level)
+  return out
+
+# Statements.
+
+fn game_stmt(p: Parser, level: int) -> Stmt
+  let start = peek(p)
+  let out = Stmt(line=start.line, col=start.col)
+  if eat(p, "if")
+    out.kind = "if"
+    push(out.arms, game_arm(p, level))
+    let more = true
+    while more and indent(p) == level and eat(p, "else")
+      if eat(p, "if")
+        push(out.arms, game_arm(p, level))
+      else
+        push(out.arms, Arm(body=game_block(p, level + 1)))
+        more = false
+    return out
+  if eat(p, "for")
+    out.kind = "each"
+    out.name = game_name(p).text
+    game_need(p, "in")
+    push(out.args, game_expr(p))
+    if eat(p, "..")
+      out.kind = "range"
+      push(out.args, game_expr(p))
+    else if eat(p, "near")
+      out.kind = "near"
+      push(out.args, game_expr(p))
+      game_need(p, "within")
+      push(out.args, game_expr(p))
+    out.body = game_block(p, level + 1)
+    return out
+  if eat(p, "spawn")
+    read_spawn(p, start, out, level)
+    return out
+  game_line(p, start, out)
+  game_next_line(p)
+  return out
+
+fn game_arm(p: Parser, level: int) -> Arm
+  let condition = game_expr(p)
+  return Arm(condition=condition, body=game_block(p, level + 1))
+
+fn read_spawn(p: Parser, start: Token, out: Stmt, level: int)
+  out.kind = "spawn"
+  game_next_line(p)
+  while indent(p) > level
+    if indent(p) > level + 1
+      fail(p, peek(p), "this line is indented further than the block it is in.")
+      return
+    let name = game_name(p)
+    let init = new_expr(p, name, "new")
+    init.name = name.text
+    while peek(p).kind != "end"
+      let field = field_name(p)
+      game_need(p, "=")
+      push(init.given, Given(line=field.line, col=field.col, name=field.text, value=game_expr(p)))
+    game_next_line(p)
+    push(out.args, init)
+  if length(out.args) == 0
+    fail(p, start, "`spawn` needs an indented line for each component, such as `Position x=0 y=0`.")
+
+fn game_line(p: Parser, start: Token, out: Stmt)
+  if eat(p, "let")
+    out.kind = "let"
+    out.name = game_name(p).text
+    game_need(p, "=")
+    push(out.args, game_expr(p))
+  else if eat(p, "return")
+    out.kind = "return"
+    if peek(p).kind != "end"
+      push(out.args, game_expr(p))
+  else if eat(p, "break")
+    out.kind = "break"
+  else if eat(p, "continue")
+    out.kind = "continue"
+  else if is(p, "while")
+    fail(p, start, "Noira has no `while`, so that every tick finishes. Use `for i in 0..10` and `break`.")
+  else if is(p, "else")
+    fail(p, start, "this `else` has no `if` right above it at the same indent.")
+  else
+    let target = game_expr(p)
+    push(out.args, target)
+    let kind = target.kind
+    for sign in ["=", "+=", "-=", "*=", "/="]
+      if eat(p, sign)
+        if kind != "name" and kind != "field"
+          fail(p, start, "only a name or a field can be set.")
+        out.kind = "set"
+        out.op = sign
+        push(out.args, game_expr(p))
+        return
+    out.kind = "call"
+    if peek(p).kind != "end"
+      fail(p, peek(p), "expected the end of the line" + game_found(p) + ".")
+    else if kind != "call"
+      fail(p, start, "this line works out a value and then does nothing with it.")
+
+# Expressions.
+
+fn game_expr(p: Parser) -> Expr
+  if not deeper(p)
+    return Expr()
+  let out = game_binary(p, 0)
+  p.depth -= 1
+  return out
+
+fn game_binary(p: Parser, level: int) -> Expr
+  if level == 5
+    return game_unary(p)
+  let start = peek(p)
+  if level == 2 and eat(p, "not")
+    let out = new_expr(p, start, "not")
+    if deeper(p)
+      push(out.args, game_binary(p, 2))
+      p.depth -= 1
+    return out
+  let left = game_binary(p, level + 1)
+  for i in 0..max_chain()
+    let sign = eat_operator(p, level)
+    if sign == ""
+      return left
+    let both = new_expr(p, start, sign)
+    push(both.args, left)
+    push(both.args, game_binary(p, level + 1))
+    left = both
+  fail(p, peek(p), "this line is too long; split it up with `let`.")
+  return left
+
+fn game_unary(p: Parser) -> Expr
+  let start = peek(p)
+  if eat(p, "-")
+    let out = new_expr(p, start, "neg")
+    if deeper(p)
+      push(out.args, game_unary(p))
+      p.depth -= 1
+    return out
+  let value = game_atom(p)
+  for i in 0..max_chain()
+    if eat(p, ".")
+      # A field's own place is the useful one: that is where a typo is.
+      let name = field_name(p)
+      let field = new_expr(p, name, "field")
+      field.name = name.text
+      push(field.args, value)
+      value = field
+    else if eat(p, "[")
+      let index = new_expr(p, start, "index")
+      push(index.args, value)
+      push(index.args, game_expr(p))
+      game_need(p, "]")
+      value = index
+    else
+      return value
+  fail(p, peek(p), "this line is too long; split it up with `let`.")
+  return value
+
+fn game_atom(p: Parser) -> Expr
+  let start = peek(p)
+  if eat(p, "(")
+    let inner = game_expr(p)
+    game_need(p, ")")
+    return inner
+  if eat(p, "[")
+    let list = new_expr(p, start, "list")
+    while another_item(p, "]", length(list.args))
+      push(list.args, game_expr(p))
+    return list
+  let out = new_expr(p, start, start.kind)
+  if start.kind == "number" or start.kind == "color"
+    out.value = start.value
+  else if start.kind == "text"
+    out.name = start.text
+  else if is(p, "true") or is(p, "false")
+    out.kind = "bool"
+    if start.text == "true"
+      out.value = 1
+  else if eat(p, "all")
+    out.kind = "all"
+    out.name = game_name(p).text
+    return out
+  else if start.kind == "word"
+    out.name = game_name(p).text
+    out.kind = "name"
+    if eat(p, "(")
+      out.kind = "call"
+      push(p.calls, Token(line=start.line, col=start.col, text=out.name))
+      while another_item(p, ")", length(out.args))
+        push(out.args, game_expr(p))
+    return out
+  else
+    fail(p, start, "expected a value" + game_found(p) + ".")
+  p.at += 1
+  return out

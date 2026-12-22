@@ -202,16 +202,17 @@ fn did_you_mean(word: text, options: [text]) -> text
 
 # How many letters have to be changed, added or left out to turn one word into the other.
 fn distance(word: text, option: text) -> int
+  let letters = characters(option)
   let row: [int] = []
-  for i in 0..length(option) + 1
+  for i in 0..length(letters) + 1
     push(row, i)
   for i in 0..length(word)
     let diagonal = row[0]
     row[0] = i + 1
-    for j in 0..length(option)
+    for j in 0..length(letters)
       let above = row[j + 1]
       let least = diagonal
-      if word[i] != option[j]
+      if word[i] != letters[j]
         least += 1
       if above + 1 < least
         least = above + 1
@@ -219,7 +220,17 @@ fn distance(word: text, option: text) -> int
         least = row[j] + 1
       row[j + 1] = least
       diagonal = above
-  return row[length(option)]
+  return row[length(letters)]
+
+# A number for each character. Ids in a scene can have some of more than one byte.
+fn characters(what: text) -> [int]
+  let out: [int] = []
+  for i in 0..length(what)
+    if what[i] >= 128 and what[i] <= 191 and length(out) > 0
+      out[length(out) - 1] = out[length(out) - 1] * 256 + what[i]
+    else
+      push(out, what[i])
+  return out
 
 fn comes_before(a: text, b: text) -> bool
   for i in 0..length(a)

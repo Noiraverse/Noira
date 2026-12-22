@@ -20,6 +20,7 @@ mod rules;
 mod run;
 mod scene;
 mod shared;
+mod tree;
 
 pub use ast::{Component, Default as FieldDefault, Event, Field};
 pub use compile::compile;
@@ -56,6 +57,36 @@ pub fn find_files(name: &std::path::Path) -> Vec<std::path::PathBuf> {
 /// Every mistake is reported at once, but the types and names are only checked in a file without syntax errors.
 pub fn check(source: &str, scene: &[SceneEntity]) -> Result<Rules, Vec<Error>> {
     check_game(source, scene, &[], engine::components())
+}
+
+/// What the parser makes of a game, or every mistake it finds. Only for the tests, which compare it with the compiler in
+/// Noira.
+#[doc(hidden)]
+pub fn game_tree(source: &str) -> String {
+    match parse::parse(source) {
+        Ok(program) => tree::tree(&program, &Default::default()),
+        Err(errors) => errors.iter().map(|e| format!("{e}\n")).collect(),
+    }
+}
+
+/// The same after checking the game and its scene.
+#[doc(hidden)]
+pub fn game_typed(source: &str, scene: &str) -> String {
+    let all = |start: &str, errors: &[Error]| errors.iter().map(|e| format!("{start}{e}\n")).collect::<String>();
+    let scene = match read_scene(scene) {
+        Ok(scene) => scene,
+        Err(e) => return all("scene ", &[e]),
+    };
+    let engine = engine::components();
+    let typed = parse::parse(source).and_then(|game| tree::typed(&game, &engine, &scene));
+    let rules = typed.and_then(|typed| Ok((typed, check(source, &scene)?)));
+    match rules {
+        Err(errors) => all("", &errors),
+        Ok((typed, rules)) => match game::scene_parts(&rules, &scene) {
+            Err(errors) => all("scene ", &errors),
+            Ok(parts) => typed + &tree::starts(&scene, &parts, &rules.components),
+        },
+    }
 }
 
 /// The same for a [`Host`] with other components than [`Game`] has. `components` holds a line for each, such as

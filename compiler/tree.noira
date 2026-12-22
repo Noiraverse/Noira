@@ -2,6 +2,8 @@ noira 1
 # Shows what the parser made of a file, to compare it with `src/program/tree.rs`.
 use parse
 use check
+use game_parse
+use game_scene
 
 fn tree(program: Program) -> text
   let out: [text] = []
@@ -18,6 +20,52 @@ fn tree(program: Program) -> text
     add_block(out, "  ", f.body)
   return join(out, "\n")
 
+# The same for a game, to compare it with `src/tree.rs`.
+fn game_tree(game: Game) -> text
+  let out: [text] = []
+  for c in game.components
+    push(out, "component " + place(c.line, c.col) + " " + c.name)
+    for f in c.fields
+      let type = f.type
+      let default = "-"
+      if f.default
+        # Where a starting value is isn't kept in Rust.
+        default = tree_of(Expr(kind=f.default.kind, name=f.default.name, value=f.default.value))
+      if type
+        push(out, "  field " + place(f.line, f.col) + " " + f.name + " " + type.kind + " " + type.name + " " + default)
+  for e in game.events
+    push(out, "on " + place(e.line, e.col) + " " + e.name)
+    add_block(out, "  ", e.body)
+  for f in game.functions
+    let gives = ""
+    # Only after the checker.
+    if f.gives
+      gives = " " + written(f.gives)
+    push(out, "fn " + place(f.line, f.col) + " " + f.name + " " + text(f.first) + ".." + text(f.last) + gives)
+    for i in 0..length(f.params)
+      let p = f.params[i]
+      let type = ""
+      if i < length(f.types)
+        type = " " + written(f.types[i])
+      push(out, "  param " + place(p.line, p.col) + " " + p.text + type)
+    add_block(out, "  ", f.body)
+  for c in game.calls
+    push(out, "call " + place(c.line, c.col) + " " + c.text)
+  return join(out, "\n")
+
+# What everything in a scene starts with.
+fn starts_tree(starts: [Start]) -> text
+  let out: [text] = []
+  for start in starts
+    if start.entity
+      push(out, "start " + start.entity.id)
+    for part in start.parts
+      let line = "  " + text(part.index)
+      for value in part.values
+        line += " " + value.kind + " " + escaped(value.name) + text(value.value)
+      push(out, line)
+  return join(out, "\n")
+
 fn place(line: int, col: int) -> text
   return text(line) + ":" + text(col)
 
@@ -26,7 +74,7 @@ fn add_block(out: [text], before: text, body: [Stmt])
     let parts = [before + s.kind + " " + place(s.line, s.col)]
     if s.name != ""
       push(parts, s.name)
-    if s.kind == "let"
+    if s.kind == "let" and s.type
       push(parts, written(s.type))
     if s.op != ""
       push(parts, s.op)
@@ -45,8 +93,10 @@ fn tree_of(e: Expr?) -> text
   # Only after the checker.
   if e.type and not is_kind(e.type, "nothing")
     head += ":" + written(e.type)
+  if e.meaning != ""
+    head += "=" + e.meaning
   let parts = [head]
-  if e.kind == "int" or e.kind == "number" or e.kind == "bool"
+  if has_value(e.kind)
     push(parts, text(e.value))
   else if e.kind == "text"
     push(parts, escaped(e.name))
@@ -57,6 +107,9 @@ fn tree_of(e: Expr?) -> text
   for g in e.given
     push(parts, g.name + "@" + place(g.line, g.col) + "=" + tree_of(g.value))
   return "(" + join(parts, " ") + ")"
+
+fn has_value(kind: text) -> bool
+  return is_in(["int", "number", "bool", "color", "whole"], kind)
 
 # A text as it is written between quotes.
 fn escaped(what: text) -> text

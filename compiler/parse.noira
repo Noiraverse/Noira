@@ -19,7 +19,8 @@ record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt
 record Param file=0 line=0 col=0 name="" type:Type
 
 # The kind is int, number, bool, text, list, record, maybe or nothing. A record has a name, and a list an item.
-record Type kind="" name="" item:Type
+# Games have other kinds, which `game_check` lists. It uses `what` and `var`.
+record Type kind="" name="" item:Type what="" var=0
 
 # let       name, type (nothing when none is written) and args: the value
 # set       op, such as `=` or `+=`, and args: the target and the value
@@ -27,6 +28,8 @@ record Type kind="" name="" item:Type
 # while     args: the condition, and body
 # each      name, args: the list, and body
 # range     name, args: from and to, and body
+# near      only in games: name, args: the list, a thing and how far, and body
+# spawn     only in games: args, one `new` for each component
 # call      args: the call
 # return    args: the value, if there is one
 # break and continue have nothing else.
@@ -36,6 +39,7 @@ record Arm condition:Expr body:[Stmt]
 
 # int, number, bool    value: the number, its bits, or 1 and 0
 # text, name           name
+# color                value: its 4 bytes. Only in games, like `all` with a name
 # none
 # list                 args
 # new                  name and given
@@ -44,14 +48,15 @@ record Arm condition:Expr body:[Stmt]
 # index                args: the list and the index
 # neg, not             args: one
 # Everything else is an operator, such as `+` or `and`, with two args.
-# The checker fills in the type.
-record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given]
+# The checker fills in the type. In games it also says what `thing.name` means, such as `Velocity.x`.
+record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given] meaning=""
 
 record Given file=0 line=0 col=0 name="" value:Expr
 
 # `line` and `at` say which token comes next. After a mistake there are no tokens any more, so everything that is
-# still being read ends by itself. Only the first mistake counts.
-record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake
+# still being read ends by itself. Only the first mistake counts. The parser for games puts it with the others in
+# `mistakes` and goes on. `calls` has every call that it read.
+record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake mistakes:[Mistake] calls:[Token]
 
 # How deeply a file can nest, and how long `1 + 1 + 1` can get.
 fn max_depth() -> int

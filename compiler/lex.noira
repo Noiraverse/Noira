@@ -1,18 +1,20 @@
 noira 1
-# Splits a program's file into indented lines of tokens. `src/lex.rs` does the same in Rust, and a test compares them.
+# Splits a program's file into indented lines of tokens, and the lines of a game with `game_lex`. `src/lex.rs` does the same in Rust, and a test compares them.
 
 # The kind is word, int, number, text, color or sign. A number keeps its bits in `value`, and a color its 4 bytes.
 record Token kind="" text="" value=0 line=0 col=0
 
-# `indent` counts levels of two spaces. `line` and `col` are just past the last token.
-record Line indent=0 line=0 col=0 tokens:[Token]
+# `indent` counts levels of two spaces. `line` and `col` are just past the last token. A `broken` line has a mistake that
+# keeps it from being split up. Only games go on after one.
+record Line indent=0 line=0 col=0 tokens:[Token] broken=false
 
 record Mistake file=0 line=0 col=0 message=""
 
 record Lexed lines:[Line] mistake:Mistake
 
-# Everything that is known about the line at hand. `text` has no spaces at its end.
-record Reader text="" line=0 at=0 mistake:Mistake
+# Everything that is known about the line at hand. `text` has no spaces at its end. Games have fewer signs, no whole
+# numbers and no `\\` in texts.
+record Reader text="" line=0 at=0 mistake:Mistake game=false
 
 fn lex(source: text) -> Lexed
   let out = Lexed()
@@ -96,14 +98,20 @@ fn read_token(r: Reader, tokens: [Token])
     token.kind = "word"
     token.text = slice(r.text, start, r.at)
   else if is_digit(c)
-    read_number(r, token)
+    if r.game
+      read_game_number(r, token)
+    else
+      read_number(r, token)
   else if c == 34
-    read_text(r, token)
+    if r.game
+      read_game_text(r, token)
+    else
+      read_text(r, token)
   else if c == 35
     read_color(r, token)
   else
     token.kind = "sign"
-    token.text = sign_at(r.text, start)
+    token.text = sign_at(r.text, start, r.game)
     r.at += length(token.text)
     if token.text == ""
       # The whole character, which can be up to 4 bytes.
@@ -117,14 +125,21 @@ fn is_in_word(c: int) -> bool
   return is_letter(c) or is_digit(c) or c == 95
 
 # Longer signs come first, so `<=` isn't read as `<`.
-fn sign_at(line: text, at: int) -> text
+fn sign_at(line: text, at: int, game: bool) -> text
+  let more = [["->"], ["?"]]
+  if game
+    more = [[""], [""]]
   if at + 2 <= length(line)
     let two = slice(line, at, at + 2)
-    for sign in ["->", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", ".."]
+    if two == more[0][0]
+      return two
+    for sign in [ "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", ".."]
       if sign == two
         return sign
   let one = slice(line, at, at + 1)
-  for sign in ["?", "+", "-", "*", "/", "%", "<", ">", "=", "(", ")", "[", "]", ",", ".", ":", "!"]
+  if one == more[1][0]
+    return one
+  for sign in ["+", "-", "*", "/", "%", "<", ">", "=", "(", ")", "[", "]", ",", ".", ":", "!"]
     if sign == one
       return sign
   return ""

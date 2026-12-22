@@ -1,5 +1,5 @@
 noira 1
-# Noira's compiler, written in Noira. It checks programs and builds them for Windows.
+# Noira's compiler, written in Noira. It checks games and programs, and builds programs for Windows.
 use lex
 use parse
 use load
@@ -7,11 +7,17 @@ use check
 use tree
 use x64
 use pe
+use game_parse
+use game_scene
+use game_check
 
 fn main()
   let words = args()
   if length(words) == 2 and words[0] == "check"
-    checked(words[1])
+    if is_game(words[1])
+      checked_game(words[1])
+    else
+      checked(words[1])
     print(words[1] + ": ok")
     return
   if length(words) == 4 and words[0] == "build" and words[2] == "--out"
@@ -19,16 +25,67 @@ fn main()
     print(words[3])
     return
   # These are for the tests, which compare what they print with the Rust compiler.
-  let known = length(words) > 1 and has(["tokens", "tree", "typed"], words[0])
+  let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed"], words[0])
   if not known
     print_error("usage: noira check FILE\n       noira build FILE --out PROGRAM")
     exit(2)
   for i in 1..length(words)
     print("== " + words[i])
-    if words[0] == "typed"
+    if words[0] == "game-tree"
+      print(shown_game(words[i]))
+    else if words[0] == "game-typed"
+      print(typed_game(words[i]))
+    else if words[0] == "typed"
       print(typed(words[i]))
     else
       print(shown(words[i], words[0] == "tree"))
+
+# A game's rules, everything that it can have, and what its scene starts with.
+record CheckedGame game:Game components:[Component] starts:[Start]
+
+fn is_game(path: text) -> bool
+  if not exists(path)
+    return false
+  let source = read_file(path)
+  let start = true
+  for i in 0..length(source)
+    if start and i + 8 <= length(source) and slice(source, i, i + 8) == "fn main("
+      return false
+    start = source[i] == 10
+  return true
+
+# Reads a game and the scene next to it, or stops with everything that is wrong with them.
+fn checked_game(path: text) -> CheckedGame
+  let place = folder_of(path) + "main.scene"
+  let source = read_file(path)
+  let entities: [Entity] = []
+  if exists(place)
+    let scene = read_scene(read_file(place))
+    if scene.mistake
+      stop_with(place, [scene.mistake])
+    entities = scene.entities
+  else
+    print_error("note: no " + place + " here, so no scene ids are known.")
+  let parsed = game_parse(source)
+  stop_with(path, parsed.mistakes)
+  let game = parsed.game
+  let out = CheckedGame(game=game, components=engine_components())
+  if not game
+    return out
+  let engine = length(out.components)
+  stop_with(path, check_game(game, out.components, entities))
+  for part in game.components
+    push(out.components, part)
+  let starts = read_starts(out.components, engine, entities)
+  stop_with(place, starts.mistakes)
+  out.starts = starts.starts
+  return out
+
+fn stop_with(path: text, mistakes: [Mistake])
+  for m in mistakes
+    print_error(path + ":" + said(m))
+  if length(mistakes) > 0
+    exit(1)
 
 # Reads a program, or stops with everything that is wrong with it.
 fn checked(path: text) -> Program
@@ -83,6 +140,40 @@ fn shown(path: text, whole: bool) -> text
   if mistake
     return said(mistake)
   return tree(program)
+
+# What the parser makes of a game, or everything that is wrong with it.
+fn shown_game(path: text) -> text
+  let parsed = game_parse(read_file(path))
+  let game = parsed.game
+  if length(parsed.mistakes) > 0 or not game
+    return join(said_all(parsed.mistakes), "\n")
+  return game_tree(game)
+
+# A game with what everything in it means, or everything that is wrong with it or with the scene next to it.
+fn typed_game(path: text) -> text
+  let scene = read_scene(read_file(folder_of(path) + "main.scene"))
+  if scene.mistake
+    return "scene " + said(scene.mistake)
+  let parsed = game_parse(read_file(path))
+  let game = parsed.game
+  if length(parsed.mistakes) > 0 or not game
+    return join(said_all(parsed.mistakes), "\n")
+  let engine = engine_components()
+  let mistakes = check_game(game, engine, scene.entities)
+  if length(mistakes) > 0
+    return join(said_all(mistakes), "\n")
+  for c in game.components
+    push(engine, c)
+  let starts = read_starts(engine, length(engine) - length(game.components), scene.entities)
+  if length(starts.mistakes) > 0
+    return "scene " + join(said_all(starts.mistakes), "\nscene ")
+  return game_tree(game) + "\n" + starts_tree(starts.starts)
+
+fn said_all(mistakes: [Mistake]) -> [text]
+  let out: [text] = []
+  for m in mistakes
+    push(out, said(m))
+  return out
 
 fn said(m: Mistake) -> text
   return place(m.line, m.col) + ": " + m.message
