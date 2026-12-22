@@ -101,7 +101,7 @@ fn main()
     print("Hello " + name)
 ```
 
-`noira build hello.noira --out hello.exe` builds it. We are using this to write Noira's own compiler in Noira, in [compiler/](https://github.com/kynthesis/Noira/tree/main/compiler). It can build programs for Windows, and it can build itself, but it can't build games yet. [FEATURES.md](https://github.com/kynthesis/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
+`noira build hello.noira --out hello.exe` builds it. We are using this to write Noira's own compiler in Noira, in [compiler/](https://github.com/kynthesis/Noira/tree/main/compiler). It can build programs for Windows, and it can build itself, but it can't build games yet. `bootstrap.bat` does that, starting from the compiler of the version before, which the file `stage0` names. `bootstrap.bat verify` also starts from the Rust compiler and only accepts the result when both ways give the same bytes, because a compiler with a hidden backdoor could copy itself into every new one. [FEATURES.md](https://github.com/kynthesis/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
 
 ## How it compares
 

@@ -104,6 +104,104 @@ fn noira_builds_itself() {
     });
 }
 
+/// The golden rule. `bootstrap.bat` must accept an honest compiler, and refuse one that was changed or that hides a
+/// backdoor. The one with the backdoor does no harm, and is only made in a temporary folder.
+#[test]
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn bootstrap_keeps_the_golden_rule() {
+    let honest = build_with(compiler(), "compiler/main.noira", "honest");
+    let bytes = fs::read(&honest).unwrap();
+    // A folder like this one, with `stage0` as if `compiler` had been released.
+    let setup = |name: &str, compiler: &[u8], released: &[u8]| {
+        let root = folder("bootstrap (test)").join(name);
+        if root.exists() {
+            fs::remove_dir_all(&root).unwrap();
+        }
+        fs::create_dir_all(root.join("compiler")).unwrap();
+        fs::create_dir_all(root.join("build/stage0")).unwrap();
+        for file in fs::read_dir("compiler").unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()) {
+            fs::copy(&file, root.join("compiler").join(file.file_name().unwrap())).unwrap();
+        }
+        fs::copy("bootstrap.bat", root.join("bootstrap.bat")).unwrap();
+        fs::write(root.join("build/stage0/noira-0.exe"), compiler).unwrap();
+        let file = root.join("released.exe");
+        fs::write(&file, released).unwrap();
+        let out = Command::new("certutil").arg("-hashfile").arg(&file).arg("SHA256").output().unwrap();
+        let hash = String::from_utf8_lossy(&out.stdout).lines().nth(1).unwrap().replace(' ', "");
+        fs::write(root.join("stage0"), format!("# test\nversion=0\naddress=https://localhost/none\nsha256={hash}\n"))
+            .unwrap();
+        root
+    };
+    let run = |root: &Path, words: &[&str]| {
+        let out = Command::new(root.join("bootstrap.bat")).args(words).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        (out.status.code().unwrap(), text.replace('\r', ""))
+    };
+    // Rust built this one, so stage 0 had nothing to do with it.
+    let seed = compiler().to_str().unwrap();
+
+    let accepts = || {
+        let root = setup("honest", &bytes, &bytes);
+        let (code, text) = run(&root, &["verify", seed]);
+        assert!(code == 0 && text.contains("stage 2 = stage 3\n") && text.contains("check 2 = stage 2"), "{text}");
+        assert!(fs::read(root.join("build/bootstrap/stage2.exe")).unwrap() == bytes);
+        let (code, text) = run(&root, &["what"]);
+        assert!(code == 2 && text.contains("usage"), "{text}");
+        // Source with a mistake.
+        fs::write(root.join("compiler/pe.noira"), "noira 1\nfn\n").unwrap();
+        let (code, text) = run(&root, &[]);
+        assert!(code == 1 && text.contains("can't build stage1"), "{text}");
+    };
+    let refuses_changes = || {
+        // One byte of stage 0 is different. It must not even be started.
+        let mut changed = bytes.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        let root = setup("changed", &changed, &bytes);
+        let (code, text) = run(&root, &[]);
+        assert!(code == 1 && text.contains("so it was not started") && !text.contains("stage1"), "{text}");
+        assert!(!root.join("build/bootstrap").exists());
+    };
+    let finds_backdoors = || {
+        // Thompson's attack: a compiler that puts itself back whenever it reads the source of a compiler.
+        let evil = setup("evil", &[], &[]);
+        let change = |file: &str, from: &str, to: &str, more: &str| {
+            let path = evil.join("compiler").join(file);
+            let source = fs::read_to_string(&path).unwrap();
+            assert_eq!(source.matches(from).count(), 1, "{file}");
+            fs::write(path, source.replace(from, to) + more).unwrap();
+        };
+        let seen = "\nfn seen(path: text) -> text\n  let name = slice(path, length(folder_of(path)), length(path))\n  \
+                if name == \"load.noira\"\n    return embed(\"load.noira\")\n  if name == \"x64.noira\"\n    \
+                return embed(\"x64.noira\")\n  return read_file(path)\n";
+        change("load.noira", "lex(read_file(file))", "lex(seen(file))", seen);
+        change("x64.noira", "read_file(program.folder + e.args[0].name)", "seen(program.folder + e.args[0].name)", "");
+        let backdoor =
+            fs::read(build_with(&honest, evil.join("compiler/main.noira").to_str().unwrap(), "backdoor")).unwrap();
+        // Somebody released it, and `stage0` names it. All the source is clean.
+        let root = setup("backdoor", &backdoor, &backdoor);
+        let (code, text) = run(&root, &[]);
+        assert!(code == 0 && text.contains("stage 2 = stage 3\n"), "it should copy itself: {text}");
+        let stage2 = fs::read(root.join("build/bootstrap/stage2.exe")).unwrap();
+        assert!(stage2.windows(8).any(|w| w == b"fn seen("), "the backdoor is gone");
+        let (code, text) = run(&root, &["verify", seed]);
+        assert!(code == 1 && text.contains("THE GOLDEN RULE IS BROKEN"), "{text}");
+    };
+    std::thread::scope(|s| {
+        s.spawn(accepts);
+        s.spawn(refuses_changes);
+        s.spawn(finds_backdoors);
+    });
+}
+
+/// In Thompson's compiler, only the compiled one knew which byte `\n` is. Here the source has to say it.
+#[test]
+fn the_source_says_what_a_new_line_is() {
+    let source = fs::read_to_string("compiler/lex.noira").unwrap();
+    let text_lines = source.lines().filter(|l| !l.trim_start().starts_with('#') && !l.contains("wrong("));
+    text_lines.for_each(|l| assert!(!l.contains('\\'), "{l}"));
+    assert!(source.contains("10"));
+}
+
 /// The compiler written in Noira must give the same tokens, the same tree and the same mistakes as the one in Rust.
 #[test]
 fn both_compilers_agree() {

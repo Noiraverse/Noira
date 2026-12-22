@@ -43,12 +43,19 @@ A test fails when a word or function is missing here, or when the current versio
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.24
+
+- **New:** nothing in the language. `bootstrap.bat` builds the compiler with the one from the version before, without Rust, and `bootstrap.bat verify` checks that Rust leads to the same bytes.
+- **Changed:** nothing.
+- **Removed:** nothing.
+- **Used by the compiler:** nothing new. From here on, `stage0` names the version that has to understand the compiler's source.
+
 ### 0.0.23
 
 - **New:** `embed` puts a file into the program. The compiler in Noira can build programs for Windows on x64, without Rust: `build FILE --out PROGRAM`. It also builds itself, and gets the same bytes each time.
 - **Changed:** a function of your own can't be called `embed` any more.
 - **Removed:** nothing.
-- **Used by the compiler:** `embed`, for the part that goes into every program. This is allowed because each version is still built with Rust first. The rule above starts with the first version that is built with Noira.
+- **Used by the compiler:** `embed`, for the part that goes into every program. This is allowed because this version is still built with Rust first. The rule above starts with 0.0.24.
 
 ### 0.0.22
 
