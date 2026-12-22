@@ -354,7 +354,7 @@ fn spray_tuned(frames: usize, sum: &mut Sum) -> f64 {
     t
 }
 
-// The whole game: 10,000 enemies hunt a player who fires 100 shots a frame. See rules/game/main.noira.
+// The whole game: 10,000 enemies hunt a player who fires 100 shots a frame. See rules/game/main.na.
 
 const W: usize = 96;
 const H: usize = 48;

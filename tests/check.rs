@@ -13,10 +13,8 @@ component Shot damage=1
 fn examples() -> Vec<(String, String, Vec<SceneEntity>)> {
     let dirs = fs::read_dir("examples").unwrap().map(|d| d.unwrap().path());
     let read = |p: std::path::PathBuf| fs::read_to_string(p).unwrap();
-    dirs.map(|d| {
-        (d.display().to_string(), read(d.join("main.noira")), read_scene(&read(d.join("main.scene"))).unwrap())
-    })
-    .collect()
+    dirs.map(|d| (d.display().to_string(), read(d.join("main.na")), read_scene(&read(d.join("main.scene"))).unwrap()))
+        .collect()
 }
 
 /// Checks `body` under the components above, and gives back what was reported.

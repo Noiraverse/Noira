@@ -31,17 +31,17 @@ fn compiled_games_play_the_same() {
     for (i, twin) in twins.iter().enumerate() {
         let scene = read_scene(&twin.scene).unwrap();
         let rules = check(&twin.source, &scene).unwrap();
-        for (path, text) in compile(&rules, &scene, "twins", "main.noira").unwrap() {
+        for (path, text) in compile(&rules, &scene, "twins", "main.na").unwrap() {
             let path = path.replace("src/game", &format!("src/g{i}_"));
             fs::write(folder.join(path), text).unwrap();
         }
         mods += &format!("mod g{i}_;\n#[cfg(target_arch = \"x86_64\")]\nmod g{i}_8;\n");
-        arms += &format!("        \"{i}\" => g{i}_::main_of_game(\"main.noira\"),\n");
+        arms += &format!("        \"{i}\" => g{i}_::main_of_game(\"main.na\"),\n");
         arms += "        #[cfg(target_arch = \"x86_64\")]\n";
-        arms += &format!("        \"{i} wide\" => unsafe {{ g{i}_8::main_of_game(\"main.noira\") }},\n");
+        arms += &format!("        \"{i} wide\" => unsafe {{ g{i}_8::main_of_game(\"main.na\") }},\n");
         let own = folder.join(i.to_string());
         fs::create_dir_all(&own).unwrap();
-        for (name, text) in [("main.noira", &twin.source), ("main.scene", &twin.scene), ("exam.replay", &twin.replay)] {
+        for (name, text) in [("main.na", &twin.source), ("main.scene", &twin.scene), ("exam.replay", &twin.replay)] {
             fs::write(own.join(name), text).unwrap();
         }
     }
@@ -75,7 +75,7 @@ fn compiled_games_play_the_same() {
                 text(out.stderr).lines().filter(|l| !l.starts_with("note: ")).map(String::from).collect();
             (out.status.code(), text(out.stdout), errors)
         };
-        let run = play(Command::new(env!("CARGO_BIN_EXE_noira")).arg("run"));
+        let run = play(Command::new(env!("CARGO_BIN_EXE_noira")).args(["run", "main.na"]));
         let names = [Some(i.to_string()), wide().then(|| format!("{i} wide"))];
         let compiled = names.into_iter().flatten().map(|name| play(Command::new(&program).env("TWIN", name)));
         stopped += usize::from(run.0 == Some(1));

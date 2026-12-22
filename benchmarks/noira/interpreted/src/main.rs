@@ -7,7 +7,7 @@ fn main() {
     let read = |file: &str| std::fs::read_to_string(Path::new(&args[1]).join(file)).unwrap();
     let frames: usize = args[2].parse().unwrap();
     let scene = noira::read_scene(&read("main.scene")).unwrap();
-    let rules = noira::check(&read("main.noira"), &scene).unwrap();
+    let rules = noira::check(&read("main.na"), &scene).unwrap();
     let mut game = noira::Game::new(rules, scene, noira::SEED).unwrap();
     let mut times = vec![];
     for i in 0..frames {

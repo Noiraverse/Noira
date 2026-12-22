@@ -524,7 +524,7 @@ pub fn games(changed: usize, random: &mut impl FnMut(usize) -> usize) -> (Vec<Tw
     let example = |name: &str| {
         let read = |file: &str| fs::read_to_string(format!("examples/{name}/{file}"));
         let replay = read("exam.replay").unwrap_or("noir-replay 1\nseed 1\nframes 300\n".into());
-        Twin { source: read("main.noira").unwrap(), scene: read("main.scene").unwrap(), replay }
+        Twin { source: read("main.na").unwrap(), scene: read("main.scene").unwrap(), replay }
     };
     let mut twins: Vec<Twin> = ["asteroids", "chase", "flappy", "follow", "hits", "swarm"].map(example).into();
     let scene = EVERYTHING_SCENE.to_string();

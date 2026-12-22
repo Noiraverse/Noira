@@ -41,7 +41,7 @@ impl World {
                 let id = Entity::from_id(thing.0).and_then(|e| Some(self.engine.get::<Name>(e)?.0.clone()));
                 e = missing(pos, id.as_deref(), true, COMPONENTS[component]);
             }
-            format!("main.noira:{e}")
+            format!("{FILE}:{e}")
         });
         std::mem::swap(&mut self.engine, engine);
         engine.insert_resource(self);

@@ -4,9 +4,9 @@ use std::time::{Duration, Instant};
 
 use noira::{Game, Rules, SEED, SceneEntity};
 
-const USAGE: &str = "usage: noira check [main.noira]
-       noira run [main.noira] [--frames N] [--replay FILE]
-       noira build [main.noira]
+const USAGE: &str = "usage: noira check [main.na]
+       noira run [main.na] [--frames N] [--replay FILE]
+       noira build [main.na]
 
 check  Looks for mistakes in a Noira file and the `main.scene` next to it.
 run    Plays the game without a window, 60 frames a second, until you press Ctrl+C.
@@ -17,6 +17,8 @@ run    Plays the game without a window, 60 frames a second, until you press Ctrl
 
 build  Makes a program of the game with Cargo, and prints where it is. The Rust code is in `build` next to
        the game. The program has no window yet. It takes the same two options and gives the same results.
+
+A Noira file can end in .na, .noi or .noira. Without a name, these look for `main` with each of them in that order.
 
 Exits with 0 when all went well, 1 when the game has a mistake, 2 when a file can't be read.";
 
@@ -32,13 +34,14 @@ fn main() -> ExitCode {
 fn command(args: &[String]) -> u8 {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
-        ["check"] => check("main.noira"),
+        ["check"] => main_file().and_then(|file| check(&file)),
         ["check", file] if !file.starts_with('-') => check(file),
         ["run", ref options @ ..] => match noira::read_options(options) {
-            Some((file, frames, replay)) => run(file.unwrap_or("main.noira"), frames, replay),
+            Some((Some(file), frames, replay)) => run(file, frames, replay),
+            Some((None, frames, replay)) => main_file().and_then(|file| run(&file, frames, replay)),
             None => usage(),
         },
-        ["build"] => build("main.noira"),
+        ["build"] => main_file().and_then(|file| build(&file)),
         ["build", file] if !file.starts_with('-') => build(file),
         ["help" | "--help" | "-h"] => {
             println!("{USAGE}");
@@ -47,6 +50,19 @@ fn command(args: &[String]) -> u8 {
         _ => usage(),
     };
     result.err().unwrap_or(0)
+}
+
+/// The game in this folder.
+fn main_file() -> Result<String, u8> {
+    let files = noira::find_files(Path::new("main"));
+    let Some((file, others)) = files.split_first() else {
+        eprintln!("There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.");
+        return Err(2);
+    };
+    for other in others {
+        eprintln!("warning: {} is ignored, because {} is here too.", other.display(), file.display());
+    }
+    Ok(file.display().to_string())
 }
 
 fn usage() -> Result<(), u8> {

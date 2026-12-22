@@ -2,7 +2,7 @@
 
 One small game and four single rules, written in Noira and other languages. A frame of a game at 60 frames a second has 16.7 ms for everything.
 
-`game` is the one that counts most, because it has everything at once: 10,000 enemies hunt the player and slow down in a crowd, the player fires 100 shots a frame, and an enemy dies after three hits, scores a point, bursts into eight sparks and comes back somewhere else. About 8,700 shots and 1,500 sparks are in the air. It's written in Noira, Rust, C++, C, Zig and Odin. The [Noira version](rules/game/main.noira) is 86 lines.
+`game` is the one that counts most, because it has everything at once: 10,000 enemies hunt the player and slow down in a crowd, the player fires 100 shots a frame, and an enemy dies after three hits, scores a point, bursts into eight sparks and comes back somewhere else. About 8,700 shots and 1,500 sparks are in the air. It's written in Noira, Rust, C++, C, Zig and Odin. The [Noira version](rules/game/main.na) is 86 lines.
 
 The four rules are in thirteen other languages:
 

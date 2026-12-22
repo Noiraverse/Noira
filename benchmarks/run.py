@@ -69,7 +69,7 @@ def noira():
     for rule, parts in NOIRA.items():
         game = OUT / "games" / rule
         shutil.copytree(HERE / "rules" / rule, game, dirs_exist_ok=True)
-        run(noira, "build", game / "main.noira")
+        run(noira, "build", game / "main.na")
         # The program can only print hashes, so give it a main that times its frames.
         main = game / "build/src/main.rs"
         start = main.read_text(encoding="utf-8").split("fn main()")[0]

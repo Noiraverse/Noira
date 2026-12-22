@@ -378,7 +378,7 @@ const SprayTuned = struct {
     }
 };
 
-// The whole game: 10,000 enemies hunt a player who fires 100 shots a frame. See rules/game/main.noira.
+// The whole game: 10,000 enemies hunt a player who fires 100 shots a frame. See rules/game/main.na.
 
 const ACROSS = 96;
 const DOWN = 48;

@@ -70,7 +70,9 @@ fn main() {
             if a.len() > 1500 {
                 break;
             }
-            let errors = (noir_rules::error(&a).map(str::to_string), b.resource::<Stopped>().map(|s| s.0.clone()));
+            // The engine may have another name for the file.
+            let place = |e: &str| e.split_once(':').expect("starts with the file").1.to_string();
+            let errors = (noir_rules::error(&a).map(place), b.resource::<Stopped>().map(|s| place(&s.0)));
             let sounds = |w: &World| noir_core::audio::log(w).len();
             // After a mistake the live rules take the event back, and the compiled ones don't.
             let same = errors.0.is_some() || a.state_hash() == b.state_hash() && sounds(&a) == sounds(&b);

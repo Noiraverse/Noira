@@ -311,7 +311,7 @@ static double spray_tuned(void) {
     return t;
 }
 
-// The whole game: 10,000 enemies hunt a player who fires 100 shots a frame. See rules/game/main.noira.
+// The whole game: 10,000 enemies hunt a player who fires 100 shots a frame. See rules/game/main.na.
 
 static struct { float x, y, vx, vy; } hero = {PX, PY, 90, 60};
 static int missing = ENEMIES, score, hurt;

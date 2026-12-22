@@ -122,10 +122,10 @@ fn main() {
     fs::create_dir_all(folder.join("src")).unwrap();
     let scene = read_scene(SCENE).unwrap();
     for name in ["chase", "follow", "hits", "shots", "shooter"] {
-        let file = fs::read_to_string(format!("examples/{name}/main.noira"));
+        let file = fs::read_to_string(format!("examples/{name}/main.na"));
         let source = file.unwrap_or(if name == "shots" { SHOTS_RULE } else { SHOOTER_RULE }.into());
         let rules = check(&source, &scene).unwrap();
-        for (path, mut text) in compile(&rules, &scene, "speed", "main.noira").unwrap() {
+        for (path, mut text) in compile(&rules, &scene, "speed", "main.na").unwrap() {
             let mut path = path.to_string();
             if path == "src/game8.rs" {
                 continue;

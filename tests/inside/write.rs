@@ -173,8 +173,8 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let [_, game, file] = &args[..] {
         let read = |name: &str| fs::read_to_string(format!("{game}/{name}")).unwrap().replace('\r', "");
-        let rules = engine_check(&read("main.noira"), &read("main.scene")).unwrap();
-        fs::write(file, compile_module(&rules).unwrap()).unwrap();
+        let rules = engine_check(&read("main.na"), &read("main.scene")).unwrap();
+        fs::write(file, compile_module(&rules, "main.na").unwrap()).unwrap();
         return;
     }
     let out = Path::new(&args[1]);
@@ -201,7 +201,7 @@ fn main() {
         let Ok(rules) = engine_check(&twin.source, &twin.scene) else { continue };
         // So that `play.rs` can say how many entities to take at a time.
         let wide = "std::arch::is_x86_feature_detected!(\"avx2\")";
-        let module = compile_module(&rules).unwrap().replace(wide, "crate::wide()");
+        let module = compile_module(&rules, "main.na").unwrap().replace(wide, "crate::wide()");
         fs::write(out.join(format!("g{n}.rs")), module).unwrap();
         mods += &format!("#[path = \"g{n}.rs\"]\nmod g{n};\n");
         let (Twin { source, scene, replay }, strange) = (twin, twin.scene == STRANGE_SCENE);

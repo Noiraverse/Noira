@@ -333,7 +333,7 @@ spray_tuned :: proc(frames: int) -> f64 {
 	return t
 }
 
-// The whole game: 10,000 enemies hunt a player who fires 100 shots a frame. See rules/game/main.noira.
+// The whole game: 10,000 enemies hunt a player who fires 100 shots a frame. See rules/game/main.na.
 
 ACROSS :: 96
 DOWN :: 48

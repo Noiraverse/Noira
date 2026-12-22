@@ -138,7 +138,7 @@ fn scene_mistakes_name_the_line() {
 
 fn example(name: &str) -> (String, String) {
     let read = |file: &str| fs::read_to_string(format!("examples/{name}/{file}")).unwrap();
-    (read("main.noira"), read("main.scene"))
+    (read("main.na"), read("main.scene"))
 }
 
 /// The replays were recorded with the Rust versions of these games in NoirEngine, and must end the same way here.
@@ -243,7 +243,7 @@ fn the_command_prints_a_hash_for_each_frame() {
         let out = Command::new(env!("CARGO_BIN_EXE_noira")).args(args).output().unwrap();
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
     };
-    let flappy = "examples/flappy/main.noira";
+    let flappy = "examples/flappy/main.na";
     let (code, out, _) = run(&["run", flappy, "--replay", "examples/flappy/exam.replay"]);
     assert_eq!((code, out.lines().count()), (0, 1125 + 3));
     assert!(out.contains("\nscore: SCORE 10\n"));
@@ -262,8 +262,39 @@ fn the_command_prints_a_hash_for_each_frame() {
     let (code, out, _) = run(&["run", flappy, "--frames", "2"]);
     assert_eq!((code, out.lines().count()), (0, 2 + 3));
     assert_eq!(run(&["check", flappy]).0, 0);
-    assert_eq!(run(&["run", "examples/nothing.noira"]).0, 2);
+    assert_eq!(run(&["run", "examples/nothing.na"]).0, 2);
     assert_eq!(run(&["run", flappy, "--frames"]).0, 2);
+}
+
+#[test]
+fn a_noira_file_can_end_in_three_ways() {
+    let folder = std::env::temp_dir().join(format!("noira-endings-{}", std::process::id()));
+    fs::create_dir_all(&folder).unwrap();
+    let check = |args: &[&str]| {
+        let out =
+            Command::new(env!("CARGO_BIN_EXE_noira")).arg("check").args(args).current_dir(&folder).output().unwrap();
+        (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap())
+    };
+    let (code, text) = check(&[]);
+    assert!(code == 2 && text.contains("no main.na in this folder"), "{text}");
+    // Each one that is added counts more than those before it.
+    let mut others = vec![];
+    for ending in noira::EXTENSIONS.iter().rev() {
+        let file = format!("main.{ending}");
+        fs::write(folder.join(&file), "noira 1\non tick\n  let a = frame()\n").unwrap();
+        let (code, text) = check(&[]);
+        assert!(code == 0 && text.contains(&format!("{file}: ok")), "{text}");
+        for other in &others {
+            assert!(text.contains(&format!("warning: {other} is ignored, because {file} is here too.")), "{text}");
+        }
+        assert_eq!(text.matches("warning").count(), others.len());
+        others.push(file);
+    }
+    // One that is named is used, whatever else is there.
+    let (code, text) = check(&["main.noira"]);
+    assert!(code == 0 && text.contains("main.noira: ok") && !text.contains("warning"), "{text}");
+    assert_eq!(noira::EXTENSIONS, ["na", "noi", "noira"]);
+    fs::remove_dir_all(&folder).unwrap();
 }
 
 #[test]

@@ -52,9 +52,9 @@ pub enum Home {
 /// engine's `World` and run every rule of that event. An error is a mistake in the rules, with its file and place.
 /// What the rules changed until then stays changed.
 ///
-/// `rules` must come from [`check_with`](crate::check_with) with NoirEngine's components. The module uses
+/// `file` is what mistakes call the Noira file, such as `main.na`. `rules` must come from [`check_with`](crate::check_with) with NoirEngine's components. The module uses
 /// `noir_core` and `noir_physics`.
-pub fn compile_module(rules: &Rules) -> Result<String, Error> {
+pub fn compile_module(rules: &Rules, file: &str) -> Result<String, Error> {
     if known(&rules.known).iter().any(|at| at.component.max(at.field) == usize::MAX) {
         let needed = "Position, Velocity, Sprite, Text, Counter and Again";
         return fail(Pos { line: 1, col: 1 }, format!("rules for NoirEngine need its components {needed}."));
@@ -69,6 +69,7 @@ pub fn compile_module(rules: &Rules) -> Result<String, Error> {
     c.out = format!("{}{}\n// The rules.\n", include_str!("compiled.rs"), include_str!("inside.rs"));
     c.lent_world();
     c.rules();
+    c.line(0, &format!("const FILE: &str = {file:?};"));
     let mut events = String::new();
     for (name, handlers) in [("start", &rules.start), ("tick", &rules.tick), ("late", &rules.late)] {
         if handlers.is_empty() {
@@ -98,7 +99,7 @@ pub fn {name}(engine: &mut Engine) -> Result<(), String> {{
     let (shared, lanes, lanes8, game) = (include_str!("shared.rs"), include_str!("lanes.rs"), lanes8(), c.out);
     let game8 = with_avx2(&game);
     Ok(format!(
-        "// Made by Noira from a game's `main.noira`. Change that file and build again; changes here are lost.
+        "// Made by Noira from `{file}`. Change that file and build again; changes here are lost.
 // `game8` is the same game as `game`, for processors that can take eight entities at a time.
 
 {events}

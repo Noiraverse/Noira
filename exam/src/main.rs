@@ -112,7 +112,7 @@ fn read(path: impl AsRef<Path>) -> String {
     fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).replace("\r\n", "\n")
 }
 fn source(folder: &str) -> String {
-    read(format!("{folder}/main.noira"))
+    read(format!("{folder}/main.na"))
 }
 fn scene(folder: &str) -> Vec<SceneEntity> {
     read_scene(&read(format!("{folder}/main.scene"))).unwrap()
@@ -226,7 +226,7 @@ fn fuzz() -> Outcome {
         match played {
             Ok(fine) => accepted += usize::from(fine),
             Err(_) => {
-                let file = work().join("crash.noira");
+                let file = work().join("crash.na");
                 fs::write(&file, broken).unwrap();
                 result = Err(format!("file {i} crashed Noira; it is in {}", file.display()));
                 break;
@@ -363,7 +363,7 @@ fn build(name: &str, source: &str, scene_text: &str) -> Result<PathBuf, String> 
     fs::create_dir_all(folder.join("src")).unwrap();
     let scene = read_scene(scene_text).map_err(|e| e.to_string())?;
     let rules = check(source, &scene).map_err(|e| e[0].to_string())?;
-    for (path, text) in noira::compile(&rules, &scene, name, "main.noira").map_err(|e| e[0].to_string())? {
+    for (path, text) in noira::compile(&rules, &scene, name, "main.na").map_err(|e| e[0].to_string())? {
         fs::write(folder.join(path), text).unwrap();
     }
     let cargo = Command::new("cargo")

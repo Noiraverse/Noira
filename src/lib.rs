@@ -1,6 +1,6 @@
 //! Noira: a programming language for games made with NoirEngine.
 //!
-//! [`check`] parses a `main.noira` file and finds the mistakes that can be
+//! [`check`] parses a Noira file, such as `main.na`, and finds the mistakes that can be
 //! found before the game runs. [`Game`] runs the result frame by frame,
 //! and [`compile()`] turns it into a Rust program.
 
@@ -31,6 +31,20 @@ pub use scene::{SceneComponent, SceneEntity, read_scene};
 pub use shared::{Error, Play, Pos, Replay, SEED, load_replay, play, read_options, read_replay};
 
 use shared::fail;
+
+/// What the name of a Noira file can end in. They all mean the same. Where a folder has one name with several of these
+/// endings, the first of them counts.
+pub const EXTENSIONS: [&str; 3] = ["na", "noi", "noira"];
+
+/// The Noira files there are with this name, such as `game/main`. The first one is the one to use.
+pub fn find_files(name: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let file = |ending| {
+        let mut file = name.as_os_str().to_owned();
+        file.push(format!(".{ending}"));
+        std::path::PathBuf::from(file)
+    };
+    EXTENSIONS.iter().map(file).filter(|file| file.is_file()).collect()
+}
 
 /// Parses and checks a Noira file. `scene` is what [`read_scene`] found in its scene.
 ///

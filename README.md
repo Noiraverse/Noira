@@ -27,7 +27,7 @@ on tick
       enemy.vy = 0
 ```
 
-[examples/](https://github.com/kynthesis/Noira/tree/main/examples) has this file, three small games ([Asteroids](https://github.com/kynthesis/Noira/blob/main/examples/asteroids/main.noira), [Flappy](https://github.com/kynthesis/Noira/blob/main/examples/flappy/main.noira) and [Swarm](https://github.com/kynthesis/Noira/blob/main/examples/swarm/main.noira)) and two more short rules.
+[examples/](https://github.com/kynthesis/Noira/tree/main/examples) has this file, three small games ([Asteroids](https://github.com/kynthesis/Noira/blob/main/examples/asteroids/main.na), [Flappy](https://github.com/kynthesis/Noira/blob/main/examples/flappy/main.na) and [Swarm](https://github.com/kynthesis/Noira/blob/main/examples/swarm/main.na)) and two more short rules.
 
 ## Install
 
@@ -42,14 +42,16 @@ The examples are in [the repository](https://github.com/kynthesis/Noira), so clo
 ## Check a file
 
 ```
-noira check examples/flappy/main.noira
+noira check examples/flappy/main.na
 ```
+
+The name of a Noira file can end in `.na`, `.noi` or `.noira`, and they all mean the same. If you don't name a file, `noira` looks for `main` in the current folder with each of those endings, in that order.
 
 Noira also reads the `main.scene` next to the file, so it knows which entities exist and what they have. It lists every mistake with its line and column, and suggests a fix when it can:
 
 ```
-main.noira:10:35: a thing with `Enemy` has no field `sped`. Did you mean `speed`? Its fields are speed, vx, vy, x, y.
-main.noira:13:18: expected a number, but this is text.
+main.na:10:35: a thing with `Enemy` has no field `sped`. Did you mean `speed`? Its fields are speed, vx, vy, x, y.
+main.na:13:18: expected a number, but this is text.
 ```
 
 A syntax error is reported alone, because the lines after it can't be read reliably. The exit code is 0 when the file is fine, 1 when it has mistakes and 2 when a file can't be read.
@@ -57,15 +59,15 @@ A syntax error is reported alone, because the lines after it can't be read relia
 ## Run a file
 
 ```
-noira run examples/chase/main.noira
+noira run examples/chase/main.na
 ```
 
-This plays the game at 60 frames a second, without a window and without input, and prints a hash of its state once a second. Edit `main.noira` or `main.scene` while it runs, and the game picks up the change when you save. Values the game has changed stay as they are, such as an enemy's position. Values it hasn't touched follow the file, so a new `speed=60` works at once. If the new version has a mistake, Noira prints it and the game plays on with the old one.
+This plays the game at 60 frames a second, without a window and without input, and prints a hash of its state once a second. Edit `main.na` or `main.scene` while it runs, and the game picks up the change when you save. Values the game has changed stay as they are, such as an enemy's position. Values it hasn't touched follow the file, so a new `speed=60` works at once. If the new version has a mistake, Noira prints it and the game plays on with the old one.
 
 To test a game, play recorded input as fast as possible:
 
 ```
-noira run examples/flappy/main.noira --replay examples/flappy/exam.replay
+noira run examples/flappy/main.na --replay examples/flappy/exam.replay
 ```
 
 It prints a hash after every frame, and at the end what each text in the scene says:
@@ -83,7 +85,7 @@ A mistake that only shows while the game runs, such as an index past the end of 
 ## Build a program
 
 ```
-noira build examples/swarm/main.noira
+noira build examples/swarm/main.na
 ```
 
 This turns the game into Rust code in a `build` folder next to it, has Cargo compile that, and prints where the program is. The scene is built in. The program has no window yet, so it takes the same `--frames` and `--replay` options as `noira run` and prints the same hashes.
@@ -136,7 +138,7 @@ These numbers come from one PC with a Ryzen 7 5700X3D, and they cover only the r
 
 A program can keep the game's state itself and let Noira run only the rules. Implement `noira::Host` for your state, list its components for `check_with`, and call `rules.run(Event::Tick, &mut host)` every frame. NoirEngine runs Noira games this way while you work on them. The calls can still change between versions.
 
-For an exported game, `noira::compile_module(&rules)` turns the rules into a Rust module with `start`, `tick` and `late`. They work directly on the entities in NoirEngine's memory, so nothing is copied. With 10,000 enemies walking to the player, one frame of the rules took 0.022 ms this way on the PC above, against 12 ms when NoirEngine runs the same file live. `noir export` uses it from NoirEngine 0.0.157 on. Compiled rules can't use components that a game adds in Rust. If they stop at a mistake, the changes they made before it in that frame stay.
+For an exported game, `noira::compile_module(&rules, "main.na")` turns the rules into a Rust module with `start`, `tick` and `late`. They work directly on the entities in NoirEngine's memory, so nothing is copied. With 10,000 enemies walking to the player, one frame of the rules took 0.022 ms this way on the PC above, against 12 ms when NoirEngine runs the same file live. `noir export` uses it from NoirEngine 0.0.157 on. Compiled rules can't use components that a game adds in Rust. If they stop at a mistake, the changes they made before it in that frame stay.
 
 [The comparison](https://github.com/kynthesis/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/kynthesis/Noira/tree/main/exam) scores each version of Noira on 42 checks.
 
