@@ -18,6 +18,7 @@ use builtins
 use code
 use x64
 use pe
+use web_wide
 
 # A function on its way. `code` has its bytes without the locals. `locals` says where the value of each op is, and
 # `turns` when each part comes. `open` is what is around the place at hand, the innermost last: the part that comes
@@ -83,6 +84,10 @@ fn web_int() -> int
 
 fn web_number() -> int
   return 125
+
+# 128 bits, which is half of a wide value.
+fn web_half() -> int
+  return 123
 
 fn web_type(number: bool) -> int
   if number
@@ -306,23 +311,28 @@ fn web_function(whole: Whole, a: Code, gives: [bool], stops: [int], m: Maker, ta
   let numbers = 0
   for o in m.ops
     push(w.locals, -1)
-  for number in [false, true]
+  let halves = 0
+  for turn in 0..3
     for at in m.order
       for v in m.parts[at].ops
         let o = m.ops[v]
         if o.kind == "param"
           w.locals[v] = o.n
-        else if o.used and not is_loose(o) and o.number == number
-          w.locals[v] = takes + ints + numbers
-          if number
+        else if o.used and not is_loose(o) and local_turn(o) == turn
+          w.locals[v] = takes + ints + numbers + halves
+          if o.wide
+            halves += 2
+          else if o.number
             numbers += 1
           else
             ints += 1
-  add_leb(out, 2, false)
+  add_leb(out, 3, false)
   add_leb(out, ints, false)
   push(out, web_int())
   add_leb(out, numbers, false)
   push(out, web_number())
+  add_leb(out, halves, false)
+  push(out, web_half())
   find_blocks(w, m)
   push(w.todo, Todo(what="part", to=m.order[0]))
   while length(w.todo) > 0
@@ -341,6 +351,14 @@ fn web_function(whole: Whole, a: Code, gives: [bool], stops: [int], m: Maker, ta
   push(w.code, 11)
   put_all(out, w.code)
   return out
+
+# Ints come first, then numbers, and then wide values, which have two locals each.
+fn local_turn(o: Op) -> int
+  if o.wide
+    return 2
+  if o.number
+    return 1
+  return 0
 
 # Finds where loops start, and which parts several ways lead to. Those are `inside` the part above them.
 fn find_blocks(w: Web, m: Maker)
@@ -418,10 +436,19 @@ fn web_go(w: Web, from: int, to: int)
   for v in part.ops
     let o = w.ops[v]
     if o.kind == "phi" and o.used and o.args[which] != v
-      get(w, o.args[which])
+      if o.wide
+        get_half(w, o.args[which], 0)
+        get_half(w, o.args[which], 1)
+      else
+        get(w, o.args[which])
       push(set, v)
   while length(set) > 0
-    set_local(w, pop(set))
+    let v = pop(set)
+    if w.ops[v].wide
+      set_half(w, v, 1)
+      set_half(w, v, 0)
+    else
+      set_local(w, v)
   let what = 0
   if w.turns[to] <= w.turns[from]
     what = -1 - to
@@ -538,7 +565,7 @@ fn web_code(kind: text) -> int
 # Memory. Puts the address on the stack and gives back what the instruction adds to it.
 fn web_address(w: Web, o: Op) -> int
   let more = o.n
-  if o.kind == "item" or o.kind == "set_item" or o.kind == "byte"
+  if o.kind == "item" or o.kind == "set_item" or o.kind == "byte" or starts_with(o.kind, "wide_")
     let size = o.size
     if o.kind == "byte"
       size = 1
@@ -588,6 +615,9 @@ fn web_op(w: Web, v: int)
     return
   if starts_with(kind, "check_")
     web_check(w, o)
+    return
+  if starts_with(kind, "wide_")
+    web_wide(w, v)
     return
   if is_in(["set_field", "set_item", "store", "store_byte"], kind)
     let value = o.args[length(o.args) - 1]

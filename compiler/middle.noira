@@ -309,7 +309,7 @@ fn meet(m: Maker, args: [int]) -> int
     safe = safe and v >= 0 and m.ops[v].address
   if same or args[0] < 0
     return args[0]
-  return add_op(m, Op(kind="phi", number=m.ops[args[0]].number, args=args, address=safe))
+  return add_op(m, Op(kind="phi", number=m.ops[args[0]].number, args=args, address=safe, wide=m.ops[args[0]].wide))
 
 # Goes on in `yes` when the op is 1, and in `no` when it is 0.
 fn split(m: Maker, by: int, yes: Join, no: Join)
@@ -375,7 +375,7 @@ fn start_loop(m: Maker, sets: [int], tags: [bool]) -> int
       changed(m, tag)
   for i in sets
     let old = m.values[i]
-    m.values[i] = add_op(m, Op(kind="phi", number=m.ops[old].number, args=[old]))
+    m.values[i] = add_op(m, Op(kind="phi", number=m.ops[old].number, args=[old], wide=m.ops[old].wide))
   return m.loop
 
 # Goes back to the start of a loop. All that is left of it are the ways out.

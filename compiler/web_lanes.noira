@@ -76,15 +76,24 @@ fn plain_near_places(starts: [number], xs: [number], ys: [number], rows: [number
       count = plain_near(xs, ys, rows, found, small(starts, line), small(starts, line + end), x, y, limit, count)
   return plain_near(xs, ys, rows, found, sizes[1], sizes[2], x, y, limit, count)
 
-# Looks at the places from `from` to `to`, and gives back how many it has found so far.
+# Looks at the places from `from` to `to`, and gives back how many it has found so far. It reads up to 7 too many.
 fn plain_near(xs: [number], ys: [number], rows: [number], found: [int], from: int, to: int, x: number, y: number, limit: number, before: int) -> int
   let count = before
-  for i in from..to
-    let dx = xs[i] - x
-    let dy = ys[i] - y
-    if dx * dx + dy * dy < limit
-      found[count] = small(rows, i)
+  let all_x = wide_all(x)
+  let all_y = wide_all(y)
+  let limits = wide_all(limit)
+  let at = from
+  while at < to
+    let dx = wide_sub(wide_load(xs, at), all_x)
+    let dy = wide_sub(wide_load(ys, at), all_y)
+    let bits = wide_bits(wide_less(wide_add(wide_mul(dx, dx), wide_mul(dy, dy)), limits))
+    if to - at < 8
+      bits = bit_and(bits, shift_left(1, to - at) - 1)
+    while bits != 0
+      found[trusted(count)] = small(rows, at + lowest_bit(bits))
       count += 1
+      bits = bit_and(bits, bits - 1)
+    at += 8
   return count
 
 fn plain_size(n: number) -> number
@@ -92,10 +101,55 @@ fn plain_size(n: number) -> number
     return -n
   return n
 
-# So a program only gets the plain one of each two loops.
 fn plain_wide_ready() -> bool
-  return false
+  return true
 
-# Doesn't count any, so `count_seen` in `game_runtime.noira` does them one by one.
+# Only counts, for one thing after the other, and stops before the first whose squares go over the end of the grid. It
+# reads up to 7 items too many, and `counts` needs room for 8 from `from` on, because the sums go there first.
 fn plain_count_places(starts: [number], xs: [number], ys: [number], counts: [number], sizes: [int], from: int, limit: number, reach: number, scale: number) -> int
-  return from
+  let wide = sizes[0]
+  let to = sizes[2]
+  if sizes[1] != to or from >= to
+    return from
+  for i in 0..8
+    counts[trusted(from + i)] = number(i)
+  let steps = wide_load(counts, from)
+  let limits = wide_all(limit)
+  let one = wide_all(1.0)
+  let at = from
+  while at < to
+    let x = xs[trusted(at)]
+    let y = ys[trusted(at)]
+    let more_x = reach + plain_size(x) * 0.000001
+    let more_y = reach + plain_size(y) * 0.000001
+    let left = plain_square(x - more_x, scale)
+    let right = plain_square(x + more_x, scale)
+    let top = plain_square(y - more_y, scale)
+    let bottom = plain_square(y + more_y, scale)
+    let first = bit_and(left, wide - 1)
+    let end = bit_and(right, wide - 1) + 1
+    if right - left + 1 >= wide or bottom - top + 1 >= wide or first >= end
+      return at
+    let all_x = wide_all(x)
+    let all_y = wide_all(y)
+    let sum = wide_all(0.0)
+    for down in top..bottom + 1
+      let line = bit_and(down, wide - 1) * wide
+      let place = small(starts, line + first)
+      let rest = small(starts, line + end) - place
+      while rest > 0
+        let dx = wide_sub(wide_load(xs, place), all_x)
+        let dy = wide_sub(wide_load(ys, place), all_y)
+        let near = wide_less(wide_add(wide_mul(dx, dx), wide_mul(dy, dy)), limits)
+        if rest < 8
+          near = wide_and(near, wide_less(steps, wide_all(number(rest))))
+        sum = wide_add(sum, wide_and(near, one))
+        place += 8
+        rest -= 8
+    wide_store(counts, at, sum)
+    let total = 0.0
+    for i in 0..8
+      total += counts[trusted(at + i)]
+    counts[trusted(at)] = total
+    at += 1
+  return at

@@ -671,13 +671,13 @@ fn leave_squares(s: Squares, row: int)
     if place < s.sizes[2] and small(s.rows, place) == row
       s.xs[place] = 0.0 / 0.0
 
-# Room for `size` things. The rest at the end is for `find_squares` and `pack`.
+# Room for `size` things. The rest at the end is for the functions that work with several at once.
 fn squares_room(s: Squares, size: int)
   while length(s.rows) < size + 8
     push(s.rows, 0.0)
     push(s.xs, 0.0)
     push(s.ys, 0.0)
-  while length(s.found) < size + 3
+  while length(s.found) < size + 8
     push(s.squares, 0.0)
     push(s.found, 0)
     push(s.counts, 0.0)

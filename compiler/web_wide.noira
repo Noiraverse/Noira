@@ -1,0 +1,152 @@
+noira 1
+# What `wide.noira` does for x64, for browsers. A value there has 128 bits at most, so 8 numbers take two of them, which
+# have two locals next to each other. All browsers since the spring of 2023 can do this:
+# https://webassembly.github.io/spec/core/syntax/instructions.html#vector-instructions
+#
+# As on x64, only the highest bit of each number in a condition says whether it is true there.
+use lex
+use parse
+use check
+use middle
+use wasm
+
+fn web_wide(w: Web, v: int)
+  let o = w.ops[v]
+  let kind = o.kind
+  if kind == "wide_end"
+    return
+  if kind == "wide_store"
+    for half in 0..2
+      let more = web_address(w, o)
+      get_half(w, o.args[2], half)
+      # v128.store
+      web_vector(w, 11)
+      web_spot(w, more + half * 16)
+    return
+  if kind == "wide_bits"
+    # i32x4.bitmask of both, the second one 4 bits higher
+    get_half(w, o.args[0], 0)
+    web_vector(w, 164)
+    get_half(w, o.args[0], 1)
+    web_vector(w, 164)
+    put_short(w, 4)
+    # i32.shl, i32.or, i64.extend_i32_u
+    push(w.code, 116)
+    push(w.code, 114)
+    push(w.code, 173)
+    set_local(w, v)
+    return
+  if kind == "wide_flags"
+    for half in 0..2
+      # v128.load32_zero, i16x8.extend_low_i8x16_u, i32x4.extend_low_i16x8_u, i32x4.shl
+      let more = web_address(w, o)
+      web_vector(w, 92)
+      web_spot(w, more + half * 4)
+      web_vector(w, 137)
+      web_vector(w, 169)
+      put_short(w, 31)
+      web_vector(w, 171)
+      set_half(w, v, half)
+    return
+  if kind == "wide_gather"
+    web_gather(w, v)
+    return
+  for half in 0..2
+    if kind == "wide_load"
+      # v128.load
+      let more = web_address(w, o)
+      web_vector(w, 0)
+      web_spot(w, more + half * 16)
+    else if kind == "wide_all"
+      # f32x4.splat
+      get(w, o.args[0])
+      web_vector(w, 19)
+    else if kind == "wide_pick"
+      get_half(w, o.args[1], half)
+      get_half(w, o.args[2], half)
+      get_full(w, o.args[0], half)
+      # v128.bitselect
+      web_vector(w, 82)
+    else if kind == "wide_root" or kind == "wide_floor"
+      get_half(w, o.args[0], half)
+      # f32x4.floor or f32x4.sqrt
+      let code = 104
+      if kind == "wide_root"
+        code = 227
+      web_vector(w, code)
+    else
+      # `f32x4.pmin(b, a)` is what x64 has for a and b, also when they are the same or can't be compared. And
+      # `v128.andnot(b, a)` is b where a isn't true.
+      let first = 0
+      if kind == "wide_min" or kind == "wide_max" or kind == "wide_not_but"
+        first = 1
+      get_half(w, o.args[first], half)
+      get_half(w, o.args[1 - first], half)
+      web_vector(w, web_wide_code(kind))
+    set_half(w, v, half)
+
+fn web_wide_code(kind: text) -> int
+  let names = ["add", "sub", "mul", "div", "min", "max", "and", "not_but", "or", "xor", "equal", "differs", "less", "less_equal"]
+  let codes = [228, 229, 230, 231, 234, 235, 78, 79, 80, 81, 65, 66, 67, 69]
+  for i in 0..length(names)
+    if kind == "wide_" + names[i]
+      return codes[i]
+  print_error("Noira made a mistake of its own: WebAssembly doesn't have `" + kind + "`.")
+  exit(3)
+  return 0
+
+# Reads the numbers in some rows of a list. Where the condition isn't true this reads row 0, which there always is, and
+# gives 0.
+fn web_gather(w: Web, v: int)
+  let o = w.ops[v]
+  for half in 0..2
+    get_half(w, o.args[1], half)
+    get_full(w, o.args[2], half)
+    web_vector(w, 78)
+    set_half(w, v, half)
+    # v128.const 0
+    web_vector(w, 12)
+    add_zeros(w.code, 16)
+    # `v` keeps the rows until all four numbers are in the value on the stack. For each of them: i32x4.extract_lane,
+    # i32.shl, i32.add, f32.load, f32x4.replace_lane.
+    for i in 0..4
+      get_half(w, v, half)
+      web_vector(w, 27)
+      push(w.code, i)
+      put_short(w, 2)
+      push(w.code, 116)
+      get_short(w, o.args[0])
+      push(w.code, 106)
+      push(w.code, 42)
+      push(w.code, 0)
+      add_leb(w.code, o.n, false)
+      web_vector(w, 32)
+      push(w.code, i)
+    get_full(w, o.args[2], half)
+    web_vector(w, 78)
+    set_half(w, v, half)
+
+# An instruction for 128 bits.
+fn web_vector(w: Web, code: int)
+  push(w.code, 253)
+  add_leb(w.code, code, false)
+
+# Any address will do, and `more` is added to it.
+fn web_spot(w: Web, more: int)
+  push(w.code, 0)
+  add_leb(w.code, more, false)
+
+fn get_half(w: Web, v: int, half: int)
+  push(w.code, 32)
+  add_leb(w.code, w.locals[v] + half, false)
+
+fn set_half(w: Web, v: int, half: int)
+  push(w.code, 33)
+  add_leb(w.code, w.locals[v] + half, false)
+
+# A condition with all bits of each number the same.
+fn get_full(w: Web, v: int, half: int)
+  get_half(w, v, half)
+  # i32x4.shr_s
+  put_short(w, 31)
+  web_vector(w, 172)
