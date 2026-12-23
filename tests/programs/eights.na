@@ -1,0 +1,84 @@
+noira 2
+# Loops over lists of numbers run for eight at once where they can. The results have to be the same as one at a time, which
+# is how `while` still runs, and so do mistakes.
+
+record Bag has:[number] by=1.5
+
+fn mix(a: [number], b: [number], m: [[number]], bag: Bag, k: int, from: int, to: int)
+  let c = 0.5
+  for j in from..to
+    a[j] += c * m[k + 1][j] - b[j] / bag.by
+    let d = sqrt(a[j] * a[j]) + bag.has[j]
+    bag.has[j] = d * 0.25
+    m[k][j] -= d * a[j]
+    b[j] *= b[j]
+
+fn mix_slowly(a: [number], b: [number], m: [[number]], bag: Bag, k: int, from: int, to: int)
+  let c = 0.5
+  let j = from
+  while j < to
+    a[j] += c * m[k + 1][j] - b[j] / bag.by
+    let d = sqrt(a[j] * a[j]) + bag.has[j]
+    bag.has[j] = d * 0.25
+    m[k][j] -= d * a[j]
+    b[j] *= b[j]
+    j += 1
+
+# Too many lists for the registers.
+fn many(m: [[number]], to: int)
+  for j in 0..to
+    m[0][j] = (m[1][j] + m[2][j] * (m[3][j] - m[4][j] * (m[5][j] + m[6][j] * (m[7][j] - m[8][j] * (m[9][j] + 0.5))))) / (m[10][j] + 90.0)
+    m[11][j] = m[0][j] * 1.0 + m[1][j] * 2.0 + m[2][j] * 3.0 + m[3][j] * 4.0 + m[4][j] * 5.0 + m[5][j] * 6.0 + m[6][j] * 7.0
+
+fn many_slowly(m: [[number]], to: int)
+  let j = 0
+  while j < to
+    m[0][j] = (m[1][j] + m[2][j] * (m[3][j] - m[4][j] * (m[5][j] + m[6][j] * (m[7][j] - m[8][j] * (m[9][j] + 0.5))))) / (m[10][j] + 90.0)
+    m[11][j] = m[0][j] * 1.0 + m[1][j] * 2.0 + m[2][j] * 3.0 + m[3][j] * 4.0 + m[4][j] * 5.0 + m[5][j] * 6.0 + m[6][j] * 7.0
+    j += 1
+
+fn list(size: int, seed: int) -> [number]
+  let out: [number] = []
+  let n = seed + 1
+  for i in 0..size
+    n = (n * 48271 + 11) % 2147483647
+    push(out, number(n % 2000 - 700) / 16.0)
+  return out
+
+fn lists(count: int, size: int) -> [[number]]
+  let out: [[number]] = []
+  for i in 0..count
+    push(out, list(size, i))
+  return out
+
+fn main()
+  let bad = 0
+  for size in 0..70
+    for from in 0..3
+      let a = lists(2, size + 3)
+      let b = lists(2, size + 3)
+      let bags = [Bag(has=list(size + 3, 9)), Bag(has=list(size + 3, 9))]
+      let m = lists(3, size + 3)
+      let n = lists(3, size + 3)
+      a[1] = list(size + 3, 0)
+      b[1] = list(size + 3, 0)
+      mix(a[0], b[0], m, bags[0], from % 2, from, from + size)
+      mix_slowly(a[1], b[1], n, bags[1], from % 2, from, from + size)
+      if a[0] != a[1] or b[0] != b[1] or m != n or bags[0].has != bags[1].has
+        bad += 1
+    let m = lists(12, size)
+    let n = lists(12, size)
+    many(m, size)
+    many_slowly(n, size)
+    if m != n
+      bad += 1
+    # The same list twice, and nothing to do.
+    m[1] = list(size, 1)
+    for j in 0..size
+      m[1][j] = m[1][j] * m[1][j] + m[1][j]
+    for j in 5..2
+      m[1][j] = 0.0
+    for j in 0..size
+      if m[1][j] != n[1][j] * n[1][j] + n[1][j]
+        bad += 1
+  print(text(bad) + " bad")

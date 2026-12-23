@@ -333,6 +333,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.78
+
+- Loops that only work with lists of numbers run for eight at once, such as `for i in 0..length(a)` with `a[i] += by * b[i]` in it. Multiplying two matrices of 700 by 700 took 348 milliseconds on a Ryzen 7 5700X3D, and takes 49 now. The results are the same to the last bit. It works for `+`, `-`, `*`, `/`, `sqrt` and `let` in the loop, when every list there is used at the place of the loop.
+
 ### 0.1.77
 
 - **A program can use a library that only one system has.** Put each call under `if platform() == "windows"`, and the program still builds for Linux, without the call and without the library. Before, building stopped with "this library has no name for linux", even if nothing used the library there. If a call is left that can run on a system without the library, the message names its line.

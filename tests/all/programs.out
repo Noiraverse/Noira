@@ -1592,6 +1592,54 @@ main.na:3:9: a call needs brackets: `print(...)`.
 main.na:4:8: a call needs brackets: `exit(...)`.
 main.na:5:9: a call needs brackets: `print(...)`.
 main.na:7:9: expected the end of the line, not `3`.
+@ short.na
+|noira 2
+|fn main()
+|  let a = filled(20, 1.0)
+|  let b = filled(12, 1.0)
+|  for i in 0..length(a)
+|    a[i] += b[i]
+$ noira run short.na
+short.na:6:15: this list has 12 items, counted from 0, and none at 12.
+exit 1
+@ short.na
+|noira 2
+|fn main()
+|  let a = filled(20, 1.0)
+|  for i in -1..length(a)
+|    a[i] = 2.0
+$ noira run short.na
+short.na:5:7: this list has 20 items, counted from 0, and none at -1.
+exit 1
+@ short.na
+|noira 2
+|fn add(a: [number], m: [[number]], k: int)
+|  for i in 0..length(a)
+|    a[i] += m[k][i]
+|fn main()
+|  let m = [filled(20, 1.0)]
+|  let a = filled(20, 1.0)
+|  add(a, m, 0)
+|  print(text(a[19]))
+|  add([], m, 7)
+|  add(a, m, 1)
+$ noira run short.na
+2
+short.na:4:15: this list has 1 item, counted from 0, and none at 1.
+exit 1
+@ short.na
+|noira 2
+|fn main()
+|  let a = filled(20, 1.0)
+|  let far = shift_left(1, 62)
+|  for i in far * 2 - 8..-far * 2 + 8
+|    a[i] = 2.0
+|  for i in 5..-far * 2 + 1
+|    a[i] = 2.0
+|  for i in far * 2 - 9..far * 2 - 1
+|    a[i] = 2.0
+$ noira run short.na
+short.na:10:7: this list has 20 items, counted from 0, and none at 9223372036854775799.
 exit 1
 @ main.na
 |noira 2

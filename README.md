@@ -77,12 +77,11 @@ Download one file. Noira needs nothing else, no other compiler and no linker.
 
 | System | File |
 |---|---|
-| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira.exe) |
-| Linux | [noira](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira) |
+| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.76/noira.exe) |
 
-Rename it to `noira` and put it into a folder on your `PATH`. On Linux, run `chmod +x noira` first. `noira version` then prints `noira 0.1.53`.
+Put it into a folder on your `PATH`. `noira version` then prints `noira 0.1.76`.
 
-Windows may warn about the file, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.53) has the SHA-256 of each file, and also the last ones for Macs and for Linux on ARM.
+Windows may warn about the file, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.76) has its SHA-256. The last files for Linux and Macs are in [0.1.53](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.53).
 
 The commands below use the examples in [the repository](https://github.com/Noiraverse/Noira), so clone it to try them. To build the newest version yourself on Windows, run `bootstrap.bat` there. It takes a few seconds, starts from an earlier release and puts the compiler at `build\bootstrap\stage2.exe`.
 

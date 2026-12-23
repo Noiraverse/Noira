@@ -1,0 +1,197 @@
+noira 1
+# Loops such as `for i in 0..length(a)` with `a[i] += by * b[i]` in them, for eight numbers at once. These come in front of
+# the usual loop, which does what is left. Every round only looks at its own place in each list, so their order makes no
+# difference, and the results are the same to the last bit.
+#
+# Nothing may be different when something is wrong, such as a list that is too short. So this asks for everything first, and
+# leaves it all to the usual loop when anything isn't as it should be.
+use lex
+use parse
+use check
+use middle
+use lower
+
+# What a loop needs. `made` are its own names, and `now` their values in this round. `lists` are the lists that it reads
+# with its place, and `ones` what stays the same in all rounds. `items` and `wide` are what was worked out for those. `at`
+# is the place.
+record Eights name="" made:[text] now:[int] lists:[Expr] items:[int] ones:[Expr] wide:[int] at=0
+
+# Gives back where the usual loop starts.
+fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
+  if w.owners[p.function] or w.free
+    return from
+  let l = Eights(name=s.name)
+  let writes = false
+  for inner in s.body
+    if inner.kind == "let" and inner.name != s.name and inner.name != "" and fits_wide(w, l, inner.args[0])
+      push(l.made, inner.name)
+    else if inner.kind == "set" and inner.name == "" and is_own_item(l, inner.args[0]) and fits_wide(w, l, inner.args[1])
+      push(l.lists, inner.args[0])
+      writes = true
+    else
+      return from
+  if not writes
+    return from
+  let outer = length(m.values)
+  add_variable(m, "", from)
+  let end = new_join(m)
+  let zero = whole_number(m, 0)
+  go_on_if(m, both(m, "lt", false, from, to), end)
+  go_on_unless(m, both(m, "lt", false, from, zero), end)
+  go_on_if(m, both(m, "lt", false, whole_number(m, 7), both(m, "sub", false, to, from)), end)
+  let ready = function_named(w, true, "plain_wide_ready")
+  if ready >= 0
+    go_on_if(m, call_function(w, m, p, ready, [], 0), end)
+  else
+    go_on_if(m, read_op(m, "load", false, [pure(m, Op(kind="globals"))], 72, w.own, false), end)
+  for e in l.lists
+    let list = steady(w, m, p, e.args[0], end)
+    let tag = tag_of_list(w, e.args[0].type)
+    go_on_unless(m, both(m, "lt", false, length_of(w, m, list, tag), to), end)
+    push(l.items, items_of(w, m, list, tag))
+  # First all numbers and then all wide values, because changing between the two takes long.
+  let ones: [int] = []
+  for e in l.ones
+    push(ones, steady(w, m, p, e, end))
+  if not m.parts[m.at].gone
+    let last = both(m, "add", false, to, whole_number(m, -7))
+    for one in ones
+      push(l.wide, wide_op(m, "wide_all", [one]))
+    let done = new_join(m)
+    let sets = [outer]
+    let loop = start_loop(m, sets, find_writes(w, p, s))
+    go_on_if(m, both(m, "lt", false, m.values[outer], last), done)
+    l.at = m.values[outer]
+    for inner in s.body
+      if inner.kind == "let"
+        push(l.now, eight_value(w, m, l, inner.args[0]))
+      else
+        # As in `lower_set`: the new value comes before the old one.
+        let target = inner.args[0]
+        let v = eight_value(w, m, l, inner.args[1])
+        if inner.op != "="
+          v = wide_op(m, eight_name(slice(inner.op, 0, 1)), [eight_value(w, m, l, target), v])
+        add_op(m, Op(kind="wide_store", args=[items_for(l, target), l.at, v], size=4))
+        wrote(w, m, p, tag_of_list(w, target.args[0].type) + 1)
+    m.values[outer] = both(m, "add", false, l.at, whole_number(m, 8))
+    end_loop(m, loop, sets)
+    land(m, done)
+    add_op(m, Op(kind="wide_end"))
+  leave(m, end, -1)
+  land(m, end)
+  let start = m.values[outer]
+  pop(m.values)
+  pop(m.names)
+  return start
+
+# Goes on only when this is true, and otherwise in `no`.
+fn go_on_if(m: Maker, by: int, no: Join)
+  let yes = new_join(m)
+  split(m, by, yes, no)
+  land(m, yes)
+  # It is known not to be true, so nothing gets to what comes after this.
+  if m.at < 0
+    nowhere(m)
+
+fn go_on_unless(m: Maker, by: int, no: Join)
+  go_on_if(m, one(m, "not", false, by), no)
+
+fn wide_op(m: Maker, kind: text, args: [int]) -> int
+  return add_op(m, Op(kind=kind, args=args, number=true, wide=true))
+
+fn eight_name(op: text) -> text
+  if op == "+"
+    return "wide_add"
+  if op == "-"
+    return "wide_sub"
+  if op == "*"
+    return "wide_mul"
+  return "wide_div"
+
+# Whether nothing has to happen before or after this, such as giving memory back.
+fn is_plain(e: Expr) -> bool
+  return e.own == "" and e.after == ""
+
+# An item of a list of numbers, at the place of the loop.
+fn is_own_item(l: Eights, e: Expr) -> bool
+  if e.kind != "index" or not is_plain(e) or not is_number(e.type)
+    return false
+  let index = e.args[1]
+  return index.kind == "name" and index.name == l.name and is_plain(index) and stays_same(l, e.args[0], 8)
+
+# Whether this has the same value in all rounds, and is easy to work out. Only numbers in lists change in this loop.
+fn stays_same(l: Eights, e: Expr, far: int) -> bool
+  if far == 0 or not is_plain(e)
+    return false
+  if e.kind == "int" or e.kind == "number"
+    return true
+  if e.kind == "name"
+    return e.name != l.name and not is_in(l.made, e.name)
+  if e.kind == "field"
+    return stays_same(l, e.args[0], far - 1)
+  if e.kind == "index"
+    return not is_number(e.type) and not is_kind(e.args[0].type, "text") and stays_same(l, e.args[0], far - 1) and stays_same(l, e.args[1], far - 1)
+  if (e.kind == "+" or e.kind == "-") and is_kind(e.type, "int")
+    return stays_same(l, e.args[0], far - 1) and stays_same(l, e.args[1], far - 1)
+  return false
+
+# Whether this can be worked out for eight at once. Writes down what it needs, in the order of `eight_value`.
+fn fits_wide(w: Whole, l: Eights, e: Expr) -> bool
+  if not is_plain(e) or not gives_number(e)
+    return false
+  if e.kind == "name" and is_in(l.made, e.name)
+    return true
+  if is_own_item(l, e)
+    push(l.lists, e)
+    return true
+  if stays_same(l, e, 8)
+    push(l.ones, e)
+    return true
+  if e.kind == "+" or e.kind == "-" or e.kind == "*" or e.kind == "/"
+    return fits_wide(w, l, e.args[0]) and fits_wide(w, l, e.args[1])
+  return e.kind == "call" and without_mark(e.name) == "sqrt" and callee_of(w, false, e) < 0 and fits_wide(w, l, e.args[0])
+
+fn eight_value(w: Whole, m: Maker, l: Eights, e: Expr) -> int
+  # These come first, because a line further down may make a name that is also there outside.
+  for i in 0..length(l.ones)
+    if l.ones[i] == e
+      return l.wide[i]
+  if e.kind == "name"
+    let i = length(l.now) - 1
+    while l.made[i] != e.name
+      i -= 1
+    return l.now[i]
+  if e.kind == "index"
+    let o = Op(kind="wide_load", args=[items_for(l, e), l.at], number=true, wide=true, size=4)
+    return add_op(m, o)
+  if e.kind == "call"
+    return wide_op(m, "wide_root", [eight_value(w, m, l, e.args[0])])
+  let left = eight_value(w, m, l, e.args[0])
+  return wide_op(m, eight_name(e.kind), [left, eight_value(w, m, l, e.args[1])])
+
+fn items_for(l: Eights, e: Expr) -> int
+  let i = 0
+  while l.lists[i] != e
+    i += 1
+  return l.items[i]
+
+# The value of what `stays_same` said yes to. An index that isn't there goes to `no`.
+fn steady(w: Whole, m: Maker, p: Place, e: Expr, no: Join) -> int
+  if e.kind == "int" or e.kind == "number" or e.kind == "name"
+    return value(w, m, p, e)
+  let first = steady(w, m, p, e.args[0], no)
+  if e.kind == "field"
+    let r = record_index(w, e.args[0].type)
+    return read_field(w, m, first, r, place_in_record(w.records[r], e.name))
+  let second = steady(w, m, p, e.args[1], no)
+  if e.kind == "+"
+    return both(m, "add", false, first, second)
+  if e.kind == "-"
+    return both(m, "sub", false, first, second)
+  let tag = tag_of_list(w, e.args[0].type)
+  go_on_unless(m, both(m, "lt", false, second, whole_number(m, 0)), no)
+  go_on_if(m, both(m, "lt", false, second, length_of(w, m, first, tag)), no)
+  let type = e.type
+  if type
+    return item_at(w, m, first, second, tag, type)
+  return first
