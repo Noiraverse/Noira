@@ -23,7 +23,8 @@ use arm64
 # The other lists come from `middle.na` and from `registers.na`.
 record Fast ops:[Op] parts:[Block] order:[int] slots=0 kept:[int] savers:[int] saved:[int] labels:[int] room=0 out=0 late:[Late]
 
-record Late label=0 op=0
+# When `sum` isn't -1, that op has put its value over one of its own, which the message needs.
+record Late label=0 op=0 sum=-1
 
 # Memory at `base` + `index` * 2^`scale` + `more`, or `more` from the start of the globals.
 record Spot base=-1 index=-1 scale=0 more=0 global=false
@@ -510,16 +511,30 @@ fn write_code(a: Code, m: Maker, r: Registers)
     let at = order[i]
     fill_up(a, even[i])
     set_label(a, f.labels[at])
+    let sum = -1
     for v in f.parts[at].ops
-      if f.ops[v].used
-        write_op(f, a, v, at)
+      if f.ops[v].used and not is_loose(f.ops[v])
+        if sum >= 0 and does_both(f, a, f.ops[sum], f.ops[v])
+          write_sum(f, a, sum, v)
+          sum = -1
+        else
+          if sum >= 0
+            write_op(f, a, sum, at)
+          sum = -1
+          if is_sum_check(f.ops[v]) and not a.arm
+            # The next op may be the sum itself.
+            sum = v
+          else
+            write_op(f, a, v, at)
+    if sum >= 0
+      write_op(f, a, sum, at)
     let next = -1
     if i + 1 < length(order)
       next = order[i + 1]
     write_end(f, a, at, next, true)
   for late in f.late
     set_label(a, late.label)
-    write_late(f, a, late.op)
+    write_late(f, a, late.op, late.sum)
 
 fn enter(f: Fast, a: Code)
   let numbers = length(f.kept) - kept_ints(f)
@@ -1227,9 +1242,71 @@ fn write_change(f: Fast, a: Code, o: Op)
 
 # Checks and calls.
 
+# Whether the value is the one that the check before it looks at, so that both need only one instruction.
+fn does_both(f: Fast, a: Code, check: Op, o: Op) -> bool
+  if o.number or o.wide or length(o.args) != 2 or o.args[0] != check.args[0]
+    return false
+  let by = f.ops[o.args[1]]
+  if check.kind == "check_mul"
+    # Those with few bits are no multiplication.
+    return o.kind == "mul" and o.args[1] == check.args[1] and not (by.kind == "const" and (power_of_two(by.n) >= 0 or by.n == 3 or by.n == 5 or by.n == 9))
+  if check.kind == "check_sub" and o.kind == "add"
+    # `both` turns `a - 5` into this.
+    let from = f.ops[check.args[1]]
+    return by.kind == "const" and from.kind == "const" and by.n == -from.n and fits_half(by.n)
+  return o.args[1] == check.args[1] and (check.kind == "check_add" and o.kind == "add" or check.kind == "check_sub" and o.kind == "sub")
+
+fn write_sum(f: Fast, a: Code, check: int, v: int)
+  let o = f.ops[v]
+  let left = o.args[0]
+  let right = o.args[1]
+  if o.kind != "sub" and place_of(f, right) == o.place and o.place < 32
+    left = o.args[1]
+    right = o.args[0]
+  let to = target(f, a, o, right)
+  let sum = -1
+  if to == place_of(f, left)
+    if o.kind == "mul" or to == place_of(f, right)
+      to = 2
+    else
+      sum = v
+  else if to == place_of(f, right)
+    to = 2
+  write_flags(f, a, o.kind, to, left, right)
+  let late = new_label(a)
+  # jo late
+  jump_when(f, a, 0, late)
+  push(f.late, Late(label=late, op=check, sum=sum))
+  move(f, a, o.place, to)
+
+# Works out a sum or a product in `to`, so that the processor says whether it fits.
+fn write_flags(f: Fast, a: Code, kind: text, to: int, left: int, right: int)
+  let by = f.ops[right]
+  if kind == "mul" and by.kind == "const" and fits_half(by.n)
+    # imul to, left, n
+    op_reg(a, 0, true, 105, to, held(f, a, left, 0))
+    add(a.code, by.n, 4)
+    return
+  bring(f, a, to, left)
+  if kind == "mul"
+    let place = place_of(f, right)
+    if place < 0
+      set_loose(f, a, 1, right)
+      place = 1
+    op_place(f, a, 0, true, 4015, to, place, 0)
+  else if kind == "add"
+    int_op(f, a, 0, to, right)
+  else
+    int_op(f, a, 5, to, right)
+
 fn write_check(f: Fast, a: Code, v: int)
   let o = f.ops[v]
   let late = new_label(a)
+  if is_sum_check(o)
+    write_flags(f, a, slice(o.kind, 6, 9), 2, o.args[0], o.args[1])
+    jump_when(f, a, 0, late)
+    push(f.late, Late(label=late, op=v))
+    return
   if is_in(checks_of_size(), o.kind)
     # Below 0 counts as very large here. cmp index, size; jae late
     int_op(f, a, 7, held(f, a, o.args[0], 0), o.args[1])
@@ -1255,7 +1332,7 @@ fn checks_of_size() -> [text]
 
 # The functions of the runtime that say what is wrong.
 fn stops_of_checks() -> [text]
-  return ["stop", "bad_item", "bad_byte", "bad_shift", "bad_part", "bad_fit"]
+  return ["stop", "bad_item", "bad_byte", "bad_shift", "bad_part", "bad_fit", "bad_sum", "product_fits"]
 
 fn whole_zero(f: Fast) -> int
   return const_of(f, 0)
@@ -1265,8 +1342,17 @@ fn const_of(f: Fast, n: int) -> int
   return length(f.ops) - 1
 
 # Stops, because a check failed.
-fn write_late(f: Fast, a: Code, v: int)
+fn write_late(f: Fast, a: Code, v: int, sum: int)
   let o = f.ops[v]
+  if sum >= 0
+    # The other way around, this gives back what was there.
+    let which = 5
+    if f.ops[sum].kind == "sub"
+      which = 0
+    let other = f.ops[sum].args[1]
+    if f.ops[sum].kind == "add" and place_of(f, other) == f.ops[sum].place
+      other = f.ops[sum].args[0]
+    int_op(f, a, which, f.ops[sum].place, other)
   let stop = 0
   let what = ""
   let args: [int] = []
@@ -1280,6 +1366,9 @@ fn write_late(f: Fast, a: Code, v: int)
   else if o.kind == "check_shift"
     stop = 3
     args = [o.args[0]]
+  else if is_sum_check(o)
+    stop = 6
+    args = [o.args[0], o.args[1]]
   else if o.kind == "check_part"
     stop = 4
     args = [o.args[2], o.args[0], const_of(f, o.size)]

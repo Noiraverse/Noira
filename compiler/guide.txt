@@ -56,8 +56,8 @@ fn test_find_task()
   expect(not find_task(tasks, "tea"))
 ```
 
-- Types: `int` (64 bits), `number` (32 bits, `1.0`), `bool`, `text`, `bytes`, `[int]`, `{text: int}`, records, enums, and `Task?` for a record or `none`. `int` and `number` don't mix: `number(i)`, `int(x)`. `7 / 2` is `3.5`, `7 // 2` is `3`. `//` and `%` round down.
-- Every field has a default, such as `next:Task` (`none`) or `items:[int]` (empty).
+- Types: `int` (64 bits, stops on overflow), `number` (32 bits, `1.0`), `bool`, `text`, `bytes`, `[int]`, `{text: int}`, records, enums, and `Task?` for a record or `none`. `int` and `number` don't mix: `number(i)`, `int(x)`. `7 / 2` is `3.5`. `//` and `%` round down.
+- Every field has a default: `next:Task` (`none`) or `items:[int]` (empty).
 - `match` needs every choice, or `else`. `text(state)` is `"open"`, and `State(word)` can go wrong.
 - A missing key in `ages["An"]` stops the program. Keys are ints, texts or choices, and keep the order of adding.
 - `const width = 80` stands at the left edge. No lists or records.
@@ -66,7 +66,7 @@ fn test_find_task()
 - `<` only takes numbers. `==` compares what is in texts, lists and records.
 - `word[i]` is a byte, `slice(word, i, i + 1)` a letter. Reading outside stops the program.
 - `use shapes` adds `shapes.na` or `libraries/shapes.na`. Then write `shapes.area()`.
-- `int` and `number` of a text, `read_file`, `write_file`, `rename_file`, `list_folder`, `run` and functions with `or mistake` can go wrong. One `try` hands on every mistake in the rest of its line, and stops the program in `main` and tests. Or end the line with `else` and a value or block: `int(word) else 0`.
+- `int` and `number` of a text, `run`, all work with files but `exists` and `is_folder`, and functions with `or mistake` can go wrong. One `try` hands on every mistake in the rest of its line, and stops the program in `main` and tests. Or end the line with `else` and a value or block: `int(word) else 0`.
 - A function borrows what it gets, and can change it. To keep it, it says `fn add(board: Board, take task: Task)`. `copy(task)` makes a second one.
 
 ```

@@ -90,7 +90,12 @@ fn an_int(d: Dice, m: Making, deep: int) -> Pair
     return Pair(fast=literal, slow="int_by(k, 0, " + literal + ", 0)")
   if what < 11
     let kind = roll(d, 3)
-    return int_by(kind, ["+", "-", "*"][kind], an_int(d, m, deep - 1), an_int(d, m, deep - 1))
+    let a = an_int(d, m, deep - 1)
+    let b = an_int(d, m, deep - 1)
+    if roll(d, 3) > 0
+      return int_call(kind, ["wrapping_add", "wrapping_sub", "wrapping_mul"][kind], a, b)
+    # These stop when they get too large, so they need small ones.
+    return int_by(kind, ["+", "-", "*"][kind], small(d, a), small(d, b))
   if what < 13
     let by = pick(d, ["1", "2", "3", "4", "5", "7", "8", "10", "20", "25", "64", "1000", "4294967296"])
     # Besides this, only `int_by` in `start_of_all` divides ints.
@@ -129,7 +134,7 @@ fn an_int(d: Dice, m: Making, deep: int) -> Pair
     let sum = same("0")
     for i in 0..2
       let kind = 3 + roll(d, 2)
-      sum = int_by(0, "+", sum, int_by(kind, ["//", "%"][kind - 3], v, same(pick(d, ["5", "10", "20", "7", "25"]))))
+      sum = int_call(0, "wrapping_add", sum, int_by(kind, ["//", "%"][kind - 3], v, same(pick(d, ["5", "10", "20", "7", "25"]))))
     return sum
   if length(m.calls) > 0 and m.loops == 0 and roll(d, 2) == 0
     let callee = text(m.calls[roll(d, length(m.calls))])
@@ -154,6 +159,21 @@ fn as_text(which: text, key: text) -> text
   if which == "ages"
     return "text(" + key + ")"
   return key
+
+fn small(d: Dice, a: Pair) -> Pair
+  if roll(d, 2) == 0
+    return int_by(4, "%", a, same("1000000007"))
+  return int_call(5, "bit_and", a, same("65535"))
+
+# `to = v`, or one that adds to it.
+fn set_int(d: Dice, m: Making, space: text, to: Pair, v: Pair, less: bool)
+  let how = roll(d, 4)
+  let new = copy(v)
+  if how == 3 and less
+    new = int_call(1, "wrapping_sub", to, v)
+  else if how > 1
+    new = int_call(0, "wrapping_add", to, v)
+  add(m, space, Pair(fast=to.fast + " = " + new.fast, slow=to.slow + " = " + new.slow), "")
 
 fn int_by(kind: int, sign: text, a: Pair, b: Pair) -> Pair
   return Pair(fast="(" + a.fast + " " + sign + " " + b.fast + ")", slow="int_by(k, " + text(kind) + ", " + a.slow + ", " + b.slow + ")")
@@ -238,21 +258,19 @@ fn add_line(d: Dice, m: Making, space: text, deep: int)
   # Names of loops come after these, and nothing changes them.
   let name = pick(d, ["a", "b", "c"])
   if what < 4 or deep == 0 and what > 14
-    add(m, space + name + pick(d, [" = ", " = ", " += ", " -= "]), an_int(d, m, 2), "")
+    set_int(d, m, space, same(name), an_int(d, m, 2), true)
   else if what < 6
     add(m, space + pick(d, ["x", "y"]) + pick(d, [" = ", " += ", " *= "]), a_number(d, m, 2), "")
   else if what == 6
     let to = an_item(d, m, ["l", "q.l"])
-    let v = an_int(d, m, 2)
-    let by = pick(d, [" = ", " += "])
-    add(m, space, Pair(fast=to.fast + by + v.fast, slow=to.slow + by + v.slow), "")
+    set_int(d, m, space, to, an_int(d, m, 2), false)
   else if what < 9
     let to = an_item(d, m, ["v", "u", "q.v"])
     let v = a_number(d, m, 2)
     let by = pick(d, [" = ", " += ", " -= "])
     add(m, space, Pair(fast=to.fast + by + v.fast, slow=to.slow + by + v.slow), "")
   else if what == 9
-    add(m, space + pick(d, ["q.n = ", "q.n += "]), an_int(d, m, 2), "")
+    set_int(d, m, space, same("q.n"), an_int(d, m, 2), false)
   else if what == 10
     add(m, space + "q.h = ", a_number(d, m, 2), "")
   else if what == 11
@@ -297,7 +315,7 @@ fn add_line(d: Dice, m: Making, space: text, deep: int)
     push(m.slow, space + "  keep(k)")
     add(m, space + "  if t[" + place + "] == ", same(pick(d, ["97", "32", "b"])), "")
     push(m.slow, space + "    keep(k)")
-    add(m, space + "    ", same(pick(d, ["a", "c"]) + " += 1"), "")
+    add(m, space + "    ", same(pick(d, ["a = wrapping_add(a, 1)", "c = wrapping_add(c, 1)"])), "")
   else if what < 24
     change_dictionary(d, m, space, name)
   else if what == 24
@@ -317,7 +335,7 @@ fn add_line(d: Dice, m: Making, space: text, deep: int)
     let some = Pair(fast=key, slow="int_of(" + key + ".key)")
     if kind == 1
       some = Pair(fast="length(" + key + ")", slow="length(" + key + ".key)")
-    add(m, space + "  " + name + " = " + name + " * 31 + " + n + " + ", some, "")
+    add(m, space + "  " + name + " = wrapping_add(wrapping_mul(" + name + ", 31), wrapping_add(" + n + ", ", some, "))")
     m.loops -= 1
   else if what == 25
     let v = an_int(d, m, 2)
@@ -352,7 +370,7 @@ fn add_line(d: Dice, m: Making, space: text, deep: int)
     if roll(d, 2) == 0
       add(m, space + "  if length(" + word + ") > ", same(text(roll(d, 4))), "")
       add(m, space + "    ", same(pick(d, ["break", "continue"])), "")
-    add(m, space + "  " + name + " = " + name + " * 31 + " + place + " + length(" + word + ")", same(pick(d, ["", " + find(" + word + ", \"b\")"])), "")
+    add(m, space + "  " + name + " = wrapping_add(wrapping_mul(" + name + ", 31), " + place + " + length(" + word + ")", same(pick(d, ["", " + find(" + word + ", \"b\")"])), ")")
   else if m.loops < 2
     let place = "i" + text(m.made)
     m.made += 1
@@ -418,11 +436,14 @@ fn change_dictionary(d: Dice, m: Making, space: text, name: text)
   else if what < 3
     let sign = roll(d, 3)
     let before = got(which, same(key), same(pick(d, ["0", "-1", "a"])))
-    let sum = int_by(sign, ["+", "-", "*"][sign], before, v)
+    let sum = int_call(sign, ["wrapping_add", "wrapping_sub", "wrapping_mul"][sign], before, v)
     add(m, space, Pair(fast=to + " = " + sum.fast, slow="set_old(" + old + ", " + sum.slow + ")"), "")
   else
     add(m, space + "if ", Pair(fast="contains(q." + which + ", " + key + ")", slow="place_in(" + old + ") >= 0"), "")
     if what == 3
+      # Small, because it stops when it gets too large.
+      add(m, space + "  ", Pair(fast=to + " = " + to + " % 1000000007", slow="set_old(" + old + ", get_old(" + old + ", 0) % 1000000007)"), "")
+      v = small(d, v)
       add(m, space + "  ", Pair(fast=to + " += " + v.fast, slow="set_old(" + old + ", get_old(" + old + ", 0) + " + v.slow + ")"), "")
     else
       add(m, space + "  " + name + " = ", Pair(fast="remove(q." + which + ", " + key + ")", slow="remove_old(" + old + ")"), "")
@@ -436,7 +457,7 @@ fn random_program(d: Dice, functions: int) -> text
     for j in 0..roll(d, 5) + 2
       add_line(d, m, "  ", 2)
     let head = text(i) + "(k: Kept, q: State, a: int, b: int, c: int, x: number, y: number, l: [int], v: [number], u: [number], t: text) -> int"
-    let end = "  q.h += x - y\n  return a * 31 + b * 17 + c\n"
+    let end = "  q.h += x - y\n  return wrapping_add(wrapping_mul(a, 31), wrapping_add(wrapping_mul(b, 17), c))\n"
     push(out, "fn fast" + head + "\n" + join(m.fast, "\n") + "\n" + end)
     push(out, "fn slow" + head + "\n" + join(m.slow, "\n") + "\n" + end)
     # One that calls others isn't called, so that nothing takes long.
@@ -470,7 +491,7 @@ fn start_of_all() -> text
   push(out, "fn number_of(sign: Sign) -> int\n  match sign\n    Sign.low\n      return 0\n    Sign.even\n      return 1\n    Sign.odd\n      return 2\n    Sign.high\n      return 3\n")
   push(out, "fn keep(k: Kept)\n  k.n += 1\n")
   # They call themselves, so that they never end up inside of another function.
-  push(out, "fn int_by(k: Kept, kind: int, a: int, b: int) -> int\n  if kind > 20\n    return int_by(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return a + b\n  if kind == 1\n    return a - b\n  if kind == 2\n    return a * b\n  if kind == 3\n    return a // b\n  if kind == 4\n    return a % b")
+  push(out, "fn int_by(k: Kept, kind: int, a: int, b: int) -> int\n  if kind > 20\n    return int_by(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return wrapping_add(a, b)\n  if kind == 1\n    return wrapping_sub(a, b)\n  if kind == 2\n    return wrapping_mul(a, b)\n  if kind == 3\n    return a // b\n  if kind == 4\n    return a % b")
   push(out, "  if kind == 5\n    return bit_and(a, b)\n  if kind == 6\n    return bit_or(a, b)\n  if kind == 7\n    return bit_xor(a, b)\n  if kind == 8\n    return shift_left(a, b)\n  return shift_right(a, b)\n")
   push(out, "fn number_by(k: Kept, kind: int, a: number, b: number) -> number\n  if kind > 20\n    return number_by(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return a + b\n  if kind == 1\n    return a - b\n  if kind == 2\n    return a * b\n  if kind == 3\n    return a / b\n  return sqrt(a)\n")
   for type in ["int", "number"]

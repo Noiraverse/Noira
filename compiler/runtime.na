@@ -107,6 +107,30 @@ fn bad_item(size: int, index: int, at: int)
 fn bad_byte(size: int, index: int, at: int)
   stop(at, "this text has " + many(size, "byte") + ", counted from 0, and none at " + text(index) + ".")
 
+# Between the line and the column, `at` also has what the program wrote: `+`, `-`, `*`, a `-` in front, `//` or `abs`, and
+# 8 more when `a` and `b` are swapped. One value less keeps functions for browsers small, where each has to fit in the stack.
+fn bad_sum(a: int, b: int, at: int)
+  let how = bit_and(shift_right(at, 20), 15)
+  at -= shift_left(how, 20)
+  if how >= 8
+    bad_sum(b, a, at + shift_left(how - 8, 20))
+  let end = " doesn't fit in an int, which ends at 9223372036854775807."
+  if how > 2
+    stop(at, text(b) + " without its sign" + end)
+  let sign = [" + ", " - ", " * "][how]
+  let name = ["add", "sub", "mul"][how]
+  stop(at, text(a) + sign + text(b) + end + " `wrapping_" + name + "(a, b)` starts again at the other end instead.")
+
+# For browsers, which don't say when a product doesn't fit.
+fn product_fits(a: int, b: int) -> bool
+  let half = 2147483648
+  if a >= -half and a < half and b >= -half and b < half or b == 0
+    return true
+  let least = shift_left(1, 63)
+  if b == -1
+    return a != least
+  return (a != -1 or b != least) and a * b / b == a
+
 fn bad_shift(by: int, at: int)
   stop(at, "a shift goes from 0 to 63 places, and this is " + text(by) + ".")
 

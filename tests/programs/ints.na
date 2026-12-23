@@ -1,0 +1,99 @@
+# An int that gets too large stops the program. Each word shows one place where that happens.
+fn add(a: int, b: int) -> int
+  return a + b
+
+fn less(a: int, b: int) -> int
+  return a - b
+
+fn times(a: int, b: int) -> int
+  return a * b
+
+fn twice(a: int) -> int
+  return a + a
+
+fn line(a: int) -> int
+  return a * 5 + 7
+
+fn turned(a: int) -> int
+  return 100 - a
+
+# Only one of the two ways has something that can get too large.
+fn steps(n: int) -> int
+  let count = 0
+  while n != 1
+    if n % 2 == 0
+      n = n // 2
+    else
+      n = 3 * n + 1
+    count += 1
+  return count
+
+fn lower(n: int, by: int) -> int
+  if n > by
+    n -= by
+  else
+    n = by - n
+  return n
+
+fn main()
+  let least = shift_left(1, 63)
+  let most = -1 - least
+  let word = args()[0]
+  if word == "fit"
+    print(f"{steps(27)} {steps(most // 3)} {line(most // 5 - 1)} {turned(-most + 100)}")
+    print(f"{add(most, least)} {add(least, 0)} {less(-1, least)} {less(least, least)} {twice(least // 2)} {lower(least, -1)}")
+    print(f"{times(least, 1)} {times(-1, most)} {times(least // 2, 2)} {times(3037000499, 3037000499)} {times(4294967296, -2147483648)}")
+    print(f"{abs(-most)} {-most} {most // -1} {least // 1} {times(least, 0)}")
+  if word == "wrapping"
+    print(f"{wrapping_add(most, 1)} {wrapping_sub(least, 1)} {wrapping_mul(most, most)} {wrapping_mul(4294967296, 4294967296)} {wrapping_sub(0, least)}")
+  if word == "add"
+    print(add(most, 1))
+  if word == "added"
+    print(add(least, -1))
+  if word == "twice"
+    print(twice(4611686018427387904))
+  if word == "less"
+    print(less(least, 1))
+  if word == "negative"
+    print(less(0, least))
+  if word == "times"
+    print(times(4294967296, 4294967296))
+  if word == "flipped"
+    print(times(-1, least))
+  if word == "far"
+    print(times(3037000500, -3037000500))
+  if word == "line"
+    print(line(most // 5))
+  if word == "start"
+    print(line(least // 5))
+  if word == "turned"
+    print(turned(least + 100))
+  if word == "steps"
+    print(steps(most // 3 + 1))
+  if word == "last"
+    print(steps(most))
+  if word == "lower"
+    print(lower(least, 1))
+  if word == "minus"
+    print(-add(least, 0))
+  if word == "abs"
+    print(abs(add(least, 0)))
+  if word == "divided"
+    print(add(least, 0) // less(0, 1))
+  if word == "loop"
+    let x = 1
+    for i in 0..70
+      x *= 2
+    print(x)
+  if word == "item"
+    let items = [1, most]
+    items[1] += items[0]
+    print(text(items[1]))
+  if word == "sum"
+    let sum = 0
+    for i in 0..10
+      sum += most // 9 + i
+    print(sum)
+  if word == "always"
+    print("first")
+    print(9223372036854775807 + 1)

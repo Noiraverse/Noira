@@ -15,7 +15,7 @@ use eights
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
 # `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false frees=false high=false choose=false scratch:[int]
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false frees=false high=false choose=false scratch:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -29,6 +29,7 @@ fn new_whole(program: Program, runtime: Program) -> Whole
   for p in [program, runtime]
     for f in p.functions
       push(w.functions, f)
+      push(w.stops, length(w.functions) <= length(program.functions) and stops_when_large(program, f.file))
       push(w.owners, length(w.functions) > length(program.functions))
       push(w.flat, false)
       push(w.ends, false)
@@ -488,6 +489,9 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     push(sets, outer)
   let end = new_join(m)
   m.joins[end].size = outer
+  let first = -1
+  if s.kind != "while"
+    first = m.values[outer]
   let loop = start_loop(m, sets, find_writes(w, p, s))
   let yes = new_join(m)
   if s.kind == "while"
@@ -497,6 +501,13 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     if s.kind == "each"
       limit = length_of(w, m, list, tag_of_list(w, s.args[0].type))
       count = limit
+    if is_const(m, first) and m.ops[first].n >= 0
+      # It counts from there up to the limit.
+      let most = m.ops[limit].most
+      if is_const(m, limit)
+        most = m.ops[limit].n
+      if most >= m.ops[first].n
+        m.ops[m.values[outer]].most = most
     split(m, both(m, "lt", false, m.values[outer], limit), yes, end)
   land(m, yes)
   let next = new_join(m)
@@ -847,6 +858,7 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
         let flipped = bit_and(m.ops[v].n + 2147483648, 4294967295)
         return pure(m, Op(kind="const", number=true, n=flipped))
       return one(m, "fneg", true, v)
+    check_sum(w, m, p, "check_sub", 3, whole_number(m, 0), v, e.args[0])
     return one(m, "neg", false, v)
   if kind == "not" or kind == "and" or kind == "or"
     let yes = new_join(m)
@@ -880,6 +892,23 @@ fn land_value(m: Maker, j: int) -> int
     nowhere(m)
     return whole_number(m, 0)
   return v
+
+# In files for older versions, an int that gets too large starts again at the other end.
+fn stops_when_large(program: Program, file: int) -> bool
+  return not program.runtime_functions and file < length(program.newer) and program.newer[file] == newest_rules()
+
+# `how` is what the program wrote, as in `bad_sum`. When this certainly doesn't fit, it still stops only when it gets here.
+fn check_sum(w: Whole, m: Maker, p: Place, kind: text, how: int, a: int, b: int, at: Expr)
+  if not w.stops[p.function] or m.at < 0 or kind == "check_sub" and is_old_xor(m, a, b)
+    return
+  if is_const(m, a) and is_const(m, b)
+    if fits(kind, m.ops[a].n, m.ops[b].n)
+      return
+  if is_const(m, a) and kind != "check_sub"
+    # As `both` does it. The message turns it around again.
+    pure_check(m, Op(kind=kind, args=[b, a], n=packed_place(at) + shift_left(how + 8, 20)))
+    return
+  pure_check(m, Op(kind=kind, args=[a, b], n=packed_place(at) + shift_left(how, 20)))
 
 # `a op b`. `left` and `right` are how they are written, for their types and places.
 fn operation(w: Whole, m: Maker, p: Place, op: text, left: Expr, right: Expr, a: int, b: int) -> int
@@ -923,14 +952,22 @@ fn operation(w: Whole, m: Maker, p: Place, op: text, left: Expr, right: Expr, a:
       return both(m, "flt", false, b, a)
     return both(m, "fle", false, b, a)
   if op == "+"
+    check_sum(w, m, p, "check_add", 0, a, b, right)
     return both(m, "add", false, a, b)
   if op == "-"
+    check_sum(w, m, p, "check_sub", 1, a, b, right)
     return both(m, "sub", false, a, b)
   if op == "*"
+    check_sum(w, m, p, "check_mul", 2, a, b, right)
     return both(m, "mul", false, a, b)
   if op == "/" or op == "%" or op == "//" or op == "mod"
     if not is_const(m, b) or m.ops[b].n == 0
       pure_check(m, Op(kind="check_zero", args=[b, b], n=packed_place(right)))
+    if op == "//" and w.stops[p.function] and (not is_const(m, b) or m.ops[b].n == -1)
+      # Only the smallest int divided by -1 doesn't fit. This takes `a` when `b` is -1, and otherwise 0.
+      let zero = whole_number(m, 0)
+      let turned = both(m, "sub", false, zero, both(m, "eq", false, b, whole_number(m, -1)))
+      check_sum(w, m, p, "check_sub", 4, zero, both(m, "and", false, a, turned), right)
     if op == "//" or op == "mod"
       return divided_down(w, m, op == "mod", a, b)
     let kind = "div"
@@ -1273,6 +1310,14 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if name == "clamp"
     let above = call_named(w, m, p, in_runtime("max", kind), [args[0], args[1]], e)
     return call_named(w, m, p, in_runtime("min", kind), [above, args[2]], e)
+  if name == "abs" and kind == "int"
+    check_sum(w, m, p, "check_sub", 5, whole_number(m, 0), args[0], e)
+  if name == "wrapping_add"
+    return both(m, "add", false, args[0], args[1])
+  if name == "wrapping_sub"
+    return both(m, "sub", false, args[0], args[1])
+  if name == "wrapping_mul"
+    return both(m, "mul", false, args[0], args[1])
   if name == "bit_and"
     return both(m, "and", false, args[0], args[1])
   if name == "bit_or"

@@ -1,0 +1,73 @@
+$ fit
+111 64 9223372036854775807 9223372036854775807
+-1 -9223372036854775808 9223372036854775807 0 -9223372036854775808 9223372036854775807
+-9223372036854775808 -9223372036854775807 -9223372036854775808 9223372030926249001 -9223372036854775808
+9223372036854775807 -9223372036854775807 -9223372036854775807 -9223372036854775808 0
+exit 0
+$ wrapping
+-9223372036854775808 9223372036854775807 1 0 -9223372036854775808
+exit 0
+$ add
+ints.na:3:14: 9223372036854775807 + 1 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_add(a, b)` starts again at the other end instead.
+exit 1
+$ added
+ints.na:3:14: -9223372036854775808 + -1 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_add(a, b)` starts again at the other end instead.
+exit 1
+$ twice
+ints.na:12:14: 4611686018427387904 + 4611686018427387904 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_add(a, b)` starts again at the other end instead.
+exit 1
+$ less
+ints.na:6:14: -9223372036854775808 - 1 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_sub(a, b)` starts again at the other end instead.
+exit 1
+$ negative
+ints.na:6:14: 0 - -9223372036854775808 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_sub(a, b)` starts again at the other end instead.
+exit 1
+$ times
+ints.na:9:14: 4294967296 * 4294967296 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_mul(a, b)` starts again at the other end instead.
+exit 1
+$ flipped
+ints.na:9:14: -1 * -9223372036854775808 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_mul(a, b)` starts again at the other end instead.
+exit 1
+$ far
+ints.na:9:14: 3037000500 * -3037000500 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_mul(a, b)` starts again at the other end instead.
+exit 1
+$ line
+ints.na:15:18: 9223372036854775805 + 7 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_add(a, b)` starts again at the other end instead.
+exit 1
+$ start
+ints.na:15:14: -1844674407370955162 * 5 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_mul(a, b)` starts again at the other end instead.
+exit 1
+$ turned
+ints.na:18:16: 100 - -9223372036854775708 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_sub(a, b)` starts again at the other end instead.
+exit 1
+$ steps
+ints.na:27:15: 3 * 3074457345618258603 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_mul(a, b)` starts again at the other end instead.
+exit 1
+$ last
+ints.na:27:15: 3 * 9223372036854775807 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_mul(a, b)` starts again at the other end instead.
+exit 1
+$ lower
+ints.na:35:14: 1 - -9223372036854775808 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_sub(a, b)` starts again at the other end instead.
+exit 1
+$ minus
+ints.na:78:12: -9223372036854775808 without its sign doesn't fit in an int, which ends at 9223372036854775807.
+exit 1
+$ abs
+ints.na:80:11: -9223372036854775808 without its sign doesn't fit in an int, which ends at 9223372036854775807.
+exit 1
+$ divided
+ints.na:82:28: -9223372036854775808 without its sign doesn't fit in an int, which ends at 9223372036854775807.
+exit 1
+$ loop
+ints.na:86:12: 4611686018427387904 * 2 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_mul(a, b)` starts again at the other end instead.
+exit 1
+$ item
+ints.na:90:17: 9223372036854775807 + 1 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_add(a, b)` starts again at the other end instead.
+exit 1
+$ sum
+ints.na:95:14: 8198552921648689628 + 1024819115206086208 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_add(a, b)` starts again at the other end instead.
+exit 1
+$ always
+first
+ints.na:99:33: 9223372036854775807 + 1 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_add(a, b)` starts again at the other end instead.
+exit 1

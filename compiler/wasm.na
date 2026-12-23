@@ -819,7 +819,11 @@ fn web_check(w: Web, o: Op)
   let stop = 0
   let message = "this divides by 0."
   let args: [int] = []
-  if is_in(checks_of_size(), o.kind)
+  if is_sum_check(o)
+    web_sum(w, o)
+    stop = 6
+    args = o.args
+  else if is_in(checks_of_size(), o.kind)
     # Below 0 counts as very large here. i64.ge_u
     get(w, o.args[0])
     get(w, o.args[1])
@@ -852,7 +856,7 @@ fn web_check(w: Web, o: Op)
   push(w.code, 64)
   for v in args
     get(w, v)
-  if stop > 3
+  if stop == 4 or stop == 5
     put_long(w, o.size)
   put_long(w, place)
   if stop == 0
@@ -861,6 +865,50 @@ fn web_check(w: Web, o: Op)
   # unreachable, end
   push(w.code, 0)
   push(w.code, 11)
+
+# Whether this doesn't fit. A sum has the wrong sign then: both of its values have the other one.
+fn web_sum(w: Web, o: Op)
+  if o.kind == "check_mul"
+    get(w, o.args[0])
+    get(w, o.args[1])
+    call_number(w, w.stops[7])
+    # i64.eqz
+    push(w.code, 80)
+    return
+  let kind = slice(o.kind, 6, 9)
+  let by = w.ops[o.args[1]]
+  if by.kind == "const" and by.n > -highest_int()
+    # Only one end is close. i64.gt_s or i64.lt_s
+    let n = by.n
+    if kind == "sub"
+      n = -n
+    get(w, o.args[0])
+    if n > 0
+      put_long(w, highest_int() - n)
+      push(w.code, 85)
+    else
+      put_long(w, -highest_int() - 1 - n)
+      push(w.code, 83)
+    return
+  # The left one and the sum, which differ in the sign.
+  get(w, o.args[0])
+  get(w, o.args[0])
+  get(w, o.args[1])
+  push(w.code, web_code(kind))
+  push(w.code, web_code("xor"))
+  if kind == "add"
+    get(w, o.args[1])
+    get(w, o.args[0])
+    get(w, o.args[1])
+    push(w.code, web_code("add"))
+  else
+    get(w, o.args[0])
+    get(w, o.args[1])
+  push(w.code, web_code("xor"))
+  push(w.code, web_code("and"))
+  # i64.lt_s
+  put_long(w, 0)
+  push(w.code, 83)
 
 # Whether more calls than this are inside each other.
 fn web_calls(w: Web, most: int)

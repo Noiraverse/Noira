@@ -23,7 +23,7 @@ fn step(n: int) -> int
   if n % 2 == 0
     n = n // 2
   else
-    n = 3 * n + 1
+    n = wrapping_add(wrapping_mul(3, n), 1)
   return n
 
 fn step_slowly(k: Kept, n: int) -> int
@@ -31,7 +31,7 @@ fn step_slowly(k: Kept, n: int) -> int
     keep(k)
     n = n // 2
   else
-    n = 3 * n + 1
+    n = wrapping_add(wrapping_mul(3, n), 1)
   return n
 
 # Two values, one that changes places with the other, and numbers that don't fit in an instruction.
@@ -46,7 +46,7 @@ fn sorted(a: int, b: int) -> int
     far = 123456789012345678
   else
     far = -5
-  return low * 1000003 + high * 7 + far
+  return wrapping_add(wrapping_add(wrapping_mul(low, 1000003), wrapping_mul(high, 7)), far)
 
 fn sorted_slowly(k: Kept, a: int, b: int) -> int
   let low = a
@@ -61,7 +61,7 @@ fn sorted_slowly(k: Kept, a: int, b: int) -> int
     far = 123456789012345678
   else
     far = -5
-  return low * 1000003 + high * 7 + far
+  return wrapping_add(wrapping_add(wrapping_mul(low, 1000003), wrapping_mul(high, 7)), far)
 
 # Truth as a value, and what is known about a remainder inside and outside of the `if`.
 fn parts(n: int) -> int
@@ -99,10 +99,14 @@ fn half(n: int) -> int
 fn main()
   let k = Kept()
   let smallest = shift_left(1, 63)
-  let list = [smallest, smallest + 1, smallest + 8, -smallest - 1, shift_left(1, 62), -100, -17, -16, -9, -8, -7, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 90, 91, 96, 1000]
+  let list = [smallest, smallest + 1, smallest + 8, -1 - smallest, shift_left(1, 62), -100, -17, -16, -9, -8, -7, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 90, 91, 96, 1000]
   let bad = 0
   for a in list
-    if step(a) != step_slowly(k, a) or parts(a) != parts_slowly(k, a)
+    # `parts` would stop when it gets too large.
+    let less = a
+    if a < -1000 or a > 1000
+      less = shift_right(a, 5)
+    if step(a) != step_slowly(k, a) or parts(less) != parts_slowly(k, less)
       bad += 1
     for b in list
       if larger(a, b) != larger_slowly(k, a, b) or sorted(a, b) != sorted_slowly(k, a, b)

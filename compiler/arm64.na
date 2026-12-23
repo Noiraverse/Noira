@@ -631,7 +631,23 @@ fn arm_change(f: Fast, a: Code, o: Op, to: int)
 fn arm_check(f: Fast, a: Code, v: int)
   let o = f.ops[v]
   let late = new_label(a)
-  if is_in(checks_of_size(), o.kind)
+  if is_sum_check(o)
+    let left = arm_held(f, a, o.args[0], 16)
+    let right = arm_held(f, a, o.args[1], 17)
+    if o.kind == "check_mul"
+      # smulh x14, left, right; mul x17, left, right; cmp x14, x17, asr 63; b.ne late
+      arm_op(a, "9b407c00", 14, left, right)
+      arm_op(a, "9b007c00", 17, left, right)
+      arm_op(a, "eb80fc1f", 0, 14, 17)
+      arm_jump_when(a, 1, late)
+    else
+      # cmn or cmp left, right; b.vs late
+      if o.kind == "check_add"
+        arm_op(a, "ab00001f", 0, left, right)
+      else
+        arm_op(a, "eb00001f", 0, left, right)
+      arm_jump_when(a, 6, late)
+  else if is_in(checks_of_size(), o.kind)
     # Below 0 counts as very large here.
     arm_compare_ints(f, a, o.args[0], o.args[1])
     arm_jump_when(a, 2, late)

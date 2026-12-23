@@ -39,7 +39,7 @@ fn counts(n: int) -> [int]
   let any = 0
   for i in 0..n * 2
     hash = (hash * 31 + i) % 1000003
-    any = any * 3 - i
+    any = wrapping_sub(wrapping_mul(any, 3), i)
     down -= 1
     rising += 1
     up += down // 7 + down % 7 * 100 + rising // 5 + rising % 10 + i // 3 + i % 5 + any % 1000 + any // 1000 + falling // 7 + falling % 7
@@ -55,7 +55,7 @@ fn counts_slowly(k: Kept, n: int) -> [int]
   let any = 0
   for i in 0..n * 2
     hash = hidden(k, hash * 31 + i) % 1000003
-    any = any * 3 - i
+    any = wrapping_sub(wrapping_mul(any, 3), i)
     down -= 1
     rising += 1
     up += hidden(k, down) // 7 + hidden(k, down) % 7 * 100 + hidden(k, rising) // 5 + hidden(k, rising) % 10
@@ -69,7 +69,7 @@ fn swaps(a: int, b: int, rounds: int) -> int
   let one = bit_and(a, 255)
   let two = b
   for i in 0..rounds
-    out = out * 3 + one // 6 + one % 6
+    out = wrapping_add(wrapping_mul(out, 3), one // 6 + one % 6)
     let old = one
     one = two
     two = old
@@ -80,7 +80,7 @@ fn swaps_slowly(k: Kept, a: int, b: int, rounds: int) -> int
   let one = bit_and(a, 255)
   let two = b
   for i in 0..rounds
-    out = out * 3 + hidden(k, one) // 6 + hidden(k, one) % 6
+    out = wrapping_add(wrapping_mul(out, 3), hidden(k, one) // 6 + hidden(k, one) % 6)
     let old = one
     one = two
     two = old

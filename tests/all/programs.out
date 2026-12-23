@@ -1465,15 +1465,16 @@ exit 1
 @ short.na
 |fn main()
 |  let a = filled(20, 1.0)
-|  let far = shift_left(1, 62)
-|  for i in far * 2 - 8..-far * 2 + 8
+|  let least = shift_left(1, 63)
+|  let far = -1 - least
+|  for i in far - 7..least + 8
 |    a[i] = 2.0
-|  for i in 5..-far * 2 + 1
+|  for i in 5..least + 1
 |    a[i] = 2.0
-|  for i in far * 2 - 9..far * 2 - 1
+|  for i in far - 8..far
 |    a[i] = 2.0
 $ noira run short.na
-short.na:9:7: this list has 20 items, counted from 0, and none at 9223372036854775799.
+short.na:10:7: this list has 20 items, counted from 0, and none at 9223372036854775799.
 exit 1
 @ main.na
 |library "kernel32.dll"

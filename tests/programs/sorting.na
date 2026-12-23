@@ -13,7 +13,7 @@ fn main()
         let numbers: [number] = []
         let rows: [Row] = []
         for i in 0..size
-          n = n * 6364136223846793 + 1442695040888963
+          n = wrapping_add(wrapping_mul(n, 6364136223846793), 1442695040888963)
           # Few bits, at the low end or at the high end, where the sign is.
           let item = n
           if bits < 64 and low == 1
@@ -26,7 +26,7 @@ fn main()
             push(rows, Row(key=item, weight=number(item % 50), at=i))
         bad += check_ints(items) + check_numbers(numbers) + check_rows(rows)
   print(text(bad) + " bad")
-  let ends = [shift_left(1, 63), -1, 0, 1, shift_left(1, 62) * 2 - 1, 4294967296, 2147483648, -2147483649]
+  let ends = [shift_left(1, 63), -1, 0, 1, -1 - shift_left(1, 63), 4294967296, 2147483648, -2147483649]
   let many: [int] = []
   for i in 0..400
     push(many, ends[i % 8])
@@ -47,13 +47,13 @@ fn check_ints(items: [int]) -> int
   let sum = 0
   let mixed = 0
   for item in items
-    sum += item
-    mixed += item * item * item
+    sum = wrapping_add(sum, item)
+    mixed = wrapping_add(mixed, wrapping_mul(item, wrapping_mul(item, item)))
   let many = length(items)
   sort(items)
   for i in 0..length(items)
-    sum -= items[i]
-    mixed -= items[i] * items[i] * items[i]
+    sum = wrapping_sub(sum, items[i])
+    mixed = wrapping_sub(mixed, wrapping_mul(items[i], wrapping_mul(items[i], items[i])))
     if i > 0 and items[i - 1] > items[i]
       return 1
   if sum != 0 or mixed != 0 or many != length(items)

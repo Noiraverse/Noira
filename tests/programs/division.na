@@ -1,10 +1,10 @@
 # `noira` multiplies instead of dividing when a program names the number to divide by. `slow_div` and `slow_rem` get that
 # number as a value, so they really divide.
 fn main()
-  let ns = [0, 1, -1, 2, -2, 9, 10, 11, -9, -10, -11, 99, 100, 101, 6700417, -6700417, 2147483647, -2147483648, 4294967295, 4294967296, shift_left(1, 62) * 2 - 1, 1 - shift_left(1, 62) * 2, shift_left(1, 63), 123456789012345678, -123456789012345678]
+  let ns = [0, 1, -1, 2, -2, 9, 10, 11, -9, -10, -11, 99, 100, 101, 6700417, -6700417, 2147483647, -2147483648, 4294967295, 4294967296, -1 - shift_left(1, 63), shift_left(1, 63) + 1, shift_left(1, 63), 123456789012345678, -123456789012345678]
   let n = 88172645463325252
   for i in 0..3000
-    n = n * 636413622384679305 + 144269504088896341
+    n = wrapping_add(wrapping_mul(n, 636413622384679305), 144269504088896341)
     push(ns, shift_right(n, i % 64))
   let bad = 0
   # Sizes around powers of 2, and others by chance.

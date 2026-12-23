@@ -6,7 +6,7 @@ fn main()
   if length(args()) > 0
     count = 2000000
   for i in 0..count
-    state = state * 636413622384679300 + 144269504088896340
+    state = wrapping_add(wrapping_mul(state, 636413622384679300), 144269504088896340)
     let n = scaled(number(bit_and(shift_right(state, 20), 16777215)), bit_and(shift_right(state, 45), 511) % 300 - 170)
     if i % 7 == 0
       # Exactly a power of 2.
@@ -28,7 +28,7 @@ fn main()
   odd(1.0, zero)
   odd(1.0, zero / zero)
   let least = -999999999999999999 * 9 - 223372036854775817
-  print(text(least // -1) + " " + text(least % -1) + " " + text(-least) + " " + text(least * -1))
+  print(text(least % -1) + " " + text(wrapping_sub(0, least)) + " " + text(wrapping_mul(least, -1)))
 
 fn odd(a: number, b: number)
   print(text(a) + " " + text(a % b) + " " + text(b % a) + " " + text(-a) + " " + text(a == a) + text(a != a) + text(a < b) + text(a <= b) + text(a > b) + text(a >= b))

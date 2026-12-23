@@ -39,6 +39,8 @@ use check
 #   check_part, check_fits     the same for `size` bytes in a block, and for what goes into them. The third value is the
 #                  block or what goes in, which only matters for the message
 #   check_zero, check_shift                      stop when the value is 0, or isn't from 0 to 63
+#   check_add, check_sub, check_mul     stop when that doesn't fit in an int. `n` also has how the program wrote it, as in
+#                  `bad_sum`. The value itself has its own op, so nothing else has to know about these
 #   check_depth    stops when there are too many calls inside each other. `tag` says how many are inlined here
 #
 # An item takes `size` bytes. `number` says that the value is a number and not an int. `tag` is the kind of memory that
@@ -185,12 +187,8 @@ fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
     return both(m, kind, number, b, a)
   if kind == "mul" and is_const(m, a)
     return both(m, kind, number, b, a)
-  # The bits that are in only one of the two, as programs wrote it before there was `bit_xor`.
-  if kind == "sub" and m.ops[a].kind == "or" and m.ops[b].kind == "and"
-    let one = m.ops[a].args
-    let two = m.ops[b].args
-    if one[0] == two[0] and one[1] == two[1] or one[0] == two[1] and one[1] == two[0]
-      return both(m, "xor", false, one[0], one[1])
+  if kind == "sub" and is_old_xor(m, a, b)
+    return both(m, "xor", false, m.ops[a].args[0], m.ops[a].args[1])
   # Nothing to cut off.
   if kind == "and" and is_const(m, b) and m.ops[b].n == 4294967295 and has_32_bits(m, a, 4)
     return a
@@ -207,6 +205,15 @@ fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
     if inner.kind == "add" and is_const(m, inner.args[1])
       return both(m, "add", number, inner.args[0], whole_number(m, m.ops[inner.args[1]].n + m.ops[b].n))
   return pure(m, Op(kind=kind, number=number, args=[a, b]))
+
+# Whether `a - b` has the bits that are in only one of the two, as programs wrote it before there was `bit_xor`. It always
+# fits in an int.
+fn is_old_xor(m: Maker, a: int, b: int) -> bool
+  if m.ops[a].kind != "or" or m.ops[b].kind != "and"
+    return false
+  let one = m.ops[a].args
+  let two = m.ops[b].args
+  return one[0] == two[0] and one[1] == two[1] or one[0] == two[1] and one[1] == two[0]
 
 # Whether this is certain to be from 0 to 4294967295. It looks through so many ops.
 fn has_32_bits(m: Maker, v: int, far: int) -> bool
@@ -390,7 +397,9 @@ fn choose_ways(m: Maker, j: Join) -> bool
     pop(m.order)
   m.at = one_side.from[0]
   for side in [one_side, other]
+    let guards = Guards(compare=top.by, truth=side.truth)
     for v in side.ops
+      guard(m, guards, v)
       m.ops[v].part = m.at
       push(top.ops, v)
     side.ops = []
@@ -406,6 +415,86 @@ fn choose_ways(m: Maker, j: Join) -> bool
   if j.own[0] >= 0
     j.own[0] = chosen(m, compare, first_is_yes, j.own[0], j.own[1])
   return true
+
+# For ops of a side that only counts when `compare` is `truth`. Those in `from` have another op in `to` with the same value
+# when it does. When it doesn't, `at_other` says what that one is.
+record Guards compare=0 truth=false from:[int] to:[int] at_other:[int]
+
+# A check gets 0 for one of its values when its side doesn't count, and then it always fits. Checks after it use what was
+# worked out from that 0. The values themselves stay as they were, because those are often what everything waits for.
+fn guard(m: Maker, g: Guards, v: int)
+  let o = m.ops[v]
+  let check = starts_with(o.kind, "check_")
+  if not check and o.kind != "add" and o.kind != "sub" and o.kind != "mul" or o.number
+    return
+  let args = [o.args[0], o.args[1]]
+  let others = [0, 0]
+  let certain = true
+  for i in 0..2
+    let k = place_in(g.from, args[i])
+    if k >= 0
+      args[i] = g.to[k]
+      others[i] = g.at_other[k]
+    else if is_const(m, args[i])
+      others[i] = m.ops[args[i]].n
+    else
+      certain = false
+  if check
+    o.args = args
+    if certain and fits(o.kind, others[0], others[1])
+      return
+    let i = 0
+    if o.kind == "check_sub" and (not is_const(m, args[1]) or m.ops[args[1]].n < -highest_int())
+      i = 1
+    let new = chosen(m, g.compare, g.truth, args[i], whole_number(m, 0))
+    push(g.from, args[i])
+    push(g.to, new)
+    push(g.at_other, 0)
+    o.args[i] = new
+  else if certain and (args[0] != o.args[0] or args[1] != o.args[1]) and fits("check_" + o.kind, others[0], others[1])
+    let n = others[0] * others[1]
+    if o.kind == "add"
+      n = others[0] + others[1]
+    if o.kind == "sub"
+      n = others[0] - others[1]
+    push(g.from, v)
+    push(g.to, pure(m, Op(kind=o.kind, args=args)))
+    push(g.at_other, n)
+
+fn place_in(list: [int], v: int) -> int
+  for i in 0..length(list)
+    if list[i] == v
+      return i
+  return -1
+
+# Whether these two fit. This may not get too large itself.
+fn fits(kind: text, a: int, b: int) -> bool
+  let most = highest_int()
+  let least = -most - 1
+  if kind == "check_mul"
+    if a == 0 or b == 0
+      return true
+    if a == -1
+      return b != least
+    if b == -1
+      return a != least
+    if a > 0 and b > 0
+      return a <= most / b
+    if a < 0 and b < 0
+      return a >= most / b
+    if a > 0
+      return b >= least / a
+    return a >= least / b
+  if kind == "check_sub"
+    if b < 0
+      return a <= most + b
+    return a >= least + b
+  if b > 0
+    return a <= most - b
+  return a >= least - b
+
+fn highest_int() -> int
+  return -1 - shift_left(1, 63)
 
 fn can_compare(o: Op) -> bool
   if o.kind == "const"
@@ -425,6 +514,10 @@ fn cost_of(m: Maker, o: Op) -> int
     return 1
   if kind == "mul"
     return 2
+  if kind == "check_mul"
+    return 1
+  if kind == "check_add" or kind == "check_sub"
+    return 0
   if (kind == "div" or kind == "rem") and is_const(m, o.args[1])
     let by = m.ops[o.args[1]].n
     if by > 0 and bit_and(by, by - 1) == 0

@@ -15,6 +15,8 @@ record Signs moved:[int] halved:[bool] most:[int] zero=-1 steps=0
 fn settle_signs(m: Maker)
   let some = false
   for o in m.ops
+    if is_sum_check(o)
+      some = true
     if o.kind == "sar" and is_number_op(m, o.args[1], 63)
       some = true
   if not some
@@ -48,6 +50,36 @@ fn settle_signs(m: Maker)
   for part in m.parts
     if part.by >= 0
       part.by = goes(s, part.by)
+  for o in m.ops
+    if is_sum_check(o) and always_fits(m, s, o)
+      # Nothing needs this.
+      o.kind = "const"
+      o.args = []
+
+fn is_sum_check(o: Op) -> bool
+  return o.kind == "check_add" or o.kind == "check_sub" or o.kind == "check_mul"
+
+fn always_fits(m: Maker, s: Signs, o: Op) -> bool
+  let one = m.ops[goes(s, o.args[0])]
+  let two = m.ops[goes(s, o.args[1])]
+  if one.kind == "const" and two.kind == "const"
+    return fits(o.kind, one.n, two.n)
+  let a = asked(m, s, o.args[0])
+  if o.kind == "check_mul"
+    if a < 0
+      return false
+    let b = asked(m, s, o.args[1])
+    return b >= 0 and (b == 0 or a <= highest_int() / b)
+  if two.kind == "const"
+    if two.n < 0 and o.kind == "check_sub"
+      return a >= 0 and a <= highest_int() + two.n
+    if two.n < 0 or o.kind == "check_sub"
+      return a >= 0
+    return a >= 0 and a <= highest_int() - two.n
+  if a < 0
+    return false
+  let b = asked(m, s, o.args[1])
+  return b >= 0 and (o.kind == "check_sub" or a <= highest_int() - b)
 
 fn goes(s: Signs, v: int) -> int
   while v >= 0 and s.moved[v] >= 0
@@ -149,9 +181,6 @@ fn most_of(m: Maker, s: Signs, v: int) -> int
   if a > limit - b
     return -1
   return a + b
-
-fn highest_int() -> int
-  return -1 - shift_left(1, 63)
 
 # -1 when one of them can be below 0.
 fn most_of_both(a: int, b: int) -> int

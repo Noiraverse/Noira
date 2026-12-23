@@ -9,9 +9,9 @@ fn main()
   let bad = 0
   let n = 88172645463325
   for i in 0..20000
-    n = n * 6364136223846793 + 1442695040888963
+    n = wrapping_add(wrapping_mul(n, 6364136223846793), 1442695040888963)
     let a = shift_right(n, i % 64)
-    let b = n * 48271
+    let b = wrapping_mul(n, 48271)
     if bit_xor(a, b) != slow_xor(a, b) or bit_or(a, b) - bit_and(b, a) != slow_xor(a, b) or bit_xor(a, 255) != slow_xor(a, 255)
       bad += 1
     if bit_xor(a, 1234567890123) != slow_xor(a, 1234567890123) or bit_xor(-5, a) != slow_xor(-5, a)
