@@ -29,22 +29,17 @@ fn mixed(h: int) -> int
 fn hash_of_int(key: int) -> int
   return bit_or(mixed(key), 1)
 
+# 8 bytes at once. The last ones overlap with those before, or in a short text with its length, which is in front of it. So
+# all texts with up to 8 bytes take the same way, and the processor has nothing to guess.
 fn hash_of_text(key: int) -> int
   let size = load(key)
+  let last = key + size
   let at = key + 8
   let out = size
-  if size >= 8
-    let last = at + size - 8
-    while at < last
-      out = mixed(bit_xor(out, load(at)))
-      at += 8
-    return bit_or(mixed(bit_xor(out, load(last))), 1)
-  if size >= 4
-    let more = bit_and(load_small(at + size - 4), 4294967295)
-    return bit_or(mixed(bit_xor(out, bit_xor(shift_left(load_small(at), 32), more))), 1)
-  if size > 0
-    out += shift_left(load_byte(at), 8) + shift_left(load_byte(at + shift_right(size, 1)), 16) + shift_left(load_byte(at + size - 1), 24)
-  return bit_or(mixed(out), 1)
+  while at < last
+    out = mixed(bit_xor(out, load(at)))
+    at += 8
+  return bit_or(mixed(bit_xor(out, load(last))), 1)
 
 fn first_place(hash: int, last: int) -> int
   return bit_and(shift_right(hash, 7), last)
@@ -72,8 +67,19 @@ fn find_text_key(at: int, hash: int, key: int) -> int
     next = bit_and(next + 1, last)
   return -1
 
+# In the same steps as `hash_of_text`. `same_bytes` takes long to begin, and most keys are short.
 fn same_key(a: int, b: int) -> bool
-  return a == b or load(a) == load(b) and same_bytes(a + 8, b + 8, load(a))
+  let size = load(a)
+  if load(b) != size
+    return false
+  let last = a + size
+  let far = b - a
+  let at = a + 8
+  while at < last
+    if load(at) != load(at + far)
+      return false
+    at += 8
+  return load(last) == load(last + far)
 
 fn find_int_key(at: int, hash: int, key: int) -> int
   let entries = load(at + 24)

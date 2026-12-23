@@ -128,6 +128,7 @@ fn try_many()
 fn main()
   try_values()
   try_many()
+  try_all_lengths()
   let box = Box()
   for i in 0..20
     let job = Job(name="j" + text(i), size=i * 7 % 13)
@@ -179,3 +180,28 @@ fn main()
     for k, inner in nested
       if k == "a"
         return
+
+# Keys of every length up to 25, and for each one all those that differ from it in one letter. Each is made once more to ask
+# for it, so no two texts are the same one in memory.
+fn with_letter(size: int, place: int, letter: text) -> text
+  let out = ""
+  for i in 0..size
+    if i == place
+      out += letter
+    else
+      out += slice("abcdefghij", i % 10, i % 10 + 1)
+  return out
+
+fn try_all_lengths()
+  let places: {text: int} = {}
+  for size in 0..26
+    for place in 0..size + 1
+      places[with_letter(size, place, "X")] = size * 100 + place
+  let wrong = 0
+  for size in 0..26
+    for place in 0..size + 1
+      if get(places, with_letter(size, place, "X"), -1) != size * 100 + place
+        wrong += 1
+      if place < size and contains(places, with_letter(size, place, "Y"))
+        wrong += 1
+  print(f"{length(places)} keys, {wrong} wrong")
