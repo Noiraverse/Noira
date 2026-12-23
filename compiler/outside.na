@@ -27,6 +27,9 @@ fn needs_stack(f: Function) -> bool
       numbers += 1
   return numbers > 8 or length(f.params) - numbers > 8
 
+# A call of this function, and where it is.
+record Called name="" file=0 line=0 col=0
+
 # A library can be missing on a system when no line that runs there calls it. Which lines those are, `if platform() == "windows"`
 # says. What is left out goes from the program. Gives back what is wrong, with the place.
 fn leave_out_missing(program: Program, system: text) -> text
@@ -39,19 +42,22 @@ fn leave_out_missing(program: Program, system: text) -> text
       push(kept, l)
   if length(gone) == 0
     return ""
-  let functions: [Function] = []
-  let e = missing_call(program, system, functions)
+  let places: [int] = []
+  let e = missing_call(program, system, places)
   if e
     return program.folder + program.files[e.file] + ":" + text(e.line) + ":" + text(e.col) + ": " + said_missing(program, e, system)
-  for f in functions
+  let functions: [Function] = []
+  for i in places
+    let f = program.functions[i]
     f.body = lines_for(f.body, system)
     if f.outside != ""
       f.slot = new_slot(program, f, system)
+    push(functions, f)
   program.functions = functions
   program.libraries = kept
   return ""
 
-fn said_missing(program: Program, e: Expr, system: text) -> text
+fn said_missing(program: Program, e: Called, system: text) -> text
   let where = ""
   let f = find_function(program, e.name)
   if f
@@ -60,28 +66,36 @@ fn said_missing(program: Program, e: Expr, system: text) -> text
       where = " in " + program.files[l.file] + ":" + text(l.line)
   return "`" + e.name + "` is in a library without a name for " + system + ". Put this under `if platform() == ...` for the systems that have it, or add the name" + where + "."
 
-# The first call on this system of something that it doesn't have. `functions` gets everything that can run there.
-fn missing_call(program: Program, system: text, functions: [Function]) -> Expr?
+# The first call on this system of something that it doesn't have. `places` gets every function that can run there.
+fn missing_call(program: Program, system: text, places: [int]) -> Called?
   let seen: [text] = []
-  for f in program.functions
+  for i in 0..length(program.functions)
+    let f = program.functions[i]
     if f.name == "main" or f.name == "@start" or f.exported
       push(seen, f.name)
-      push(functions, f)
+      push(places, i)
   let done = 0
-  while done < length(functions)
-    let calls: [Expr] = []
-    add_calls_for(functions[done].body, system, calls)
+  while done < length(places)
+    let calls: [Called] = []
+    add_calls_for(program.functions[places[done]].body, system, calls)
     done += 1
     for e in calls
-      let other = find_function(program, e.name)
-      if other
+      let place = place_of_function(program, e.name)
+      if place >= 0
+        let other = program.functions[place]
         let l = library_of(program, other)
         if l and library_file(l, system) == ""
           return e
         if not is_in(seen, e.name)
           push(seen, e.name)
-          push(functions, other)
+          push(places, place)
   return none
+
+fn place_of_function(program: Program, name: text) -> int
+  for i in 0..length(program.functions)
+    if program.functions[i].name == name
+      return i
+  return -1
 
 fn library_of(program: Program, f: Function) -> Library?
   if f.outside == ""
@@ -175,7 +189,7 @@ fn lines_for(body: [Stmt], system: text) -> [Stmt]
   return out
 
 # The calls in the lines that can run on this system.
-fn add_calls_for(body: [Stmt], system: text, out: [Expr])
+fn add_calls_for(body: [Stmt], system: text, out: [Called])
   for s in body
     for e in s.args
       add_calls_of(e, out)
@@ -200,9 +214,9 @@ fn add_calls_for(body: [Stmt], system: text, out: [Expr])
       first = false
     add_calls_for(s.body, system, out)
 
-fn add_calls_of(e: Expr, out: [Expr])
+fn add_calls_of(e: Expr, out: [Called])
   if e.kind == "call"
-    push(out, e)
+    push(out, Called(name=e.name, file=e.file, line=e.line, col=e.col))
   for arg in e.args
     add_calls_of(arg, out)
   for g in e.given

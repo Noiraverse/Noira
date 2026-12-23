@@ -189,7 +189,7 @@ fn arm_move(f: Fast, a: Code, to: int, from: int)
 fn arm_set_loose(f: Fast, a: Code, reg: int, v: int)
   let o = f.ops[v]
   if o.kind == "words"
-    let at = constant(a, f.words[o.n])
+    let at = constant(a, a.words[o.n])
     # adrp; add
     arm_fix(a, "90000000", reg, 1, "fixed", at)
     arm_fix(a, "91000000", reg * 33, 2, "fixed", at)
@@ -437,7 +437,7 @@ fn arm_write_op(f: Fast, a: Code, v: int)
       which += 1
     else if kind != "copy"
       which = arm_place_in(lanes(), kind)
-    jump(a, "e8", f.lanes[which])
+    jump(a, "e8", a.lanes[which])
     write_saves(f, a, o, false)
     to = 16
   else if kind == "leave"
@@ -655,7 +655,7 @@ fn arm_check_calls(a: Code, most: int, late: int)
 
 fn arm_call(f: Fast, a: Code, v: int)
   let o = f.ops[v]
-  let last = f.ends[o.n]
+  let last = a.ends[o.n]
   if not last
     write_saves(f, a, o, true)
   if o.tag >= 0

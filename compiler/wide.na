@@ -50,7 +50,7 @@ fn write_wide(f: Fast, a: Code, o: Op)
       # vbroadcastss to, [fixed]
       put_wide(a, 2, 1, 24, to, 0, 0, 0)
       push(a.code, bit_and(to, 7) * 8 + 5)
-      fix(a, "fixed", in_pool(f, a, one.n))
+      fix(a, "fixed", in_pool(a, one.n))
     else
       wide_with(f, a, 2, 1, 24, to, 0, o.args[0], 0)
   else if kind == "wide_root"
