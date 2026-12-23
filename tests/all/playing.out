@@ -2225,3 +2225,55 @@ $ noira run main.na --frames 6 --hashes
 4 ab7a9477e059941c
 5 48fe304a7111cb22
 exit 0
+@ near/main.na
+|noira 1
+|component Bug hp:whole=5 left:whole=2147483640 n=2
+|component Ball seen=0
+|component Sum hits:whole=0 debt:whole=0
+|
+|on start
+|  spawn
+|    Sum
+|  for i in 0..150
+|    spawn
+|      Position x=random(0, 200) y=random(0, 200)
+|      Velocity x=random(-40, 40) y=random(-40, 40)
+|      Bug hp=floor(random(-3, 90)) n=floor(random(0, 5))
+|  for i in 0..30
+|    spawn
+|      Position x=random(0, 200) y=random(0, 200)
+|      Velocity x=random(-40, 40) y=random(-40, 40)
+|      Ball
+|
+|on tick
+|  for ball in all Ball
+|    let seen = 0
+|    for bug in all Bug near ball within 25
+|      bug.hp -= 1
+|      bug.left += 5
+|      if bug.hp < 0
+|        bug.hp = bug.left - 2147483600
+|        bug.left -= 40
+|        bug.n += 1
+|      seen += 1
+|    ball.seen = seen
+|  for sum in all Sum
+|    for bug in all Bug
+|      sum.hits += bug.hp
+|      sum.debt -= bug.left
+@ near/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=1536 y=764
+|Velocity x=90 y=60
+$ noira build near/main.na --out near.exe
+note: the scene also has Game, which Noira doesn't run yet.
+near.exe
+exit 0
+$ near.exe --frames 120
+120 frames, hash f09e1d9e60c173e6
+exit 0

@@ -792,6 +792,10 @@ fn write_loop(w: GameWriter, body: [Stmt], list: text)
   write_body(w, body)
   pop(w.loops)
 
+# Whether this puts a number into a `whole` field. That has to be looked at first, and can stop the game.
+fn turns_whole(w: GameWriter, s: Stmt) -> bool
+  return s.op == "/=" or game_kind(w, s.args[1]).kind != "whole" and not is_whole_literal(s.args[1])
+
 # The order matters: first the thing, then the new value, and then what `+=` adds it to.
 fn write_set(w: GameWriter, s: Stmt)
   let target = s.args[0]
@@ -808,8 +812,7 @@ fn write_set(w: GameWriter, s: Stmt)
     return
   let at = field_at(w, target)
   let own = is_kind(at.type, "whole")
-  # Whether a number goes into a `whole` field, which has to be looked at first.
-  let turns = own and (s.op == "/=" or game_kind(w, s.args[1]).kind != "whole" and not is_whole_literal(s.args[1]))
+  let turns = own and turns_whole(w, s)
   let value = ""
   if own and turns
     value = code_as(w, s.args[1], plain("number"))
@@ -1386,8 +1389,11 @@ fn find_changes(w: GameWriter, r: Rounds, body: [Stmt]) -> bool
     else if s.kind == "set" and s.args[0].kind == "field"
       let of = thing_of(w, s.args[0])
       let at = field_at(w, s.args[0])
-      # A whole number may turn out not to be one.
-      if of.kind != "name" or of.name != r.own or at.index != r.kind or at.index < 8 or at.whole
+      if of.kind != "name" or of.name != r.own or at.index != r.kind or at.index < 8
+        return false
+      # A number may turn out not to be whole, and then the first one stops the game. Whole ones only stop at their
+      # limits, and each thing has a single turn.
+      if at.whole and (not is_kind(at.type, "whole") or turns_whole(w, s))
         return false
       push(r.written, field_code(at))
     else if s.kind == "if"
@@ -1431,6 +1437,9 @@ fn is_steady_value(w: GameWriter, r: Rounds, e: Expr) -> bool
       return false
     return known_row(w, code(w, of), at.index) != ""
   if is_in(["list", "all", "index"], kind) or kind == "call" and not is_steady_call(w, e.name)
+    return false
+  # `% 0` stops the game when both are whole, and a name from inside the loop may be.
+  if kind == "%" and (is_whole_math(w, e.args) or e.args[1].kind == "name" and is_in(r.inner, e.args[1].name))
     return false
   for arg in e.args
     if not is_steady_value(w, r, arg)

@@ -104,6 +104,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.31
+
+- For games, a loop over what is near that changes a `whole` field is as fast as with a number.
+
 ### 0.1.30
 
 - **New in programs:** a program that begins with `noira 2` gives memory back while it runs, so it can stay open for hours. "Memory with `noira 2`" above describes `take` and `copy`. Programs with `noira 1` and games work as before.

@@ -48,10 +48,10 @@ fn do_command(words: [text])
     build(words[1], words[3], words[5], words[4] == "--window")
     return
   # For the tests of what `owner.na` frees: the program stops when it touches something that was freed, or forgets something.
-  if length(words) == 5 and words[0] == "build" and words[2] == "--out" and words[4] == "--careful"
+  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--careful" and has(systems(), words[5])
     let program = checked(words[1])
     program.careful = true
-    write_program(words[3], program, this_system())
+    write_program(words[3], program, words[5])
     return
   if length(words) >= 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])
     build_library(words[1], words[3], words[5], after(words, "--engine"), after(words, "--scenes"))

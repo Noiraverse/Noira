@@ -25,9 +25,6 @@ fn main()
     do_command(["check", named_file(slice(words, 1, length(words)))])
   else if what == "components" and length(words) == 2
     say_components(words[1])
-  else if what == "build" and length(words) == 5 and words[4] == "--careful"
-    # Only for the tests.
-    do_command(words)
   else if what == "build"
     build_file(slice(words, 1, length(words)))
   else if length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source"], what)
@@ -63,6 +60,8 @@ fn build_file(words: [text])
   let system = ""
   let library = false
   let window = false
+  # Only for tests, so the help doesn't say it.
+  let careful = false
   let engine = ""
   let scenes = ""
   let i = 0
@@ -83,6 +82,9 @@ fn build_file(words: [text])
     else if word == "--window" and not window
       window = true
       i += 1
+    else if word == "--careful" and not careful
+      careful = true
+      i += 1
     else if word == "--engine" and engine == "" and next != ""
       engine = next
       i += 2
@@ -94,7 +96,7 @@ fn build_file(words: [text])
       i += 1
     else
       wrong_words()
-  if (engine != "" or scenes != "") and not library or window and library
+  if (engine != "" or scenes != "") and not library or window and library or careful and (window or library)
     wrong_words()
   let file = named_file(named)
   if window and is_game(file)
@@ -117,6 +119,8 @@ fn build_file(words: [text])
     how = "--library"
   if window
     how = "--window"
+  if careful
+    how = "--careful"
   let command = ["build", file, "--out", out, how, system]
   if engine != ""
     push(command, "--engine")
