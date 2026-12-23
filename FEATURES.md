@@ -319,6 +319,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.73
+
+- **Changed in programs:** when something can't be used any more because a function may have freed it, `noira check` names the line in that function which does it. When one such line causes several mistakes, it reports the first and lists the lines of the others.
+
 ### 0.1.72
 
 - **New:** `noira outline` shows the files of a program, what is in one, and who uses a function or record.

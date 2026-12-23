@@ -25,7 +25,13 @@ use check
 # `path` has them in order when `exact` is true. `gone` says why it can't be used now. `fresh` is for what this function
 # made itself, so nothing else can be inside it. `at` is the line that can mark a text as `dup`. `given` is for one that gave
 # what it had to a field or a list in `given_line`, and says how deep in blocks that was.
-record Held name="" how="" type:Type roots:[int] edges:[text] path:[text] exact=true gone="" fresh=false at:Stmt number=0 given=0 given_line=0
+record Held name="" how="" type:Type roots:[int] edges:[text] path:[text] exact=true gone="" fresh=false at:Stmt number=0 given=0 given_line=0 cause:Drop
+
+# A line that frees something of a field or a list. `edge` says which, and `inside` is the function with that line.
+record Drop edge="" file=0 line=0 inside=""
+
+# What a function can free, also through others: `edges`, and for each the line that does it.
+record Frees edges:[text] drops:[Drop]
 
 # What a function lends to whoever calls it: something of the parameters with the numbers in `roots`, on the way in `edges`.
 # `line` is where it does that first.
@@ -40,8 +46,8 @@ record Moment held:[Held] reached=true
 # A loop: how many names there were around it, and how things are at each `break` and `continue`.
 record Round outer=0 depth=0 ends:[Moment] nexts:[Moment]
 
-# `drops` has for each function which edges it can free, also through others.
-record Owner program:Program names:[text] drops:[[text]] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Mistake] kinds:[Type] gives:Type fresh_names=0 lendings:[Lending] function:Function lending:Lending depth=0 sets:[text] more=false
+# `frees` has for each function what it can free.
+record Owner program:Program names:[text] frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Mistake] kinds:[Type] gives:Type fresh_names=0 lendings:[Lending] function:Function lending:Lending depth=0 sets:[text] more=false
 
 # Everything that breaks the rules. `kinds` are the types that something frees, and more of them are added.
 fn check_owners(program: Program, kinds: [Type]) -> [Mistake]
@@ -63,7 +69,7 @@ fn check_owners(program: Program, kinds: [Type]) -> [Mistake]
   for i in looked_at
     find_lending(o, program, i)
     write_owners(o, program.functions[i])
-  return sorted(o.mistakes)
+  return without_repeats(program, sorted(o.mistakes))
 
 # Looks at a function until nothing changes, and finds out what it lends.
 fn find_lending(o: Owner, program: Program, i: int)
@@ -211,26 +217,36 @@ fn freeing(o: Owner, type: Type?) -> text
 fn find_drops(o: Owner, program: Program)
   let calls: [[text]] = []
   for f in program.functions
-    let out: [text] = []
+    let out = Frees()
     let called: [text] = []
-    add_body_drops(f.body, out, called)
+    add_body_drops(f.name, f.body, out, called)
     push(o.names, f.name)
-    push(o.drops, out)
+    push(o.frees, out)
     push(calls, called)
   let more = true
   while more
     more = false
     for i in 0..length(calls)
       for name in calls[i]
-        for edge in drops_of(o, name)
-          if add_once(o.drops[i], edge)
+        for drop in frees_of(o, name).drops
+          if add_drop(o.frees[i], drop)
             more = true
 
-fn drops_of(o: Owner, name: text) -> [text]
+fn frees_of(o: Owner, name: text) -> Frees
   for i in 0..length(o.names)
     if o.names[i] == name
-      return o.drops[i]
-  return []
+      return o.frees[i]
+  return Frees()
+
+# True when it wasn't there.
+fn add_drop(frees: Frees, drop: Drop) -> bool
+  if not add_once(frees.edges, drop.edge)
+    return false
+  push(frees.drops, drop)
+  return true
+
+fn drop_at(inside: text, e: Expr, edge: text) -> Drop
+  return Drop(edge=edge, file=e.file, line=e.line, inside=inside)
 
 # True when it wasn't there.
 fn add_once(items: [text], item: text) -> bool
@@ -239,34 +255,34 @@ fn add_once(items: [text], item: text) -> bool
   push(items, item)
   return true
 
-fn add_body_drops(body: [Stmt], out: [text], calls: [text])
+fn add_body_drops(inside: text, body: [Stmt], out: Frees, calls: [text])
   for s in body
     for e in s.args
-      add_value_drops(e, out, calls)
+      add_value_drops(inside, e, out, calls)
     if s.kind == "set" and s.args[0].kind != "name" and needs_care(s.args[0].type)
-      add_once(out, edge_of(s.args[0]))
+      add_drop(out, drop_at(inside, s.args[0], edge_of(s.args[0])))
     if s.kind == "each" and s.op == "take" and s.args[0].kind != "name" and is_kind(s.args[0].type, "list")
       if s.args[0].kind == "field" or s.args[0].kind == "index"
-        add_once(out, edge_of(s.args[0]))
-      add_once(out, "[" + item_name(s.args[0].type) + "]")
+        add_drop(out, drop_at(inside, s.args[0], edge_of(s.args[0])))
+      add_drop(out, drop_at(inside, s.args[0], "[" + item_name(s.args[0].type) + "]"))
     for arm in s.arms
       if arm.condition
-        add_value_drops(arm.condition, out, calls)
-      add_body_drops(arm.body, out, calls)
-    add_body_drops(s.body, out, calls)
+        add_value_drops(inside, arm.condition, out, calls)
+      add_body_drops(inside, arm.body, out, calls)
+    add_body_drops(inside, s.body, out, calls)
 
-fn add_value_drops(e: Expr, out: [text], calls: [text])
+fn add_value_drops(inside: text, e: Expr, out: Frees, calls: [text])
   for arg in e.args
-    add_value_drops(arg, out, calls)
+    add_value_drops(inside, arg, out, calls)
   for g in e.given
     if g.value
-      add_value_drops(g.value, out, calls)
+      add_value_drops(inside, g.value, out, calls)
   if e.kind == "take" and e.args[0].kind != "name"
-    add_once(out, edge_of(e.args[0]))
+    add_drop(out, drop_at(inside, e, edge_of(e.args[0])))
   if e.kind == "call"
     add_once(calls, e.name)
     if e.name == "pop" or e.name == "@remove" or e.name == "@clear"
-      add_once(out, "[" + item_name(e.args[0].type) + "]")
+      add_drop(out, drop_at(inside, e, "[" + item_name(e.args[0].type) + "]"))
 
 fn item_name(type: Type?) -> text
   if type and type.item
@@ -303,6 +319,7 @@ fn copy_held(h: Held) -> Held
   let out = Held(name=h.name, how=h.how, roots=slice(h.roots, 0, length(h.roots)), edges=copy(h.edges), path=copy(h.path), exact=h.exact, gone=h.gone, fresh=h.fresh, number=h.number, given=h.given, given_line=h.given_line)
   out.type = h.type
   out.at = h.at
+  out.cause = h.cause
   return out
 
 fn moment(o: Owner) -> Moment
@@ -333,6 +350,7 @@ fn join_moment(o: Owner, m: Moment) -> bool
     let b = m.held[i]
     if a.gone == "" and b.gone != ""
       a.gone = b.gone
+      a.cause = b.cause
       more = true
     if a.exact and (not b.exact or not same_texts(a.path, b.path) or not same_numbers(a.roots, b.roots))
       a.exact = false
@@ -438,14 +456,66 @@ fn free_inside(o: Owner, from: Lent, drops: [text], line: int)
   for h in o.held
     if h.how == "lend" and h.gone == "" and can_go(o, h, from, drops)
       h.gone = "line " + text(line) + " can free it"
+      h.cause = none
+
+# The same for a call of a function, which says where in there that is.
+fn free_through(o: Owner, from: Lent, frees: Frees, line: int)
+  for h in o.held
+    if h.how == "lend" and h.gone == "" and can_go(o, h, from, frees.edges)
+      h.gone = "line " + text(line) + " can free it"
+      h.cause = none
+      for drop in frees.drops
+        if is_in(h.edges, drop.edge)
+          h.cause = drop
 
 # The name gets something else, hands over what it has, or is gone.
 fn free_root(o: Owner, number: int, line: int)
   for h in o.held
     if h.how == "lend" and h.number != number and h.gone == "" and has_number(h.roots, number)
       h.gone = "line " + text(line) + " can free it"
+      h.cause = none
 
 # Mistakes.
+
+# Something is used that may be gone. When a line in another function does that, the message names it.
+fn wrong_use_after(o: Owner, e: Expr, h: Held, message: text)
+  let drop = h.cause
+  let program = o.program
+  if not drop or not program or not o.sure
+    wrong_use(o, e, message + h.gone + "." + belongs_to(o, h))
+    return
+  let where = program.files[drop.file] + ":" + text(drop.line)
+  wrong_use(o, e, message + h.gone + ": `" + drop.inside + "` does that in " + where + "." + belongs_to(o, h))
+  o.mistakes[length(o.mistakes) - 1].cause = where
+
+# One line can be behind many mistakes. Only the first of them stays then, and says where the others are.
+fn without_repeats(program: Program, mistakes: [Mistake]) -> [Mistake]
+  let out: [Mistake] = []
+  for m in mistakes
+    let first: Mistake? = none
+    if m.cause != ""
+      for other in out
+        if other.cause == m.cause
+          first = other
+    if not first
+      push(out, m)
+      continue
+    first.more += 1
+    if first.more == 1
+      first.message += " The same cause: "
+    else if first.more < 9
+      first.message += ", "
+    if first.more < 9
+      if m.file != first.file
+        first.message += program.files[m.file] + ":" + text(m.line)
+      else
+        first.message += "line " + text(m.line)
+  for m in out
+    if m.cause != "" and m.more > 8
+      m.message += " and " + text(m.more - 8) + " more."
+    else if m.cause != "" and m.more > 0
+      m.message += "."
+  return out
 
 # Whose it is, when a name only borrowed something.
 fn belongs_to(o: Owner, h: Held) -> text
@@ -515,7 +585,7 @@ fn release(o: Owner, kept: [Held], values: [Expr])
         values[i].own = "dup"
         values[i].after = "@drop_text"
       else
-        wrong_use(o, values[i], "`" + shown_place(values[i]) + "` may be gone before this is done, because " + now.gone + ".")
+        wrong_use_after(o, values[i], now, "`" + shown_place(values[i]) + "` may be gone before this is done, because ")
 
 # Looks at an expression. Gives back where it comes from when it is borrowed.
 fn look(o: Owner, e: Expr) -> Lent?
@@ -530,7 +600,7 @@ fn look(o: Owner, e: Expr) -> Lent?
       if is_text(h.type) and h.how == "lend" and s
         s.op = "dup"
         o.again = true
-      wrong_use(o, e, "`" + e.name + "` can't be used here, because " + h.gone + "." + belongs_to(o, h))
+      wrong_use_after(o, e, h, "`" + e.name + "` can't be used here, because ")
       h.gone = ""
     if h.how == "plain"
       return none
@@ -691,14 +761,15 @@ fn look_call(o: Owner, e: Expr) -> Lent?
         # Whatever is freed is inside it, so it stays itself.
         push(from.via, kept[length(kept) - 1].number)
         push(places, from)
-  let drops = drops_of(o, e.name)
+  let frees = frees_of(o, e.name)
   for from in places
-    free_inside(o, from, drops, e.line)
+    if length(frees.edges) > 0
+      free_through(o, from, frees, e.line)
   # A text can be anywhere.
   for i in 0..length(kept)
     if is_text(e.args[i].type) and kept[i].how == "lend"
       for edge in kept[i].edges
-        if is_in(drops, edge)
+        if is_in(frees.edges, edge)
           kept[i].gone = "it changes"
   release(o, kept, e.args)
   return out
@@ -1198,7 +1269,7 @@ fn one_round(o: Owner, s: Stmt, first: Held?, list: text) -> Moment
   if first
     let around = o.held[length(o.held) - 1]
     if around.gone != ""
-      wrong_use(o, s.args[0], "`" + list + "` may be gone while this loop still goes through it, because " + around.gone + ".")
+      wrong_use_after(o, s.args[0], around, "`" + list + "` may be gone while this loop still goes through it, because ")
       around.gone = ""
     let h = copy_held(first)
     h.number = o.count

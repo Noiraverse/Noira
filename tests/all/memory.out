@@ -114,7 +114,7 @@ exit 1
 |  if b
 |    print(b.name)
 $ noira check main.na
-main.na:10:6: `b` can't be used here, because line 9 can free it. It belongs to `s`.
+main.na:10:6: `b` can't be used here, because line 9 can free it: `clear` does that in main.na:5. It belongs to `s`.
 exit 1
 @ main.na
 |noira 2
@@ -774,7 +774,7 @@ main.na:32:10: line 31 gives back something of `board`, which is only borrowed, 
 main.na:35:10: `find_task(...)` is part of something that ends with this function, so it can't be given back. `copy(find_task(...))` makes a second one that changes on its own.
 main.na:40:10: `task` can't be used here, because line 39 can free it. It belongs to `board`.
 main.na:50:6: `a` can't be used here, because line 49 can free it. It belongs to `board`.
-main.na:54:6: `b` can't be used here, because line 53 can free it. It belongs to `board`.
+main.na:54:6: `b` can't be used here, because line 53 can free it: `clear_all` does that in main.na:43. It belongs to `board`.
 main.na:58:9: `c` can't be used here, because line 57 can free it. It belongs to `other` or `board`.
 main.na:61:6: `d` can't be used here, because line 60 can free it. It belongs to `board`.
 main.na:63:21: `find_task` lends something of this, and this is freed right away. Give it a name with `let` first.
@@ -783,7 +783,7 @@ main.na:67:16: `find_task` only lends what it gives back, so it can't be kept in
 main.na:70:21: line 69 gave `k` away, so it can't be kept in a list too. `copy(k)` makes a second one that changes on its own.
 main.na:72:9: `k` can't be used here, because line 71 can free it. It belongs to `board`.
 main.na:76:9: `m` can't be used here, because line 75 gave it away.
-main.na:78:10: `n.parts` may be gone before this is done, because line 78 can free it.
+main.na:78:10: `n.parts` may be gone before this is done, because line 78 can free it. It belongs to `n`.
 main.na:83:23: `o` can't be used here, because line 83 gave it away.
 main.na:86:9: `o` can't be used here, because line 83 gave it away.
 main.na:89:23: `p` can't be used here, because line 89 gave it away.
@@ -802,4 +802,31 @@ exit 1
 |  print(a.kind)
 $ noira check main.na
 main.na:8:11: this is only borrowed, but what comes after `else` is new. Give that a name with `let` on a line above, and write the name after `else`.
+exit 1
+@ main.na
+|noira 2
+|record Expr name="" args:[Expr]
+|record Job e:Expr
+|fn deep(e: Expr)
+|  e.args = [Expr(name="new")]
+|fn mid(e: Expr)
+|  if length(e.args) > 0
+|    deep(e)
+|fn a(e: Expr)
+|  let x = e.args[0]
+|  mid(e)
+|  print(x.name)
+|fn b(e: Expr)
+|  for x in e.args
+|    mid(e)
+|    print(x.name)
+|fn main()
+|  let e = Expr()
+|  a(e)
+|  b(e)
+|  let y = e.args[0]
+|  deep(e)
+|  print(y.name)
+$ noira check main.na
+main.na:12:9: `x` can't be used here, because line 11 can free it: `deep` does that in main.na:5. It belongs to `e`. The same cause: line 14, line 16, line 23.
 exit 1
