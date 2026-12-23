@@ -319,6 +319,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.76
+
+- Linux is paused too, so only Windows on Intel and AMD processors is supported for now. `--for linux` still builds programs, but new releases have no file for Linux.
+
 ### 0.1.75
 
 - **New in programs:** `bit_xor(a, b)` gives the bits that are in only one of two ints. `rotate_right(n, by)` turns the lowest 32 bits of an int, as hashes and random numbers need it.

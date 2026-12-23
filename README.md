@@ -6,7 +6,7 @@ An open-source, general-purpose programming language, made for AI first and insp
 
 Noira's compiler is written in Noira and builds itself.
 
-**Status:** early development, and the syntax can still change. You can write command-line tools and games for Windows and Linux on Intel and AMD processors, and build them for browsers too. Macs, ARM processors and Android are paused: Noira still builds for Macs and for Linux on ARM, but nothing is tested there for now, and new releases have no files for them. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
+**Status:** early development, and the syntax can still change. You can write command-line tools and games for Windows on Intel and AMD processors, and build them for browsers too. Linux, Macs, ARM processors and Android are paused: Noira still builds for Linux and Macs, but they aren't supported for now, and new releases have no files for them. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
 
 ## What it looks like
 
