@@ -39,6 +39,9 @@ fn alloc(size: int) -> int
   if need == 0
     need = 8
   let at = load(globals())
+  # Reading 32 bytes at once is slower where they are in two blocks of the processor's memory. That matters for long lists.
+  if need >= 512
+    at = bit_and(at + 31, -32)
   # Something that looks at many items at once may look a little past the end.
   if at + need + 64 > load(globals() + 8)
     let room = need + 16777216

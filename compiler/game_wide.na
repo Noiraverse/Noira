@@ -76,13 +76,20 @@ fn write_wide_loop(w: GameWriter, s: Stmt, kind: int, start: text, stop: text, s
     line(w, "let bits_" + slice(start, 5, length(start)) + " = 0")
   else
     line(w, size + " = 8")
+  # These lists stay the same in here, and finding them again for each eight things would take longer.
+  let mark = "_" + slice(start, 5, length(start))
+  line(w, "let own" + mark + " = w.has[" + text(kind) + "]")
+  for index in l.covers
+    line(w, "let has_" + text(index) + mark + " = w.has[" + text(index) + "]")
+  for t in l.targets
+    line(w, "let found_" + text(t.number) + mark + " = w.tallies[" + text(t.number) + "]")
   # First all numbers and then all wide values, because changing between the two takes long.
   for i in 0..length(l.before)
     line(w, "let one_" + once_name(l, i) + " = " + l.before[i])
   for i in 0..length(l.before)
     line(w, "let " + once_name(l, i) + " = wide_all(one_" + once_name(l, i) + ")")
   open_block(w, "while " + start + " + 8 <= " + stop)
-  line(w, "let own = wide_flags(w.has[" + text(kind) + "], " + start + ")")
+  line(w, "let own = wide_flags(own" + mark + ", " + start + ")")
   open_block(w, "if wide_bits(own) == 0")
   line(w, start + " += 8")
   line(w, "continue")
@@ -90,7 +97,7 @@ fn write_wide_loop(w: GameWriter, s: Stmt, kind: int, start: text, stop: text, s
   if l.stops or length(l.covers) > 0
     line(w, "let stop = " + once(l, "0.0"))
   for index in l.covers
-    line(w, "stop = wide_or(stop, wide_not_but(wide_flags(w.has[" + text(index) + "], " + start + "), own))")
+    line(w, "stop = wide_or(stop, wide_not_but(wide_flags(has_" + text(index) + mark + ", " + start + "), own))")
   for field in l.loads
     let how = "wide_load("
     if field.bool
@@ -99,7 +106,7 @@ fn write_wide_loop(w: GameWriter, s: Stmt, kind: int, start: text, stop: text, s
     line(w, "let " + field.now + " = " + field.first)
   for t in l.targets
     let rows = "rows_" + text(t.number)
-    line(w, "let " + rows + " = wide_load(w.tallies[" + text(t.number) + "], " + start + ")")
+    line(w, "let " + rows + " = wide_load(found_" + text(t.number) + mark + ", " + start + ")")
     line(w, "let here_" + text(t.number) + " = wide_not_but(" + rows + ", " + everywhere(l) + ")")
   # These were made two blocks further in than the start, and each condition is one more.
   let depth = ""

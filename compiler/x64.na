@@ -118,18 +118,25 @@ fn compile(program: Program, system: text) -> Code
   if a.arm
     add_arm_lanes(a, own)
     return a
+  fill_up(a, 64)
   set_label(a, own[0])
   add_near_places(a)
+  fill_up(a, 64)
   set_label(a, own[1])
   add_find_squares(a)
+  fill_up(a, 64)
   set_label(a, own[2])
   add_count_places(a)
+  fill_up(a, 64)
   set_label(a, own[3])
   add_find_targets(a)
+  fill_up(a, 64)
   set_label(a, own[4])
   add_pack(a)
+  fill_up(a, 64)
   set_label(a, own[5])
   add_both_bits(a)
+  fill_up(a, 64)
   set_label(a, own[6])
   add_move_along(a)
   return a
@@ -498,8 +505,11 @@ fn write_code(f: Fast, a: Code, m: Maker, r: Registers)
   for at in f.order
     if f.parts[at].how == "stop"
       push(order, at)
+  let even = even_starts(f, m, order)
   for i in 0..length(order)
     let at = order[i]
+    if not a.arm
+      fill_up(a, even[i])
     set_label(a, f.labels[at])
     for v in f.parts[at].ops
       if f.ops[v].used
@@ -623,6 +633,52 @@ fn write_end(f: Fast, a: Code, at: int, next: int, again: bool)
       jump(a, "e9", f.labels[to])
   else if part.how == "branch"
     write_branch(f, a, part.by, real_part(f, part.yes), real_part(f, part.no), next)
+
+# Where the machine code has to start at an even address, for each part in this order. A processor reads code in blocks
+# of 32 or 64 bytes, and a loop that lies badly in them can take twice as long. So the innermost loops start with one.
+fn even_starts(f: Fast, m: Maker, order: [int]) -> [int]
+  let out: [int] = []
+  let places: [int] = []
+  for i in 0..length(f.parts)
+    push(places, -1)
+  for i in 0..length(order)
+    push(out, 1)
+    places[order[i]] = i
+  for l in 0..length(m.loops)
+    let inner = places[m.loops[l].first] >= 0
+    for other in m.loops
+      if other.outer == l
+        inner = false
+    if inner
+      let at = places[m.loops[l].first]
+      let size = 32
+      for i in at..length(order)
+        if f.parts[order[i]].loop == l
+          for v in f.parts[order[i]].ops
+            if f.ops[v].wide
+              size = 64
+      # `write_end` puts a short start at the end of the loop too, and goes on after it.
+      if f.parts[order[at]].how == "branch" and is_short(f, order[at]) and at + 1 < length(order)
+        at += 1
+      out[at] = size
+  return out
+
+# Does nothing until the next address that `size` divides.
+fn fill_up(a: Code, size: int)
+  let left = (size - length(a.code) % size) % size
+  while left >= 9
+    # nop [rax + rax + 0]
+    put(a, "66 0f 1f 84 00 00 00 00 00")
+    left -= 9
+  if left >= 5
+    put(a, "0f 1f 44 00 00")
+    left -= 5
+  if left >= 3
+    put(a, "0f 1f 00")
+    left -= 3
+  while left > 0
+    push(a.code, 144)
+    left -= 1
 
 fn is_short(f: Fast, part: int) -> bool
   let count = 0
