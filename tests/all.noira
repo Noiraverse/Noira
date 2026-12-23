@@ -53,6 +53,7 @@ fn main()
     test_library(t)
     test_web(t)
     test_readme(t)
+    test_features(t)
     test_huge(t)
     test_itself(t)
     test_live(t)
@@ -457,6 +458,40 @@ fn test_readme(t: Tests)
       let code = exit_code(start(t.compiler, ["check", file], "", folder + "/said.txt"))
       check_that(t, "the README, part " + text(count), code == 0, read_file(folder + "/said.txt"))
   check_that(t, "the README has examples", count > 1, "only " + text(count))
+
+# `FEATURES.md` has to name every word and function. They are the texts in these functions of the compiler, up to a colon.
+fn test_features(t: Tests)
+  let list = read_file("FEATURES.md")
+  test_named(t, list, "\n## Games\n", "game_parse.noira", "is_game_keyword", "game_check.noira", "game_builtins")
+  test_named(t, list, "\n## Programs\n", "parse.noira", "is_keyword", "check.noira", "builtins")
+
+fn test_named(t: Tests, list: text, start: text, words_in: text, words: text, functions_in: text, functions: text)
+  let part = split_at(split_at(list, start)[1], "\n## ")[0]
+  let named: [text] = []
+  let from = 0
+  for i in 0..length(part)
+    let c = part[i]
+    if not (c >= 97 and c <= 122 or c >= 65 and c <= 90 or c >= 48 and c <= 57 or c == 95)
+      push(named, slice(part, from, i))
+      from = i + 1
+  let missing = ""
+  let count = 0
+  for place in [[words_in, words], [functions_in, functions]]
+    let body = split_at(split_at(read_file("compiler/" + place[0]), "\nfn " + place[1] + "(")[1], "\nfn ")[0]
+    let parts = split_at(body, "\"")
+    for i in 0..length(parts)
+      if i % 2 == 1
+        count += 1
+        let word = split_at(parts[i], ":")[0]
+        if not has(named, word)
+          missing += " " + word
+  check_that(t, "FEATURES.md names every word under" + start, missing == "" and count > 40, "missing:" + missing + ", of " + text(count))
+
+fn has(list: [text], word: text) -> bool
+  for other in list
+    if other == word
+      return true
+  return false
 
 # Files that no person would write must give a mistake too, and not a crash.
 fn test_huge(t: Tests)
