@@ -6,7 +6,7 @@ An open-source, general-purpose programming language, made for AI first and insp
 
 Noira's compiler is written in Noira and builds itself.
 
-**Status:** early development, and the syntax can still change. You can write command-line tools for Windows on Intel and AMD processors, and build them for browsers too. Linux, Macs, ARM processors and Android are paused: Noira still builds for Linux and Macs, but they aren't supported for now, and new releases have no files for them. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own, and doesn't run games by itself. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
+**Status:** early development, and the syntax can still change. You can write command-line tools for Windows and Linux on Intel and AMD processors, and build them for browsers too. Macs, ARM processors and Android are paused: Noira still builds for Macs and for Linux on ARM, but nothing is tested there for now, and new releases have no files for them. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own, and doesn't run games by itself. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
 
 ## What it looks like
 
@@ -57,11 +57,11 @@ Download one file. Noira needs nothing else, no other compiler and no linker.
 
 | System | File |
 |---|---|
-| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.2.10/noira.exe) |
+| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.2.19/noira.exe) |
 
-Put it into a folder on your `PATH`. `noira version` then prints `noira 0.2.10`.
+Put it into a folder on your `PATH`. `noira version` then prints `noira 0.2.19`.
 
-Windows may warn about the file, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.2.10) has its SHA-256. The last files for Linux and Macs are in [0.1.53](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.53).
+Windows may warn about the file, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.2.19) has its SHA-256. Releases after 0.2.19 have a file for Linux again. Until then, the last files for Linux and Macs are in [0.1.53](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.53).
 
 To build the newest version yourself on Windows, clone [the repository](https://github.com/Noiraverse/Noira) and run `bootstrap.bat` there. It takes a few seconds, starts from an earlier release and puts the compiler at `build\bootstrap\stage2.exe`.
 
@@ -96,7 +96,7 @@ fn main()
 
 A program gives memory back as soon as nobody needs it, so it can stay open for hours. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) shows how. If a program was written for an older Noira, `noira fix` brings it up to date.
 
-`noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system, but only Windows is tested at the moment.
+`noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system, but only Windows and Linux on Intel and AMD processors are tested at the moment.
 
 `noira run hello.na An Mai` builds the program and runs it with two names. `noira test` runs its functions whose names begin with `test_`, where `expect(add(1, 2) == 3)` says what it got when that is wrong.
 

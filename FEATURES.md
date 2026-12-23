@@ -394,6 +394,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.22
+
+- Linux on Intel and AMD processors is supported again. All tests run there too, and the next release has a file for it.
+
 ### 0.2.21
 
 - **Fixed on Windows:** when a program had no console, as with some AI tools and build servers, everything was lost that the programs it started with `run` or `start` printed. They also couldn't read its input, and could wait for it forever.
