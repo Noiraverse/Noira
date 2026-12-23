@@ -18,7 +18,7 @@ use game_touch
 # fields of the thing, each with its name at the start and now. `covers` are the other components that it needs, and
 # `read` and `written` the fields that others have to do with. `stops` says that some of them may have to stop,
 # and `leaves` that a line in here can't run this way. `mask` is for which of them the code at hand runs.
-record WideLoop own="" kind=0 before:[text] ready:[text] names:[WideName] loads:[WideField] covers:[int] read:[text] written:[text] targets:[WideTarget] stops=false leaves=false at="" mask=""
+record WideLoop own="" kind=0 before:[text] ready:[text] names:[WideName] loads:[WideField] covers:[int] read:[text] written:[text] targets:[WideTarget] outside:[text] others:[text] stops=false leaves=false at="" mask=""
 
 # `whole` is whether this is certain to be a whole number that is not too large to count with.
 record WideName name="" called="" bool=false whole=false target:WideTarget
@@ -54,6 +54,9 @@ fn write_wide_loop(w: GameWriter, s: Stmt, kind: int, start: text, stop: text, s
   # Finding all targets again after every stop would take too long.
   if length(l.targets) > 0 and l.leaves
     return false
+  let late = w.sorted >= 0
+  if late and not stays_apart(w, l, s)
+    return false
   # Without any changes, this still finds the few that the plain loop has to do.
   if not fine or length(l.written) == 0 and not l.leaves
     return false
@@ -61,14 +64,18 @@ fn write_wide_loop(w: GameWriter, s: Stmt, kind: int, start: text, stop: text, s
     # This has to be there before the lines for these are written.
     once(l, "0.0")
   open_block(w, "if wide_ready()")
-  line(w, size + " = 64")
+  if not late
+    line(w, size + " = 64")
   for condition in l.ready
     open_block(w, "if " + condition)
   for t in l.targets
     for index in t.kinds
       push(l.ready, "")
       open_block(w, "if find_rows_of(w, " + t.column + ", " + text(index) + ", " + text(t.number) + ")")
-  line(w, size + " = 8")
+  if late
+    line(w, "let bits_" + slice(start, 5, length(start)) + " = 0")
+  else
+    line(w, size + " = 8")
   # First all numbers and then all wide values, because changing between the two takes long.
   for i in 0..length(l.before)
     line(w, "let one_" + once_name(l, i) + " = " + l.before[i])
@@ -101,16 +108,137 @@ fn write_wide_loop(w: GameWriter, s: Stmt, kind: int, start: text, stop: text, s
   for made in inside
     push(w.lines, depth + made)
   if l.stops or length(l.covers) > 0
-    open_block(w, "if wide_bits(wide_and(stop, own)) != 0")
-    line(w, "break")
-    w.indent -= 1
+    if late
+      # The others go on. This has to leave the loop, because no function can be called in it.
+      line(w, "stop = wide_and(stop, own)")
+      line(w, "own = wide_not_but(stop, own)")
+    else
+      open_block(w, "if wide_bits(wide_and(stop, own)) != 0")
+      line(w, "break")
+      w.indent -= 1
   for field in l.loads
     if field.changes
       line(w, "wide_store(" + field.column + ", " + start + ", wide_pick(own, " + field.now + ", " + field.first + "))")
   line(w, start + " += 8")
+  if late and (l.stops or length(l.covers) > 0)
+    let bits = "bits_" + slice(start, 5, length(start))
+    line(w, bits + " = wide_bits(stop)")
+    open_block(w, "if " + bits + " != 0")
+    line(w, "break")
+    w.indent -= 1
   w.indent -= 1
   line(w, "wide_end()")
+  if late
+    line(w, "add_late(" + size + ", " + start + " - 8, bits_" + slice(start, 5, length(start)) + ")")
+    line(w, "continue")
   w.indent -= 1 + length(l.ready)
+  return true
+
+# Whether the turns that can't run this way can wait until all others are done, and nobody can tell. The fast ones only
+# change fields of their own things. So the others may not read those from another thing, and may not change what the
+# fast ones read.
+fn stays_apart(w: GameWriter, l: WideLoop, s: Stmt) -> bool
+  let t = Touched(own=s.name)
+  if not find_touched(w, t, s.body)
+    return false
+  for field in t.written
+    if is_in(l.read, field)
+      return false
+    for load in l.loads
+      if load.code == field
+        return false
+  for field in t.read
+    if is_in(l.written, field)
+      return false
+  # A name from outside that the others change.
+  let made: [text] = []
+  find_made(s.body, made)
+  for name in l.outside
+    if is_in(t.names, name) and not is_in(made, name)
+      return false
+  # What it destroys may be what the fast ones look at.
+  if t.destroys and (length(l.read) > 0 or length(l.targets) > 0)
+    for name in l.others
+      let safe = false
+      for e in w.entities
+        if e.id == name and not find_name(w, name)
+          safe = true
+          for part in e.parts
+            if component_index(w, part.name) == l.kind
+              safe = false
+      if not safe
+        return false
+  return true
+
+# The fields that a body reads and writes in other things than `own`, and the names that it sets.
+record Touched own="" read:[text] written:[text] names:[text] destroys=false
+
+fn find_made(body: [Stmt], made: [text])
+  for s in body
+    if s.kind == "let"
+      push(made, s.name)
+    find_made(s.body, made)
+    for arm in s.arms
+      find_made(arm.body, made)
+
+# Gives false for anything that could do more.
+fn find_touched(w: GameWriter, t: Touched, body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "spawn"
+      for part in s.args
+        for given in part.given
+          if given.value
+            if not touched_value(w, t, given.value)
+              return false
+    else
+      let first = 0
+      if s.kind == "set"
+        let target = s.args[0]
+        if target.kind == "name"
+          if target.name == t.own
+            return false
+          push(t.names, target.name)
+        else if target.kind == "field"
+          let of = thing_of(w, target)
+          if of.kind != "name"
+            return false
+          if of.name != t.own
+            push(t.written, field_code(field_at(w, target)))
+            if s.op != "="
+              push(t.read, field_code(field_at(w, target)))
+        else
+          return false
+        first = 1
+      for i in first..length(s.args)
+        if not touched_value(w, t, s.args[i])
+          return false
+    for arm in s.arms
+      if arm.condition
+        if not touched_value(w, t, arm.condition)
+          return false
+      if not find_touched(w, t, arm.body)
+        return false
+    if not find_touched(w, t, s.body)
+      return false
+  return true
+
+fn touched_value(w: GameWriter, t: Touched, e: Expr) -> bool
+  if e.kind == "field"
+    let of = thing_of(w, e)
+    if of.kind != "name" or of.name != t.own
+      push(t.read, field_code(field_at(w, e)))
+    return touched_value(w, t, of)
+  if e.kind == "call"
+    if rule_named(w, e.name)
+      return false
+    if e.name == "destroy"
+      t.destroys = true
+      return e.args[0].kind == "name" and e.args[0].name == t.own
+    if not is_steady_call(w, e.name) and not is_in(["random", "play", "held", "pressed", "every", "count"], e.name)
+      return false
+  for arg in e.args
+    if not touched_value(w, t, arg)
+      return false
   return true
 
 fn once_name(l: WideLoop, i: int) -> text
@@ -330,6 +458,7 @@ fn wide_value(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
     let type = game_kind(w, e)
     let local = find_name(w, e.name)
     if local and e.name != l.own and (type.kind == "number" or type.kind == "whole")
+      push(l.outside, e.name)
       return WideValue(code=once(l, local.called))
     return WideValue()
   if kind == "field"
@@ -407,13 +536,15 @@ fn wide_read(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
   # Something from outside of the loop. An earlier round could have changed it if the loop sets such a field.
   push(l.read, field_code(at))
   let thing = code(w, of)
+  push(l.others, of.name)
+  push(l.outside, of.name)
   let here = "is_here(w, " + thing + ")"
-  let has = "w.has[" + text(at.index) + "][row_in(" + thing + ")]"
+  let has = "w.has[" + text(at.index) + "][" + slot_code(w, thing) + "]"
   if not is_in(l.ready, here)
     push(l.ready, here)
   if not is_in(l.ready, has)
     push(l.ready, has)
-  return WideValue(code=once(l, "g.c" + text(at.index) + "_" + at.name + "[row_in(" + thing + ")]"))
+  return WideValue(code=once(l, "g.c" + text(at.index) + "_" + at.name + "[" + slot_code(w, thing) + "]"))
 
 # The field of the loop's thing that this other thing comes from, if it is one.
 fn wide_target(w: GameWriter, l: WideLoop, e: Expr) -> WideTarget?

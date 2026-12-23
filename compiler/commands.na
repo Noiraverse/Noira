@@ -251,12 +251,33 @@ fn source_of(game: ReadGame) -> text
 
 # The program that plays a game, together with the runtime for games.
 fn game_program(game: ReadGame) -> Program
-  let sources = [source_of(game), embed("game_runtime.na"), embed("game_live.na")]
-  return made_program(sources, ["game.na", "game_runtime.na", "game_live.na"])
+  let source = source_of(game)
+  let sources = [source, embed("game_runtime.na"), embed("game_live.na")]
+  let names = ["game.na", "game_runtime.na", "game_live.na"]
+  # A game says which of the two it needs.
+  if has_line(source, "use game_slots")
+    push(sources, embed("game_slots.na"))
+    push(names, "game_slots.na")
+  else
+    push(sources, embed("game_rows.na"))
+    push(names, "game_rows.na")
+  return made_program(sources, names)
+
+fn has_line(source: text, line: text) -> bool
+  let end = 10
+  for i in 0..smaller(length(source), 300)
+    if i + length(line) < length(source) and source[i + length(line)] == end and slice(source, i, i + length(line)) == line
+      return true
+  return false
+
+fn smaller(a: int, b: int) -> int
+  if a < b
+    return a
+  return b
 
 # The same for an engine that plays it.
 fn library_program(game: ReadGame) -> Program
-  return made_program([library_source(game), embed("game_runtime.na")], ["game.na", "game_runtime.na"])
+  return made_program([library_source(game), embed("game_runtime.na"), embed("game_rows.na")], ["game.na", "game_runtime.na", "game_rows.na"])
 
 fn library_source(game: ReadGame) -> text
   # Players get the library too, and don't need to know in which folder it was made.

@@ -20,7 +20,7 @@ use game_touch
 # `known` are things whose rows have been looked up already. `tallies` are the loops that `count_all` did already, and
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sized=false boxed=false
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -41,7 +41,19 @@ record Piece code="" level=6
 
 # `file` is what to call the game in messages.
 fn write_game(game: Game, components: [Component], starts: [Start], file: text) -> text
-  let w = GameWriter(game=game, components=components, sized=has_touching(game))
+  let sized = has_touching(game)
+  let w = GameWriter(game=game, components=components, sized=sized)
+  let out = write_kept(w, game, starts, file)
+  # What rules search for all the time is kept in squares, if the loops allow it.
+  for kind in w.searched
+    if not w.births and length(components) < 63
+      let other = GameWriter(game=game, components=components, sized=sized, sorted=kind)
+      let better = write_kept(other, game, starts, file)
+      if not other.blocked and not other.births
+        return better
+  return out
+
+fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text) -> text
   for start in starts
     if start.entity
       push(w.entities, start.entity)
@@ -49,6 +61,11 @@ fn write_game(game: Game, components: [Component], starts: [Start], file: text) 
   line(w, "# Made by Noira from a game. Change that and build it again; changes here are lost.")
   line(w, "use game_runtime")
   line(w, "use game_live")
+  if w.sorted >= 0
+    line(w, "use game_slots")
+    find_pools(w, starts)
+  else
+    line(w, "use game_rows")
   write_columns(w)
   write_main(w, starts, file)
   write_frame(w, starts)
@@ -63,6 +80,8 @@ fn write_game(game: Game, components: [Component], starts: [Start], file: text) 
   if w.boxed
     write_boxes(w)
   write_add_row(w)
+  if w.sorted >= 0
+    write_tidy(w)
   write_helpers(w)
   return join(w.lines, "\n") + "\n"
 
@@ -197,12 +216,159 @@ fn write_columns(w: GameWriter)
 
 # Makes a row for a new thing, when it isn't one that was used before. This comes after everything that sets `births`.
 fn write_add_row(w: GameWriter)
+  if w.sorted >= 0
+    open_function(w, "add_slot(w: World, g: Game, pool: int) -> int")
+    line(w, "let slot = new_slot(w, pool)")
+    open_block(w, "for i in length(g.c0_x)..length(w.things)")
+    line(w, "grow_game(g, i)")
+    w.indent -= 1
+    line(w, "return slot")
+    return
   open_function(w, "add_row(w: World, g: Game) -> int")
   line(w, "let row = new_row(w)")
   line(w, "grow_game(g, row)")
   if w.births
     line(w, "set_born(w, row)")
   line(w, "return row")
+
+# Each set of components that a new thing can have gets a pool. Pool 0 is for what goes into the squares, and pool 1 for
+# things of a saved game.
+fn find_pools(w: GameWriter, starts: [Start])
+  # Pool 2 stays empty.
+  w.pools = ["", "", ""]
+  for start in starts
+    let kinds: [int] = []
+    for part in start.parts
+      push(kinds, part.index)
+    pool_for(w, kinds)
+  let game = w.game
+  if game
+    for e in game.events
+      find_spawns(w, e.body)
+    for f in game.functions
+      find_spawns(w, f.body)
+
+fn find_spawns(w: GameWriter, body: [Stmt])
+  for s in body
+    if s.kind == "spawn"
+      pool_for(w, spawned_kinds(w, s))
+    find_spawns(w, s.body)
+    for arm in s.arms
+      find_spawns(w, arm.body)
+
+fn spawned_kinds(w: GameWriter, s: Stmt) -> [int]
+  let kinds: [int] = []
+  for part in s.args
+    push(kinds, component_index(w, part.name))
+  return kinds
+
+# The pool for a thing with these components. `pools` has the components of each, with a dot around every one. For pool 0
+# that is every set after the other.
+fn pool_for(w: GameWriter, kinds: [int]) -> int
+  let what = "."
+  for i in 0..length(w.components)
+    for kind in kinds
+      if kind == i
+        what += text(i) + "."
+  if is_part(what, "." + text(w.sorted) + ".") and is_part(what, ".0.")
+    if not is_part(w.pools[0], "(" + what + ")")
+      w.pools[0] += "(" + what + ")"
+    return 0
+  for i in 2..length(w.pools)
+    if w.pools[i] == what
+      return i
+  push(w.pools, what)
+  return length(w.pools) - 1
+
+fn is_part(what: text, part: text) -> bool
+  for i in 0..length(what) - length(part) + 1
+    if slice(what, i, i + length(part)) == part
+      return true
+  return false
+
+# The components that something in the squares can have. A `Move` adds a Velocity to what it steers.
+fn sorted_ways(w: GameWriter) -> [int]
+  let out: [int] = []
+  for i in 0..length(w.components)
+    if is_part(w.pools[0], "." + text(i) + ".") or i == 1 and is_part(w.pools[0], ".6.")
+      push(out, i)
+  return out
+
+# For each pool a number with a bit for each component. Things of a saved game can have any of them.
+fn pool_masks(w: GameWriter) -> [text]
+  let out = ["-1", "-1", "0"]
+  for p in 3..length(w.pools)
+    let mask = 0
+    for i in 0..length(w.components)
+      if is_part(w.pools[p], "." + text(i) + ".") or i == 1 and is_part(w.pools[p], ".6.")
+        mask += shift_left(1, i)
+    push(out, text(mask))
+  return out
+
+fn is_same_way(w: GameWriter) -> bool
+  let what = "(."
+  for i in sorted_ways(w)
+    what += text(i) + "."
+  return w.pools[0] == what + ")"
+
+fn list_word(field: Field) -> text
+  let kind = type_in_field(field).kind
+  if kind == "number" or kind == "bool" or kind == "text"
+    return kind + "s"
+  return "ints"
+
+# Puts everything that rules search for into the order of the squares, together with its fields.
+fn write_tidy(w: GameWriter)
+  open_function(w, "tidy(w: World, g: Game, far: number)")
+  open_block(w, "if not wants_tidy(w, far)")
+  line(w, "return")
+  w.indent -= 1
+  line(w, "let room = w.store[0].room")
+  line(w, "let by = more_room(w)")
+  open_block(w, "if by > 0")
+  for i in 0..length(w.components)
+    for field in w.components[i].fields
+      line(w, "shift_" + list_word(field) + "(g." + column_code(w, i, field.name) + ", room, by)")
+  line(w, "moved_room(w, by)")
+  w.indent -= 1
+  line(w, "find_moves(w, far)")
+  for i in sorted_ways(w)
+    for field in w.components[i].fields
+      line(w, "tidy_" + list_word(field) + "(w, g." + column_code(w, i, field.name) + ")")
+  line(w, "end_tidy(w)")
+
+# How the program says these, which depends on where things are.
+
+fn count_code(w: GameWriter) -> text
+  if w.sorted >= 0
+    return "length(w.things)"
+  return "length(w.ids)"
+
+fn slot_code(w: GameWriter, thing: text) -> text
+  if w.sorted >= 0
+    return "slot_in(w, " + thing + ")"
+  return "row_in(" + thing + ")"
+
+fn thing_code(w: GameWriter, slot: text) -> text
+  if w.sorted >= 0
+    return "w.things[trusted(" + slot + ")]"
+  return "w.ids[trusted(" + slot + ")]"
+
+fn new_code(w: GameWriter, kinds: [int]) -> text
+  if w.sorted >= 0
+    return "add_slot(w, g, " + text(pool_for(w, kinds)) + ")"
+  return "add_row(w, g)"
+
+# A block for each row in order. The thing in it is at `row`.
+fn open_rows(w: GameWriter)
+  if w.sorted < 0
+    open_block(w, "for row in 0..length(w.ids)")
+    return
+  open_block(w, "for at in 0..length(w.ids)")
+  line(w, "let row = place_of(w, at)")
+  open_block(w, "if row < 0")
+  line(w, "continue")
+  w.indent -= 1
 
 # For `game_live.na`, which saves and loads states: what each column is, and its value in a row as text.
 fn write_states(w: GameWriter)
@@ -260,6 +426,14 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
   for c in w.components
     push(names, c.name)
   line(w, "let w = new_world(" + quoted_list(names) + ", 0, 0, g.c0_x, g.c0_y)")
+  if w.sorted >= 0
+    let ways: [text] = []
+    for way in sorted_ways(w)
+      push(ways, text(way))
+    let same = "false"
+    if is_same_way(w)
+      same = "true"
+    line(w, "start_slots(w, " + text(w.sorted) + ", [" + join(ways, ", ") + "], " + same + ", [" + join(pool_masks(w), ", ") + "])")
   line(w, "w.file = " + quoted(file))
   for i in 0..length(starts)
     line(w, "start_" + text(i) + "(w, g)")
@@ -267,10 +441,16 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
   for i in 0..length(starts)
     let start = starts[i]
     open_function(w, "start_" + text(i) + "(w: World, g: Game)")
-    line(w, "let row = add_row(w, g)")
+    let kinds: [int] = []
+    for part in start.parts
+      push(kinds, part.index)
+    line(w, "let row = " + new_code(w, kinds))
     if start.entity
       line(w, "push(w.scene, " + quoted(start.entity.id) + ")")
-      line(w, "push(w.named, row + 1)")
+      if w.sorted >= 0
+        line(w, "push(w.named, w.things[row])")
+      else
+        line(w, "push(w.named, row + 1)")
     for part in start.parts
       line(w, "w.has[" + text(part.index) + "][row] = true")
       let fields = w.components[part.index].fields
@@ -284,7 +464,7 @@ fn write_frame(w: GameWriter, starts: [Start])
   w.indent -= 1
   # Steers what has a `Move`, by the actions that are held.
   if makes(w, starts, 6)
-    open_block(w, "for row in 0..length(w.ids)")
+    open_block(w, "for row in 0.." + count_code(w))
     open_block(w, "if w.has[6][row]")
     line(w, "w.has[1][row] = true")
     line(w, "g.c1_x[row] = push_of(w, g.c6_right[row], g.c6_left[row]) * g.c6_speed[row]")
@@ -295,7 +475,7 @@ fn write_frame(w: GameWriter, starts: [Start])
   line(w, "let second = 60.0")
   line(w, "let long = 1.0 / second")
   if makes(w, starts, 7)
-    open_block(w, "for row in 0..length(w.ids)")
+    open_block(w, "for row in 0.." + count_code(w))
     open_block(w, "if w.has[0][row] and w.has[1][row]")
     open_block(w, "if w.has[7][row]")
     for axis in ["x", "y"]
@@ -303,7 +483,7 @@ fn write_frame(w: GameWriter, starts: [Start])
       line(w, "g.c1_" + axis + "[row] = clamped(" + values + ")")
     w.indent -= 3
   for axis in ["x", "y"]
-    line(w, "move_along(g.c0_" + axis + ", g.c1_" + axis + ", w.has[0], w.has[1], length(w.ids), long)")
+    line(w, "move_along(g.c0_" + axis + ", g.c1_" + axis + ", w.has[0], w.has[1], " + count_code(w) + ", long)")
   line(w, "all_moved(w)")
   line(w, "on_late(w, g)")
   line(w, "end_frame(w)")
@@ -340,8 +520,16 @@ fn spawns_it(body: [Stmt], name: text) -> bool
 fn write_hash(w: GameWriter)
   open_function(w, "hash_all(w: World, g: Game) -> int")
   line(w, "let hash = hash_start(w)")
-  open_block(w, "for row in 0..length(w.ids)")
-  line(w, "hash = hash_row(w, hash, row)")
+  if w.sorted >= 0
+    open_block(w, "for at in 0..length(w.ids)")
+    line(w, "hash = hash_row(w, hash, at)")
+    line(w, "let row = place_of(w, at)")
+    open_block(w, "if row < 0")
+    line(w, "continue")
+    w.indent -= 1
+  else
+    open_block(w, "for row in 0..length(w.ids)")
+    line(w, "hash = hash_row(w, hash, row)")
   for i in 0..length(w.components)
     open_block(w, "if w.has[" + text(i) + "][row]")
     line(w, "hash = hash_int4(hash, " + text(i) + ")")
@@ -360,7 +548,7 @@ fn write_known(w: GameWriter)
   line(w, "g.c3_text[row_of(w, l, c, thing, 3)] = what")
   open_function(w, "stop_all(w: World, g: Game, l: int, c: int, thing: int, what: text)")
   line(w, "show_text(w, g, l, c, thing, what)")
-  open_block(w, "for row in 0..length(w.ids)")
+  open_block(w, "for row in 0.." + count_code(w))
   open_block(w, "if w.has[1][row]")
   line(w, "g.c1_x[row] = 0.0")
   line(w, "g.c1_y[row] = 0.0")
@@ -369,7 +557,7 @@ fn write_known(w: GameWriter)
     line(w, "count_on(w, g.exact_value[row_of(w, l, c, thing, 4)], n)")
   else
     line(w, "count_more(w, g.c4_value[row_of(w, l, c, thing, 4)], n)")
-  line(w, "return show_count(w, g, row_in(thing))")
+  line(w, "return show_count(w, g, " + slot_code(w, "thing") + ")")
   open_function(w, "set_to(w: World, g: Game, l: int, c: int, thing: int, n: number) -> number")
   line(w, "let row = row_of(w, l, c, thing, 4)")
   line(w, "count_from(w, n)")
@@ -390,7 +578,7 @@ fn write_known(w: GameWriter)
   line(w, "return g.c4_value[row]")
   # True on the frame the player asks for another round, through the first `Again`.
   open_function(w, "ask_again(w: World, g: Game) -> bool")
-  open_block(w, "for row in 0..length(w.ids)")
+  open_rows(w)
   open_block(w, "if w.has[5][row]")
   line(w, "let asked = g.c5_ticks[row] >= g.c5_wait[row] and one_pressed(w, g.c5_action[row])")
   line(w, "g.c5_ticks[row] = again_ticks(g.c5_ticks[row], g.c5_wait[row], asked)")
@@ -411,7 +599,9 @@ fn write_event(w: GameWriter, name: text)
     for e in w.game.events
       if e.name == name
         open_function(w, "on_" + name + "_" + text(count) + "(w: World, g: Game)")
+        w.in_event = true
         write_body(w, e.body)
+        w.in_event = false
         count += 1
   open_function(w, "on_" + name + "(w: World, g: Game)")
   for i in 0..count
@@ -479,6 +669,7 @@ fn write_stmt(w: GameWriter, s: Stmt)
     if first
       find_rows(w, first)
     let known = w.known
+    let tidied = w.tidied
     let conditions: [Stmt] = []
     for arm in s.arms
       # What a condition destroys is gone in every arm after it.
@@ -493,6 +684,8 @@ fn write_stmt(w: GameWriter, s: Stmt)
       w.indent -= 1
       word = "else if "
     w.known = after_body(w, known, [s])
+    if w.tidied != tidied
+      w.known = []
   else if kind == "each"
     write_each(w, s, none, none)
   else if kind == "near"
@@ -661,7 +854,7 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
       let at = new_name(w, "at")
       open_block(w, "for " + at + " in 0.." + count)
       known.row = keep(w, "row", found + "[trusted(" + at + ")]")
-      known.thing = keep(w, "at", "w.ids[trusted(" + known.row + ")]")
+      known.thing = keep(w, "at", thing_code(w, known.row))
       write_round(w, s, item, known, "")
       w.indent = outside
       w.known = after_body(w, before, s.body)
@@ -672,6 +865,9 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
       w.births = w.births or can_do(w, s.body, "spawn", "")
     spot_code = ""
   else if every and not near
+    if w.sorted >= 0 and not has_break(s.body) and not can_do(w, s.body, "spawn", from.name)
+      write_late_loop(w, s, item, known, before)
+      return
     if not has_break(s.body) and not can_do(w, s.body, "spawn", from.name)
       # Nothing like these comes on the way, so this needs no list.
       let has = keep(w, "has", "w.has[" + kind + "]")
@@ -690,7 +886,7 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
         open_block(w, "if not " + has + "[trusted(" + known.row + ")]")
         line(w, "continue")
         w.indent -= 1
-      known.thing = keep(w, "at", "w.ids[trusted(" + known.row + ")]")
+      known.thing = keep(w, "at", thing_code(w, known.row))
       write_round(w, s, item, known, "")
       w.indent -= 1
       line(w, start + " += " + size)
@@ -726,7 +922,7 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
       open_block(w, "if " + gone)
       line(w, "continue")
       w.indent -= 1
-    known.row = keep(w, "row", "row_in(" + known.thing + ")")
+    known.row = keep(w, "row", slot_code(w, known.thing))
     if not every
       known.kinds = []
   let given = list
@@ -749,6 +945,7 @@ fn count_first(w: GameWriter, s: Stmt, kind: int)
   let sets = own_sets(s.body)
   if is_in(sets, s.name)
     return
+  let looked = 0
   for inner in s.body
     if inner.kind == "near" and inner.args[0].kind == "all"
       let near = inner.args[1]
@@ -760,13 +957,63 @@ fn count_first(w: GameWriter, s: Stmt, kind: int)
       if known and (destroys or other != kind or not only_counts(inner.body))
         # What is destroyed on the way still counts here. So this is never too low, and only 0 means something.
         if not has_break(s.body)
+          tidy_first(w, other, code(w, far), looked)
+          looked += 1
           let asked = text(kind) + ", " + text(other) + ", " + code(w, far) + ", " + which
           let list = keep(w, "seen", "count_seen(w, " + asked + ")")
           push(w.seen, Tally(place=place_code(near) + " " + text(other), list=list))
           push(w.tallies, Tally())
       else if known
+        tidy_first(w, kind, code(w, far), looked)
+        looked += 1
         let list = keep(w, "counts", "count_all(w, " + text(kind) + ", " + code(w, far) + ", " + which + ")")
         push(w.tallies, Tally(place=place_code(near), list=list))
+
+# Before the first search of a loop that is in no other one, things can go to other places: no line uses any just then.
+fn tidy_first(w: GameWriter, kind: int, far: text, looked: int)
+  if not w.in_event or length(w.loops) > 0 or looked > 0
+    return
+  if w.sorted == kind
+    line(w, "tidy(w, g, " + far + ")")
+    w.tidied += 1
+    w.known = []
+  else if not is_among_ints(w.searched, kind)
+    push(w.searched, kind)
+
+# A loop over everything with a component, when things are kept in squares. First it does all those that can be done eight
+# at a time, in any order. The others go on a list, and get their turns in the order of their rows.
+fn write_late_loop(w: GameWriter, s: Stmt, item: Type, known: KnownRow, before: [KnownRow])
+  let depth = w.indent
+  let kind = text(known.kinds[0])
+  let has = keep(w, "has", "w.has[" + kind + "]")
+  let late = keep(w, "late", "take_list(w)")
+  let start = keep(w, "from", "0")
+  let stop = keep(w, "stop", "0")
+  open_block(w, "while " + start + " < length(" + has + ")")
+  open_block(w, "if " + start + " == " + stop)
+  line(w, start + " = next_slots(w, " + kind + ", " + start + ")")
+  line(w, stop + " = w.count")
+  line(w, "continue")
+  w.indent -= 1
+  if not write_wide_loop(w, s, known.kinds[0], start, stop, late) and known.kinds[0] == w.sorted
+    # All of them would have to be sorted, so this is no faster.
+    w.blocked = true
+  line(w, "add_late(" + late + ", " + start + ", both_bits(" + has + ", " + has + ", " + start + ", " + stop + "))")
+  line(w, start + " += 64")
+  w.indent = depth
+  line(w, "sort_slots(w, " + late + ")")
+  let slot = new_name(w, "slot")
+  open_block(w, "for " + slot + " in " + late)
+  known.row = slot
+  if can_do(w, s.body, "destroy", s.name)
+    open_block(w, "if not " + has + "[trusted(" + slot + ")]")
+    line(w, "continue")
+    w.indent -= 1
+  known.thing = keep(w, "at", thing_code(w, slot))
+  write_round(w, s, item, known, late)
+  w.indent = depth
+  line(w, "done(w, " + late + ")")
+  w.known = after_body(w, before, s.body)
 
 fn only_counts(body: [Stmt]) -> bool
   if length(body) != 1 or body[0].kind != "set" or body[0].op != "+="
@@ -1091,7 +1338,7 @@ fn write_spawn(w: GameWriter, s: Stmt)
       push(values, value)
       if is_kind(field_named(fields, given.name).type, "whole")
         line(w, "check_whole(w, " + text(given.line) + ", " + text(given.col) + ", " + quoted(given.name) + ", " + value + ")")
-  let row = keep(w, "row", "add_row(w, g)")
+  let row = keep(w, "row", new_code(w, spawned_kinds(w, s)))
   let next = 0
   let placed = false
   for part in s.args
@@ -1118,7 +1365,7 @@ fn write_spawn(w: GameWriter, s: Stmt)
     line(w, "moved(w, " + row + ")")
   if s.name != ""
     let called = add_name(w, s.name, plain("thing"))
-    line(w, "let " + called + " = w.ids[trusted(" + row + ")]")
+    line(w, "let " + called + " = " + thing_code(w, row))
     let known = KnownRow(thing=called, row=row)
     for part in s.args
       push(known.kinds, component_index(w, part.name))
@@ -1350,6 +1597,10 @@ fn call_code(w: GameWriter, e: Expr) -> text
   if name == "random"
     return "between(w" + rest
   if name == "destroy"
+    if w.sorted >= 0
+      let known = known_thing(w, code(w, e.args[0]))
+      if known
+        return "destroy_slot(w, " + known.row + ")"
     return "destroy_thing(w" + rest
   if name == "held" or name == "pressed"
     keep_action(w, e.args[0])

@@ -3319,6 +3319,276 @@ exit 0
 $ noira run new/main.na --replay new/exam.replay --frames 300 --hashes
 lines 301 hash 1c802ae62200d073
 exit 0
+@ crowd/base.na
+|noira 1
+|# Things that look for each other all the time, so that they are kept in squares.
+|component Enemy hp=4 speed=20 near=0
+|component Shot life=60 power=1
+|component Spark age=20
+|component Game seed=5 score=0 missing:whole=150
+|fn roll()
+|  game.seed = (game.seed * 1229 + 1) % 4096
+|  return game.seed
+|fn fire(from)
+|  spawn
+|    Position x=from.x y=from.y
+|    Velocity x=(roll() - 2048) * 0.06 y=(roll() - 2048) * 0.06
+|    Shot power=1 + roll() % 3
+|on tick
+|  for i in 0..game.missing
+|    spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=3
+|      Enemy speed=10 + roll() * 0.01
+|  game.missing = 0
+|  for enemy in all Enemy
+|    let crowd = 0
+|    for other in all Enemy near enemy within 14
+|      crowd += 1
+|    enemy.near = crowd
+|    if crowd > 5
+|      enemy.hp -= 0.01
+|    let dx = player.x - enemy.x
+|    let dy = player.y - enemy.y
+|    let far = hypot(dx, dy) + 1
+|    enemy.vx = dx / far * enemy.speed
+|    enemy.vy = dy / far * enemy.speed
+|  for shot in all Shot
+|    let hit = false
+|    for enemy in all Enemy near shot within 6
+|      enemy.hp -= shot.power
+|      hit = true
+|    shot.life -= 1
+|    if hit or shot.life <= 0
+|      destroy(shot)
+|  for enemy in all Enemy
+|    if enemy.hp <= 0
+|      game.score += 1
+|      game.missing += 1
+|      if random(0, 1) < 0.3
+|        spawn
+|          Position x=enemy.x y=enemy.y
+|          Velocity y=-9
+|          Spark
+|      destroy(enemy)
+|  for spark in all Spark
+|    spark.age -= 1
+|    if spark.age <= 0
+|      destroy(spark)
+|  for i in 0..3
+|    fire(player)
+|  if frame() % 40 == 7
+|    game.missing += 20
+|    let one = pick(all Enemy)
+|    one.hp = 0.5
+@ crowd/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=160 y=100
+|Velocity x=6 y=-3
+|Sprite w=16 h=12
+@ crowd/exam.replay
+|noir-replay 1
+|seed 11
+|frames 90
+@ crowd/main.na
+|noira 1
+|# Things that look for each other all the time, so that they are kept in squares.
+|component Enemy hp=4 speed=20 near=0
+|component Shot life=60 power=1
+|component Spark age=20
+|component Game seed=5 score=0 missing:whole=150
+|fn roll()
+|  game.seed = (game.seed * 1229 + 1) % 4096
+|  return game.seed
+|fn fire(from)
+|  spawn
+|    Position x=from.x y=from.y
+|    Velocity x=(roll() - 2048) * 0.06 y=(roll() - 2048) * 0.06
+|    Shot power=1 + roll() % 3
+|on tick
+|  for i in 0..game.missing
+|    spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=3
+|      Enemy speed=10 + roll() * 0.01
+|  game.missing = 0
+|  for enemy in all Enemy
+|    let crowd = 0
+|    for other in all Enemy near enemy within 14
+|      crowd += 1
+|    enemy.near = crowd
+|    if crowd > 5
+|      enemy.hp -= 0.01
+|    let dx = player.x - enemy.x
+|    let dy = player.y - enemy.y
+|    let far = hypot(dx, dy) + 1
+|    enemy.vx = dx / far * enemy.speed
+|    enemy.vy = dy / far * enemy.speed
+|  for shot in all Shot
+|    let hit = false
+|    for enemy in all Enemy near shot within 6
+|      enemy.hp -= shot.power
+|      hit = true
+|    shot.life -= 1
+|    if hit or shot.life <= 0
+|      destroy(shot)
+|  for enemy in all Enemy
+|    if enemy.hp <= 0
+|      game.score += 1
+|      game.missing += 1
+|      if random(0, 1) < 0.3
+|        spawn
+|          Position x=enemy.x y=enemy.y
+|          Velocity y=-9
+|          Spark
+|      destroy(enemy)
+|  for spark in all Spark
+|    spark.age -= 1
+|    if spark.age <= 0
+|      destroy(spark)
+|  for i in 0..3
+|    fire(player)
+|  if frame() % 40 == 7
+|    game.missing += 20
+|    let one = pick(all Enemy)
+|    one.hp = 0.5
+$ noira run crowd/main.na --replay crowd/exam.replay --frames 300 --hashes
+lines 300 hash 01daefb60220a7ce
+exit 0
+@ boxes/base.na
+|noira 1
+|# The same with boxes of many sizes, and enemies that are made in more than one way.
+|component Enemy hp=3 heat=0
+|component Shot life=40
+|component Armor n=2
+|component Game seed=77 score=0
+|fn roll()
+|  game.seed = (game.seed * 1229 + 1) % 4096
+|  return game.seed
+|on start
+|  for i in 0..90
+|    spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=(roll() - 2048) * 0.01
+|      Sprite w=2 + roll() * 0.002 h=5
+|      Enemy hp=2 + roll() % 3
+|on tick
+|  for enemy in all Enemy
+|    let crowd = 0
+|    for other in all Enemy near enemy within 20
+|      crowd += 1
+|    enemy.heat = crowd
+|    if enemy.x > 330
+|      enemy.vx = -20
+|    if enemy.x < 0
+|      enemy.vx = 15
+|  for shot in all Shot
+|    for enemy in all Enemy touching shot
+|      enemy.hp -= 1
+|    shot.life -= 1
+|    if shot.life <= 0
+|      destroy(shot)
+|  for enemy in all Enemy touching player
+|    enemy.heat += 1
+|    enemy.vy = 4
+|  for enemy in all Enemy near player within 30
+|    game.score += enemy.heat * 0.1
+|    enemy.w = enemy.w * 0.99 + 0.05
+|  for enemy in all Enemy
+|    if enemy.hp <= 0
+|      destroy(enemy)
+|  if count(all Enemy) < 160
+|    let extra = spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=8
+|      Sprite w=4 + roll() % 9 h=4
+|      Enemy
+|      Armor n=roll()
+|    extra.hp += extra.n % 4
+|  if frame() % 3 == 0
+|    spawn
+|      Position x=player.x y=player.y
+|      Velocity x=(roll() - 2048) * 0.05 y=(roll() - 2048) * 0.05
+|      Sprite w=3 h=3
+|      Shot
+@ boxes/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=160 y=100
+|Velocity x=6 y=-3
+|Sprite w=16 h=12
+@ boxes/exam.replay
+|noir-replay 1
+|seed 11
+|frames 90
+@ boxes/main.na
+|noira 1
+|# The same with boxes of many sizes, and enemies that are made in more than one way.
+|component Enemy hp=3 heat=0
+|component Shot life=40
+|component Armor n=2
+|component Game seed=77 score=0
+|fn roll()
+|  game.seed = (game.seed * 1229 + 1) % 4096
+|  return game.seed
+|on start
+|  for i in 0..90
+|    spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=(roll() - 2048) * 0.01
+|      Sprite w=2 + roll() * 0.002 h=5
+|      Enemy hp=2 + roll() % 3
+|on tick
+|  for enemy in all Enemy
+|    let crowd = 0
+|    for other in all Enemy near enemy within 20
+|      crowd += 1
+|    enemy.heat = crowd
+|    if enemy.x > 330
+|      enemy.vx = -20
+|    if enemy.x < 0
+|      enemy.vx = 15
+|  for shot in all Shot
+|    for enemy in all Enemy touching shot
+|      enemy.hp -= 1
+|    shot.life -= 1
+|    if shot.life <= 0
+|      destroy(shot)
+|  for enemy in all Enemy touching player
+|    enemy.heat += 1
+|    enemy.vy = 4
+|  for enemy in all Enemy near player within 30
+|    game.score += enemy.heat * 0.1
+|    enemy.w = enemy.w * 0.99 + 0.05
+|  for enemy in all Enemy
+|    if enemy.hp <= 0
+|      destroy(enemy)
+|  if count(all Enemy) < 160
+|    let extra = spawn
+|      Position x=roll() * 0.08 y=roll() * 0.05
+|      Velocity x=8
+|      Sprite w=4 + roll() % 9 h=4
+|      Enemy
+|      Armor n=roll()
+|    extra.hp += extra.n % 4
+|  if frame() % 3 == 0
+|    spawn
+|      Position x=player.x y=player.y
+|      Velocity x=(roll() - 2048) * 0.05 y=(roll() - 2048) * 0.05
+|      Sprite w=3 h=3
+|      Shot
+$ noira run boxes/main.na --replay boxes/exam.replay --frames 300 --hashes
+lines 300 hash 9e9a9db19a898537
+exit 0
 @ 1/main.na 1/base.na
 |-12
 $ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes

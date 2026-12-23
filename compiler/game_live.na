@@ -7,7 +7,7 @@ noira 1
 #   columns() -> [text]            a line for each column: the number of its component, its name, its type and its default
 #   field_text(g, column, row)     what is in a column, and `set_field(g, column, row, value)` puts it back. Numbers are
 #                                  their 32 bits, true is 1, and a text is as it is
-#   grow_game(g, row)              makes every column long enough for this row
+#   grow_game(g, row)              makes every column long enough for this row, if it is the next one
 #   play_frame(w, g)               one frame
 #   hash_all(w, g) -> int          the hash of the state
 
@@ -87,11 +87,12 @@ fn game_state(w: World, g: Game, s: Scratch) -> text
     start_scratch(s)
     add_line(s, "thing " + text(w.ids[row]))
     for kind in 0..length(w.names)
-      if w.has[kind][row]
+      let slot = place_of(w, row)
+      if slot >= 0 and w.has[kind][trusted(slot)]
         add_line(s, "has " + w.names[kind])
         for i in 0..length(columns)
           if columns[i].kind == kind
-            add_line(s, "= " + on_one_line(field_text(g, i, row)))
+            add_line(s, "= " + on_one_line(field_text(g, i, slot)))
     drop_scratch(s)
   return text_at(s.text)
 
@@ -106,6 +107,7 @@ fn load_state(w: World, g: Game, state: text)
       pop(has)
   while length(w.scene) > 0
     pop(w.scene)
+  start_loading(w)
   let row = -1
   let column = 0
   for line in split_lines(state)
@@ -125,11 +127,9 @@ fn load_state(w: World, g: Game, state: text)
       push(w.scene, words[0])
       push(w.named, signed_int(words[1]))
     else if word == "thing"
-      row += 1
-      push(w.ids, signed_int(rest))
-      for has in w.has
-        push(has, false)
-      grow_game(g, row)
+      row = load_row(w, signed_int(rest))
+      for i in length(w.x)..count_slots(w)
+        grow_game(g, i)
     else if word == "has"
       for kind in 0..length(w.names)
         if w.names[kind] == rest
@@ -140,6 +140,7 @@ fn load_state(w: World, g: Game, state: text)
     else if word == "="
       set_field(g, column, row, from_one_line(rest))
       column += 1
+  end_loading(w)
   all_moved(w)
   forget_boxes(w)
 
@@ -236,8 +237,8 @@ fn run_game(w: World, g: Game)
   for i in 0..length(columns)
     if w.names[columns[i].kind] == "Text" and columns[i].name == "text"
       for j in 0..length(w.scene)
-        if is_here(w, w.named[j]) and w.has[columns[i].kind][row_in(w.named[j])]
-          print(w.scene[j] + ": " + field_text(g, i, row_in(w.named[j])))
+        if is_here(w, w.named[j]) and w.has[columns[i].kind][slot_in(w, w.named[j])]
+          print(w.scene[j] + ": " + field_text(g, i, slot_in(w, w.named[j])))
   if o.save != ""
     write_file(o.save, game_state(w, g, Scratch()))
 

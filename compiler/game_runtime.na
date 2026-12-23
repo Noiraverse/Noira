@@ -15,7 +15,7 @@ noira 1
 # things at once, and `both_bits` gives a bit for each place in a list where something is true. `lowest_bit` says which place comes first.
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 
-record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text] births=0 born:[int] boxes:[Boxes]
+record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text] births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -455,15 +455,17 @@ fn is_here(w: World, thing: int) -> bool
 
 # The row of a thing that must have a component.
 fn row_of(w: World, line: int, col: int, thing: int, kind: int) -> int
-  let row = row_in(thing)
-  if not is_here(w, thing) or not w.has[kind][trusted(row)]
-    no_row(w, line, col, thing, kind)
-  return row
+  if is_here(w, thing)
+    let row = slot_in(w, thing)
+    if w.has[kind][trusted(row)]
+      return row
+  no_row(w, line, col, thing, kind)
+  return 0
 
 # The same for a row that has a thing.
 fn row_with(w: World, line: int, col: int, row: int, kind: int) -> int
   if not w.has[kind][trusted(row)]
-    no_row(w, line, col, w.ids[row], kind)
+    no_row(w, line, col, thing_at(w, row), kind)
   return row
 
 fn name_of(w: World, thing: int) -> text
@@ -479,17 +481,14 @@ fn no_row(w: World, line: int, col: int, thing: int, kind: int)
     stop_game(w, line, col, who + " has no `" + w.names[kind] + "`.")
   stop_game(w, line, col, who + " was destroyed, so it can't be used here. Check it first with `if`.")
 
-# A row for a new thing, which has no components yet. When it is past the end of your own lists, they have to grow.
-# After its fields and `has` are set, `moved` has to be called if it has a Position.
-fn new_row(w: World) -> int
+# The row that the next new thing gets.
+fn take_row(w: World) -> int
   if length(w.free) > 0
     let row = pop(w.free)
     w.ids[row] += row + 1
     return row
   let row = length(w.ids)
   push(w.ids, row + 1)
-  for has in w.has
-    push(has, false)
   return row
 
 # Remembers which thing this is, counted from the first one that the rules made. For those that an engine made it is 0, or
@@ -502,12 +501,17 @@ fn set_born(w: World, row: int)
 
 # A free row keeps how often it was used in the high half of its id. No thing has such an id.
 fn destroy_thing(w: World, thing: int)
-  if not is_here(w, thing)
-    return
-  let row = row_in(thing)
-  forget(w, row)
+  if is_here(w, thing)
+    destroy_slot(w, slot_in(w, thing))
+
+# The same for what is in a place that has something.
+fn destroy_slot(w: World, slot: int)
+  let thing = thing_at(w, slot)
+  forget(w, slot)
   for has in w.has
-    has[row] = false
+    has[slot] = false
+  empty_slot(w, slot)
+  let row = row_in(thing)
   w.ids[row] = shift_left(shift_right(thing, 32) + 1, 32)
   push(w.free, row)
 
@@ -535,14 +539,7 @@ fn done(w: World, list: [int])
 # `is_here`, because its row may have something new.
 fn all_things(w: World, kind: int) -> [int]
   let out = take_list(w)
-  let has = w.has[kind]
-  let from = 0
-  while from < length(has)
-    let bits = both_bits(has, has, from, length(has))
-    while bits != 0
-      push(out, w.ids[trusted(from + lowest_bit(bits))])
-      bits = bit_and(bits, bits - 1)
-    from += 64
+  add_things(w, kind, out)
   return out
 
 # A list like that one for a rule to keep, since loops use the other one again.
@@ -646,7 +643,10 @@ fn play_sound(w: World, name: text, volume: number)
 # `placed` says whether `places` is up to date, because most of the time nothing needs it. `gone` has rows that still have
 # to leave, for the same reason. The `listed` ones are where everything was before it got sorted, and take turns with the
 # others.
-record Squares ready=false ordered=false side=1.0 scale=1.0 sizes:[int] starts:[number] rows:[number] xs:[number] ys:[number] places:[int] squares:[number] found:[int] counts:[number] asking:[int] asked:[int] placed=false gone:[int] listed:[number] listed_xs:[number] listed_ys:[number] moves=0
+record Squares ready=false ordered=false side=1.0 scale=1.0 sizes:[int] starts:[number] rows:[number] xs:[number] ys:[number] places:[int] squares:[number] found:[int] counts:[number] asking:[int] asked:[int] placed=false gone:[int] listed:[number] listed_xs:[number] listed_ys:[number] moves=0 direct=false
+
+# Only for `game_slots.na`, which says what these are.
+record Slots kind=0 same=false ways:[bool] pools:[int] spare:[[int]] fresh:[int] gone:[int] kept=0 room=0 mixed=false wide=0 side=0.0 scale=0.0 was:[number] now:[number] starts:[number] sizes:[int] asked:[int] rows:[number] cuts:[int] adds:[int] seg_from:[int] seg_to:[int] seg_long:[int] put_at:[int] temp:[number] temps:[int] steps:[number] fresh_x:[number] fresh_y:[number] fresh_squares:[number] own_xs:[number] own_ys:[number] own_rows:[number] own_starts:[number] own_sizes:[int] marks:[bool] blocks:[int] masks:[int] alias:[number]
 
 # Say this once everything has moved.
 fn all_moved(w: World)
@@ -661,6 +661,8 @@ fn moved(w: World, row: int)
   for kind in 0..length(w.squares)
     let s = w.squares[kind]
     if s.ready and w.has[kind][row]
+      if s.direct
+        leave_storage(w, s, true)
       s.moves += 1
       settle(s)
       leave_squares(s, row)
@@ -681,7 +683,10 @@ fn forget(w: World, row: int)
   for kind in 0..length(w.squares)
     let s = w.squares[kind]
     if s.ready and w.has[kind][row]
-      push(s.gone, row)
+      if s.direct
+        s.xs[row] = 0.0 / 0.0
+      else
+        push(s.gone, row)
 
 # Every search says this first.
 fn settle(s: Squares)
@@ -714,6 +719,8 @@ fn squares_room(s: Squares, size: int)
 # Puts everything into the list, but not into squares yet. That takes about as long as one search without them.
 fn list_things(w: World, kind: int)
   let s = w.squares[kind]
+  if s.direct
+    leave_storage(w, s, false)
   let has = w.has[kind]
   let placed = w.has[w.position]
   squares_room(s, length(has))
@@ -745,7 +752,7 @@ fn list_things(w: World, kind: int)
   while length(s.gone) > 0
     pop(s.gone)
   s.ready = true
-  s.ordered = true
+  s.ordered = in_row_order()
   w.searched = true
 
 fn sort_squares(w: World, kind: int, side: number)
@@ -796,8 +803,9 @@ fn sort_squares(w: World, kind: int, side: number)
 
 # How wide squares should be for a search.
 fn side_for(far: number) -> number
-  # A bit wider than the search, so that it never touches more than three squares in a row. `count_places` needs that.
-  let side = positive(far) * 1.001
+  # A bit wider than the search in both directions, so that it never touches more than two squares in a row. That is
+  # faster than more and smaller ones, because eight things take as long as one.
+  let side = positive(far) * 2.002
   if side >= 0.001 and side < 1.0 / 0.0
     return side
   if side < 0.001
@@ -808,7 +816,7 @@ fn side_for(far: number) -> number
 fn near_things(w: World, kind: int, x: number, y: number, far: number) -> [int]
   let out = near_rows(w, kind, x, y, far)
   for i in 0..length(out)
-    out[i] = w.ids[out[i]]
+    out[i] = thing_at(w, out[i])
   return out
 
 # For a loop over near things in which one of them moved. The checker lets no rule do that, but after a change to the rules,
@@ -821,9 +829,10 @@ fn keep_later(w: World, list: [int], at: int, rows: [int], births: int)
   let last = row_in(list[at - 1])
   while length(list) > at
     pop(list)
-  for row in rows
-    if row > last and born_at(w, row) <= births
-      push(list, w.ids[row])
+  for slot in rows
+    let thing = thing_at(w, slot)
+    if row_in(thing) > last and born_at(w, row_in(thing)) <= births
+      push(list, thing)
   done(w, rows)
 
 fn born_at(w: World, row: int) -> int
@@ -833,7 +842,7 @@ fn born_at(w: World, row: int) -> int
 
 # Whether a thing is nearer to a place than `far`.
 fn is_near(w: World, thing: int, x: number, y: number, far: number) -> bool
-  let row = row_in(thing)
+  let row = slot_in(w, thing)
   if not w.has[w.position][row]
     return false
   let dx = w.x[row] - x
@@ -847,7 +856,7 @@ fn near_rows(w: World, kind: int, x: number, y: number, far: number) -> [int]
   for i in 0..count
     push(out, s.found[trusted(i)])
   if not s.ordered
-    sort_rows(out)
+    sort_slots(w, out)
   return out
 
 # Puts the rows of everything nearer than `far` into `found` of its `Squares`, in any order. Gives back how many.
@@ -919,12 +928,12 @@ fn limit_boxes(b: Boxes, frame: int)
   b.ready = true
   b.until = frame + 60
 
-fn add_box(b: Boxes, row: int, half: number)
+fn add_box(b: Boxes, thing: int, half: number)
   if half > b.limit
     for other in b.large
-      if other == row
+      if other == thing
         return
-    push(b.large, row)
+    push(b.large, thing)
     return
   b.small = true
   if half > b.half
@@ -956,17 +965,22 @@ fn count_all(w: World, kind: int, far: number, which: int) -> [number]
   # A few are faster without squares.
   if size > 16
     find_side(w, kind, far)
-  while length(counts) < length(w.ids)
+  while length(counts) < count_slots(w)
     push(counts, 0.0)
   let limit = far * far
   let reach = reach_for(far)
+  let out = s.counts
+  if s.direct
+    out = counts
   let at = 0
   while at < size
-    at = count_places(s.starts, s.xs, s.ys, s.counts, s.sizes, at, limit, reach, s.scale)
+    at = count_places(s.starts, s.xs, s.ys, out, s.sizes, at, limit, reach, s.scale)
     if at < size
       let count = near_places(s.starts, s.xs, s.ys, s.rows, s.found, s.sizes, s.xs[at], s.ys[at], limit, reach, s.scale)
-      s.counts[at] = number(count)
+      out[at] = number(count)
       at += 1
+  if s.direct
+    return counts
   # What came later can have the row of something that left, and then the later one counts.
   for i in 0..size
     counts[trusted(small(s.rows, i))] = s.counts[trusted(i)]
@@ -978,9 +992,14 @@ fn count_seen(w: World, of: int, kind: int, far: number, which: int) -> [number]
   while length(w.tallies) <= which
     push(w.tallies, [])
   let counts = w.tallies[which]
-  while length(counts) < length(w.ids)
+  while length(counts) < count_slots(w)
     push(counts, 0.0)
   let s = w.squares[kind]
+  if s.ready and s.direct
+    find_side(w, kind, far)
+    if s.direct
+      seen_in_storage(w, s, of, far, counts)
+      return counts
   let has = w.has[of]
   let placed = w.has[w.position]
   let asking = s.asking
@@ -1039,10 +1058,10 @@ fn find_rows_of(w: World, things: [int], kind: int, which: int) -> bool
   while length(w.tallies) <= which
     push(w.tallies, [])
   let rows = w.tallies[which]
-  let size = length(w.ids)
+  let size = count_slots(w)
   while length(rows) < size
     push(rows, 0.0)
-  return find_targets(w.ids, things, w.has[kind], rows, size, size)
+  return find_places(w, things, kind, rows, size)
 
 # `n` after adding `step` this many times.
 fn add_times(n: number, step: number, times: number) -> number

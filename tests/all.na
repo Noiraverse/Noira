@@ -326,6 +326,7 @@ fn test_runtime(t: Tests)
     let own = t.folder + "/runtime"
     make_folder(own)
     copy_with_uses("compiler", "game_runtime.na", own, names)
+    copy_with_uses("compiler", "game_rows.na", own, names)
     write_file(own + "/" + name + ".na", read_file("tests/runtime/" + name + ".na"))
     let program = built(t, own + "/" + name + ".na", "runtime-" + name)
     push(programs, program)

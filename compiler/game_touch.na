@@ -101,12 +101,12 @@ fn write_touching(w: GameWriter, s: Stmt)
   if not search or can_do(w, s.body, "destroy", s.name)
     gone = "not is_here(w, " + known.thing + ")"
   if not search
-    gone += " or not is_touching(w, g, row_in(" + known.thing + "), " + spot + ")"
+    gone += " or not is_touching(w, g, " + slot_code(w, known.thing) + ", " + spot + ")"
   if gone != ""
     open_block(w, "if " + gone)
     line(w, "continue")
     w.indent -= 1
-  known.row = keep(w, "row", "row_in(" + known.thing + ")")
+  known.row = keep(w, "row", slot_code(w, known.thing))
   # What touches something has a Position.
   push(known.kinds, 0)
   if every
@@ -145,7 +145,7 @@ fn write_boxes(w: GameWriter)
   let fix = "Give it a `Sprite`."
   if collider >= 0
     fix = "Give it a `Sprite` or a `Collider`."
-  line(w, "no_box(w, l, c, w.ids[row], " + quoted(fix) + ")")
+  line(w, "no_box(w, l, c, " + thing_code(w, "row") + ", " + quoted(fix) + ")")
   open_function(w, "overlapping(w: World, g: Game, l: int, c: int, a: int, b: int) -> bool")
   line(w, "let i = row_of(w, l, c, a, 0)")
   line(w, "check_box(w, g, l, c, i)")
@@ -162,7 +162,7 @@ fn write_boxes(w: GameWriter)
   open_block(w, "for kind in 0..length(w.boxes)")
   open_block(w, "if w.boxes[kind].ready and w.has[kind][row] and has_box(w, row)")
   line(w, "w.squares[kind].moves += 1")
-  line(w, "add_box(w.boxes[kind], row, half_box(w, g, row))")
+  line(w, "add_box(w.boxes[kind], " + thing_code(w, "row") + ", half_box(w, g, row))")
   open_function(w, "measure_boxes(w: World, g: Game, kind: int) -> Boxes")
   line(w, "let b = boxes_of(w, kind)")
   open_block(w, "if b.ready and w.frame < b.until and length(b.large) <= 64")
@@ -176,7 +176,7 @@ fn write_boxes(w: GameWriter)
   line(w, "limit_boxes(b, w.frame)")
   open_block(w, "for row in 0..length(has)")
   open_block(w, "if has[row] and has_box(w, row)")
-  line(w, "add_box(b, row, half_box(w, g, row))")
+  line(w, "add_box(b, " + thing_code(w, "row") + ", half_box(w, g, row))")
   w.indent -= 2
   line(w, "return b")
   open_function(w, "touching_rows(w: World, g: Game, kind: int, x: number, y: number, wide: number, high: number) -> [int]")
@@ -185,10 +185,12 @@ fn write_boxes(w: GameWriter)
   line(w, "let far = touching_reach(b, wide, high)")
   open_block(w, "if far == 0.0")
   # These are too large or too small for the squares.
-  open_block(w, "for row in 0..length(w.ids)")
+  open_block(w, "for row in 0.." + count_code(w))
   open_block(w, "if w.has[kind][row] and is_touching(w, g, row, x, y, wide, high)")
   line(w, "push(out, row)")
   w.indent -= 2
+  if w.sorted >= 0
+    line(w, "sort_slots(w, out)")
   line(w, "return out")
   w.indent -= 1
   open_block(w, "if b.small")
@@ -199,17 +201,20 @@ fn write_boxes(w: GameWriter)
   open_block(w, "if not (half_box(w, g, row) > b.limit) and is_touching(w, g, row, x, y, wide, high)")
   line(w, "push(out, row)")
   w.indent -= 3
-  open_block(w, "for row in b.large")
-  # It may have a new thing by now, which counts as what it is.
+  open_block(w, "for thing in b.large")
+  open_block(w, "if not is_here(w, thing)")
+  line(w, "continue")
+  w.indent -= 1
+  line(w, "let row = " + slot_code(w, "thing"))
   open_block(w, "if w.has[kind][row] and half_box(w, g, row) > b.limit and is_touching(w, g, row, x, y, wide, high)")
   line(w, "push(out, row)")
   w.indent -= 2
-  line(w, "sort_rows(out)")
+  line(w, "sort_slots(w, out)")
   line(w, "return out")
   open_function(w, "touching_things(w: World, g: Game, kind: int, x: number, y: number, wide: number, high: number) -> [int]")
   line(w, "let out = touching_rows(w, g, kind, x, y, wide, high)")
   open_block(w, "for i in 0..length(out)")
-  line(w, "out[i] = w.ids[out[i]]")
+  line(w, "out[i] = " + thing_code(w, "out[i]"))
   w.indent -= 1
   line(w, "return out")
   open_function(w, "touch_again(w: World, g: Game, list: [int], at: int, kind: int, x: number, y: number, wide: number, high: number, births: int)")
