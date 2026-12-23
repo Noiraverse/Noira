@@ -497,3 +497,64 @@ $ main.exe
 a0 a0 a0-0.96557295
 4
 exit 0
+@ lists.na
+|noira 2
+|record Job name="" more:[text]
+|fn job(name: text) -> Job
+|  let j = Job(name=name + text(1))
+|  push(j.more, name + text(2))
+|  return j
+|fn main()
+|  let jobs = [job("a"), job("b")]
+|  insert(jobs, 1, job("c"))
+|  remove(jobs, 0)
+|  let last = remove(jobs, 1)
+|  print(last.name + jobs[0].more[0] + text(length(jobs)))
+|  insert(jobs, 0, last)
+|  clear(jobs)
+|  push(jobs, job("d"))
+|  let words = split("b" + text(1) + " a c b1")
+|  insert(words, 2, replace(words[0], "1", "2"))
+|  sort(words)
+|  print(join(words, ",") + " " + text(find(words, "c")) + upper(trim(" " + words[1])))
+|  let rows = [[1, 2], [3]]
+|  insert(rows, 0, [4])
+|  clear(rows[1])
+|  remove(rows, 0)
+|  print(text(length(rows[0])) + text(rows[1][0]) + lines(join(words, "\n"))[2])
+|  print(text(number("0.1")) + text(number("1.00000000000000000001e-7")))
+$ noira build lists.na --out lists.exe --careful
+exit 0
+$ lists.exe
+b1c21
+a,b1,b1,b2,c 4B1
+03b1
+0.10.0000001
+exit 0
+@ given.na
+|noira 2
+|record Job name=""
+|fn main()
+|  let jobs = [Job(name="a"), Job(name="b")]
+|  let first = jobs[0]
+|  let j = Job(name="c")
+|  insert(jobs, 0, j)
+|  print(j.name)
+|  print(first.name)
+|  let r = remove(jobs, 1)
+|  print(first.name)
+$ noira check given.na
+given.na:8:9: `j` can't be used here, because line 7 gave it away.
+given.na:11:9: `first` can't be used here, because line 10 can free it.
+exit 1
+@ cleared.na
+|noira 2
+|record Job name=""
+|fn main()
+|  let jobs = [Job(name="a"), Job(name="b")]
+|  let first = jobs[0]
+|  clear(jobs)
+|  print(first.name)
+$ noira check cleared.na
+cleared.na:7:9: `first` can't be used here, because line 6 can free it.
+exit 1

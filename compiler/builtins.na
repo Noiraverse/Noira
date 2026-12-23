@@ -90,12 +90,64 @@ fn add_runtime(program: Program, runtime: Program, name: text, source: text)
     mistake.file = file
     runtime_mistake(program, mistake)
 
+# The files that only some programs need. The checker found out which.
+fn add_extras(program: Program, runtime: Program)
+  if is_in(program.extras, "math.na")
+    add_runtime(program, runtime, "math.na", embed("math.na"))
+  if is_in(program.extras, "texts.na")
+    add_runtime(program, runtime, "texts.na", embed("texts.na"))
+  if is_in(program.extras, "lists.na")
+    add_runtime(program, runtime, "lists.na", embed("lists.na"))
+
 fn runtime_mistake(program: Program, m: Mistake)
   print_error(program.files[m.file] + ":" + text(m.line) + ":" + text(m.col) + ": " + m.message)
   exit(1)
 
+# The same for `texts.na` and `lists.na`, or "". For a list, `kind` is that of its items, after `list of `.
+fn text_in_runtime(name: text, kind: text) -> text
+  let of = ""
+  if starts_with(kind, "list of ")
+    of = slice(kind, 8, length(kind))
+  if name == "int" and kind == "text"
+    return "@int_of_text"
+  if name == "number" and kind == "text"
+    return "@number_of_text"
+  if (name == "find" or name == "contains") and of != ""
+    let start = "find_"
+    if name == "contains"
+      start = "has_"
+    if of == "text"
+      return start + "in_texts"
+    return start + of
+  if name == "sort"
+    return "sort_" + of + "s"
+  if name == "find"
+    return "find_text"
+  if name == "contains"
+    return "has_text"
+  if name == "starts_with"
+    return "begins_with"
+  if name == "ends_with"
+    return "finishes_with"
+  if name == "split"
+    return "@split_text"
+  if name == "lines"
+    return "lines_of_text"
+  if name == "trim"
+    return "trimmed"
+  if name == "replace"
+    return "@replaced_text"
+  if name == "lower" or name == "upper"
+    return name + "_text"
+  if name == "is_int" or name == "is_number"
+    return name + "_text"
+  return ""
+
 # What the runtime calls a built-in function, with a `@` in front when it wants to know its place.
 fn in_runtime(name: text, kind: text) -> text
+  let twin = text_in_runtime(name, kind)
+  if twin != ""
+    return twin
   if name == "filled" and kind == "text"
     return "@filled_texts"
   if name == "filled"

@@ -690,3 +690,102 @@ exit 0
 $ filled.exe
 filled.na:3:11: a list can't have -3 items.
 exit 1
+@ texts.na
+|noira 2
+|record Job name=""
+|fn main()
+|  let jobs = [Job(name="a")]
+|  let texts = ["a"]
+|  let ints = [1]
+|  sort(jobs)
+|  sort([true])
+|  let a = find(jobs, jobs[0])
+|  let b = contains(ints, 1.5)
+|  let c = find("a", 1)
+|  insert(ints, 0.5, 1)
+|  insert(ints, 0, "a")
+|  let d = remove("abc", 1)
+|  clear("abc")
+|  let e = split("a", "b", "c")
+|  let f = int(true)
+|  let g = number([1])
+|  let h = splt("a")
+|  let k = split()
+$ noira check texts.na
+texts.na:7:8: expected a list of ints, numbers or texts, but this is a list `[Job]`.
+texts.na:8:8: expected a list of ints, numbers or texts, but this is a list `[bool]`.
+texts.na:9:16: expected text, or a list of ints, numbers, texts, or true and false, but this is a list `[Job]`.
+texts.na:10:26: expected an int, but this is a number. `int(...)` drops the part after the dot.
+texts.na:11:21: expected text, but this is an int. `text(...)` turns it into text.
+texts.na:12:16: expected an int, but this is a number. `int(...)` drops the part after the dot.
+texts.na:13:19: expected an int, but this is text.
+texts.na:14:18: expected a list, but this is text.
+texts.na:15:9: expected a list, but this is text.
+texts.na:16:11: `split` takes 2 values, but this gives it 3.
+texts.na:17:15: expected an int, a number or text, but this is true or false.
+texts.na:18:18: expected an int, a number or text, but this is a list `[int]`.
+texts.na:19:11: there is no function `splt`. Did you mean `split`?
+texts.na:20:11: `split` takes 2 values, but this gives it 0.
+exit 1
+@ stop.na
+|noira 1
+|fn main()
+|  let l = [1]
+|  insert(l, 2, 1)
+$ noira build stop.na --out stop.exe
+stop.exe
+exit 0
+$ stop.exe
+stop.na:4:3: this list has 1 item, so an item can go to a place from 0 to 1, not to 2.
+exit 1
+@ stop.na
+|noira 1
+|fn main()
+|  let l = [1.5]
+|  let a = remove(l, 1)
+$ noira build stop.na --out stop.exe
+stop.exe
+exit 0
+$ stop.exe
+stop.na:4:11: this list has 1 item, counted from 0, and none at 1.
+exit 1
+@ stop.na
+|noira 1
+|fn main()
+|  let l = split("a", "")
+$ noira build stop.na --out stop.exe
+stop.exe
+exit 0
+$ stop.exe
+stop.na:3:11: `split` needs something to split at, and this is an empty text. `split(line)` splits at spaces.
+exit 1
+@ stop.na
+|noira 1
+|fn main()
+|  let l = replace("a", "", "b")
+$ noira build stop.na --out stop.exe
+stop.exe
+exit 0
+$ stop.exe
+stop.na:3:11: `replace` needs something to look for, and this is an empty text.
+exit 1
+@ stop.na
+|noira 1
+|fn main()
+|  let l = int("1x")
+$ noira build stop.na --out stop.exe
+stop.exe
+exit 0
+$ stop.exe
+stop.na:3:11: `1x` isn't an int. `is_int` says whether a text is one.
+exit 1
+@ stop.na
+|noira 1
+|fn main()
+|  let l = number("")
+$ noira build stop.na --out stop.exe
+stop.exe
+exit 0
+$ stop.exe
+stop.na:3:11: `` isn't a number. `is_number` says whether a text is one.
+exit 1

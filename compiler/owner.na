@@ -187,7 +187,7 @@ fn add_value_drops(e: Expr, out: [text], calls: [text])
     add_once(out, edge_of(e.args[0]))
   if e.kind == "call"
     add_once(calls, e.name)
-    if e.name == "pop"
+    if e.name == "pop" or e.name == "@remove" or e.name == "@clear"
       add_once(out, "[" + item_name(e.args[0].type) + "]")
 
 fn item_name(type: Type?) -> text
@@ -591,12 +591,13 @@ fn look_builtin(o: Owner, e: Expr)
   for i in 0..length(e.args)
     let arg = e.args[i]
     let from: Lent? = none
-    if e.name == "push" and i == 1
+    if e.name == "push" and i == 1 or e.name == "@insert" and i == 2
       hand_over(o, arg, "a list")
     else
       from = use_value_owned(o, arg)
     push(kept, keep_lent(o, from, arg.type))
-    if from and e.name == "pop" and needs_care(e.type)
+    let takes_out = (e.name == "pop" or e.name == "@remove") and needs_care(e.type)
+    if from and (takes_out or e.name == "@clear" and holds_care(arg.type))
       push(from.via, kept[0].number)
       free_inside(o, from, ["[" + item_name(arg.type) + "]"], e.line)
   release(o, kept, e.args)
@@ -612,6 +613,18 @@ fn look_builtin(o: Owner, e: Expr)
       e.name = "@copy_" + text(kind_number(o.kinds, type))
   if e.name == "slice" and type and type.kind == "list" and needs_care(type.item)
     use_own_slice(o.kinds, e, type)
+  let list = e.args
+  if e.name == "@clear" and length(list) == 1 and holds_care(list[0].type)
+    let what = list[0].type
+    if what
+      # `lower.na` calls the function with this number first.
+      push(list, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=kind_number(o.kinds, what)))
+
+# Whether a list has items that have to be freed.
+fn holds_care(type: Type?) -> bool
+  if type and type.item
+    return needs_care(type.item)
+  return false
 
 fn use_own_slice(kinds: [Type], e: Expr, type: Type)
   e.name = "@slice_" + text(kind_number(kinds, type))
@@ -1027,6 +1040,11 @@ fn write_list_functions(out: [text], kinds: [Type], i: int, type: Type)
     push(out, "  for i in 0..load(list)")
     push(out, "    " + drop_call(kinds, item, "load(items + i * 8)"))
   push(out, "  drop_items(list, " + text(size) + ")")
+  if care
+    push(out, "fn drop_each_" + id + "(list: int)")
+    push(out, "  let items = load(list + 16)")
+    push(out, "  for i in 0..load(list)")
+    push(out, "    " + drop_call(kinds, item, "load(items + i * 8)"))
   push(out, "fn copy_" + id + "(list: int) -> int")
   push(out, "  let count = load(list)")
   push(out, "  let out = new_list(count, " + text(size) + ")")

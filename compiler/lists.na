@@ -1,0 +1,183 @@
+noira 1
+# What programs can do with lists, apart from `push` and `pop`. `builtins.na` adds this file to programs that use any of
+# it. `lower.na` calls the first three for lists of any type, so they get the address of the list and how many bytes an
+# item takes.
+
+fn check_insert(list: int, index: int, at: int)
+  let count = load(list)
+  if index < 0 or index > count
+    stop(at, "this list has " + many(count, "item") + ", so an item can go to a place from 0 to " + text(count) + ", not to " + text(index) + ".")
+
+# `insert` pushes the item first, and this takes it to its place.
+fn move_last_to(list: int, index: int, size: int)
+  let items = load(list + 16)
+  let to = items + index * size
+  let last = items + (load(list) - 1) * size
+  let item = item_of(last, size)
+  # From the end, because both places overlap.
+  let left = last - to
+  while left >= 8
+    left -= 8
+    store(to + left + size, load(to + left))
+  while left > 0
+    left -= 1
+    store_byte(to + left + size, load_byte(to + left))
+  set_item_of(to, item, size)
+
+# `remove` pops the item after this.
+fn move_to_last(list: int, index: int, size: int, at: int)
+  let count = load(list)
+  if index < 0 or index >= count
+    bad_item(count, index, at)
+  let items = load(list + 16)
+  let from = items + index * size
+  let last = items + (count - 1) * size
+  let item = item_of(from, size)
+  while from + 8 <= last
+    store(from, load(from + size))
+    from += 8
+  while from < last
+    store_byte(from, load_byte(from + size))
+    from += 1
+  set_item_of(last, item, size)
+
+fn item_of(at: int, size: int) -> int
+  if size == 8
+    return load(at)
+  if size == 4
+    return load_small(at)
+  return load_byte(at)
+
+fn set_item_of(at: int, item: int, size: int)
+  if size == 8
+    store(at, item)
+  else if size == 4
+    store_small(at, item)
+  else
+    store_byte(at, item)
+
+# Finding.
+
+fn find_int(items: [int], item: int) -> int
+  for i in 0..length(items)
+    if items[i] == item
+      return i
+  return -1
+
+fn find_number(items: [number], item: number) -> int
+  for i in 0..length(items)
+    if items[i] == item
+      return i
+  return -1
+
+fn find_bool(items: [bool], item: bool) -> int
+  for i in 0..length(items)
+    if items[i] == item
+      return i
+  return -1
+
+fn find_in_texts(items: [text], item: text) -> int
+  for i in 0..length(items)
+    if items[i] == item
+      return i
+  return -1
+
+fn has_int(items: [int], item: int) -> bool
+  return find_int(items, item) >= 0
+
+fn has_number(items: [number], item: number) -> bool
+  return find_number(items, item) >= 0
+
+fn has_bool(items: [bool], item: bool) -> bool
+  return find_bool(items, item) >= 0
+
+fn has_in_texts(items: [text], item: text) -> bool
+  return find_in_texts(items, item) >= 0
+
+# Sorting. Two halves that are sorted are put together, from small ones to the whole list.
+
+fn sort_ints(items: [int])
+  sort_places(load(address(items) + 16), length(items), false)
+
+fn sort_texts(items: [text])
+  sort_places(load(address(items) + 16), length(items), true)
+
+# As ints in the same order: -0 comes before 0, and what isn't a number at the end.
+fn sort_numbers(items: [number])
+  let count = length(items)
+  let keys = alloc(count * 8)
+  for i in 0..count
+    let b = bits(items[i])
+    if b >= 2147483648
+      b = 4294967295 - b
+    else
+      b += 4294967296
+    store(keys + i * 8, b)
+  sort_places(keys, count, false)
+  for i in 0..count
+    let b = load(keys + i * 8)
+    if b >= 4294967296
+      b -= 4294967296
+    else
+      b = 4294967295 - b
+    items[i] = number_at(b)
+
+# `at` has `count` ints, or addresses of texts.
+fn sort_places(at: int, count: int, texts: bool)
+  # Short stretches are quicker this way.
+  let start = 0
+  while start < count
+    let end = smaller_count(start + 8, count)
+    for i in start + 1..end
+      let item = load(at + i * 8)
+      let k = i
+      while k > start and comes_first(item, load(at + k * 8 - 8), texts)
+        store(at + k * 8, load(at + k * 8 - 8))
+        k -= 1
+      store(at + k * 8, item)
+    start = end
+  if count <= 8
+    return
+  let from = at
+  let to = alloc(count * 8)
+  let size = 8
+  while size < count
+    let low = 0
+    while low < count
+      let middle = smaller_count(low + size, count)
+      let high = smaller_count(middle + size, count)
+      put_together(from, to, low, middle, high, texts)
+      low = high
+    let other = from
+    from = to
+    to = other
+    size *= 2
+  if from != at
+    copy(from, at, count * 8)
+
+fn put_together(from: int, to: int, low: int, middle: int, high: int, texts: bool)
+  let a = low
+  let b = middle
+  for i in low..high
+    if b >= high or a < middle and not comes_first(load(from + b * 8), load(from + a * 8), texts)
+      store(to + i * 8, load(from + a * 8))
+      a += 1
+    else
+      store(to + i * 8, load(from + b * 8))
+      b += 1
+
+fn smaller_count(a: int, b: int) -> int
+  if a < b
+    return a
+  return b
+
+fn comes_first(a: int, b: int, texts: bool) -> bool
+  if not texts
+    return a < b
+  let size = smaller_count(load(a), load(b))
+  for i in 8..size + 8
+    let one = load_byte(a + i)
+    let two = load_byte(b + i)
+    if one != two
+      return one < two
+  return load(a) < load(b)

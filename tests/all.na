@@ -28,7 +28,7 @@ fn main()
   make_folder(words[1])
   let t = Tests(compiler=words[0], folder=words[1], write=write)
   # Programs run in the folder, because some write files.
-  for name in ["language", "stops", "bytes", "math"]
+  for name in ["language", "stops", "bytes", "math", "texts"]
     let program = built(t, "tests/programs/" + name + ".na", name)
     compare(t, "tests/programs/" + name + ".out", [program], t.folder)
   # These start themselves and leave files, so each has a folder of its own. `ME` is the path of the program

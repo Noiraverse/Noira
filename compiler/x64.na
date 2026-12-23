@@ -83,8 +83,7 @@ fn compile(program: Program, system: text) -> Code
   if program.rules == 2
     add_runtime(program, runtime, "memory.na", embed("memory.na"))
     use_new_memory(program, runtime)
-  if program.math
-    add_runtime(program, runtime, "math.na", embed("math.na"))
+  add_extras(program, runtime)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
   if program.rules == 2 or has_newer(program)

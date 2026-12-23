@@ -820,3 +820,38 @@ exit 1
 $ noira build calls.na --library
 calls.na:2:1: only programs can have `library` so far, so this can't be a library itself.
 exit 1
+@ libraries/tool.na
+|noira 2
+|fn use_all(items: [text], what: text) -> int
+|  insert(items, 0, what)
+|  sort(items)
+|  let last = remove(items, length(items) - 1)
+|  let n = find(items, last) + length(split(what, "a"))
+|  clear(items)
+|  return n + length(items)
+@ main.na
+|noira 2
+|use tool
+|record Box items:[text] n=0
+|fn remove(b: Box) -> int
+|  return length(b.items)
+|fn sort(items: [Box])
+|  items[0].n = 9
+|fn split(a: int) -> int
+|  return a * 2
+|fn main()
+|  let b = Box(items=["x", "y"])
+|  let boxes = [copy(b)]
+|  let first = boxes[0]
+|  sort(boxes)
+|  print(text(remove(b)) + " " + text(split(4)) + " " + text(first.n))
+|  print(text(tool.use_all(b.items, "banana")) + " " + text(length(b.items)))
+|  print(text(length(b.items)))
+$ noira build main.na --out main.exe
+main.exe
+exit 0
+$ main.exe
+2 8 9
+3 0
+0
+exit 0

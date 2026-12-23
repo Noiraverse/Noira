@@ -11,6 +11,7 @@ use names
 #   i int, n number, b bool, t text, I list of ints, T list of texts, - nothing
 #   l any list, s text or a list, v int, number or bool, c int or number
 #   e an item of the first value, = the type of the first value
+#   C int, number or text, V the same or bool, S text or a list of those, O a list that can be sorted, L a list of the first value
 record Builtin name="" takes="" gives=""
 
 record Local name="" type:Type
@@ -28,9 +29,9 @@ fn builtins() -> [Builtin]
     push(out, builtin(f))
   for f in ["create_folder:t:b", "delete_file:t:b", "environment:t:t"]
     push(out, builtin(f))
-  for f in ["exit_code:i:i", "finished:i:b", "from_bytes:I:t", "int:c:i", "join:Tt:t", "kill:i:-"]
+  for f in ["exit_code:i:i", "finished:i:b", "from_bytes:I:t", "int:C:i", "join:Tt:t", "kill:i:-"]
     push(out, builtin(f))
-  for f in ["length:s:i", "number:c:n", "own_path::t", "pop:l:e", "print:t:-", "print_error:t:-", "push:le:-", "read_file:t:t"]
+  for f in ["length:s:i", "number:C:n", "own_path::t", "pop:l:e", "print:t:-", "print_error:t:-", "push:le:-", "read_file:t:t"]
     push(out, builtin(f))
   for f in ["run:tT:i", "shift_left:ii:i", "shift_right:ii:i", "sleep:i:-", "slice:sii:=", "start:tTtt:i", "start_alone:tTt:b", "text:v:t", "write_bytes:tI:-", "write_file:tt:-"]
     push(out, builtin(f))
@@ -47,7 +48,40 @@ fn newer() -> [text]
   let out = ["abs:c:=", "atan2:nn:n", "clamp:c==:=", "cos:n:n", "filled:iV:L", "floor:n:n", "hypot:nn:n", "lerp:nnn:n", "max:c=:=", "min:c=:="]
   for f in ["round:n:n", "sign:c:=", "sin:n:n", "sqrt:n:n"]
     push(out, f)
+  for f in for_texts()
+    push(out, f)
+  for f in for_lists()
+    push(out, f)
   return out
+
+# Those in `texts.na`. `find` and `contains` also work on lists.
+fn for_texts() -> [text]
+  let out = ["contains:Se:b", "ends_with:tt:b", "find:Se:i", "is_int:t:b", "is_number:t:b", "lines:t:T", "lower:t:t"]
+  for f in ["replace:ttt:t", "split:tt:T", "starts_with:tt:b", "trim:t:t", "upper:t:t"]
+    push(out, f)
+  return out
+
+# Those in `lists.na`.
+fn for_lists() -> [text]
+  return ["clear:l:-", "insert:lie:-", "remove:li:e", "sort:O:-"]
+
+fn has_builtin(lines: [text], name: text) -> bool
+  for f in lines
+    if builtin(f).name == name
+      return true
+  return false
+
+# The file of the runtime that a built-in function needs, or "" when every program has it. `kind` is that of its first value.
+fn extra_file(name: text, kind: text) -> text
+  if (name == "int" or name == "number") and kind == "text"
+    return "texts.na"
+  if name == "filled" or not is_newer(name)
+    return ""
+  if has_builtin(for_lists(), name) or kind == "list"
+    return "lists.na"
+  if has_builtin(for_texts(), name)
+    return "texts.na"
+  return "math.na"
 
 fn is_newer(name: text) -> bool
   for f in newer()
@@ -710,6 +744,9 @@ fn embedded(program: Program, e: Expr) -> text
   return program.folder + folder_of(program.files[e.file]) + e.name
 
 fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
+  if b.name == "split" and length(e.args) == 1
+    # At spaces.
+    b = builtin("split:t:T")
   if not has_count(c, e, length(b.takes))
     return none
   if b.name == "embed"
@@ -719,9 +756,6 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
     let program = c.program
     if program and not exists(embedded(program, file))
       return wrong_value(c, file, "can't read `" + file.name + "`.")
-  let program = c.program
-  if program and is_newer(b.name) and b.name != "filled"
-    program.math = true
   let first = plain("nothing")
   for i in 0..length(b.takes)
     let letter = slice(b.takes, i, i + 1)
@@ -739,6 +773,16 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
         return wrong_value(c, arg, "`filled` would put the same one in every place, and this is " + described(got) + ". Make each one in a loop with `push`.")
       if not is_one_of(letter, got.kind)
         return wrong_value(c, arg, "expected " + what + ", but this is " + described(got) + ".")
+      let item = got.item
+      if item and (letter == "S" and not is_one_of("V", item.kind) or letter == "O" and not is_one_of("C", item.kind))
+        return wrong_value(c, arg, "expected " + what + ", but this is " + described(got) + ".")
+  let program = c.program
+  let extra = extra_file(b.name, first.kind)
+  if program and extra != "" and not is_in(program.extras, extra)
+    push(program.extras, extra)
+  if has_builtin(for_lists(), b.name)
+    # From here on, no function of the program can be meant.
+    e.name = "@" + b.name
   return type_of_letter(b.gives, first)
 
 # What the letters stand for that take values of more than one type.
@@ -753,11 +797,23 @@ fn many_types(letter: text) -> text
     return "an int, a number, true or false, or text"
   if letter == "c"
     return "an int or a number"
+  if letter == "C"
+    return "an int, a number or text"
+  if letter == "S"
+    return "text, or a list of ints, numbers, texts, or true and false"
+  if letter == "O"
+    return "a list of ints, numbers or texts"
   if letter == "o"
     return "a list, a record or bytes"
   return ""
 
 fn is_one_of(letter: text, kind: text) -> bool
+  if letter == "C"
+    return kind == "int" or kind == "number" or kind == "text"
+  if letter == "S"
+    return kind == "list" or kind == "text"
+  if letter == "O"
+    return kind == "list"
   if letter == "V"
     return kind == "int" or kind == "number" or kind == "bool" or kind == "text"
   if letter == "o"
@@ -791,6 +847,8 @@ fn type_of_letter(letter: text, first: Type) -> Type
     return first
   if letter == "L"
     return list_of(first)
+  if letter == "e" and first.kind == "text"
+    return first
   if letter == "e" and first.item
     return first.item
   return plain("nothing")

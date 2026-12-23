@@ -1,0 +1,93 @@
+noira 1
+# The functions for text and lists that came with 0.1.46. `memory.out` has them with `noira 2`.
+
+record Job name="" size=0
+
+# A program's own function wins.
+fn trim(n: int) -> int
+  return n / 10 * 10
+
+fn show(words: [text])
+  print(text(length(words)) + " [" + join(words, "|") + "]")
+
+fn numbers(items: [int]) -> text
+  let out = ""
+  for n in items
+    out += text(n) + " "
+  return out
+
+fn main()
+  show(split("a,b,,c,", ","))
+  show(split("", ","))
+  show(split("one => two=>three", "=>"))
+  show(split("  two  words" + from_bytes([9]) + "\n"))
+  show(split(" "))
+  show(lines("a" + from_bytes([13]) + "\nb\n\nc"))
+  show(lines("a\n"))
+  show(lines(""))
+  show(lines("\n"))
+  print(text(find("banana", "nan")) + " " + text(find("banana", "x")) + " " + text(find("banana", "")) + " " + text(find("", "a")) + " " + text(find("ab", "abc")))
+  print(text(contains("banana", "ana")) + " " + text(contains("banana", "anas")))
+  print(text(starts_with("main.na", "main")) + " " + text(starts_with("m", "main")) + " " + text(ends_with("main.na", ".na")) + " " + text(ends_with("a", ".na")) + " " + text(ends_with("a", "")))
+  print(replace("a-b--c", "-", "+") + " " + replace("aaa", "aa", "b") + " " + replace("abc", "x", "y") + " " + replace("a b", " ", "") + " [" + replace("", "a", "b") + "]")
+  print(text(trim(57)))
+  print(upper("Trò chơi, ñandú, ÿ, Ωmega, жук, 1ß") + " " + lower("ĐƯỜNG ĂN Ệ, ÀÉ, Ÿ, ΆΣ, ЁЖ, İ×"))
+  let ints = [5, 3, 9]
+  insert(ints, 0, 1)
+  insert(ints, 4, 2)
+  insert(ints, 2, 7)
+  print(numbers(ints) + "| " + text(remove(ints, 1)) + " " + text(remove(ints, 4)) + " " + text(remove(ints, 0)) + " | " + numbers(ints))
+  print(text(find(ints, 9)) + " " + text(find(ints, 8)) + " " + text(contains(ints, 3)))
+  sort(ints)
+  print(numbers(ints) + text(length(ints)))
+  clear(ints)
+  print(text(length(ints)))
+  push(ints, 4)
+  print(numbers(ints))
+  let halves = [2.5, -0.5, 1.5, -3.0, 0.0]
+  insert(halves, 1, 9.0)
+  print(text(remove(halves, 2)) + " " + text(find(halves, 1.5)) + " " + text(contains(halves, 2.0)))
+  sort(halves)
+  for n in halves
+    print(text(n))
+  let ready = [true, false]
+  insert(ready, 1, true)
+  insert(ready, 0, false)
+  print(text(find(ready, true)) + " " + text(remove(ready, 3)) + " " + text(contains(ready, false)) + " " + text(length(ready)))
+  let words = ["pear", "Fig", "apple", "app", "", "éclair", "fig"]
+  sort(words)
+  show(words)
+  print(text(find(words, "fig")) + " " + text(contains(words, "plum")))
+  let jobs = [Job(name="a"), Job(name="b")]
+  insert(jobs, 1, Job(name="c", size=3))
+  let gone = remove(jobs, 0)
+  print(gone.name + jobs[0].name + jobs[1].name)
+  clear(jobs)
+  print(text(length(jobs)))
+  for what in ["12", "-7", "+7", "", "-", "1.5", " 1", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809"]
+    if is_int(what)
+      print(what + " is the int " + text(int(what)))
+    else
+      print(what + " isn't an int")
+  for what in ["2", "-0.5", ".5", "5.", "1.5e3", "1E-3", "-0", "1e", "e1", ".", "0x1", "inf", "3.4028235e38", "3.5e38", "1e-45", "1e-46", "16777217", "16777217.0000000000000000000000001", "0.1", "1e99999999999999999999"]
+    if is_number(what)
+      print(what + " is the number " + text(number(what)))
+    else
+      print(what + " isn't a number")
+  # Longer lists take another way.
+  let many: [int] = []
+  let n = 1
+  for i in 0..5000
+    n = (n * 48271) % 2147483647
+    push(many, n % 1000 - 500)
+  let total = 0
+  for item in many
+    total += item
+  sort(many)
+  let wrong = 0
+  for i in 1..length(many)
+    if many[i - 1] > many[i]
+      wrong += 1
+  for item in many
+    total -= item
+  print(text(wrong) + " wrong, " + text(total) + " lost")

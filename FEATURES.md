@@ -34,9 +34,10 @@ A test fails when a word or function is missing here.
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\"` and `\\` work inside quotes |
-| Lists and text | `push`, `pop`, `filled`, `length`, `slice`, `join`, `from_bytes` |
+| Lists | `push`, `pop`, `insert`, `remove`, `clear`, `sort`, `find`, `contains`, `filled`, `length`, `slice` |
+| Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `length`, `slice`, `from_bytes` |
 | Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results as in games. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
-| Conversion | `int`, `number`, `text` |
+| Conversion | `int`, `number`, `text`, `is_int`, `is_number` |
 | Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `environment`, `print`, `print_error`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
@@ -44,6 +45,39 @@ A test fails when a word or function is missing here.
 | Can't be names | `all`, `component`, `expect`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
 
 `embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. `hypot` works with 32 bits like everything else, so its last digit can differ from what another language gets with 64. A bad index, a division by 0 and the like stop the program with the file, line and column.
+
+### Lists and text
+
+These change a list:
+
+| Example | What it does |
+|---|---|
+| `push(names, "Mai")` | Adds an item at the end |
+| `insert(names, 0, "An")` | Puts an item at a place, and those from there on move up by one |
+| `pop(names)` | Takes the last item out and gives it back |
+| `remove(names, 0)` | Takes the item at a place out and gives it back |
+| `clear(names)` | Takes all items out |
+| `sort(names)` | Puts ints, numbers or texts in order, the smallest first. Texts go by their bytes, so `Z` comes before `a` |
+
+These give something back:
+
+| Example | Result |
+|---|---|
+| `find("banana", "nan")` | `2`, the place in bytes, or `-1` without one. `find(names, "Mai")` looks in a list |
+| `contains("banana", "nan")` | `true`. It works on lists too |
+| `starts_with("main.na", "main")`, `ends_with("main.na", ".na")` | `true` |
+| `split("a,b,,c", ",")` | `["a", "b", "", "c"]` |
+| `split("  two   words ")` | `["two", "words"]`, split at spaces, tabs and new lines |
+| `lines("one\ntwo\n")` | `["one", "two"]`, also with the line ends of Windows |
+| `join(["a", "b"], ", ")` | `"a, b"` |
+| `replace("a-b-c", "-", "+")` | `"a+b+c"` |
+| `trim("  hi ")` | `"hi"` |
+| `lower("ĐÀ NẴNG")`, `upper("phở")` | `"đà nẵng"`, `"PHỞ"`. Latin, Greek and Cyrillic letters, apart from rare ones |
+| `slice("banana", 1, 3)` | `"an"`, from byte 1 up to byte 3. `slice(names, 0, 2)` has the first two items |
+| `int("-12")`, `number("1.5e3")` | `-12`, `1500.0`. Anything else stops the program, so ask first |
+| `is_int("12a")`, `is_number("1.5")` | `false`, `true` |
+
+`find` and `contains` look for ints, numbers, texts, `true` or `false` in a list. If your program has a function with one of the names that came in 0.1.46, that one is used.
 
 ### Libraries of Noira
 
@@ -132,6 +166,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.46
+
+- **New in programs:** `split`, `lines`, `trim`, `replace`, `starts_with`, `ends_with`, `lower` and `upper` for text, `insert`, `remove`, `clear` and `sort` for lists, and `find` and `contains` for both. "Lists and text" above has an example of each. If your program has a function with one of these names, that one is used.
+- **New in programs:** `int("12")` and `number("1.5")` read a text. `is_int` and `is_number` say whether they can.
 
 ### 0.1.45
 

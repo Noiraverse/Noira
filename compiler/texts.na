@@ -1,0 +1,380 @@
+noira 1
+# What programs can do with text: splitting, finding, replacing and reading numbers. `builtins.na` adds this file to
+# programs that use any of it. It is usual Noira, apart from the few functions that only runtimes have.
+
+fn is_space(c: int) -> bool
+  return c == 32 or c >= 9 and c <= 13
+
+# Where `part` begins in `what`, from `start` on, or -1.
+fn place_of(what: text, part: text, start: int) -> int
+  let size = length(part)
+  let last = length(what) - size
+  if size == 0
+    return start
+  let from = address(what) + 8
+  let to = address(part) + 8
+  let first = load_byte(to)
+  let i = start
+  while i <= last
+    if load_byte(from + i) == first and same_bytes(from + i, to, size)
+      return i
+    i += 1
+  return -1
+
+fn find_text(what: text, part: text) -> int
+  return place_of(what, part, 0)
+
+fn has_text(what: text, part: text) -> bool
+  return place_of(what, part, 0) >= 0
+
+fn begins_with(what: text, part: text) -> bool
+  if length(part) > length(what)
+    return false
+  return same_bytes(address(what) + 8, address(part) + 8, length(part))
+
+fn finishes_with(what: text, part: text) -> bool
+  let from = length(what) - length(part)
+  if from < 0
+    return false
+  return same_bytes(address(what) + 8 + from, address(part) + 8, length(part))
+
+fn split_text(what: text, between: text, at: int) -> [text]
+  if between == ""
+    stop(at, "`split` needs something to split at, and this is an empty text. `split(line)` splits at spaces.")
+  let out: [text] = []
+  let start = 0
+  while true
+    let end = place_of(what, between, start)
+    if end < 0
+      push(out, slice(what, start, length(what)))
+      return out
+    push(out, slice(what, start, end))
+    start = end + length(between)
+  return out
+
+# The words, however many spaces, tabs or new lines are around them.
+fn split_at_spaces(what: text) -> [text]
+  let out: [text] = []
+  let i = 0
+  while i < length(what)
+    let start = i
+    while i < length(what) and not is_space(what[i])
+      i += 1
+    if i > start
+      push(out, slice(what, start, i))
+    i += 1
+  return out
+
+# A new line at the end of the text doesn't begin another line.
+fn lines_of_text(what: text) -> [text]
+  let out: [text] = []
+  let start = 0
+  while start < length(what)
+    let next = place_of(what, "\n", start)
+    let end = next
+    if next < 0
+      end = length(what)
+      next = end
+    else if end > start and what[end - 1] == 13
+      end -= 1
+    push(out, slice(what, start, end))
+    start = next + 1
+  return out
+
+fn trimmed(what: text) -> text
+  let start = 0
+  let end = length(what)
+  while start < end and is_space(what[start])
+    start += 1
+  while end > start and is_space(what[end - 1])
+    end -= 1
+  return slice(what, start, end)
+
+fn replaced_text(what: text, old: text, new: text, at: int) -> text
+  if old == ""
+    stop(at, "`replace` needs something to look for, and this is an empty text.")
+  let count = 0
+  let i = place_of(what, old, 0)
+  while i >= 0
+    count += 1
+    i = place_of(what, old, i + length(old))
+  if count == 0
+    return slice(what, 0, length(what))
+  let out = new_text(length(what) + count * (length(new) - length(old)))
+  let to = out + 8
+  let start = 0
+  for round in 0..count
+    let end = place_of(what, old, start)
+    copy(address(what) + 8 + start, to, end - start)
+    to += end - start
+    copy(address(new) + 8, to, length(new))
+    to += length(new)
+    start = end + length(old)
+  copy(address(what) + 8 + start, to, length(what) - start)
+  return text_at(out)
+
+# Small and capital letters.
+
+fn lower_text(what: text) -> text
+  return in_case(what, false)
+
+fn upper_text(what: text) -> text
+  return in_case(what, true)
+
+# The two forms of each letter here have the same number of bytes, so the text keeps its length.
+fn in_case(what: text, capital: bool) -> text
+  let size = length(what)
+  let out = new_text(size)
+  copy(address(what) + 8, out + 8, size)
+  let i = 0
+  while i < size
+    let c = what[i]
+    let bytes_here = 1
+    if c >= 224 and c < 240 and i + 2 < size
+      c = (c - 224) * 4096 + bit_and(what[i + 1], 63) * 64 + bit_and(what[i + 2], 63)
+      bytes_here = 3
+    else if c >= 192 and c < 224 and i + 1 < size
+      c = (c - 192) * 64 + bit_and(what[i + 1], 63)
+      bytes_here = 2
+    let by = to_small(c)
+    if capital
+      by = -to_capital(c)
+    if by != 0
+      c += by
+      if bytes_here == 1
+        store_byte(out + 8 + i, c)
+      else if bytes_here == 2
+        store_byte(out + 8 + i, 192 + c / 64)
+        store_byte(out + 9 + i, 128 + c % 64)
+      else
+        store_byte(out + 8 + i, 224 + c / 4096)
+        store_byte(out + 9 + i, 128 + c / 64 % 64)
+        store_byte(out + 10 + i, 128 + c % 64)
+    i += bytes_here
+  return text_at(out)
+
+# Whether `c` is one of the letters from `first` to `last`, of which only every second one is a capital.
+fn is_second(c: int, first: int, last: int) -> bool
+  return c >= first and c <= last and (c - first) % 2 == 0
+
+# How far the small letter is from this capital one in Unicode, or 0 when it isn't one. It knows Latin letters, those of
+# Vietnamese too, and Greek and Cyrillic ones.
+fn to_small(c: int) -> int
+  if c < 128
+    if c >= 65 and c <= 90
+      return 32
+    return 0
+  if c >= 192 and c <= 222 and c != 215
+    return 32
+  if c < 256
+    return 0
+  if is_second(c, 256, 302) or is_second(c, 306, 310) or is_second(c, 313, 327) or is_second(c, 330, 374)
+    return 1
+  if c == 376
+    return -121
+  if is_second(c, 377, 381) or is_second(c, 416, 420) or c == 431
+    return 1
+  if is_second(c, 461, 475) or is_second(c, 478, 494) or is_second(c, 504, 542) or is_second(c, 546, 562)
+    return 1
+  if c == 902
+    return 38
+  if c >= 904 and c <= 906
+    return 37
+  if c == 908
+    return 64
+  if c == 910 or c == 911
+    return 63
+  if c >= 913 and c <= 939 and c != 930
+    return 32
+  if c >= 1024 and c <= 1039
+    return 80
+  if c >= 1040 and c <= 1071
+    return 32
+  if is_second(c, 1120, 1152) or is_second(c, 1162, 1214) or is_second(c, 1217, 1229) or is_second(c, 1232, 1326)
+    return 1
+  if is_second(c, 7680, 7828) or is_second(c, 7840, 7934)
+    return 1
+  return 0
+
+fn to_capital(c: int) -> int
+  if c < 128
+    if c >= 97 and c <= 122
+      return 32
+    return 0
+  if to_small(c - 1) == 1
+    return 1
+  if to_small(c - 32) == 32
+    return 32
+  if c == 255
+    return -121
+  # Greek has another small letter for the end of a word.
+  if c == 962
+    return 31
+  if to_small(c - 80) == 80
+    return 80
+  for by in 37..65
+    if to_small(c - by) == by
+      return by
+  return 0
+
+# Numbers.
+
+fn is_int_text(what: text) -> bool
+  let start = after_sign(what)
+  if start == length(what)
+    return false
+  # The numbers are below 0 here, because the smallest int has no positive twin.
+  let least = shift_left(1, 63)
+  let n = 0
+  for i in start..length(what)
+    let digit = what[i] - 48
+    if digit < 0 or digit > 9
+      return false
+    if n < (least + digit) / 10
+      return false
+    n = n * 10 - digit
+  return what[0] == 45 or n != least
+
+fn after_sign(what: text) -> int
+  if length(what) > 0 and (what[0] == 45 or what[0] == 43)
+    return 1
+  return 0
+
+fn int_of_text(what: text, at: int) -> int
+  if not is_int_text(what)
+    stop(at, "`" + what + "` isn't an int. `is_int` says whether a text is one.")
+  let n = 0
+  for i in after_sign(what)..length(what)
+    n = n * 10 - what[i] + 48
+  if what[0] == 45
+    return n
+  return -n
+
+# Where the digits from `i` on end.
+fn after_digits(what: text, i: int) -> int
+  while i < length(what) and what[i] >= 48 and what[i] <= 57
+    i += 1
+  return i
+
+# Such as `2`, `-0.5`, `.5` or `1.5e-3`.
+fn is_number_text(what: text) -> bool
+  let start = after_sign(what)
+  let i = after_digits(what, start)
+  let digits = i - start
+  if i < length(what) and what[i] == 46
+    let end = after_digits(what, i + 1)
+    digits += end - i - 1
+    i = end
+  if digits == 0
+    return false
+  if i < length(what) and (what[i] == 101 or what[i] == 69)
+    i += 1
+    if i < length(what) and (what[i] == 45 or what[i] == 43)
+      i += 1
+    let end = after_digits(what, i)
+    if end == i
+      return false
+    i = end
+  return i == length(what)
+
+# The closest number that 32 bits can hold.
+fn number_of_text(what: text, at: int) -> number
+  if not is_number_text(what)
+    stop(at, "`" + what + "` isn't a number. `is_number` says whether a text is one.")
+  let sign = 0
+  if what[0] == 45
+    sign = 2147483648
+  # The number is all digits as an int, divided by 10 as often as `after` says.
+  let after = 0
+  let digits = 0
+  let few = 0
+  let dot = false
+  let end = after_sign(what)
+  let start = end
+  while end < length(what) and what[end] != 101 and what[end] != 69
+    if what[end] == 46
+      dot = true
+    else
+      if digits > 0 or what[end] != 48
+        digits += 1
+        if digits <= 18
+          few = few * 10 + what[end] - 48
+      if dot
+        after += 1
+    end += 1
+  if digits == 0
+    return number_at(sign)
+  if end < length(what)
+    let power = 0
+    for i in end + 1 + after_sign(slice(what, end + 1, length(what)))..length(what)
+      # More than this makes no difference, unless there are as many digits.
+      if power < 100000000000
+        power = power * 10 + what[i] - 48
+    if what[end + 1] == 45
+      power = -power
+    after -= power
+  # Too large for 32 bits, or closer to 0 than any of them.
+  if digits - after > 40
+    return number_at(sign + 2139095040)
+  if digits - after < -50
+    return number_at(sign)
+  if digits <= 18 and after >= 0 and after <= 18
+    return number_at(sign + bits_of_few(few, after))
+  let top = [0]
+  for i in start..end
+    if what[i] != 46
+      multiply(top, 10)
+      top[0] += what[i] - 48
+  let under = [1]
+  for i in 0..after
+    multiply(under, 10)
+  for i in after..0
+    multiply(top, 10)
+  return number_at(sign + bits_of_many(top, under))
+
+# As `lex.na` does it for the numbers in a program.
+fn bits_of_few(digits: int, after: int) -> int
+  let whole = 1
+  for i in 0..after
+    whole *= 10
+  let power = 0
+  while digits / whole >= 16777216
+    whole *= 2
+    power += 1
+  let part = digits / whole
+  let rest = digits % whole
+  while part < 8388608
+    rest *= 2
+    part *= 2
+    power -= 1
+    if rest >= whole
+      part += 1
+      rest -= whole
+  if rest * 2 > whole or rest * 2 == whole and part % 2 == 1
+    part += 1
+  return shift_left(power + 150, 23) + part - 8388608
+
+# The same for `top / under` with ints of any size. Numbers very close to 0 have fewer bits.
+fn bits_of_many(top: [int], under: [int]) -> int
+  # Makes `top / under` at least 1 and less than 2. `power` is what it was multiplied with.
+  let power = 0
+  while compare(top, under) >= 0
+    double(under, 1)
+    power += 1
+  while compare(top, under) < 0 and power > -126
+    double(top, 1)
+    power -= 1
+  let part = 0
+  for i in 0..24
+    part *= 2
+    if compare(top, under) >= 0
+      subtract(top, under)
+      part += 1
+    double(top, 1)
+  let half = compare(top, under)
+  if half > 0 or half == 0 and part % 2 == 1
+    part += 1
+  # A `part` with 25 bits goes on into the next power by itself.
+  if power + 127 > 254
+    return 2139095040
+  return shift_left(power + 126, 23) + part
