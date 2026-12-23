@@ -365,6 +365,14 @@ fn all_mistakes(loaded: Loaded) -> [Mistake]
   wrong = check(program)
   if length(wrong) == 0 and program.rules == 2
     return check_owners(program, program.kinds)
+  if length(wrong) == 0 and has_newer(program)
+    # Nothing is freed in this program, but its library also has to work where it is. That writes into the program, so
+    # it gets another one.
+    let other = load(loaded.paths[0]).program
+    if other
+      settle_names(other)
+      check(other)
+      return check_owners(other, other.kinds)
   return wrong
 
 # A program with its types, or everything that is wrong with it.

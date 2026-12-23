@@ -6,8 +6,9 @@ use lex
 # that each file belongs to, or an empty text, and `fronts` a 1 for the file of a library whose names others can use.
 # `made` is for a game that became a program, which can also use what only runtimes have.
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
-# after `noira`: with 2, things are freed when nobody owns them any more. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
-record Program made=false window=false rules=0 careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function]
+# after `noira`: with 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
+# library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
+record Program made=false window=false rules=0 newer:[int] careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function]
 
 # A file with functions that somebody else made, and what they are called in there.
 record Library file=0 line=0 col=0 name="" functions:[text]
@@ -93,9 +94,13 @@ fn parse(lines: [Line], file: int, program: Program) -> Mistake?
   if length(words) != 2 or words[0].kind != "word" or words[0].text != "noira" or words[1].kind != "int" or words[1].value < 1 or words[1].value > 2
     return Mistake(file=file, line=first.line, col=1, message="the first line must be `noira 1`, or `noira 2` to give memory back.")
   let rules = words[1].value
-  if program.rules != 0 and program.rules != rules
+  if program.rules == 0
+    program.rules = rules
+  let library = file < length(program.homes) and program.homes[file] != ""
+  if library and program.rules > rules
+    return Mistake(file=file, line=first.line, col=1, message="this program begins with `noira 2`, so this library has to begin with it too. Programs with `noira 1` can still use it then.")
+  if not library and program.rules != rules
     return Mistake(file=file, line=first.line, col=1, message="all files of a program need the same first line, and the first file has `noira " + text(program.rules) + "`.")
-  program.rules = rules
   let p = Parser(lines=lines, file=file, made=program.made, rules=rules)
   while p.line < length(lines) and not p.mistake
     p.at = 0

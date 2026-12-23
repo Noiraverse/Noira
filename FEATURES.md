@@ -74,7 +74,9 @@ Such a library is a `.dll` file made in C or the like. Windows looks for it next
 
 ### Memory with `noira 2`
 
-A program that begins with `noira 1` keeps everything it ever made until it ends. That is fine for a program that runs for a moment. One that stays open for hours can begin with `noira 2`. Then everything is freed as soon as nobody owns it. All files of a program, and the libraries it uses, need the same first line. Games stay on `noira 1`.
+A program that begins with `noira 1` keeps everything it ever made until it ends. That is fine for a program that runs for a moment. One that stays open for hours can begin with `noira 2`. Then everything is freed as soon as nobody owns it. All files of a program need the same first line. Games stay on `noira 1`.
+
+A library with `noira 2` works in both kinds of programs. In one with `noira 1`, `take` and `copy` do the same, and nothing is freed. A library with `noira 1` only works in programs with `noira 1`. So begin a new library with `noira 2`.
 
 ```
 noira 2
@@ -103,6 +105,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.32
+
+- **New in programs:** a program with `noira 1` can use libraries with `noira 2`, so one library is enough for both.
 
 ### 0.1.31
 

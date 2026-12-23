@@ -47,6 +47,14 @@ fn builtin(line: text) -> Builtin
   let last = length(line) - 1
   return Builtin(name=slice(line, 0, name), takes=slice(line, name + 1, last - 1), gives=slice(line, last, last + 1))
 
+# Whether a program that begins with `noira 1` uses a library with `noira 2`.
+fn has_newer(program: Program) -> bool
+  if program.rules == 1
+    for rules in program.newer
+      if rules == 2
+        return true
+  return false
+
 # Every mistake in the program, in the order they are written.
 fn check(program: Program) -> [Mistake]
   return check_with(program, [])
@@ -56,6 +64,8 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
   let c = Checker(program=program, builtins=builtins())
   if program.rules == 2
     push(c.builtins, builtin("copy:o:="))
+  else if has_newer(program)
+    push(c.builtins, builtin("@copy:o:="))
   for f in more
     push(c.builtins, builtin(f))
   check_records(c, program)

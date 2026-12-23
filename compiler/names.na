@@ -80,6 +80,9 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
   if short == name
     if home == ""
       return name
+    if call and name == "copy" and program.rules == 1 and program.newer[file] == 2
+      # The program may have a `copy` of its own.
+      return "@copy"
     if call
       for b in n.known
         if b.name == name

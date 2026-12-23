@@ -349,3 +349,135 @@ job 6! 1000 190 10
 job 6!1901-8-27
 1.25-3AB
 exit 0
+@ libraries/shapes.na
+|noira 2
+|record Shape name="" sides=0 inside:[Shape]
+|fn make(n: int) -> Shape
+|  if n == 0
+|    return Shape(name="dot")
+|  return Shape(name="s" + text(n), sides=n, inside=[make(n - 1), copy(make(0))])
+|fn keep(list: [Shape], take s: Shape)
+|  push(list, s)
+|fn sides(list: [Shape]) -> int
+|  let out = 0
+|  for s in list
+|    out += s.sides + sides(s.inside)
+|  return out
+|record Box items:[Shape] best:Shape raw:bytes names:[text]
+|fn box() -> Box
+|  let b = Box(raw=bytes(4), names=["n" + text(1)])
+|  for i in 0..4
+|    keep(b.items, make(i))
+|  return b
+|fn best(b: Box) -> text
+|  let old = take b.best
+|  b.best = pop(b.items)
+|  if old
+|    keep(b.items, old)
+|  let two = copy(b)
+|  put_byte(two.raw, 0, 7)
+|  let few = slice(b.items, 0, 2)
+|  few[0].name = "changed"
+|  for take s in two.items
+|    s.name = s.name + "!"
+|    two.best = s
+|  let out = text(length(two.items)) + text(get_byte(b.raw, 0)) + b.items[0].name + join(copy(two.names), "")
+|  let last = two.best
+|  if last
+|    out += last.name
+|  return out
+@ main.na
+|noira 1
+|use shapes
+|fn copy(a: int) -> int
+|  return a + 1
+|fn main()
+|  let b = shapes.box()
+|  let same = b
+|  print(shapes.best(b))
+|  print(shapes.best(same) + text(copy(4)) + text(length(b.items)))
+$ noira build main.na --out main.exe
+main.exe
+exit 0
+$ main.exe
+00dotn1s2!
+00dotn1s3!53
+exit 0
+@ main.na
+|noira 2
+|use shapes
+|fn copy2(a: int) -> int
+|  return a + 1
+|fn main()
+|  let b = shapes.box()
+|  let same = b
+|  print(shapes.best(b))
+|  print(shapes.best(same) + text(copy2(4)) + text(length(b.items)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+00dotn1s2!
+00dotn1s3!53
+exit 0
+@ libraries/shapes.na
+|noira 2
+|record Shape name="" sides=0 inside:[Shape]
+|fn make(n: int) -> Shape
+|  if n == 0
+|    return Shape(name="dot")
+|  return Shape(name="s" + text(n), sides=n, inside=[make(n - 1), copy(make(0))])
+|fn keep(list: [Shape], take s: Shape)
+|  push(list, s)
+|fn sides(list: [Shape]) -> int
+|  let out = 0
+|  for s in list
+|    out += s.sides + sides(s.inside)
+|  return out
+|record Box items:[Shape] best:Shape raw:bytes names:[text]
+|fn box() -> Box
+|  let b = Box(raw=bytes(4), names=["n" + text(1)])
+|  for i in 0..4
+|    keep(b.items, make(i))
+|  return b
+|fn best(b: Box) -> text
+|  let old = take b.best
+|  b.best = pop(b.items)
+|  if old
+|    keep(b.items, b.best)
+|  let two = copy(b)
+|  put_byte(two.raw, 0, 7)
+|  let few = slice(b.items, 0, 2)
+|  few[0].name = "changed"
+|  for take s in two.items
+|    s.name = s.name + "!"
+|    two.best = s
+|  let out = text(length(two.items)) + text(get_byte(b.raw, 0)) + b.items[0].name + join(copy(two.names), "")
+|  let last = two.best
+|  if last
+|    out += last.name
+|  return out
+@ main.na
+|noira 1
+|use shapes
+|fn copy(a: int) -> int
+|  return a + 1
+|fn main()
+|  let b = shapes.box()
+|  let same = b
+|  print(shapes.best(b))
+|  print(shapes.best(same) + text(copy(4)) + text(length(b.items)))
+$ noira check main.na
+libraries/shapes.na:24:21: `b.best` belongs to something else, so it can't be kept in `shapes.keep` too. Use `copy(b.best)`, or `take b.best` takes it out.
+exit 1
+@ libraries/shapes.na
+|noira 1
+|fn best() -> int
+|  return 1
+@ main.na
+|noira 2
+|use shapes
+|fn main()
+|  print(text(shapes.best()))
+$ noira check main.na
+libraries/shapes.na:1:1: this program begins with `noira 2`, so this library has to begin with it too. Programs with `noira 1` can still use it then.
+exit 1

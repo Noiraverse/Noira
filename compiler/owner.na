@@ -40,7 +40,7 @@ fn check_owners(program: Program, kinds: [Type]) -> [Mistake]
   let o = Owner(program=program, kinds=kinds)
   find_drops(o, program)
   for f in program.functions
-    if f.outside == ""
+    if f.outside == "" and (program.rules == 2 or not has_newer(program) or program.newer[f.file] == 2)
       check_function_owned(o, f)
   return sorted(o.mistakes)
 
@@ -603,7 +603,7 @@ fn look_builtin(o: Owner, e: Expr)
   if not o.sure
     return
   let type = e.type
-  if e.name == "copy" and type and needs_care(type)
+  if (e.name == "copy" or e.name == "@copy") and type and needs_care(type)
     if type.kind == "text"
       e.name = "@dup_text"
     else if type.kind == "bytes"
@@ -611,8 +611,11 @@ fn look_builtin(o: Owner, e: Expr)
     else
       e.name = "@copy_" + text(kind_number(o.kinds, type))
   if e.name == "slice" and type and type.kind == "list" and needs_care(type.item)
-    e.name = "@slice_" + text(kind_number(o.kinds, type))
-    push(e.args, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=shift_left(e.file, 48) + shift_left(e.line, 24) + e.col))
+    use_own_slice(o.kinds, e, type)
+
+fn use_own_slice(kinds: [Type], e: Expr, type: Type)
+  e.name = "@slice_" + text(kind_number(kinds, type))
+  push(e.args, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=shift_left(e.file, 48) + shift_left(e.line, 24) + e.col))
 
 # Lines.
 
@@ -959,6 +962,26 @@ fn cut_owned(m: Moment, count: int)
 
 fn owner_source(program: Program, runtime: Program) -> text
   let out = ["noira 1"]
+  if program.rules == 1
+    # Without `memory.na`, nobody counts who uses a text.
+    push(out, "fn dup_text(at: int) -> int")
+    push(out, "  return at")
+    push(out, "fn copy_bytes(at: int) -> int")
+    push(out, "  let out = new_text(load(at))")
+    push(out, "  copy(at + 8, out + 8, load(at))")
+    push(out, "  return out")
+    push(out, "fn new_record(size: int) -> int")
+    push(out, "  return alloc(size)")
+    push(out, "fn free(at: int, size: int)")
+    push(out, "  return")
+    push(out, "fn drop_text(at: int)")
+    push(out, "  return")
+    push(out, "fn drop_items(list: int, size: int)")
+    push(out, "  return")
+    push(out, "fn wait_to_drop(at: int, kind: int) -> bool")
+    push(out, "  return false")
+    push(out, "fn next_to_drop() -> int")
+    push(out, "  return 0")
   let kinds = program.kinds
   let circles: [bool] = []
   # There can be more of them with each one that is written.
@@ -1090,7 +1113,13 @@ fn reaches_itself(program: Program, runtime: Program, type: Type) -> bool
 
 # Puts everything into the runtime that a program with `noira 2` needs. `runtime` was checked. Gives back what is wrong.
 fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Mistake]
-  let mistakes = check_owners(runtime, program.kinds)
+  let mistakes: [Mistake] = []
+  if program.rules == 2
+    mistakes = check_owners(runtime, program.kinds)
+  else
+    for f in program.functions
+      if program.newer[f.file] == 2
+        take_in_body(program.kinds, f.body)
   if length(mistakes) > 0
     return mistakes
   let made = Program(made=true)
@@ -1102,12 +1131,51 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Mis
     return [mistake]
   # They call functions of the runtime, which work with addresses here.
   let known = copy(more)
-  for name in ["next_to_drop::i", "drop_items:ii:-", "new_list:ii:i", "list_slice:iiiii:i", "free:ii:-", "new_record:i:i", "wait_to_drop:ii:b", "drop_text:i:-", "dup_text:i:i", "copy_bytes:i:i"]
+  let called = ["new_text:i:i", "new_list:ii:i", "alloc:i:i", "list_slice:iiiii:i"]
+  if program.rules == 2
+    called = ["next_to_drop::i", "drop_items:ii:-", "new_list:ii:i", "list_slice:iiiii:i", "free:ii:-", "new_record:i:i", "wait_to_drop:ii:b", "drop_text:i:-", "dup_text:i:i", "copy_bytes:i:i"]
+  for name in called
     push(known, name)
   mistakes = check_with(made, known)
   for f in made.functions
     push(runtime.functions, f)
   return mistakes
+
+# What a library with `noira 2` needs in a program with `noira 1`. There, `take` and `copy` do the same, and nothing is
+# freed.
+fn take_in_body(kinds: [Type], body: [Stmt])
+  for s in body
+    for e in s.args
+      take_in_value(kinds, e)
+    if s.kind == "each" and s.op == "take"
+      let list = s.args[0]
+      if list.kind == "name" or list.kind == "field" or list.kind == "index"
+        let taking = Expr(file=list.file, line=list.line, col=list.col, kind="take", args=[list])
+        taking.type = list.type
+        s.args = [taking]
+    for arm in s.arms
+      if arm.condition
+        take_in_value(kinds, arm.condition)
+      take_in_body(kinds, arm.body)
+    take_in_body(kinds, s.body)
+
+fn take_in_value(kinds: [Type], e: Expr)
+  for arg in e.args
+    take_in_value(kinds, arg)
+  for g in e.given
+    if g.value
+      take_in_value(kinds, g.value)
+  let type = e.type
+  if e.kind != "call" or not type
+    return
+  if e.name == "@copy" and type.kind == "text"
+    e.name = "@dup_text"
+  else if e.name == "@copy" and type.kind == "bytes"
+    e.name = "@copy_bytes"
+  else if e.name == "@copy"
+    e.name = "@copy_" + text(kind_number(kinds, type))
+  else if e.name == "slice" and type.kind == "list" and needs_care(type.item)
+    use_own_slice(kinds, e, type)
 
 # The functions of the runtime that `memory.na` has too are taken out, and only its own stay.
 fn use_new_memory(program: Program, runtime: Program)

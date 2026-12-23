@@ -28,6 +28,7 @@ fn load(path: text) -> Loaded
       mistake.file = i
       out.mistake = mistake
       return out
+    push(program.newer, lexed.lines[0].tokens[1].value)
     for u in program.uses
       if u.file == i
         find_used(out, program, u)

@@ -139,7 +139,7 @@ fn wasm(program: Program, inside: bool) -> [int]
     use_new_memory(program, runtime)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
-  if program.rules == 2
+  if program.rules == 2 or has_newer(program)
     for m in add_owner_functions(program, runtime, more)
       runtime_mistake(program, m)
   let whole = new_whole(program, runtime)
