@@ -59,6 +59,8 @@ fn ends_folder(c: int) -> bool
   return c == 47
 
 fn is_folder(path: text) -> bool
+  if has_zero(path)
+    return false
   let about = alloc(144)
   if ask(newfstatat_call(), here(), ended(path), about, 0) != 0
     return false
@@ -89,12 +91,18 @@ fn open(path: text, how: int) -> int
   # A new file can be read and written by everybody, except for what the user doesn't want.
   return ask(openat_call(), here(), ended(path), how + 524288, 438)
 
-# Some files don't say how large they are, so this reads until nothing comes.
-fn read_text(path: text, at: int) -> text
+fn stop_file(at: int, what: text, path: text)
+  stop(at, "can't " + what + " `" + path + "`.")
+
+# The address of its text, or 0. Some files don't say how large they are, so this reads until nothing comes.
+fn read_all(path: text) -> int
   let file = open(path, 0)
   let about = alloc(144)
-  if file < 0 or ask(fstat_call(), file, about, 0, 0) < 0
-    stop(at, "can't read `" + path + "`.")
+  if file < 0
+    return 0
+  if ask(fstat_call(), file, about, 0, 0) < 0
+    system(close_call(), file, 0, 0, 0, 0, 0)
+    return 0
   let room = load(about + 48) + 1
   let out = new_text(room)
   let done = 0
@@ -106,21 +114,30 @@ fn read_text(path: text, at: int) -> text
       out = larger
       room = load(out)
     let got = ask(read_call(), file, out + 8 + done, room - done, 0)
-    if got < 0
-      stop(at, "can't read `" + path + "`.")
-    if got == 0
+    if got <= 0
       system(close_call(), file, 0, 0, 0, 0, 0)
+      if got < 0
+        forget_text(out)
+        return 0
       store(out, done)
-      return text_at(out)
+      return out
     done += got
-  return ""
+  return 0
 
-fn write_text(path: text, what: text, at: int)
+# Gives back whether all of it was written.
+fn write_whole(path: text, what: text) -> bool
   # Only for writing, made when it isn't there, and emptied when it is.
   let file = open(path, 577)
-  if file < 0 or not write_all(file, what)
-    stop(at, "can't write `" + path + "`.")
-  system(close_call(), file, 0, 0, 0, 0, 0)
+  if file < 0
+    return false
+  let fine = write_all(file, what)
+  return system(close_call(), file, 0, 0, 0, 0, 0) == 0 and fine
+
+# A file that is already there with the new name goes away.
+fn rename_file(old: text, new: text) -> bool
+  if has_zero(old) or has_zero(new)
+    return false
+  return ask(renameat_call(), here(), ended(old), here(), ended(new)) == 0
 
 # Programs.
 

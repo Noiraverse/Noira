@@ -41,7 +41,7 @@ A test fails when a word or function is missing here.
 | Conversion | `int`, `number`, `text`, `is_int`, `is_number` |
 | Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `environment`, `print`, `print_error`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
+| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `print_error`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Memory, with `noira 2` | `take`, `copy` |
 | Can't be names | `all`, `component`, `expect`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
 
@@ -84,6 +84,29 @@ These give something back:
 `find` and `contains` look for ints, numbers, texts, `true` or `false` in a list. If your program has a function with one of the names that came in 0.1.46 or later, that one is used.
 
 In `sort`, capital letters come before small ones, and letters with accents come after `z`. To sort names as people expect, give each record another field for it, such as `key=lower(without_accents(name))`, and sort by that one.
+
+### Files
+
+| Example | What it does |
+|---|---|
+| `read_file("notes.txt")` | The text of the file |
+| `write_file("notes.txt", what)` | Writes the file, over what was in it |
+| `rename_file("a.txt", "b.txt")` | Gives a file or folder another name or place on the same disk. A file that already has the new name is replaced |
+| `list_folder("levels")` | The names of the files and folders in it, sorted |
+| `exists("levels")`, `is_folder("levels")` | Whether something with this name is there, and whether it is a folder |
+| `can_read("notes.txt")` | Whether `read_file` would work right now |
+| `delete_file("a.txt")`, `create_folder("a/b")` | `true` when the file was there and is gone, and when the folder is there |
+| `platform()` | The system the program was built for, as `--for` calls it: `"windows"`, `"linux"`, `"linux-arm"`, `"mac"`, `"mac-intel"` or `"web"`. Empty in a library |
+
+The first four stop the program with the line and the path when they can't do their work. A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
+
+```
+fn save(path: text, what: text)
+  write_file(path + ".new", what)
+  rename_file(path + ".new", path)
+```
+
+Programs for browsers can't rename files or list folders yet.
 
 ### Libraries of Noira
 
@@ -174,6 +197,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.52
+
+- **New in programs:** `rename_file`, `list_folder`, `is_folder`, and `platform`, which says for which system the program was built. "Files" above has examples.
+
 ### 0.1.51
 
 - **For tools that write programs:** `noira shared FOLDER` writes the files of the compiler that such a tool can use into a new folder, and `noira build LIST --runtime-functions --out FILE` builds what the tool wrote. That program can read and write memory without a check, so only use it for text that a tool of yours made. It can't use libraries. NoirEngine will need both when the part for games moves there.
@@ -184,9 +211,22 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 - **New in games:** `int` works in functions that say their types, and means the same as in programs. One library with `fn middle(items: [int]) -> int` now gives the same results in both. `length(list)`, `int(x)` and `number(x)` are new in games too.
 - **Changed in games:** in functions that say their types, `length`, `count`, `frame()`, `whole` fields and numbers without a dot are ints, so `/` between two of them drops the part after the dot. `noira check` reports a mistake where such a result is used as a number. Functions without types stay as they were.
 
+### 0.1.49
+
+- **New in programs:** `sort(jobs, by=name)` puts records in the order of a field, `reverse` turns a list around, and `without_accents` gives `Hue` for `Huệ`.
+
+### 0.1.48
+
+- **Changed in programs with `noira 2`:** adding to a text again and again with `+=` no longer copies all of it each time. Making a text of 400,000 letters one by one took 1.7 seconds, and now 2 milliseconds.
+
 ### 0.1.47
 
 - **Fixed:** programs for Windows can use the functions for text and lists that are new in 0.1.46. Before, they didn't build.
+
+### 0.1.46
+
+- **New in programs:** `split`, `lines`, `trim`, `replace`, `starts_with`, `ends_with`, `lower` and `upper` for text, `insert`, `remove`, `clear` and `sort` for lists, and `find` and `contains` for both. "Lists and text" above has an example of each. If your program has a function with one of these names, that one is used.
+- **New in programs:** `int("12")` and `number("1.5")` read a text. `is_int` and `is_number` say whether they can.
 
 ### 0.1.45
 

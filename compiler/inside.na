@@ -44,6 +44,9 @@ fn quit(code: int)
 fn never(at: int)
   stop(at, "the rules of a game can't do this.")
 
+fn stop_file(at: int, what: text, path: text)
+  never(at)
+
 fn is_there(path: text) -> bool
   return false
 
@@ -66,12 +69,20 @@ fn make_folder(path: text)
 fn environment_of(name: text) -> text
   return ""
 
-fn read_text(path: text, at: int) -> text
-  never(at)
-  return ""
+fn read_all(path: text) -> int
+  return 0
 
-fn write_text(path: text, what: text, at: int)
-  never(at)
+fn write_whole(path: text, what: text) -> bool
+  return false
+
+fn rename_file(old: text, new: text) -> bool
+  return false
+
+fn add_names_in(path: text, out: [text]) -> bool
+  return false
+
+fn platform_name() -> text
+  return ""
 
 fn words() -> [text]
   return []

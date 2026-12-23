@@ -48,11 +48,16 @@ fn newer() -> [text]
   let out = ["abs:c:=", "atan2:nn:n", "clamp:c==:=", "cos:n:n", "filled:iV:L", "floor:n:n", "hypot:nn:n", "lerp:nnn:n", "max:c=:=", "min:c=:="]
   for f in ["round:n:n", "sign:c:=", "sin:n:n", "sqrt:n:n"]
     push(out, f)
+  for f in for_files()
+    push(out, f)
   for f in for_texts()
     push(out, f)
   for f in for_lists()
     push(out, f)
   return out
+
+fn for_files() -> [text]
+  return ["is_folder:t:b", "list_folder:t:T", "platform::t", "rename_file:tt:-"]
 
 # Those in `texts.na`. `find` and `contains` also work on lists.
 fn for_texts() -> [text]
@@ -75,7 +80,9 @@ fn has_builtin(lines: [text], name: text) -> bool
 fn extra_file(name: text, kind: text) -> text
   if (name == "int" or name == "number") and kind == "text"
     return "texts.na"
-  if name == "filled" or not is_newer(name)
+  if name == "list_folder"
+    return "lists.na"
+  if name == "filled" or has_builtin(for_files(), name) or not is_newer(name)
     return ""
   if has_builtin(for_lists(), name) or kind == "list"
     return "lists.na"

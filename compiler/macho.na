@@ -199,7 +199,7 @@ fn mac_names(arm: bool) -> [int]
     push(out, 95)
     for i in 4..length(name)
       push(out, name[i])
-    if not arm and (name == "mac_stat" or name == "mac_fstat")
+    if not arm and (name == "mac_stat" or name == "mac_fstat" or name == "mac_readdir")
       # On Intel, the names without this give an older and smaller answer.
       let newer = "$INODE64"
       for i in 0..length(newer)

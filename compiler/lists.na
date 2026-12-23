@@ -104,6 +104,18 @@ fn has_bool(items: [bool], item: bool) -> bool
 fn has_in_texts(items: [text], item: text) -> bool
   return find_in_texts(items, item) >= 0
 
+# What is in a folder, in order.
+fn folder_texts(path: text, at: int) -> [text]
+  let every: [text] = []
+  if not add_names_in(path, every)
+    stop_file(at, "list", path)
+  let out: [text] = []
+  for name in every
+    if name != "." and name != ".."
+      push(out, name)
+  sort_texts(out)
+  return out
+
 # Sorting. Two halves that are sorted are put together, from small ones to the whole list.
 
 fn sort_ints(items: [int])

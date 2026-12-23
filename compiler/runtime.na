@@ -447,6 +447,20 @@ fn reaches(top: [int], more: [int], under: [int], even: bool) -> bool
 
 # For the files of each system.
 
+fn read_text(path: text, at: int) -> text
+  let out = read_all(path)
+  if out == 0
+    stop_file(at, "read", path)
+  return text_at(out)
+
+fn write_text(path: text, what: text, at: int)
+  if not write_whole(path, what)
+    stop_file(at, "write", path)
+
+fn rename_or_stop(old: text, new: text, at: int)
+  if not rename_file(old, new)
+    stop_file(at, "rename", old)
+
 # Makes a folder and those around it. Gives back whether it is there now.
 fn make_folders(path: text) -> bool
   if path == "" or has_zero(path)

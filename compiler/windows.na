@@ -84,6 +84,8 @@ fn ends_folder(c: int) -> bool
   return c == 47 or c == 92
 
 fn is_folder(path: text) -> bool
+  if has_zero(path)
+    return false
   let about = half(win_GetFileAttributesW(wide(path)))
   return about != 4294967295 and bit_and(about, 16) != 0
 
@@ -109,38 +111,71 @@ fn open(path: text, access: int, how: int) -> int
     return -1
   return win_CreateFileW(wide(path), access, 7, 0, how, 128, 0)
 
-fn read_text(path: text, at: int) -> text
+fn stop_file(at: int, what: text, path: text)
+  stop(at, "can't " + what + " `" + path + "`.")
+
+# The address of its text, or 0.
+fn read_all(path: text) -> int
   let file = open(path, 2147483648, 3)
   let size = globals() + 32
-  if file == -1 or not win_GetFileSizeEx(file, size)
-    stop(at, "can't read `" + path + "`.")
+  if file == -1
+    return 0
+  if not win_GetFileSizeEx(file, size)
+    win_CloseHandle(file)
+    return 0
   let out = new_text(load(size))
   let done = 0
   let got = globals() + 24
   while done < load(out)
     store(got, 0)
     if not win_ReadFile(file, out + 8 + done, smaller(load(out) - done, 1073741824), got, 0)
-      stop(at, "can't read `" + path + "`.")
+      win_CloseHandle(file)
+      forget_text(out)
+      return 0
     # The file became shorter in the meantime.
     if load(got) == 0
       store(out, done)
     done += load(got)
   win_CloseHandle(file)
-  return text_at(out)
+  return out
 
-fn write_text(path: text, what: text, at: int)
+# Gives back whether all of it was written.
+fn write_whole(path: text, what: text) -> bool
   let file = open(path, 1073741824, 2)
   if file == -1
-    stop(at, "can't write `" + path + "`.")
+    return false
   let done = 0
   let written = globals() + 24
   while done < length(what)
     store(written, 0)
     let now = smaller(length(what) - done, 1073741824)
     if not win_WriteFile(file, address(what) + 8 + done, now, written, 0) or load(written) == 0
-      stop(at, "can't write `" + path + "`.")
+      win_CloseHandle(file)
+      return false
     done += load(written)
-  win_CloseHandle(file)
+  return win_CloseHandle(file)
+
+# A file that is already there with the new name goes away.
+fn rename_file(old: text, new: text) -> bool
+  return not has_zero(old) and not has_zero(new) and win_MoveFileExW(wide(old), wide(new), 1)
+
+# In any order, and with `.` and `..`. Gives back whether it could look.
+fn add_names_in(path: text, out: [text]) -> bool
+  if has_zero(path) or not is_folder(path)
+    return false
+  # It starts with the first name, which is 44 bytes after what it says about that one.
+  let about = alloc(592)
+  let search = win_FindFirstFileW(wide(path + "/*"), about)
+  if search == -1
+    return false
+  push(out, text_of_wide(about + 44))
+  while win_FindNextFileW(search, about)
+    push(out, text_of_wide(about + 44))
+  win_FindClose(search)
+  return true
+
+fn platform_name() -> text
+  return "windows"
 
 # Programs.
 

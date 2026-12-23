@@ -1,5 +1,28 @@
 noira 1
-# Starts another program on Linux. `mac.na` has the same for Macs, which get the rest of `linux.na` too.
+# What only Linux does this way: it starts other programs, and says what is in a folder. `mac.na` has the same for Macs,
+# which get the rest of `linux.na` too.
+
+fn platform_name() -> text
+  if place_of_mode() == 16
+    return "linux-arm"
+  return "linux"
+
+# In any order, and with `.` and `..`. Gives back whether it could look.
+fn add_names_in(path: text, out: [text]) -> bool
+  let file = open(path, 0)
+  if file < 0
+    return false
+  let room = alloc(32768)
+  while true
+    let size = ask(getdents64_call(), file, room, 32768, 0)
+    if size <= 0
+      system(close_call(), file, 0, 0, 0, 0, 0)
+      return size == 0
+    let i = 0
+    while i < size
+      push(out, text_of_ended(room + i + 19))
+      i += load_byte(room + i + 16) + load_byte(room + i + 17) * 256
+  return true
 
 # Below 0 when that doesn't work. `where` is the address of its folder, or 0.
 fn begin(file: int, list: int, others: int, where: int, into: int, tied: bool, alone: bool) -> int

@@ -70,6 +70,15 @@ fn ends_folder(c: int) -> bool
 fn is_folder(path: text) -> bool
   return false
 
+fn rename_file(old: text, new: text) -> bool
+  return false
+
+fn add_names_in(path: text, out: [text]) -> bool
+  return false
+
+fn platform_name() -> text
+  return "web"
+
 fn remove_file(path: text) -> bool
   return false
 
@@ -86,7 +95,11 @@ fn open(path: text, how: int, can: int) -> int
     return -1
   return load_half(out)
 
-fn read_text(path: text, at: int) -> text
+fn stop_file(at: int, what: text, path: text)
+  stop(at, "can't " + what + " `" + path + "`.")
+
+# The address of its text, or 0.
+fn read_all(path: text) -> int
   let file = open(path, 0, 2)
   let part = globals() + 24
   let room = 65536
@@ -106,18 +119,20 @@ fn read_text(path: text, at: int) -> text
     else if load_half(part + 8) == 0
       web_fd_close(file)
       store(out, done)
-      return text_at(out)
+      return out
     else
       done += load_half(part + 8)
-  stop(at, "can't read `" + path + "`.")
-  return ""
+  forget_text(out)
+  return 0
 
-fn write_text(path: text, what: text, at: int)
+# Gives back whether all of it was written.
+fn write_whole(path: text, what: text) -> bool
   # Made when it isn't there, and emptied when it is.
   let file = open(path, 9, 64)
-  if file < 0 or not write_all(file, what)
-    stop(at, "can't write `" + path + "`.")
-  web_fd_close(file)
+  if file < 0
+    return false
+  let fine = write_all(file, what)
+  return web_fd_close(file) == 0 and fine
 
 # Programs.
 
