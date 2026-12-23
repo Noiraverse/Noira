@@ -1,4 +1,4 @@
-# Tests Noira on Windows, Linux and macOS, with x86 and ARM processors, and plays random games. Those must give the same
+# Tests Noira on Windows and Linux, and plays random games. Those must give the same
 # hashes on all of them.
 #
 # A push or a pull request tries 200 random games. Every night it is 2,000 others.
@@ -59,14 +59,7 @@ jobs:
         include:
           - system: linux
             os: ubuntu-latest
-          - system: linux-arm
-            os: ubuntu-24.04-arm
-          - system: mac
-            os: macos-latest
     runs-on: ${{ matrix.os }}
-    # GitHub has few Macs. While one version waits for them, only the newest of those behind it stays in line.
-    concurrency:
-      group: ${{ matrix.system }}-${{ github.event_name }}-${{ github.ref }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -75,6 +68,8 @@ jobs:
           name: noira
           path: build
       - run: chmod +x build/noira-${{ matrix.system }}
+      # Macs and ARM processors are paused. For each of them, add `mac` with `macos-latest` or `linux-arm` with
+      # `ubuntu-24.04-arm` to the list above, and one to the number of files in `same-random`.
       - name: Look at the Mac program
         if: matrix.system == 'mac'
         run: |
@@ -106,7 +101,7 @@ jobs:
           merge-multiple: true
       - run: |
           tail -qn 1 random-*.txt | tr -d '\r' | tee last.txt
-          test "$(wc -l < last.txt)" = 4
+          test "$(wc -l < last.txt)" = 2
           test "$(sort -u last.txt | wc -l)" = 1
 
   # A compiler could have a backdoor that it copies into every compiler it builds, and no test would see it. So a second

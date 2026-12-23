@@ -6,7 +6,7 @@ An open-source, general-purpose programming language, made for AI first and insp
 
 Noira's compiler is written in Noira and builds itself.
 
-**Status:** early development, and the syntax can still change. You can write command-line tools and games for Windows, Linux and Mac, and build them for browsers too. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
+**Status:** early development, and the syntax can still change. You can write command-line tools and games for Windows and Linux on Intel and AMD processors, and build them for browsers too. Macs, ARM processors and Android are paused: Noira still builds for Macs and for Linux on ARM, but nothing is tested there for now, and new releases have no files for them. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
 
 ## What it looks like
 
@@ -79,12 +79,10 @@ Download one file. Noira needs nothing else, no other compiler and no linker.
 |---|---|
 | Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira.exe) |
 | Linux | [noira](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira) |
-| Linux on ARM | [noira-linux-arm](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira-linux-arm) |
-| Mac with an Apple processor | [noira-mac](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira-mac) |
 
-Rename it to `noira` and put it into a folder on your `PATH`. On Linux and Macs, run `chmod +x noira` first. `noira version` then prints `noira 0.1.53`.
+Rename it to `noira` and put it into a folder on your `PATH`. On Linux, run `chmod +x noira` first. `noira version` then prints `noira 0.1.53`.
 
-Windows may warn about the file and macOS may block it, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.53) says how to open it on a Mac and has the SHA-256 of each file.
+Windows may warn about the file, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.53) has the SHA-256 of each file, and also the last ones for Macs and for Linux on ARM.
 
 The commands below use the examples in [the repository](https://github.com/Noiraverse/Noira), so clone it to try them. To build the newest version yourself on Windows, run `bootstrap.bat` there. It takes a few seconds, starts from an earlier release and puts the compiler at `build\bootstrap\stage2.exe`.
 
@@ -179,7 +177,7 @@ This puts a program of the game into a `build` folder next to it, and prints whe
 
 `--for` makes it for another system, such as `--for linux` or `--for mac`. The program plays exactly the same there. `--for web` makes WebAssembly, for browsers from the spring of 2023 or later. There is no page around it yet: [tests/web.mjs](https://github.com/Noiraverse/Noira/blob/main/tests/web.mjs) runs it with Node, and shows the ten functions that a page has to bring.
 
-For every change to Noira, GitHub plays 200 random games on Windows, Linux and macOS and compares their hashes.
+For every change to Noira, GitHub plays 200 random games on Windows and Linux and compares their hashes.
 
 ### Use it in an engine
 
