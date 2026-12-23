@@ -3,6 +3,7 @@ usage: noira check [main.na]
        noira run [main.na] [--frames N] [--replay FILE] [--hashes]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
                                 [--engine FILE] [--scenes FILE]
+       noira components FILE
        noira version
 
 check  Looks for mistakes in a Noira file and the `main.scene` next to it.
@@ -26,15 +27,18 @@ build  Makes a program of the game in `build` next to it, and prints where it is
   --scenes FILE  with `--library`, all things of the game's other scenes, such as levels, written as one scene. They
                  only tell which components a thing can have
 
+components  Prints what a game's file declares, for an engine that has to know it before it loads the scene. A number is
+            given as its bits.
+
 A Noira file can end in .na, .noi or .noira. Without a name, these look for `main` with each of them in that order.
 
 Exits with 0 when all went well, 1 when the game has a mistake, 2 when a file can't be read.
 exit 2
 $ noira help
-lines 30 hash 93020fe7492c1ef2
+lines 34 hash de54324a67b2b14a
 exit 0
 $ noira frobnicate
-lines 30 hash 93020fe7492c1ef2
+lines 34 hash de54324a67b2b14a
 exit 2
 $ noira check
 There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
@@ -96,10 +100,10 @@ $ noira check main.noira
 main.noira: ok
 exit 0
 $ noira check main.na main.noi
-lines 30 hash 93020fe7492c1ef2
+lines 34 hash de54324a67b2b14a
 exit 2
 $ noira check -x
-lines 30 hash 93020fe7492c1ef2
+lines 34 hash de54324a67b2b14a
 exit 2
 $ noira check gone.na
 can't read gone.na
@@ -122,13 +126,13 @@ the game stopped in frame 3:
 main.na:6:17: this list has 1 item, counted from 0, and none at 1.
 exit 1
 $ noira run --hashes
-lines 30 hash 93020fe7492c1ef2
+lines 34 hash de54324a67b2b14a
 exit 2
 $ noira run --frames
-lines 30 hash 93020fe7492c1ef2
+lines 34 hash de54324a67b2b14a
 exit 2
 $ noira run --frames x
-lines 30 hash 93020fe7492c1ef2
+lines 34 hash de54324a67b2b14a
 exit 2
 $ noira run gone.na --frames 1
 can't read gone.na
@@ -158,10 +162,10 @@ $ game.exe --frames
 This game has no window yet. Play it with `--frames N` or `--replay FILE`.
 exit 2
 $ noira build --out
-lines 30 hash 93020fe7492c1ef2
+lines 34 hash de54324a67b2b14a
 exit 2
 $ noira build main.na --for toaster
-lines 30 hash 93020fe7492c1ef2
+lines 34 hash de54324a67b2b14a
 exit 2
 $ noira build gone.na
 can't read gone.na

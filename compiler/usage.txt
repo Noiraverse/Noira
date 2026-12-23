@@ -2,6 +2,7 @@ usage: noira check [main.na]
        noira run [main.na] [--frames N] [--replay FILE] [--hashes]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
                                 [--engine FILE] [--scenes FILE]
+       noira components FILE
        noira version
 
 check  Looks for mistakes in a Noira file and the `main.scene` next to it.
@@ -24,6 +25,9 @@ build  Makes a program of the game in `build` next to it, and prints where it is
                  them, and the engine checks every change to them
   --scenes FILE  with `--library`, all things of the game's other scenes, such as levels, written as one scene. They
                  only tell which components a thing can have
+
+components  Prints what a game's file declares, for an engine that has to know it before it loads the scene. A number is
+            given as its bits.
 
 A Noira file can end in .na, .noi or .noira. Without a name, these look for `main` with each of them in that order.
 

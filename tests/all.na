@@ -61,6 +61,7 @@ fn main()
     test_library(t)
     test_web(t)
     test_version(t)
+    test_components(t)
     test_readme(t)
     test_features(t)
     test_source(t)
@@ -527,6 +528,16 @@ fn test_readme(t: Tests)
 fn test_version(t: Tests)
   let said = output_of(t, t.compiler, ["version"], "", false)
   check_that(t, "the version", said[0] == "noira " + lines_of(read_file("compiler/version.txt"))[0] and said[1] == "exit 0", join(said, "\n"))
+
+# What a game declares, for an engine that has to know it before it loads the scene.
+fn test_components(t: Tests)
+  let said = join(output_of(t, t.compiler, ["components", "tests/components/main.na"], "", false), "\n")
+  let expected = read_file("tests/components/main.out") + "exit 0"
+  check_that(t, "the components of a game", said == expected, said)
+  let file = t.folder + "/components.na"
+  write_file(file, "noira 1\ncomponent Rock speed\n")
+  said = join(output_of(t, t.compiler, ["components", file], "", false), "\n")
+  check_that(t, "components with a mistake", said == file + ":2:21: expected `=`, but the line ends here.\nexit 1", said)
 
 # `FEATURES.md` has to name every word and function. They are the texts in these functions of the compiler, up to a colon.
 fn test_features(t: Tests)

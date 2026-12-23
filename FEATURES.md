@@ -45,6 +45,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.11
+
+- **New:** `noira components main.na` prints the components that a game declares, with the type and starting value of each field. An engine has to know them before it can load the game's scene.
+
 ### 0.1.7
 
 - Android can load what `noira build --library` makes for `linux-arm` and `linux`. Its loader wants more headers in the file than Linux does, and they were missing.
