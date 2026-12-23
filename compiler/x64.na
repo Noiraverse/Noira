@@ -55,11 +55,14 @@ fn compile(program: Program, system: text) -> Code
   let runtime = Program()
   add_runtime(program, runtime, "runtime.na", embed("runtime.na"))
   let more = machine()
-  let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm", mac=starts_with(system, "mac"), counted=program.rules == 2)
+  let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm", mac=starts_with(system, "mac"), counted=program.rules == 2, names=exported(program))
   let inside = starts_with(system, "library")
   if inside
     add_runtime(program, runtime, "inside.na", embed("inside.na"))
     push(more, "leave:i:-")
+    if length(program.exports) > 0
+      add_runtime(program, runtime, "exported.na", embed("exported.na"))
+      use_new_memory(program, runtime)
   else if system != "windows"
     add_runtime(program, runtime, "linux.na", embed("linux.na"))
     push(more, "system:iiiiiii:i")
@@ -188,8 +191,8 @@ fn add_mac_intel_start(a: Code)
 fn add_library_start(a: Code, windows: bool)
   let start = new_label(a)
   a.leave = new_label(a)
-  # In the order of `exported` in `library.na`: late, open, start, tick.
-  for event in [2, 3, 0, 1]
+  for i in 0..length(a.names)
+    let event = event_of(a.names, i)
     let label = new_label(a)
     push(a.exports, label)
     set_label(a, label)

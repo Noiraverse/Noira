@@ -209,28 +209,27 @@ fn mac_names(arm: bool) -> [int]
   push(out, 0)
   return out
 
-# The functions that a library gives, as a tree of names: `_rules_`, then the rest of each name, then where it is. Every
-# number that says how far something is from the start fits in one byte.
+# The functions that a library gives, as a tree of names: `_`, then the rest of each name, then where it is. The last
+# name of the alphabet comes first, because macOS takes `find` for `find_all` when it sees that first.
 fn mac_exports(a: Code, code_at: int) -> [int]
-  let start = "_rules_"
-  # Nothing ends here, and one way to go on.
-  let out = [0, 1]
-  for i in 0..length(start)
-    push(out, start[i])
-  push(out, 0)
-  push(out, length(out) + 1)
-  push(out, 0)
-  let names = exported()
+  # Nothing ends here, and there is one way to go on: `_`.
+  let out = [0, 1, 95, 0, 5, 0]
+  let names = a.names
   push(out, length(names))
   let ends = length(out)
   for name in names
-    ends += length(name) - length("rules_") + 2
-  for i in 0..length(names)
-    for j in length("rules_")..length(names[i])
-      push(out, names[i][j])
+    ends += length(name) + 4
+  for k in 0..length(names)
+    let name = names[length(names) - 1 - k]
+    for j in 0..length(name)
+      push(out, name[j])
     push(out, 0)
-    push(out, ends + i * 8)
-  for i in 0..length(names)
+    # 7 bits at a time.
+    push(out, bit_and(ends + k * 8, 127) + 128)
+    push(out, bit_and(shift_right(ends + k * 8, 7), 127) + 128)
+    push(out, shift_right(ends + k * 8, 14))
+  for k in 0..length(names)
+    let i = length(names) - 1 - k
     # 6 bytes: a usual function, and its address in 7 bits at a time. Nothing goes on from here.
     push(out, 6)
     push(out, 0)

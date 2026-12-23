@@ -21,6 +21,7 @@ use elf
 use macho
 use wasm
 use owner
+use exports
 
 fn do_command(words: [text])
   if length(words) == 3 and words[0] == "check" and words[1] == "--speed"
@@ -50,7 +51,7 @@ fn do_command(words: [text])
     return
   # For the tests of what `owner.na` frees: the program stops when it touches something that was freed, or forgets something.
   if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--careful" and has(systems(), words[5])
-    let program = checked(words[1])
+    let program = checked_to_run(words[1])
     program.careful = true
     write_program(words[3], program, words[5])
     return
@@ -94,7 +95,7 @@ fn is_game(path: text) -> bool
   let source = read_file(path)
   let start = true
   for i in 0..length(source)
-    if start and i + 8 <= length(source) and slice(source, i, i + 8) == "fn main("
+    if start and i + 8 <= length(source) and (slice(source, i, i + 8) == "fn main(" or slice(source, i, i + 8) == "export f")
       return false
     start = source[i] == 10
   return true
@@ -220,7 +221,7 @@ fn build(path: text, out: text, system: text, window: bool)
     say_skipped(game)
     write_program(out, game_program(game), system)
   else
-    let program = checked(path)
+    let program = checked_to_run(path)
     program.window = window
     if system != "windows"
       for l in program.libraries
@@ -239,12 +240,21 @@ fn after(words: [text], option: text) -> text
 # `engine` and `scenes` are as in `read_game_for`.
 fn build_library(path: text, out: text, system: text, engine: text, scenes: text)
   if not is_game(path)
-    print_error(path + " is a program, and only the rules of a game can be a library.")
-    exit(1)
+    let program = program_to_call(path)
+    if engine != "" or scenes != ""
+      print_error("`--engine` and `--scenes` are for the rules of a game, and " + path + " is a program.")
+      exit(1)
+    write_bytes(out, library(program, library_kind(system)))
+    print(out)
+    return
   let game = read_game_for(path, engine, scenes)
   stop_with(game)
   if engine == ""
     say_skipped(game)
+  write_bytes(out, library(library_program(game), library_kind(system)))
+  print(out)
+
+fn library_kind(system: text) -> text
   let kind = "library"
   if system == "windows"
     kind = "library-windows"
@@ -256,8 +266,41 @@ fn build_library(path: text, out: text, system: text, engine: text, scenes: text
     kind = "library-mac-intel"
   if system == "web"
     kind = "library-web"
-  write_bytes(out, library(library_program(game), kind))
-  print(out)
+  return kind
+
+# A program whose functions with `export` others can call.
+fn program_to_call(path: text) -> Program
+  let program = checked(path)
+  let count = length(exports_of(program))
+  if count == 0 or count > 255
+    print_error(path + " is a program, and a library needs 1 to 255 functions that others can call. Write `export fn` for those.")
+    exit(1)
+  for l in program.libraries
+    print_error(program.folder + program.files[l.file] + ":" + text(l.line) + ":" + text(l.col) + ": only programs can have `library` so far, so this can't be a library itself.")
+    exit(1)
+  # Checking writes into a program, so this gets a new one.
+  let again = load(path).program
+  if not again
+    exit(1)
+    return program
+  let mistake = add_start(again)
+  if mistake
+    stop_made(again, [mistake])
+  let wrong = settle_names(again)
+  if length(wrong) == 0
+    wrong = check_with(again, export_builtins())
+  if length(wrong) == 0 and again.rules == 2
+    wrong = check_owners(again, again.kinds)
+  stop_made(again, wrong)
+  return again
+
+# A program that only has functions for others can't run.
+fn checked_to_run(path: text) -> Program
+  let program = checked(path)
+  if not find_function(program, "main")
+    print_error(path + " has no `fn main()`, so it can't run. `noira build " + path + " --library` makes a library of it.")
+    exit(1)
+  return program
 
 fn write_program(out: text, program: Program, system: text)
   if system == "web"

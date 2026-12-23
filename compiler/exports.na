@@ -1,0 +1,111 @@
+noira 1
+# Adds the function to a program with which it starts as a library: it finds out which `export fn` somebody called, gets
+# what that takes out of the table in `exported.na`, and puts back what it gives.
+use lex
+use parse
+use check
+use builtins
+
+# In the order of the alphabet, because Windows searches them like that.
+fn exports_of(program: Program) -> [text]
+  let out: [text] = []
+  for f in program.functions
+    if f.exported
+      push(out, f.name)
+      let at = length(out) - 1
+      while at > 0 and comes_before(out[at], out[at - 1])
+        let other = out[at - 1]
+        out[at - 1] = out[at]
+        out[at] = other
+        at -= 1
+  return out
+
+# What `f` can take and give.
+fn check_export(c: Checker, f: Function)
+  let program = c.program
+  if program and program.homes[f.file] != ""
+    mistake(c, f.file, f.line, f.col, "only the files of the program itself can have this. Leave out `export` here.")
+  for p in f.params
+    if p.taken
+      mistake(c, p.file, p.line, p.col, "whoever calls this keeps `" + p.name + "`, so leave out `take`.")
+    if p.type and not is_in(["int", "number", "bool", "bytes"], p.type.kind)
+      mistake(c, p.file, p.line, p.col, "a function with `export` can take int, int32, number, bool and bytes, and not " + written(p.type) + ".")
+  if f.gives and not is_in(["int", "number", "bool", "nothing"], f.gives.kind)
+    mistake(c, f.file, f.line, f.col, "a function with `export` can give back int, int32, number and bool, and not " + written(f.gives) + ". For more, let it take `bytes` and write into them.")
+
+fn export_kind(type: Type?) -> text
+  if type and type.what == "int32"
+    return "int32"
+  if type
+    return type.kind
+  return "nothing"
+
+# The functions of `exported.na`, as `check.na` writes built-in ones.
+fn export_builtins() -> [text]
+  let out = ["@given_event::i", "@given_int:i:i", "@given_int32:i:i", "@given_number:i:n", "@given_bool:i:b", "@given_bytes:i:B"]
+  for f in ["@give_back_bytes:iB:-", "@give_int:i:-", "@give_int32:i:-", "@give_number:n:-", "@give_bool:b:-", "@end_call::-"]
+    push(out, f)
+  return out
+
+fn start_source(program: Program) -> text
+  let out = ["noira " + text(program.rules), "fn start()"]
+  let names = exports_of(program)
+  for i in 0..length(names)
+    push(out, "  if table.given_event() == " + text(first_export() + i))
+    let f = find_function(program, names[i])
+    if f
+      let given: [text] = []
+      let back: [text] = []
+      let at = 0
+      for p in f.params
+        let name = "p" + text(length(given))
+        push(given, name)
+        push(out, "    let " + name + " = table.given_" + export_kind(p.type) + "(" + text(at) + ")")
+        if is_kind(p.type, "bytes")
+          push(back, "    table.give_back_bytes(" + text(at) + ", " + name + ")")
+          at += 1
+        at += 1
+      let call = names[i] + "(" + join(given, ", ") + ")"
+      if is_kind(f.gives, "nothing")
+        push(out, "    " + call)
+      else
+        push(out, "    table.give_" + export_kind(f.gives) + "(" + call + ")")
+      for line in back
+        push(out, line)
+  push(out, "  table.end_call()")
+  return join(out, "\n") + "\n"
+
+# Adds it. Its name can't be one of the program's.
+fn add_start(program: Program) -> Mistake?
+  program.exports = exports_of(program)
+  let file = length(program.files)
+  push(program.files, "exports.na")
+  push(program.homes, "")
+  push(program.fronts, 0)
+  push(program.newer, program.rules)
+  let lexed = lex(start_source(program))
+  if lexed.mistake
+    return lexed.mistake
+  let mistake = parse(lexed.lines, file, program)
+  if mistake
+    return mistake
+  let start = program.functions[length(program.functions) - 1]
+  start.name = "@start"
+  mark_calls(start.body)
+  return none
+
+# `table.given_int` is `given_int` in the runtime, which has a `@` in front.
+fn mark_calls(body: [Stmt])
+  for s in body
+    for e in s.args
+      mark_call(e)
+    for arm in s.arms
+      if arm.condition
+        mark_call(arm.condition)
+      mark_calls(arm.body)
+
+fn mark_call(e: Expr)
+  if e.kind == "call" and starts_with(e.name, "table.")
+    e.name = "@" + slice(e.name, 6, length(e.name))
+  for arg in e.args
+    mark_call(arg)

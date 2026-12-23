@@ -724,3 +724,99 @@ names/libraries/patrol.na:4:3: there is no `player` in this library. A game has 
 names/libraries/patrol.na:5:11: there is no `scor` in this library. A game has to hand over what is in its scene. Did you mean `score`?
 names/libraries/patrol.na:7:3: there is no `orc` yet. Write `let orc = ...` to make it.
 exit 1
+@ calls.na
+|noira 2
+|record Thing size=0
+|export fn a(what: text, things: [Thing], take room: bytes) -> text
+|  return what
+|export fn b(x: number) -> bytes
+|  return bytes(4)
+$ noira check calls.na
+calls.na:3:1: a function with `export` can give back int, int32, number and bool, and not text. For more, let it take `bytes` and write into them.
+calls.na:3:13: a function with `export` can take int, int32, number, bool and bytes, and not text.
+calls.na:3:25: a function with `export` can take int, int32, number, bool and bytes, and not [Thing].
+calls.na:3:47: whoever calls this keeps `room`, so leave out `take`.
+calls.na:5:1: a function with `export` can give back int, int32, number and bool, and not bytes. For more, let it take `bytes` and write into them.
+exit 1
+@ calls.na
+|noira 2
+|export fn main(n: int32)
+|  return
+$ noira check calls.na
+calls.na:2:1: `main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.
+exit 1
+@ calls.na
+|noira 2
+|use near
+|export fn twice(n: int32) -> int32
+|  return near.half(n) * 4
+@ libraries/near.na
+|noira 2
+|export fn half(n: int) -> int
+|  return n / 2
+$ noira check calls.na
+libraries/near.na:2:1: only the files of the program itself can have this. Leave out `export` here.
+exit 1
+@ libraries/near.na
+|noira 2
+|fn half(n: int32) -> int
+|  return n / 2
+$ noira check calls.na
+libraries/near.na:2:9: there is no record `int32` in this library.
+exit 1
+@ libraries/near.na
+|noira 2
+|fn half(n: int) -> int
+|  return n / 2
+$ noira check calls.na
+calls.na: ok
+exit 0
+$ noira run calls.na
+calls.na:1:1: this is a program and not a game, because it has `fn main()` or `export fn`. `noira build` turns it into one.
+exit 1
+$ noira build calls.na
+calls.na has no `fn main()`, so it can't run. `noira build calls.na --library` makes a library of it.
+exit 1
+$ noira build calls.na --library --engine calls.na
+`--engine` and `--scenes` are for the rules of a game, and calls.na is a program.
+exit 1
+@ calls.na
+|noira 2
+|export fn twice(n: int) -> int
+|  return n * 2
+|on tick
+|  twice(2)
+$ noira check calls.na
+calls.na:4:1: only games have this, and a file with `fn main()` or `export fn` is a program.
+exit 1
+@ calls.na
+|noira 2
+|export fn twice(n: int) -> int
+|  return n * 2
+|fn main()
+|  print(text(twice(4)))
+$ noira run calls.na
+calls.na:1:1: this is a program and not a game, because it has `fn main()` or `export fn`. `noira build` turns it into one.
+exit 1
+@ game.na
+|noira 2
+|use near
+|on tick
+|  near.half(2)
+@ libraries/near.na
+|noira 2
+|export fn half(n)
+|  return n / 2
+$ noira check game.na
+note: no main.scene here, so no scene ids are known.
+libraries/near.na:2:1: a line here starts with `component`, `on`, `fn` or `use`, not `export`.
+exit 1
+@ calls.na
+|noira 1
+|library "kernel32.dll"
+|  fn tick() -> int = "GetTickCount64"
+|export fn now() -> int
+|  return tick()
+$ noira build calls.na --library
+calls.na:2:1: only programs can have `library` so far, so this can't be a library itself.
+exit 1

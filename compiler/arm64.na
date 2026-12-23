@@ -730,8 +730,8 @@ fn add_arm_start(a: Code)
 fn add_arm_library_start(a: Code)
   let start = new_label(a)
   a.leave = new_label(a)
-  # In the order of `exported` in `library.na`: late, open, start, tick.
-  for event in [2, 3, 0, 1]
+  for i in 0..length(a.names)
+    let event = event_of(a.names, i)
     let label = new_label(a)
     push(a.exports, label)
     set_label(a, label)

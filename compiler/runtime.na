@@ -45,11 +45,15 @@ fn alloc(size: int) -> int
     at = bit_and(at + 31, -32)
   # Something that looks at many items at once may look a little past the end.
   if at + need + 64 > load(globals() + 8)
-    let room = need + 16777216
+    let room = need + at_once()
     at = more_memory(room)
     store(globals() + 8, at + room)
   store(globals(), at + need)
   return at
+
+# How much more than it needs the program asks the system for.
+fn at_once() -> int
+  return 16777216
 
 # Lets free memory start at `from` again, when nothing needs what was made since then. `end` is where free memory ended at
 # that time. Programs may ask many times a second for what uses this, for hours.

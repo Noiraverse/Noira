@@ -1,0 +1,130 @@
+noira 1
+# What a library needs besides `inside.na` when other programs call its `export fn` functions. Each of those takes the
+# address of a table with 8 bytes for each of these, and gives back 0, or something else after a mistake:
+#   0, 8    memory for the library, and where it ends. It has to be 0 before the first call
+#   16      the end of a stack to use, or 0 for the one that is there
+#   24      what the function gives back
+#   40      after a mistake: the text that says what is wrong, as its length in 8 bytes and then its bytes
+#   48      from here on what the function takes, in the same order. `bytes` need two of these: an address and a length
+#
+# A number has 32 bits, in the first 4 bytes. The library works with a copy of `bytes`, and puts what it changed back at
+# the end. After a mistake nothing comes back. On the web a mistake also ends in a trap.
+#
+# Every call starts with empty memory. The first 8 bytes of it say how far the last call used it, and are written when that
+# one ends. So its message stays until the next call, which then puts zeros there. While a call runs, 48 in `globals` is where
+# the rest of the memory starts. There is only one place for this, so two calls can't run at the same time.
+
+fn begin_call()
+  let table = load(globals() + 24)
+  let memory = load(table)
+  let start = bit_and(memory + 39, -32)
+  let used = load(memory)
+  if used > start
+    clear_used(start, used)
+  store(globals(), start)
+  store(globals() + 8, start)
+  store(globals() + 48, start)
+  store(globals() + 80, 0)
+  store(table + 24, 0)
+  store(table + 40, 0)
+
+fn end_call()
+  let used = load(globals() + 48)
+  if load(globals() + 8) == used
+    # The rest of what was taken last is still 0.
+    used = load(globals())
+  store(load(load(globals() + 24)), used)
+
+fn quit(code: int)
+  end_call()
+  leave(code)
+
+# `memory.na` has a shorter one.
+fn clear_used(at: int, end: int)
+  let size = end - at
+  let done = 0
+  while done < size and done < 256
+    store(at + done, 0)
+    done += 8
+  while done < size
+    let more = done
+    if size - done < more
+      more = size - done
+    copy(at, at + done, more)
+    done += more
+
+fn more_memory(size: int) -> int
+  let at = load(globals() + 48)
+  if at + size > load(load(globals() + 24) + 8)
+    print_error_text("this needs more memory than it was given.")
+    quit(1)
+  store(globals() + 48, at + size)
+  return at
+
+# The memory can be small, so this takes little at once.
+fn at_once() -> int
+  return 65536
+
+fn never(at: int)
+  stop(at, "a library can't do this.")
+
+# What `exports.na` calls.
+
+fn given(i: int) -> int
+  return load(globals() + 24) + 48 + i * 8
+
+fn given_event() -> int
+  return load(globals() + 32)
+
+fn given_int(i: int) -> int
+  return load(given(i))
+
+fn given_int32(i: int) -> int
+  return load_small(given(i))
+
+fn given_number(i: int) -> number
+  return number_at(bit_and(load(given(i)), 4294967295))
+
+fn given_bool(i: int) -> bool
+  return load_byte(given(i)) != 0
+
+fn given_bytes(i: int) -> text
+  let size = load(given(i + 1))
+  if size < 0
+    print_error_text("bytes can't have a size of " + text(size) + ".")
+    quit(1)
+  let out = new_text(size)
+  copy(load(given(i)), out + 8, size)
+  return text_at(out)
+
+# What didn't change isn't written, because it can be in memory that nobody may write to.
+fn give_back_bytes(i: int, what: text)
+  let from = address(what) + 8
+  let to = load(given(i))
+  let at = 0
+  while at + 8 <= length(what)
+    let now = load(from + at)
+    if now != load(to + at)
+      store(to + at, now)
+    at += 8
+  while at < length(what)
+    let now = load_byte(from + at)
+    if now != load_byte(to + at)
+      store_byte(to + at, now)
+    at += 1
+
+fn give_int(n: int)
+  store(load(globals() + 24) + 24, n)
+
+fn give_int32(n: int)
+  if n < -2147483648 or n > 2147483647
+    print_error_text("this gives back " + text(n) + ", which is too large for an int32.")
+    quit(1)
+  give_int(n)
+
+fn give_number(x: number)
+  give_int(bits(x))
+
+fn give_bool(b: bool)
+  if b
+    give_int(1)

@@ -173,6 +173,8 @@ On processors without AVX2, games play the same but large ones are slower.
 
 `noira build main.na --library` turns the rules of a game into a library: a `.dll`, `.so`, `.dylib` or `.wasm`. The engine keeps all things in its own memory and calls the library for each event. The library never talks to the system. With `--engine FILE`, rules can also use components that only the engine has. [tests/library.py](https://github.com/Noiraverse/Noira/blob/main/tests/library.py) is a small engine that does all of this.
 
+Programs can be libraries too: write `export fn` instead of `fn`, and other languages can call that function. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) says how.
+
 On desktop, NoirEngine builds these libraries with this compiler. For the web and Android it still uses the last Noira that was written in Rust.
 
 [The comparison](https://github.com/Noiraverse/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/Noiraverse/Noira/tree/main/exam) scores each version of Noira on 42 checks.

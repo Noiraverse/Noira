@@ -46,7 +46,7 @@ fn play_game(words: [text]) -> int
     print_error("can't read " + file)
     return 2
   if not is_game(file)
-    print_error(file + ":1:1: this is a program and not a game, because it has `fn main()`. `noira build` turns it into one.")
+    print_error(file + ":1:1: this is a program and not a game, because it has `fn main()` or `export fn`. `noira build` turns it into one.")
     return 1
   make_folder(beside(file, "build"))
   let r = Run(file=file, compiler=own_path(), id=text(clock()))

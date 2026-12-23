@@ -351,7 +351,7 @@ fn test_runtime(t: Tests)
 fn test_library(t: Tests)
   let out = t.folder + "/rules.dll"
   let wrong = output_of(t, t.compiler, ["build", "compiler/first.na", "--library", "--for", "web", "--out", out], "", false)
-  let said = "compiler/first.na is a program, and only the rules of a game can be a library.\nexit 1"
+  let said = "compiler/first.na is a program, and a library needs 1 to 255 functions that others can call. Write `export fn` for those.\nexit 1"
   check_that(t, "a program as a library", join(wrong, "\n") == said, join(wrong, "\n"))
   engine_names(t)
   other_scenes(t)
@@ -361,10 +361,28 @@ fn test_library(t: Tests)
   if is_command(t, python)
     play_library(t, python, "tests/library.py", [])
     own_components(t, python)
+    call_library(t, python, "tests/calls.py", "here", "tests/library/calls.out")
   else
     print("There is no Python here, so no library was loaded into it.")
   if is_command(t, "node")
     play_library(t, "node", "tests/library.mjs", ["--for", "web"])
+    call_library(t, "node", "tests/calls.mjs", "web", "tests/library/calls-web.out")
+
+# Other programs call functions with `export`, in both kinds of programs.
+fn call_library(t: Tests, program: text, script: text, system: text, file: text)
+  let source = read_file("tests/library/calls.na")
+  for rules in ["1", "2"]
+    let from = t.folder + "/calls.na"
+    write_file(from, "noira " + rules + slice(source, 7, length(source)))
+    let library = t.folder + "/calls" + rules + "-" + system + ".dll"
+    let words = ["build", from, "--out", library, "--library"]
+    if system == "web"
+      push(words, "--for")
+      push(words, "web")
+    output_of(t, t.compiler, words, "", false)
+    let got = join(output_of(t, program, [script, library], "", false), "\n")
+    let expected = join(lines_of(read_file(file)), "\n")
+    check_that(t, "calls into a library for " + system + " with `noira " + rules + "`", got == expected, got)
 
 # An engine with a component of its own gets every change to it, and can refuse one.
 fn own_components(t: Tests, python: text)

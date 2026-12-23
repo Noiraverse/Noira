@@ -41,9 +41,20 @@ fn web_fixed() -> int
   return 64 + round_up(globals_size(), 16)
 
 # The functions of a library.
-fn exported() -> [text]
+fn exported(program: Program) -> [text]
+  if length(program.exports) > 0
+    return program.exports
   # In the order of the alphabet, because Windows searches them like that.
   return ["rules_late", "rules_open", "rules_start", "rules_tick"]
+
+# The number of the event for each of those: `start` is 0, `tick` 1, `late` 2 and `open` 3.
+fn event_of(names: [text], i: int) -> int
+  if is_in(["rules_late", "rules_open", "rules_start", "rules_tick"], names[i])
+    return [2, 3, 0, 1][i]
+  return first_export() + i
+
+fn first_export() -> int
+  return 8
 
 # Numbers.
 
@@ -128,6 +139,9 @@ fn wasm(program: Program, inside: bool) -> [int]
   if inside
     wants = []
     add_runtime(program, runtime, "inside.na", embed("inside.na"))
+    if length(program.exports) > 0
+      add_runtime(program, runtime, "exported.na", embed("exported.na"))
+      use_new_memory(program, runtime)
     push(more, "leave:i:-")
   else
     add_runtime(program, runtime, "web.na", embed("web.na"))
@@ -177,7 +191,7 @@ fn wasm(program: Program, inside: bool) -> [int]
     push(stops, function_named(whole, true, name))
   let kinds: [int] = []
   let codes: [int] = []
-  let ways = exported()
+  let ways = exported(program)
   if not inside
     ways = []
   add_leb(kinds, count + 1 + length(ways), false)
@@ -194,11 +208,9 @@ fn wasm(program: Program, inside: bool) -> [int]
     add_sized(codes, web_function(whole, a, all_give, stops, lower_function(whole, i), length(takes), inside))
   add_leb(kinds, web_function_type(types, [], []), false)
   add_sized(codes, web_function(whole, a, all_give, stops, lower_start(whole, program.files, inside, not inside), 0, inside))
-  # In the order of `exported`: late, open, start, tick.
-  let events = [2, 3, 0, 1]
   for i in 0..length(ways)
     add_leb(kinds, web_function_type(types, [127], [127]), false)
-    add_sized(codes, web_event(events[i], count))
+    add_sized(codes, web_event(event_of(ways, i), count))
   # Zero, `asm` and version 1.
   let out: [int] = []
   add(out, 1836278016, 4)

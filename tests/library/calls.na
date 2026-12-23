@@ -1,0 +1,59 @@
+noira 2
+# Functions for other programs. `tests/calls.py` and `tests/calls.mjs` call them.
+
+record Step place=0 far=0
+
+export fn find(walls: bytes, width: int, start: int, goal: int, path: bytes) -> int
+  # How many steps it takes from `start` to `goal`, or -1. `path` gets the places on the way.
+  let from: [int] = []
+  for i in 0..length(walls)
+    push(from, -1)
+  let todo = [Step(place=start)]
+  from[start] = start
+  let next = 0
+  while next < length(todo)
+    let at = todo[next]
+    next += 1
+    if at.place == goal
+      write_path(from, start, goal, at.far, path)
+      return at.far
+    for by in [1, -1, width, -width]
+      let to = at.place + by
+      if to >= 0 and to < length(walls) and get_byte(walls, to) == 0 and from[to] < 0
+        from[to] = at.place
+        push(todo, Step(place=to, far=at.far + 1))
+  return -1
+
+fn write_path(from: [int], start: int, goal: int, far: int, path: bytes)
+  let at = goal
+  for i in 0..far
+    put_int32(path, (far - 1 - i) * 4, at)
+    at = from[at]
+
+export fn find_nothing()
+  return
+
+export fn half(x: number, small: int32) -> number
+  return x / 2.0 + number(small)
+
+export fn is_not(b: bool) -> bool
+  return not b
+
+export fn too_large(n: int) -> int32
+  return n * 2
+
+export fn grow(count: int) -> int
+  let ones = filled(count, 1)
+  let words: [text] = []
+  for i in 0..count
+    push(words, "number " + text(i))
+  return length(ones) + length(join(words, " "))
+
+export fn deep(n: int) -> int
+  return deep(n + 1) + 1
+
+export fn stops(code: int)
+  exit(code)
+
+export fn reads()
+  print(read_file("secret.txt"))

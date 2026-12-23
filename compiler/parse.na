@@ -5,10 +5,11 @@ use lex
 # `files` has the names of the files, from `folder` on. Everything says which of them it is in. `homes` has the library
 # that each file belongs to, or an empty text, and `fronts` a 1 for the file of a library whose names others can use.
 # `made` is for a game that became a program, which can also use what only runtimes have.
+# `exports` are the names of the functions that a library gives to others, unless it has the rules of a game.
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
 # after `noira`, and `math` is whether it needs `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
-record Program made=false window=false rules=0 newer:[int] math=false careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function]
+record Program made=false window=false rules=0 newer:[int] math=false careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function] exports:[text]
 
 # A file with functions that somebody else made, and what they are called in there.
 record Library file=0 line=0 col=0 name="" functions:[text]
@@ -22,8 +23,8 @@ record Record file=0 line=0 col=0 name="" fields:[Field]
 record Field file=0 line=0 col=0 name="" type:Type default:Expr
 
 # A function of a library has no body. `outside` is what it is called there, and `slot` its place in the list that
-# `pe.na` makes of all libraries, where a 0 follows each one.
-record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt] outside="" slot=0
+# `pe.na` makes of all libraries, where a 0 follows each one. `exported` is for one with `export`, which other programs can call.
+record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt] outside="" slot=0 exported=false
 
 # `taken` is whether the function becomes the owner.
 record Param file=0 line=0 col=0 name="" type:Type taken=false
@@ -114,11 +115,16 @@ fn parse(lines: [Line], file: int, program: Program) -> Mistake?
     else if eat(p, "record")
       push(program.records, read_record(p, start))
     else if eat(p, "fn")
-      push(program.functions, read_function(p, start, false))
+      push(program.functions, read_function(p, start, false, false))
+    else if eat(p, "export")
+      need(p, "fn")
+      let f = read_function(p, start, false, true)
+      f.exported = true
+      push(program.functions, f)
     else if eat(p, "library")
       read_library(p, start, program)
     else if is(p, "on") or is(p, "component")
-      fail(p, start, "only games have this, and a file with `fn main()` is a program.")
+      fail(p, start, "only games have this, and a file with `fn main()` or `export fn` is a program.")
     else
       fail(p, start, "a line here starts with `use`, `record` or `fn`" + found(p) + ".")
   return p.mistake
@@ -300,7 +306,7 @@ fn read_library(p: Parser, start: Token, program: Program)
     let place = peek(p)
     if indent(p) > 1 or not eat(p, "fn")
       fail(p, place, "a line in a library is a function, such as `fn quit() = \"SDL_Quit\"`.")
-    let f = read_function(p, place, true)
+    let f = read_function(p, place, true, false)
     f.slot = slot + length(out.functions)
     push(out.functions, f.outside)
     push(program.functions, f)
@@ -319,7 +325,7 @@ fn read_outside_type(p: Parser, gives: bool) -> Type
     fail(p, place, "a library knows `int`, `int32`, `number`, `bool`, `text` and `bytes`.")
   return type
 
-fn read_function(p: Parser, start: Token, outside: bool) -> Function
+fn read_function(p: Parser, start: Token, outside: bool, exported: bool) -> Function
   let out = Function(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
   need(p, "(")
   while another(p, ")", length(out.params))
@@ -329,6 +335,8 @@ fn read_function(p: Parser, start: Token, outside: bool) -> Function
     let param = Param(file=p.file, line=name.line, col=name.col, name=name.text, taken=taken)
     if outside
       param.type = read_outside_type(p, false)
+    else if exported and eat(p, "int32")
+      param.type = Type(kind="int", what="int32")
     else
       param.type = read_type(p)
     push(out.params, param)
@@ -336,6 +344,8 @@ fn read_function(p: Parser, start: Token, outside: bool) -> Function
   if eat(p, "->")
     if outside
       out.gives = read_outside_type(p, true)
+    else if exported and eat(p, "int32")
+      out.gives = Type(kind="int", what="int32")
     else
       out.gives = read_type(p)
   if outside

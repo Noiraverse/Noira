@@ -14,10 +14,10 @@ noira 1
 fn pieces() -> int
   let at = load(globals() + 80)
   if at == 0
-    at = more_memory(16777216)
+    at = more_memory(at_once())
     store(globals() + 80, at)
     store(at, at + 2048)
-    store(at + 8, at + 16777216 - 64)
+    store(at + 8, at + at_once() - 64)
   return at
 
 # Up to 1024 bytes in steps of 16, and then in four steps until it is twice as much.
@@ -52,7 +52,7 @@ fn piece(size: int) -> int
   let need = size_of_class(class)
   at = load(all_pieces)
   if at + need > load(all_pieces + 8)
-    let room = need + 16777216
+    let room = need + at_once()
     at = more_memory(room)
     store(all_pieces + 8, at + room - 64)
   store(all_pieces, at + need)
@@ -91,7 +91,7 @@ fn alloc(size: int) -> int
   let need = bit_and(size + 15, -8)
   let at = load(globals())
   if at + need + 64 > load(globals() + 8)
-    let room = need + 1048576
+    let room = need + shift_right(at_once(), 4)
     at = more_memory(room)
     store(globals() + 8, at + room)
   store(globals(), at + need)
@@ -118,6 +118,11 @@ fn new_bytes(size: int, at: int) -> text
   let out = new_text(size)
   fill_with_0(out + 8, size)
   return text_at(out)
+
+# For a library that starts again: only what `pieces` keeps track of has to be 0. `alloc` is for what no library does.
+fn clear_used(at: int, end: int)
+  for i in 0..256
+    store(at + i * 8, 0)
 
 fn fill_with_0(at: int, size: int)
   let done = 0

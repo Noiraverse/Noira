@@ -11,7 +11,7 @@ fn say_components(path: text)
     exit(2)
   let read = ReadGame(file=path)
   if not is_game(path)
-    push(read.mistakes, path + ":1:1: this is a program and not a game, because it has `fn main()`.")
+    push(read.mistakes, path + ":1:1: this is a program and not a game, because it has `fn main()` or `export fn`.")
   else
     let parsed = load_game(path)
     for m in parsed.mistakes

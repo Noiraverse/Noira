@@ -1,6 +1,6 @@
 noira 1
 # Writes a library that an engine can load: a DLL for Windows, and the same thing for Linux, Android and Macs. It needs no other
-# files, and gives the engine `rules_open`, `rules_start`, `rules_tick` and `rules_late`.
+# files, and gives the engine `rules_open`, `rules_start`, `rules_tick` and `rules_late`, or the functions with `export` of a program.
 use x64
 use pe
 use elf
@@ -21,7 +21,7 @@ fn library(program: Program, system: text) -> [int]
 
 # https://refspecs.linuxfoundation.org/elf/gabi4+/ch5.dynamic.html
 fn shared(a: Code) -> [int]
-  let names = exported()
+  let names = a.names
   # This is far enough apart for every phone with ARM and every x64 one.
   let pages = 65536
   while length(a.fixed) % 8 != 0
@@ -134,7 +134,7 @@ fn describe_part(out: [int], name: int, kind: int, use_as: int, at: int, size: i
 
 # https://learn.microsoft.com/windows/win32/debug/pe-format#the-edata-section-image-only
 fn dll(a: Code) -> [int]
-  let names = exported()
+  let names = a.names
   let code_at = page()
   let fixed_at = code_at + round_up(length(a.code), page())
   while length(a.fixed) % 8 != 0

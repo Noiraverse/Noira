@@ -257,12 +257,15 @@ fn gives_number(e: Expr) -> bool
   return is_number(e.type) or e.kind == "number" or e.kind == "neg" and e.args[0].kind == "number"
 
 # The program starts here: it keeps the names of its files, plays `main` and ends.
-# A library runs this for every event, and has no list of files, because only mistakes in programs need one.
+# A library runs this for every event, and has no list of files when it has the rules of a game, because only mistakes in programs need one.
 # `quits` is false when it only has to come back.
 fn lower_start(w: Whole, files: [text], inside: bool, quits: bool) -> Maker
   let m = new_maker(w.tags)
   let p = Place(function=length(w.functions) - 1)
-  if not inside
+  let begin = function_named(w, true, "begin_call")
+  if begin >= 0
+    call_function(w, m, p, begin, [], 0)
+  if not inside or begin >= 0
     let names: [int] = []
     for name in files
       push(names, words(w, m, name))
@@ -272,7 +275,10 @@ fn lower_start(w: Whole, files: [text], inside: bool, quits: bool) -> Maker
   let careful = program and program.careful
   if careful
     call_function(w, m, p, function_named(w, true, "count_pieces"), [], 0)
-  call_function(w, m, p, function_named(w, false, "main"), [], 0)
+  let first = function_named(w, false, "@start")
+  if first < 0
+    first = function_named(w, false, "main")
+  call_function(w, m, p, first, [], 0)
   if careful
     call_function(w, m, p, function_named(w, true, "say_leftovers"), [], 0)
   if quits

@@ -29,6 +29,7 @@ A test fails when a word or function is missing here.
 | Files | `noira 1` on the first line, or `noira 2` to give memory back. `use lex` adds the file `lex` from the same folder, with the same ending |
 | Libraries of Noira | `use physics` also finds `libraries/physics.na`, and then its names are `physics.load()` and `physics.Body` |
 | Libraries of Windows | `library "SDL3.dll"`, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use. Only in programs for Windows on x64 so far |
+| Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)` |
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
@@ -75,6 +76,29 @@ Such a library is a `.dll` file made in C or the like. Windows looks for it next
 - Noira can't check what a library does. A wrong type or an old address can crash the program.
 - `noira build main.na --window` makes a program that opens no console next to its window.
 
+### Functions for other programs
+
+Programs in other languages, such as an engine written in Rust, can call functions written in Noira. Write `export` in front of those:
+
+```
+noira 2
+export fn count_walls(walls: bytes, kind: int) -> int
+  let found = 0
+  for i in 0..length(walls)
+    if get_byte(walls, i) == kind
+      found += 1
+  return found
+```
+
+`noira build walls.na --library` turns the file into a `.dll`, `.so`, `.dylib` or `.wasm`, depending on `--for`. It needs no `fn main()` then.
+
+- Such a function takes `int`, `int32`, `number`, `bool` and `bytes`, and gives back one of the first four or nothing. For longer results, let it take `bytes` and write into them. The caller sees those changes when the function ends.
+- The caller calls it with the address of a table: the memory to use, a place for the result, and then what the function takes. `compiler/exported.na` says what is where, and [tests/calls.py](tests/calls.py) is a small program that does it.
+- The caller lends the memory, 1 MB or more. Every call starts with all of it empty, so nothing stays from one call to the next. Begin the file with `noira 2`, which clears less between calls.
+- After a mistake the function gives back something other than 0, and the table has the message with its line. The program that called it goes on. On the web, the call ends in a trap that the page has to catch.
+- One library can only run one call at a time, so calls from several threads have to wait for each other.
+- These functions can't use files, other programs or the clock, and what they `print` goes nowhere.
+
 ### Memory with `noira 2`
 
 A program that begins with `noira 1` keeps everything it ever made until it ends. That is fine for a program that runs for a moment. One that stays open for hours can begin with `noira 2`. Then everything is freed as soon as nobody owns it. All files of a program need the same first line. For a game, both are the same.
@@ -108,6 +132,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.44
+
+- **New in programs:** `export fn`. Programs in other languages can call these functions, in a library that `noira build --library` makes from any file with at least one of them. "Functions for other programs" above says how.
 
 ### 0.1.43
 

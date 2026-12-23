@@ -129,6 +129,7 @@ fn check_records(c: Checker, program: Program)
 
 fn check_signatures(c: Checker, program: Program, starts: bool)
   let names: [text] = []
+  let others = false
   for f in program.functions
     check_small(c, f.file, f.line, f.col, "function", short_name(f.name))
     if find_builtin(c, short_name(f.name)) and not is_newer(short_name(f.name))
@@ -141,7 +142,10 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
     if is_in(names, f.name)
       mistake(c, f.file, f.line, f.col, "there is already a function `" + f.name + "`.")
     push(names, f.name)
-  if starts and not is_in(names, "main")
+    if f.exported
+      check_export(c, f)
+      others = true
+  if starts and not others and not is_in(names, "main")
     mistake(c, 0, 1, 1, "a program starts at `fn main()`, and this one has none.")
 
 # Finding things by name. When there are two, the last one counts.
