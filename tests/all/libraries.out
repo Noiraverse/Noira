@@ -623,3 +623,104 @@ $ noira check game/program.na
 game/program.na:7:14: `typed.far` takes 1 value, but this gives it 2.
 game/libraries/typed.na:3:10: `min` takes 2 values, but this gives it 1.
 exit 1
+@ names/main.na
+|noira 2
+|use patrol
+|component Patrol speed=2
+|on tick
+|  for g in all Patrol
+|    patrol.turn(g, score)
+|  patrol.follow(guard, player)
+|  add(score, patrol.sums(3))
+@ names/main.scene
+|noir-scene 1
+|[guard]
+|Position x=5 y=5
+|Velocity
+|Patrol
+|Text text=hi
+|[player]
+|Position x=50 y=5
+|[score]
+|Position x=1 y=1
+|Text text="0"
+|Counter
+|[orc]
+|Position x=1 y=1
+|[label]
+|Position x=1 y=1
+@ names/libraries/patrol.na
+|noira 2
+|fn turn(guard, score)
+|  let guard_here = guard.x + 1
+|  guard.x = guard_here
+|  for player in all Patrol near guard within 50
+|    let other = player.speed
+|    if every(10) and other > 1
+|      let orc = spawn
+|        Position x=guard.x y=score.y
+|        Text text="new"
+|      show(orc, "x")
+|fn follow(guard, player)
+|  let label = "hi"
+|  guard.vx = player.x - guard.x
+|  label = "no"
+|  show(guard, label)
+|fn sums(n)
+|  let score = 0
+|  for guard in 0..n
+|    score += guard
+|  return score
+$ noira check --speed names/main.na
+names/main.na:5:3: one at a time, because of this line:
+  names/main.na:6:5: `patrol.turn` is a function of this game, and those run for one thing at a time.
+names/libraries/patrol.na:5:3: with a grid, one search for each round of the loop around it.
+names/main.na: ok
+exit 0
+$ noira run names/main.na --frames 60
+60 frames, hash 58de8eba8a0ca578
+guard: no
+score: 180
+exit 0
+@ names/libraries/patrol.na
+|noira 2
+|fn turn(aa, ee)
+|  let aa_here = aa.x + 1
+|  aa.x = aa_here
+|  for bb in all Patrol near aa within 50
+|    let other = bb.speed
+|    if every(10) and other > 1
+|      let cc = spawn
+|        Position x=aa.x y=ee.y
+|        Text text="new"
+|      show(cc, "x")
+|fn follow(aa, bb)
+|  let dd = "hi"
+|  aa.vx = bb.x - aa.x
+|  dd = "no"
+|  show(aa, dd)
+|fn sums(n)
+|  let ee = 0
+|  for aa in 0..n
+|    ee += aa
+|  return ee
+$ noira run names/main.na --frames 60
+60 frames, hash 58de8eba8a0ca578
+guard: no
+score: 180
+exit 0
+@ names/libraries/patrol.na
+|noira 2
+|fn turn(guard, score)
+|  set(score, 1)
+|  player.x = 1
+|  let a = scor.x
+|fn follow(guard, player)
+|  orc = 2
+|fn sums(n)
+|  return pi
+$ noira check names/main.na
+names/libraries/patrol.na:4:3: there is no `player` in this library. A game has to hand over what is in its scene.
+names/libraries/patrol.na:5:11: there is no `scor` in this library. A game has to hand over what is in its scene. Did you mean `score`?
+names/libraries/patrol.na:7:3: there is no `orc` yet. Write `let orc = ...` to make it.
+exit 1

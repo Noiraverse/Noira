@@ -60,7 +60,7 @@ libraries/noice/pixel.na
 - A library can be one file, or a folder with a file of the same name. Programs can use what is in that file. The others in the folder are for the library itself.
 - Nothing in a library can see the names of the program. Inside of it, its own names have nothing in front.
 - A library can `use` others from `libraries`. The program doesn't see those unless it uses them too. Two libraries can't use each other.
-- Games can use libraries too. A library for games has functions and components, and can't have `on start`, `on tick` or `on late`. The game calls what it wants. Its components have nothing in front, because scenes use them too: `Patrol speed=2`. Two with the same name are a mistake.
+- Games can use libraries too. A library for games has functions and components, and can't have `on start`, `on tick` or `on late`. The game calls what it wants. Its components have nothing in front, because scenes use them too: `Patrol speed=2`. Two with the same name are a mistake. A library can't see the things in the scene, so the game hands them over: `patrol.turn(guard)`.
 - One library can be for games and programs. It says the types of its functions and only uses what both have: numbers with a dot such as `2.0`, `+ - * /`, `if`, `for x in list`, and math such as `min` and `sqrt`. Begin it with `noira 2`, because that works everywhere.
 - When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
 
@@ -108,6 +108,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.42
+
+- **Changed in games:** a library can't see the things in the scene any more, and its names can be the same as theirs. Before, a library with `fn turn(guard)` didn't work in a game with a `guard` in its scene. Things from the scene have to come in as parameters now.
 
 ### 0.1.41
 

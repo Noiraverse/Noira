@@ -153,6 +153,10 @@ fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Enti
       note(c)
   sorted(c.mistakes)
   if length(c.mistakes) == 0
+    let ids: [text] = []
+    for entity in entities
+      push(ids, entity.id)
+    rename_in_libraries(game, ids)
     settle(c)
     add_all_mistakes(c.mistakes, find_wholes(game))
   return c.mistakes
@@ -907,7 +911,8 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
     let l = find_game_local(c, e.name)
     if l and l.type
       return l.type
-    if find_entity(c.entities, e.name)
+    let library = in_library(c.game, e.line)
+    if not library and find_entity(c.entities, e.name)
       return Type(kind="thing", what="id", name=e.name)
     if e.name == c.making
       return bad_expr(c, e, "`" + e.name + "` doesn't exist until this block ends.")
@@ -917,6 +922,8 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
       e.value = game_value_named(e.name)
       return plain("number")
     let names = game_local_names(c)
+    if library
+      return bad_expr(c, e, "there is no `" + e.name + "` in this library. A game has to hand over what is in its scene." + did_you_mean(e.name, names))
     for entity in c.entities
       push(names, entity.id)
     return bad_expr(c, e, "there is no `" + e.name + "` here or in the scene." + did_you_mean(e.name, names))
@@ -1115,7 +1122,7 @@ fn add_game_local(c: GameChecker, line: int, col: int, name: text, type: Type)
   if find_game_local(c, name)
     let fix = "Leave out `let` to change it, or pick another name."
     say(c, line, col, "there is already a `" + name + "` here. " + fix)
-  else if find_entity(c.entities, name)
+  else if not in_library(c.game, line) and find_entity(c.entities, name)
     say(c, line, col, "`" + name + "` is the id of an entity in the scene; pick another name.")
   small(c, line, col, "variable", name)
   forget_checks_of(c, name)
@@ -1212,7 +1219,7 @@ fn check_game_set(c: GameChecker, s: Stmt)
       check_resized(c, s.line, s.col, found.thing)
   else if not find_game_local(c, target.name)
     let name = target.name
-    if find_entity(c.entities, name)
+    if not in_library(c.game, s.line) and find_entity(c.entities, name)
       bad(c, s.line, s.col, "`" + name + "` is an entity in the scene; set one of its fields.")
       return
     let hint = did_you_mean(name, game_local_names(c))

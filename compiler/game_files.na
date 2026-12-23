@@ -40,6 +40,7 @@ fn load_game(path: text) -> GameFiles
           push(out.mistakes, Mistake(line=u.line, col=u.col, message="can't use this file. can't read " + file + in_libraries(file, path)))
     i += 1
   game.files = program.files
+  game.homes = program.homes
   if length(out.mistakes) == 0
     let circle = circle_in(program)
     if circle
@@ -112,6 +113,60 @@ fn settle_game(program: Program, game: Game) -> [Mistake]
       if program.homes[f.line / file_step()] == ""
         settle_body(n, f.body)
   return mistakes
+
+# Whether this line is in a library.
+fn in_library(game: Game?, line: int) -> bool
+  return game and line >= file_step() and game.homes[line / file_step()] != ""
+
+# In a library, a name can be the same as the id of something in the scene, and means its own. After the check, such
+# names get another one, so that nothing has to think about that any more.
+fn rename_in_libraries(game: Game, ids: [text])
+  for f in game.functions
+    if in_library(game, f.line)
+      for id in ids
+        let own = id + "_here"
+        while is_in(ids, own) or names_it(f, own)
+          own += "_"
+        for p in f.params
+          if p.text == id
+            p.text = own
+        rename_lines(f.body, id, own)
+
+fn names_it(f: Rule, name: text) -> bool
+  for p in f.params
+    if p.text == name
+      return true
+  return lines_name(f.body, name)
+
+fn lines_name(body: [Stmt], name: text) -> bool
+  for s in body
+    if s.name == name or lines_name(s.body, name)
+      return true
+    for arm in s.arms
+      if lines_name(arm.body, name)
+        return true
+  return false
+
+fn rename_lines(body: [Stmt], from: text, to: text)
+  for s in body
+    if s.name == from
+      s.name = to
+    for e in s.args
+      rename_value(e, from, to)
+    for arm in s.arms
+      if arm.condition
+        rename_value(arm.condition, from, to)
+      rename_lines(arm.body, from, to)
+    rename_lines(s.body, from, to)
+
+fn rename_value(e: Expr, from: text, to: text)
+  if e.kind == "name" and e.name == from
+    e.name = to
+  for arg in e.args
+    rename_value(arg, from, to)
+  for g in e.given
+    if g.value
+      rename_value(g.value, from, to)
 
 # Where a mistake is, with its file.
 fn said_in(paths: [text], m: Mistake) -> text
