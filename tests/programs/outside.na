@@ -1,0 +1,62 @@
+noira 1
+# Calls what Windows has in its own files.
+library "ucrtbase.dll"
+  fn absolute(n: int32) -> int32 = "abs"
+  fn odd_bool(n: int32) -> bool = "abs"
+  fn wide_absolute(n: int) -> int = "_abs64"
+  fn power(a: number, b: number) -> number = "powf"
+  fn size_of(what: text) -> int = "strlen"
+  fn rest_from(what: text, letter: int32) -> text = "strchr"
+  fn fill(to: bytes, byte: int32, count: int) -> int = "memset"
+  fn copy_text(to: bytes, from: text) -> int = "strcpy"
+  fn order(a: text, b: text) -> int32 = "strcmp"
+  fn number_in(what: text) -> int32 = "atoi"
+
+library "gdiplus.dll"
+  fn start_gdi(token: bytes, wanted: bytes, out: int) -> int32 = "GdiplusStartup"
+  fn new_matrix(a: number, b: number, c: number, d: number, x: number, y: number, out: bytes) -> int32 = "GdipCreateMatrix2"
+  fn elements(matrix: int, out: bytes) -> int32 = "GdipGetMatrixElements"
+
+fn main()
+  print(text(absolute(-5)) + " " + text(number_in("-17")) + " " + text(wide_absolute(-5000000000)) + " " + text(order("a", "b") < 0))
+  # Its last byte is 0, and C says no with that, whatever else is in the register.
+  print(text(odd_bool(256)) + " " + text(odd_bool(257)) + " " + text(not odd_bool(-1)))
+  print(text(power(2.0, 0.5)) + " " + text(size_of("é🐱")) + " " + text(size_of("")))
+  print("[" + rest_from("left right", 32) + "] [" + rest_from("left", 120) + "]")
+  let b = bytes(24)
+  fill(b, 7, 3)
+  print(text(get_int32(b, 0)))
+  let at = copy_text(b, "written")
+  let place = bytes(8)
+  put_int32(place, 0, at % 4294967296)
+  put_int32(place, 4, at / 4294967296)
+  print(get_text(place, 0))
+  # Copies of texts don't take memory for good.
+  let sum = 0
+  for i in 0..3000000
+    sum += size_of("a text of some length, so that a leak would show")
+  print(text(sum))
+  numbers()
+  let words = args()
+  if length(words) > 0
+    size_of("a" + from_bytes([0]))
+
+# More values than fit in registers.
+fn numbers()
+  let token = bytes(8)
+  let wanted = bytes(24)
+  put_int32(wanted, 0, 1)
+  print(text(start_gdi(token, wanted, 0)))
+  let out = bytes(8)
+  let y = -6.5
+  print(text(new_matrix(1.0, -2.0, 3.0, 4.0, -5.25, y, out)))
+  matrix_numbers(out)
+
+fn matrix_numbers(out: bytes)
+  let matrix = shift_left(get_int32(out, 4), 32) + bit_and(get_int32(out, 0), 4294967295)
+  let six = bytes(24)
+  print(text(elements(matrix, six)))
+  let line = ""
+  for i in 0..6
+    line += text(get_number(six, i * 4)) + " "
+  print(line)

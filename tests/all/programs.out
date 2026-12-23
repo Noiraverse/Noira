@@ -463,3 +463,193 @@ exit 0
 $ uses.exe
 used
 exit 0
+@ library.na
+|noira 1
+|library "a.dll"
+|  fn one(a: int32) -> bool = "One"
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na: ok
+exit 0
+@ library.na
+|noira 1
+|library "a.so"
+|  fn one() = "One"
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na:2:9: expected the name of a file, such as `library "SDL3.dll"`, not `"a.so"`.
+exit 1
+@ library.na
+|noira 1
+|library "C:/a.dll"
+|  fn one() = "One"
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na:2:9: write only the name of the file. Windows looks for it next to the program.
+exit 1
+@ library.na
+|noira 1
+|library a.dll
+|  fn one() = "One"
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na:2:9: expected the name of a file, such as `library "SDL3.dll"`, not `a`.
+exit 1
+@ library.na
+|noira 1
+|library "a.dll"
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na:2:1: this line needs the functions of the library under it, further to the right.
+exit 1
+@ library.na
+|noira 1
+|library "a.dll"
+|  let a = 1
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na:3:3: a line in a library is a function, such as `fn quit() = "SDL_Quit"`.
+exit 1
+@ library.na
+|noira 1
+|library "a.dll"
+|  fn one()
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na:3:11: expected `=`, but the line ends here.
+exit 1
+@ library.na
+|noira 1
+|library "a.dll"
+|  fn one() = ""
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na:3:14: expected what the library calls it, such as `"SDL_Quit"`, not `""`.
+exit 1
+@ library.na
+|noira 1
+|library "a.dll"
+|  fn one(a: [int]) = "One"
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na:3:13: a library knows `int`, `int32`, `number`, `bool`, `text` and `bytes`.
+exit 1
+@ library.na
+|noira 1
+|library "a.dll"
+|  fn one() -> bytes = "One"
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na:3:15: a library can't give bytes back. Give it some to fill, or take their address as an `int`.
+exit 1
+@ library.na
+|noira 1
+|library "a.dll"
+|  fn one() = "One"
+|    fn two() = "Two"
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na:4:5: a line in a library is a function, such as `fn quit() = "SDL_Quit"`.
+exit 1
+@ library.na
+|noira 1
+|library "a.dll"
+|  fn one(a: int32, b: number, c: bytes) = "One"
+|  fn one() = "Two"
+|  fn Two() = "Two"
+|  fn print() = "Print"
+|fn main()
+|  one(1, 2, "x")
+|  let a: int32 = 1
+$ noira check library.na
+library.na:4:3: there is already a function `one`.
+library.na:5:3: function names start with a small letter: write `two`, not `Two`.
+library.na:6:3: `print` is a built-in function; pick another name.
+library.na:8:3: `one` takes 0 values, but this gives it 3.
+library.na:9:3: there is no type `int32`. Did you mean `int`?
+library.na:9:18: expected a `int32`, but this is an int.
+exit 1
+@ library.na
+|noira 1
+|library "a.dll"
+|  fn main() = "One"
+$ noira check library.na
+note: no main.scene here, so no scene ids are known.
+library.na:2:1: a line here starts with `component`, `on` or `fn`, not `library`.
+exit 1
+@ library.na
+|noira 1
+|record Block room:bytes
+|fn main()
+|  let b = bytes(2)
+|  b[0] = 1
+|  if b == bytes(2)
+|    print(b)
+|  put_number(b, 0, 1)
+|  for x in b
+|    print(x)
+$ noira check library.na
+library.na:5:3: only a list or text has items, and this is bytes.
+library.na:6:11: can't compare bytes with bytes.
+library.na:7:11: expected text, but this is bytes.
+library.na:8:20: expected a number, but this is an int. `number(...)` turns it into one, and `1.0` is a number.
+library.na:9:12: expected a list, but this is bytes.
+exit 1
+@ library.na
+|noira 1
+|library "a.dll"
+|  fn one(a: int32) -> bool = "One"
+|fn main()
+|  print("x")
+$ noira build library.na --for linux
+library.na:2:1: `library` only works on Windows so far, so this can't be built for linux.
+exit 1
+$ noira build library.na --window --library
+usage: noira check [main.na]
+       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
+                                [--window] [--engine FILE] [--scenes FILE]
+       noira components FILE
+       noira version
+
+check  Looks for mistakes in a Noira file and the `main.scene` next to it.
+run    Plays the game without a window, 60 frames a second, until you press Ctrl+C.
+       When you save one of the two files, it picks up the change and plays on.
+
+  --frames N     play N frames as fast as possible, then print a hash of the game and what its texts say
+  --replay FILE  the same, with the input and the number of frames in a NoirEngine replay
+  --hashes       with one of those, print the hash after every frame, to find where two runs start to differ
+
+build  Makes a program of the game in `build` next to it, and prints where it is. The program has no window yet.
+       It takes the same options as `run` and gives the same results.
+       A file with `fn main()` isn't a game but a program that runs once. `build` and `check` take those too.
+
+  --out FILE     put the program there instead
+  --for SYSTEM   make it for `windows`, `linux`, `linux-arm`, `mac`, `mac-intel` or `web`, and not for the system
+                 this runs on
+  --window       for a program that opens windows itself, so that Windows opens no console next to it. What it prints
+                 goes nowhere then, and so does the message when it stops on a mistake
+  --library      make a library of a game's rules, for an engine that has the things and shows them.
+  --engine FILE  with `--library`, the components that only the engine has, declared as in a game. The rules can use
+                 them, and the engine checks every change to them
+  --scenes FILE  with `--library`, all things of the game's other scenes, such as levels, written as one scene. They
+                 only tell which components a thing can have
+
+components  Prints what a game's file declares, for an engine that has to know it before it loads the scene. A number is
+            given as its bits.
+
+A Noira file can end in .na, .noi or .noira. Without a name, these look for `main` with each of them in that order.
+
+Exits with 0 when all went well, 1 when the game has a mistake, 2 when a file can't be read.
+exit 2

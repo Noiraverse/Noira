@@ -4,7 +4,11 @@ use lex
 
 # `files` has the names of the files, without their folders. Everything says which of them it is in. `embed` looks for
 # files in `folder`. `made` is for a game that became a program, which can also use what only runtimes have.
-record Program made=false folder="" files:[text] uses:[Use] records:[Record] functions:[Function]
+# `window` is for a program that opens windows of its own, so Windows gives it no console.
+record Program made=false window=false folder="" files:[text] uses:[Use] libraries:[Library] records:[Record] functions:[Function]
+
+# A file with functions that somebody else made, and what they are called in there.
+record Library file=0 line=0 col=0 name="" functions:[text]
 
 record Use file=0 line=0 col=0 name=""
 
@@ -13,11 +17,14 @@ record Record file=0 line=0 col=0 name="" fields:[Field]
 # Without a starting value a record starts empty, and a list without items.
 record Field file=0 line=0 col=0 name="" type:Type default:Expr
 
-record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt]
+# A function of a library has no body. `outside` is what it is called there, and `slot` its place in the list that
+# `pe.na` makes of all libraries, where a 0 follows each one.
+record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt] outside="" slot=0
 
 record Param file=0 line=0 col=0 name="" type:Type
 
 # The kind is int, number, bool, text, list, record, maybe or nothing. A record has a name, and a list an item.
+# A program also has bytes. `what` is `int32` for an int that a library keeps in 32 bits.
 # Games have other kinds, which `game_check` lists. It uses `what` and `var`.
 record Type kind="" name="" item:Type what="" var=0
 
@@ -91,7 +98,9 @@ fn parse(lines: [Line], file: int, program: Program) -> Mistake?
     else if eat(p, "record")
       push(program.records, read_record(p, start))
     else if eat(p, "fn")
-      push(program.functions, read_function(p, start))
+      push(program.functions, read_function(p, start, false))
+    else if eat(p, "library")
+      read_library(p, start, program)
     else if is(p, "on") or is(p, "component")
       fail(p, start, "only games have this, and a file with `fn main()` is a program.")
     else
@@ -165,7 +174,7 @@ fn read_type(p: Parser) -> Type
     need(p, "]")
     return type
   let name = read_name(p).text
-  if name == "int" or name == "number" or name == "bool" or name == "text"
+  if name == "int" or name == "number" or name == "bool" or name == "text" or name == "bytes"
     return Type(kind=name)
   if eat(p, "?")
     return Type(kind="maybe", name=name)
@@ -214,7 +223,7 @@ fn read_record(p: Parser, start: Token) -> Record
       let type = read_type(p)
       if type.kind == "record"
         type.kind = "maybe"
-      else if type.kind != "list" and type.kind != "maybe"
+      else if type.kind != "list" and type.kind != "maybe" and type.kind != "bytes"
         fail(p, place, "give `" + name.text + "` a starting value instead, such as `" + name.text + "=0`.")
       field.type = type
     else
@@ -238,16 +247,76 @@ fn type_of_default(p: Parser, default: Expr) -> text
     fail(p, place, "only a number can have a `-`.")
   return kind
 
-fn read_function(p: Parser, start: Token) -> Function
+# The functions of a library are below its name. Each says after its `=` what it is called in there.
+fn read_library(p: Parser, start: Token, program: Program)
+  let file = peek(p)
+  let name = file.text
+  let size = length(name)
+  if file.kind != "text" or size < 5 or slice(name, size - 4, size) != ".dll"
+    fail(p, file, "expected the name of a file, such as `library \"SDL3.dll\"`" + found(p) + ".")
+  for i in 0..size
+    if name[i] <= 32 or name[i] == 47 or name[i] == 58 or name[i] == 92
+      fail(p, file, "write only the name of the file. Windows looks for it next to the program.")
+  p.at += 1
+  let slot = 0
+  for other in program.libraries
+    slot += length(other.functions) + 1
+  let out = Library(file=p.file, line=start.line, col=start.col, name=name)
+  push(program.libraries, out)
+  next_line(p)
+  while indent(p) >= 1
+    let place = peek(p)
+    if indent(p) > 1 or not eat(p, "fn")
+      fail(p, place, "a line in a library is a function, such as `fn quit() = \"SDL_Quit\"`.")
+    let f = read_function(p, place, true)
+    f.slot = slot + length(out.functions)
+    push(out.functions, f.outside)
+    push(program.functions, f)
+  if length(out.functions) == 0
+    fail(p, start, "this line needs the functions of the library under it, further to the right.")
+
+# What a library can take. It can give back all of these but bytes, because nothing says how many those are.
+fn read_outside_type(p: Parser, gives: bool) -> Type
+  if eat(p, "int32")
+    return Type(kind="int", what="int32")
+  let place = peek(p)
+  let type = read_type(p)
+  if gives and type.kind == "bytes"
+    fail(p, place, "a library can't give bytes back. Give it some to fill, or take their address as an `int`.")
+  if type.kind == "list" or type.kind == "record" or type.kind == "maybe"
+    fail(p, place, "a library knows `int`, `int32`, `number`, `bool`, `text` and `bytes`.")
+  return type
+
+fn read_function(p: Parser, start: Token, outside: bool) -> Function
   let out = Function(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
   need(p, "(")
   while another(p, ")", length(out.params))
     let name = read_name(p)
     need(p, ":")
-    push(out.params, Param(file=p.file, line=name.line, col=name.col, name=name.text, type=read_type(p)))
+    let param = Param(file=p.file, line=name.line, col=name.col, name=name.text)
+    if outside
+      param.type = read_outside_type(p, false)
+    else
+      param.type = read_type(p)
+    push(out.params, param)
   out.gives = Type(kind="nothing")
   if eat(p, "->")
-    out.gives = read_type(p)
+    if outside
+      out.gives = read_outside_type(p, true)
+    else
+      out.gives = read_type(p)
+  if outside
+    need(p, "=")
+    let name = peek(p)
+    if name.kind != "text" or name.text == ""
+      fail(p, name, "expected what the library calls it, such as `\"SDL_Quit\"`" + found(p) + ".")
+    for i in 0..length(name.text)
+      if name.text[i] <= 32
+        fail(p, name, "no function of a library has a name like this.")
+    out.outside = name.text
+    p.at += 1
+    next_line(p)
+    return out
   out.body = read_block(p, 1)
   return out
 

@@ -214,7 +214,7 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     writes[tag_of_list(w, e.args[written].type) + 1] = true
   if owner
     # Only runtimes have their own memory, and only what reads it doesn't change it.
-    if not is_in(["load", "load_byte", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and"], e.name)
+    if not is_in(["load", "load_byte", "load_small", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and"], e.name)
       writes[w.own] = true
   return size + 1
 
@@ -265,7 +265,7 @@ fn lower_function(w: Whole, index: int) -> Maker
 
 # Whether a value of this type is always the address of something.
 fn is_address(type: Type?) -> bool
-  return is_kind(type, "record") or is_kind(type, "list") or is_kind(type, "text")
+  return is_kind(type, "record") or is_kind(type, "list") or is_kind(type, "text") or is_kind(type, "bytes")
 
 fn end_function(m: Maker, value: int)
   if m.at >= 0
@@ -704,7 +704,9 @@ fn make_record(w: Whole, m: Maker, p: Place, e: Expr) -> int
     let given = false
     for g in e.given
       given = given or g.name == f.name
-    if not given and is_kind(f.type, "list")
+    if not given and is_kind(f.type, "bytes")
+      start_field(m, out, i, call_named(w, m, p, "new_bytes", [whole_number(m, 0), whole_number(m, 0)], e))
+    else if not given and is_kind(f.type, "list")
       let nothing: [int] = []
       start_field(m, out, i, make_list(w, m, p, nothing, tag_of_list(w, f.type), size_of_item(f.type)))
     else if not given and default
@@ -744,6 +746,8 @@ fn inlined_function(w: Whole, m: Maker, p: Place, e: Expr) -> int
   return -1
 
 fn can_inline(w: Whole, p: Place, callee: int) -> bool
+  if w.functions[callee].outside != ""
+    return false
   if not w.flat[callee] or w.ends[callee] or w.sizes[callee] > largest_inlined()
     return false
   # Runtimes change memory in ways that nothing else has to know about.
@@ -822,6 +826,39 @@ fn inline_call(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int, 
   let v = land_value(m, out)
   return v
 
+# Calls a function of a library. What `check.na` lets through is what C has too, so only text and bytes change on the way.
+fn lower_outside(w: Whole, m: Maker, p: Place, f: Function, args: [int], e: Expr) -> int
+  let copies = false
+  for param in f.params
+    copies = copies or is_kind(param.type, "text")
+  # shortcut: when a text comes back too, the copies stay, because the new text comes after them.
+  copies = copies and not is_kind(f.gives, "text")
+  let from = 0
+  let end = 0
+  if copies
+    from = call_named(w, m, p, "free_from", [], e)
+    end = call_named(w, m, p, "free_end", [], e)
+  let given: [int] = []
+  for i in 0..length(args)
+    if is_kind(f.params[i].type, "text")
+      push(given, call_named(w, m, p, "text_for_library", [args[i], whole_number(m, packed_place(e))], e))
+    else if is_kind(f.params[i].type, "bytes")
+      push(given, both(m, "add", false, args[i], whole_number(m, 8)))
+    else
+      push(given, args[i])
+  let out = add_op(m, Op(kind="windows", number=is_number(f.gives), args=given, n=length(windows()) + 1 + f.slot))
+  let gives = f.gives
+  if gives and gives.what == "int32"
+    out = both(m, "sar", false, both(m, "shl", false, out, whole_number(m, 32)), whole_number(m, 32))
+  else if is_kind(gives, "bool")
+    # C only fills the lowest byte, and the others can be anything.
+    out = one(m, "not", false, both(m, "eq", false, both(m, "and", false, out, whole_number(m, 255)), whole_number(m, 0)))
+  else if is_kind(gives, "text")
+    out = call_named(w, m, p, "text_from_library", [out], e)
+  if copies
+    call_named(w, m, p, "give_back", [from, end], e)
+  return out
+
 fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let owner = w.owners[p.function]
   if e.name == "embed"
@@ -830,6 +867,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
       return words(w, m, read_file(program.folder + e.args[0].name))
   let args = values_of(w, m, p, e)
   let callee = callee_of(w, owner, e)
+  if callee >= 0 and w.functions[callee].outside != ""
+    return lower_outside(w, m, p, w.functions[callee], args, e)
   if callee >= 0
     return call_function(w, m, p, callee, args, packed_place(e))
   if owner or w.free
@@ -864,7 +903,7 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if name == "shift_left"
       return both(m, "shl", false, args[0], args[1])
     return both(m, "sar", false, args[0], args[1])
-  if name == "length" and kind == "text"
+  if name == "length" and (kind == "text" or kind == "bytes")
     return pure(m, Op(kind="field", args=args))
   if name == "length"
     return length_of(w, m, args[0], tag_of_list(w, e.args[0].type))
@@ -1018,10 +1057,17 @@ fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
     return read_op(m, "load", false, args, 0, w.own, false)
   if name == "load_byte"
     return read_op(m, "load_byte", false, args, 0, w.own, false)
+  if name == "load_small"
+    let v = pure(m, Op(kind="item", args=[args[0], whole_number(m, 0)], size=4, tag=w.own, version=m.parts[m.at].versions[w.own]))
+    return v
   if name == "same_bytes"
     return add_op(m, Op(kind="same_bytes", args=args))
   let kind = ""
   let n = 0
+  if name == "store_small"
+    let out = add_op(m, Op(kind="set_item", args=[args[0], whole_number(m, 0), args[1]], size=4))
+    changed(m, w.own)
+    return out
   if name == "store" or name == "store_byte" or name == "copy" or name == "system" or name == "leave" or name == "more_pages"
     kind = name
   else if starts_with(name, "win_") or starts_with(name, "mac_")

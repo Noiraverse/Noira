@@ -1344,7 +1344,10 @@ fn write_windows(f: Fast, a: Code, o: Op)
     bring(f, a, given_to() + i, o.args[i])
   let moves: [Move] = []
   for i in 0..length(o.args)
-    if i == 0
+    if i < 4 and f.ops[o.args[i]].number
+      # Numbers go in the first registers for those, each by its place among all values.
+      push(moves, new_move(f, 16 + i, o.args[i]))
+    else if i == 0
       bring(f, a, 1, o.args[0])
     else if i == 1
       bring(f, a, 2, o.args[1])
@@ -1354,8 +1357,11 @@ fn write_windows(f: Fast, a: Code, o: Op)
   # call [name]
   put(a, "ff 15")
   fix(a, "windows", o.n)
-  if builtin(windows()[o.n]).gives == "b"
+  if o.n < length(windows()) and builtin(windows()[o.n]).gives == "b"
     # test eax, eax; setne al; movzx eax, al
     put(a, "85 c0 0f 95 c0 0f b6 c0")
   write_saves(f, a, o, false)
-  move(f, a, o.place, 0)
+  if o.number
+    move(f, a, o.place, 16)
+  else
+    move(f, a, o.place, 0)

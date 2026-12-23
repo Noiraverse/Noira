@@ -9,6 +9,7 @@ noira 1
 # Only the runtime has these functions:
 #   load, store              8 bytes at an address
 #   load_byte, store_byte    one byte
+#   load_small, store_small  an int of 32 bits
 #   copy, same_bytes         from, to and count
 #   address, text_at         a text or list as its address, and back
 #   bits, number_at          the 32 bits of a number, and back
@@ -413,6 +414,78 @@ fn environment_text(name: text) -> text
     if name[i] == 61
       return ""
   return environment_of(name)
+
+# Text with a 0 at the end, as Linux and most libraries want it.
+fn ended(what: text) -> int
+  let out = alloc(length(what) + 1)
+  copy(address(what) + 8, out, length(what))
+  return out
+
+fn text_of_ended(from: int) -> text
+  let size = 0
+  while load_byte(from + size) != 0
+    size += 1
+  let out = new_text(size)
+  copy(from, out + 8, size)
+  return text_at(out)
+
+# Bytes that a library can read and fill. They are kept like a text, but they can change.
+
+fn new_bytes(size: int, at: int) -> text
+  if size < 0 or size > 1099511627776
+    stop(at, "bytes can't have a size of " + text(size) + ".")
+  return text_at(new_text(size))
+
+# The address of `count` bytes that are certain to be there.
+fn part_of(block: text, from: int, count: int, at: int) -> int
+  if from < 0 or from > length(block) - count
+    stop(at, "there are " + many(length(block), "byte") + ", counted from 0, and " + text(count) + " at " + text(from) + " don't fit.")
+  return address(block) + 8 + from
+
+fn get_byte_in(block: text, from: int, at: int) -> int
+  return load_byte(part_of(block, from, 1, at))
+
+fn get_int32_in(block: text, from: int, at: int) -> int
+  return load_small(part_of(block, from, 4, at))
+
+fn get_number_in(block: text, from: int, at: int) -> number
+  return number_at(load_small(part_of(block, from, 4, at)))
+
+# The text at an address that a library put there.
+fn get_text_in(block: text, from: int, at: int) -> text
+  return text_from_library(load(part_of(block, from, 8, at)))
+
+fn put_byte_in(block: text, from: int, n: int, at: int)
+  if n < 0 or n > 255
+    stop(at, "a byte goes from 0 to 255, and this is " + text(n) + ".")
+  store_byte(part_of(block, from, 1, at), n)
+
+# Colors and the like often use all 32 bits without a sign.
+fn put_int32_in(block: text, from: int, n: int, at: int)
+  if n < -2147483648 or n > 4294967295
+    stop(at, text(n) + " doesn't fit in 32 bits.")
+  store_small(part_of(block, from, 4, at), n)
+
+fn put_number_in(block: text, from: int, n: number, at: int)
+  store_small(part_of(block, from, 4, at), bits(n))
+
+# What `lower.na` needs around the call of a library. The copies of texts for it are given back after the call.
+
+fn free_from() -> int
+  return load(globals())
+
+fn free_end() -> int
+  return load(globals() + 8)
+
+fn text_for_library(what: text, at: int) -> int
+  if has_zero(what)
+    stop(at, "this text has a 0 in it, and a library would take that as its end.")
+  return ended(what)
+
+fn text_from_library(from: int) -> text
+  if from == 0
+    return ""
+  return text_of_ended(from)
 
 # A name with a 0 in it would end there.
 fn has_zero(what: text) -> bool

@@ -1,0 +1,40 @@
+noira 1
+# Bytes, as libraries take them. This part works on every system.
+record Holder block:bytes size=3
+
+fn main()
+  let b = bytes(12)
+  print(text(length(b)) + text(length(bytes(0))) + text(get_int32(b, 8)))
+  put_int32(b, 0, -2)
+  put_int32(b, 4, 4278190335)
+  put_number(b, 8, -1.5)
+  print(text(get_int32(b, 0)) + " " + text(get_int32(b, 4)) + " " + text(get_number(b, 8)) + " " + text(get_byte(b, 0)) + " " + text(get_byte(b, 4)))
+  # Numbers can start anywhere, and nothing next to them changes.
+  put_int32(b, 5, 16909060)
+  print(text(get_byte(b, 4)) + " " + text(get_byte(b, 5)) + " " + text(get_byte(b, 8)) + " " + text(get_byte(b, 9)) + " " + text(get_int32(b, 5)))
+  let h = Holder()
+  print(text(length(h.block)))
+  h.block = b
+  put_byte(h.block, 11, 255)
+  print(text(get_byte(b, 11)) + " [" + get_text(bytes(8), 0) + "]")
+  let sum = 0
+  for i in 0..100000
+    put_byte(b, i % 12, i % 256)
+    sum += get_byte(b, (i + 5) % 12)
+  print(text(sum))
+  let words = args()
+  if length(words) == 0
+    return
+  let at = length(words[1])
+  if words[0] == "get"
+    print(text(get_int32(b, at)))
+  if words[0] == "minus"
+    print(text(get_byte(b, -1)))
+  if words[0] == "byte"
+    put_byte(b, 0, 256)
+  if words[0] == "large"
+    put_int32(b, 0, 4294967296)
+  if words[0] == "size"
+    bytes(-1)
+  if words[0] == "text"
+    print(get_text(bytes(7), 0))

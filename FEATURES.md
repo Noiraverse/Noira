@@ -27,23 +27,42 @@ A test fails when a word or function is missing here.
 | Area | What there is |
 |---|---|
 | Files | `noira 1` on the first line. `use lex` adds the file `lex` from the same folder, with the same ending as the first file |
+| Libraries | `library "SDL3.dll"`, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use. Only in programs for Windows on x64 so far |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)` |
-| Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
+| Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\"` and `\\` work inside quotes |
 | Lists and text | `push`, `pop`, `length`, `slice`, `join`, `from_bytes` |
 | Conversion | `int`, `number`, `text` |
 | Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
+| Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `environment`, `print`, `print_error`, `run`, `exit`, `start`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Can't be names | `all`, `component`, `expect`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
 
 `embed("level.txt")` is the text of a file next to the program's first file, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. A bad index, a division by 0 and the like stop the program with the file, line and column.
+
+### Libraries
+
+A library is a `.dll` file made in C or the like. Windows looks for it next to the program first. The program doesn't start if the file or one of the functions is missing.
+
+- A function can take `int`, `int32`, `number`, `bool`, `text` and `bytes`, and give back all of these except `bytes`. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`, and only works here. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
+- A library gets a copy of a text, and only for this call. A text with a 0 in it stops the program. A text that comes back is copied too.
+- `bytes(96)` makes 96 bytes that start as 0. `put_number(corners, 8, 0.5)` writes a number at byte 8, and `get_int32(event, 0)` reads 32 bits at byte 0. They stop the program when the place isn't inside. `length(corners)` is 96.
+- `get_text(event, 24)` is the text at an address that the library wrote at byte 24.
+- Noira can't check what a library does. A wrong type or an old address can crash the program.
+- `noira build main.na --window` makes a program that opens no console next to its window.
 
 ## Versions
 
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.23
+
+- **New in programs:** `library "SDL3.dll"` lets a program call the functions of a `.dll` file. It only works on Windows so far. `noira build` says so for other systems.
+- **New in programs:** `bytes(size)`, and `get_` and `put_` functions for what is in it. They work on every system. A function of your own with one of these names needs another one.
+- **New:** `noira build --window` is for a program that opens windows itself, so Windows doesn't open a console next to it.
 
 ### 0.1.22
 

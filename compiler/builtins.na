@@ -59,7 +59,7 @@ fn web() -> [text]
 
 # The other functions that only the runtime has.
 fn machine() -> [text]
-  let out = ["address:s:i", "bits:n:i", "copy:iii:-", "globals::i", "load:i:i", "load_byte:i:i", "number_at:i:n"]
+  let out = ["address:s:i", "bits:n:i", "copy:iii:-", "globals::i", "load:i:i", "load_byte:i:i", "load_small:i:i", "number_at:i:n", "store_small:ii:-"]
   for f in ["root:n:n", "same_bytes:iii:b", "store:ii:-", "store_byte:ii:-", "text_at:i:t", "truncated:n:i"]
     push(out, f)
   for f in ["f64_add:ii:i", "f64_divide:ii:i", "f64_less:ii:b", "f64_multiply:ii:i", "f64_same:ii:b", "f64_subtract:ii:i"]
@@ -98,6 +98,10 @@ fn runtime_mistake(program: Program, m: Mistake)
 fn in_runtime(name: text, kind: text) -> text
   if name == "args"
     return "words"
+  if name == "bytes"
+    return "@new_bytes"
+  if is_in(["get_byte", "get_int32", "get_number", "get_text", "put_byte", "put_int32", "put_number"], name)
+    return "@" + name + "_in"
   if name == "can_read"
     return "is_readable"
   if name == "changed_at"

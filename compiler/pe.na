@@ -18,7 +18,11 @@ fn exe(program: Program) -> [int]
   let code_at = page()
   let fixed_at = code_at + round_up(length(a.code), page())
   let imports_at = length(a.fixed)
-  let slots_at = add_imports(a, fixed_at)
+  let libraries = all_libraries(program)
+  let slots_at = add_imports(a, libraries, fixed_at)
+  let slots_size = 0
+  for l in libraries
+    slots_size += 8 * length(l.functions) + 8
   let globals_at = fixed_at + round_up(length(a.fixed), page())
   place_labels(a, code_at, fixed_at, fixed_at + slots_at, globals_at)
   let code_size = round_up(length(a.code), block())
@@ -56,8 +60,11 @@ fn exe(program: Program) -> [int]
   add(out, globals_at + page(), 4)
   add(out, block() * 2, 4)
   add_zeros(out, 4)
-  # A program for the console. It can be anywhere in 64 bits, data can't run, and it knows about other sessions.
-  add(out, 3, 2)
+  # A program for the console, or 2 for one with windows of its own. It can be anywhere in 64 bits, data can't run, and it knows about other sessions.
+  if program.window
+    add(out, 2, 2)
+  else
+    add(out, 3, 2)
   add(out, 33120, 2)
   # As much stack as the deepest calls need, and the usual heap, which nothing here uses.
   add(out, 1073741824, 8)
@@ -69,10 +76,10 @@ fn exe(program: Program) -> [int]
   add(out, 16, 4)
   add_zeros(out, 8)
   add(out, fixed_at + imports_at, 4)
-  add(out, 40, 4)
+  add(out, 20 * length(libraries) + 20, 4)
   add_zeros(out, 80)
   add(out, fixed_at + slots_at, 4)
-  add(out, 8 * length(windows()) + 8, 4)
+  add(out, slots_size, 4)
   add_zeros(out, 24)
   # Can run and be read, can be read, and can be read and written.
   add_part(out, ".text", length(a.code), code_at, code_size, block() * 2, 1610612768)
@@ -105,39 +112,56 @@ fn add_all_bytes(out: [int], bytes: [int], size: int)
     push(out, b)
   add_zeros(out, size - length(bytes))
 
-# The functions of Windows that a program uses. Gives back where Windows puts their addresses.
-fn add_imports(a: Code, fixed_at: int) -> int
-  let names = windows()
+# The functions of Windows and of other libraries that a program uses. Gives back where Windows puts their addresses.
+fn add_imports(a: Code, libraries: [Library], fixed_at: int) -> int
   let table = length(a.fixed)
-  # One entry for kernel32.dll and an empty one, then the same list of names twice, then the names.
-  let list = table + 40
-  let slots = list + 8 * length(names) + 8
-  let at = slots + 8 * length(names) + 8
+  # One entry for each library and an empty one, then the same list of names twice, then the names. A 0 follows the
+  # names of each library.
+  let list = round_up(table + 20 * length(libraries) + 20, 8)
+  let size = 0
+  for l in libraries
+    size += length(l.functions) + 1
+  let slots = list + 8 * size
+  let at = slots + 8 * size
   let places: [int] = []
   let words: [int] = []
-  for line in names
-    push(places, at + length(words))
-    # A guess at its number, which can be 0. Every name starts at an even place.
-    add(words, 0, 2)
-    let name = builtin(line).name
-    for i in 4..length(name)
-      push(words, name[i])
-    push(words, 0)
-    if length(words) % 2 == 1
+  let from = 0
+  for l in libraries
+    for name in l.functions
+      push(places, fixed_at + at + length(words))
+      # A guess at its number, which can be 0. Every name starts at an even place.
+      add(words, 0, 2)
+      add_ended(words, name)
+      if length(words) % 2 == 1
+        push(words, 0)
+    push(places, 0)
+    add(a.fixed, fixed_at + list + from * 8, 4)
+    add_zeros(a.fixed, 8)
+    add(a.fixed, fixed_at + at + length(words), 4)
+    add(a.fixed, fixed_at + slots + from * 8, 4)
+    add_ended(words, l.name)
+    if length(libraries) > 1 and length(words) % 2 == 1
       push(words, 0)
-  let library = at + length(words)
-  add(a.fixed, fixed_at + list, 4)
-  add_zeros(a.fixed, 8)
-  add(a.fixed, fixed_at + library, 4)
-  add(a.fixed, fixed_at + slots, 4)
-  add_zeros(a.fixed, 20)
+    from += length(l.functions) + 1
+  add_zeros(a.fixed, list - length(a.fixed))
   for i in 0..2
     for place in places
-      add(a.fixed, fixed_at + place, 8)
-    add_zeros(a.fixed, 8)
+      add(a.fixed, place, 8)
   add_all_bytes(a.fixed, words, length(words))
-  let file = "kernel32.dll"
-  for i in 0..length(file)
-    push(a.fixed, file[i])
-  push(a.fixed, 0)
   return slots
+
+fn add_ended(out: [int], name: text)
+  for i in 0..length(name)
+    push(out, name[i])
+  push(out, 0)
+
+# Windows itself, and what the program asks for.
+fn all_libraries(program: Program) -> [Library]
+  let own = Library(name="kernel32.dll")
+  for line in windows()
+    let name = builtin(line).name
+    push(own.functions, slice(name, 4, length(name)))
+  let out = [own]
+  for l in program.libraries
+    push(out, l)
+  return out

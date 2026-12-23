@@ -26,20 +26,6 @@ fn more_memory(size: int) -> int
     quit(101)
   return at
 
-# Text with a 0 at the end, as Linux wants it.
-fn ended(what: text) -> int
-  let out = alloc(length(what) + 1)
-  copy(address(what) + 8, out, length(what))
-  return out
-
-fn text_of_ended(from: int) -> text
-  let size = 0
-  while load_byte(from + size) != 0
-    size += 1
-  let out = new_text(size)
-  copy(from, out + 8, size)
-  return text_at(out)
-
 # Output.
 
 # Gives back whether everything was written.

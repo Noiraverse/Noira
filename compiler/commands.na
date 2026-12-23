@@ -27,10 +27,10 @@ fn do_command(words: [text])
     print(words[1] + ": ok")
     return
   if length(words) == 4 and words[0] == "build" and words[2] == "--out"
-    build(words[1], words[3], this_system())
+    build(words[1], words[3], this_system(), false)
     return
-  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--for" and has(systems(), words[5])
-    build(words[1], words[3], words[5])
+  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and (words[4] == "--for" or words[4] == "--window") and has(systems(), words[5])
+    build(words[1], words[3], words[5], words[4] == "--window")
     return
   if length(words) >= 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])
     build_library(words[1], words[3], words[5], after(words, "--engine"), after(words, "--scenes"))
@@ -188,14 +188,21 @@ fn this_system() -> text
     return "mac"
   return "windows"
 
-fn build(path: text, out: text, system: text)
+# `window` is for a program that opens windows itself.
+fn build(path: text, out: text, system: text, window: bool)
   if is_game(path)
     let game = read_game(path)
     stop_with(game)
     say_skipped(game)
     write_program(out, game_program(game), system)
   else
-    write_program(out, checked(path), system)
+    let program = checked(path)
+    program.window = window
+    if system != "windows"
+      for l in program.libraries
+        print_error(program.folder + program.files[l.file] + ":" + text(l.line) + ":" + text(l.col) + ": `library` only works on Windows so far, so this can't be built for " + system + ".")
+        exit(1)
+    write_program(out, program, system)
   print(out)
 
 # What stands after this word, or nothing.

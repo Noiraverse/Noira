@@ -32,6 +32,10 @@ fn builtins() -> [Builtin]
     push(out, builtin(f))
   for f in ["run:tT:i", "shift_left:ii:i", "shift_right:ii:i", "sleep:i:-", "slice:sii:=", "start:tTtt:i", "text:v:t", "write_bytes:tI:-", "write_file:tt:-"]
     push(out, builtin(f))
+  for f in ["bytes:i:B", "get_byte:Bi:i", "get_int32:Bi:i", "get_number:Bi:n", "get_text:Bi:t"]
+    push(out, builtin(f))
+  for f in ["put_byte:Bii:-", "put_int32:Bii:-", "put_number:Bin:-"]
+    push(out, builtin(f))
   return out
 
 fn builtin(line: text) -> Builtin
@@ -58,7 +62,7 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
       if p.type
         add_local(c, p.file, p.line, p.col, p.name, p.type)
     check_body(c, f.body)
-    if not is_kind(f.gives, "nothing") and not never_goes_on(f.body, false)
+    if f.outside == "" and not is_kind(f.gives, "nothing") and not never_goes_on(f.body, false)
       mistake(c, f.file, f.line, f.col, "`" + f.name + "` has to return a value, and can end without one.")
     c.locals = []
     c.checked = []
@@ -93,7 +97,7 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
     for p in f.params
       check_type(c, p.file, p.line, p.col, p.type)
     check_type(c, f.file, f.line, f.col, f.gives)
-    if f.name == "main" and (length(f.params) > 0 or not is_kind(f.gives, "nothing"))
+    if f.name == "main" and (length(f.params) > 0 or not is_kind(f.gives, "nothing") or f.outside != "")
       mistake(c, f.file, f.line, f.col, "`main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.")
     if is_in(names, f.name)
       mistake(c, f.file, f.line, f.col, "there is already a function `" + f.name + "`.")
@@ -266,7 +270,7 @@ fn check_type(c: Checker, file: int, line: int, col: int, type: Type?)
     check_type(c, file, line, col, type.item)
   else if (type.kind == "record" or type.kind == "maybe") and not find_record(c.program, type.name)
     let options = record_names(c.program)
-    for name in ["int", "number", "bool", "text"]
+    for name in ["int", "number", "bool", "text", "bytes"]
       push(options, name)
     mistake(c, file, line, col, "there is no type `" + type.name + "`." + did_you_mean(type.name, options))
 
@@ -551,7 +555,7 @@ fn type_of_equal(c: Checker, e: Expr) -> Type?
     return none
   let a = left.kind == "record" or left.kind == "maybe"
   let b = right.kind == "record" or right.kind == "maybe"
-  let same = left.kind == right.kind and left.kind != "list" and left.kind != "empty"
+  let same = left.kind == right.kind and left.kind != "list" and left.kind != "empty" and left.kind != "bytes"
   if a and b
     same = left.name == right.name
   else if a
@@ -671,7 +675,7 @@ fn many_types(letter: text) -> text
 fn is_one_of(letter: text, kind: text) -> bool
   if kind == "list"
     return letter == "l" or letter == "s"
-  if kind == "text"
+  if kind == "text" or kind == "bytes"
     return letter == "s"
   if kind == "bool"
     return letter == "v"
@@ -688,6 +692,8 @@ fn type_of_letter(letter: text, first: Type) -> Type
     return plain("wide")
   if letter == "t"
     return plain("text")
+  if letter == "B"
+    return plain("bytes")
   if letter == "I"
     return list_of(plain("int"))
   if letter == "T"
