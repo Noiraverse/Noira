@@ -1110,6 +1110,10 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return both(m, "and", false, args[0], args[1])
   if name == "bit_or"
     return both(m, "or", false, args[0], args[1])
+  if name == "bit_xor"
+    return both(m, "xor", false, args[0], args[1])
+  if name == "rotate_right"
+    return both(m, "turn", false, args[0], args[1])
   if name == "shift_left" or name == "shift_right"
     let by = m.ops[args[1]]
     if by.kind != "const" or by.n < 0 or by.n > 63

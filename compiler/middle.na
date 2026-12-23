@@ -17,6 +17,8 @@ use check
 #   param          the value number `n` that the function gets
 #   phi            one of `args`, in the order of the part's `from`
 #   add, sub, mul, and, or, shl, sar, neg, div, rem, eq, lt     ints. The last two give 1 or 0
+#   xor            the bits that are in only one of two ints
+#   turn           the lowest 32 bits, turned to the right. The others are 0 after that
 #   mulh           the upper 64 bits of a product, with a sign. WebAssembly has no such thing
 #   fadd, fsub, fmul, fdiv, fneg, feq, flt, fle                       numbers
 #   not            1 becomes 0 and 0 becomes 1
@@ -164,6 +166,8 @@ fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
       return whole_number(m, bit_and(x, y))
     if kind == "or"
       return whole_number(m, bit_or(x, y))
+    if kind == "xor"
+      return whole_number(m, bit_or(x, y) - bit_and(x, y))
     if kind == "shl" and y >= 0 and y < 64
       return whole_number(m, shift_left(x, y))
     if kind == "sar" and y >= 0 and y < 64
@@ -172,12 +176,21 @@ fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
       return truth_of(m, x == y)
     if kind == "lt"
       return truth_of(m, x < y)
-  if (kind == "add" or kind == "sub" or kind == "or" or kind == "shl" or kind == "sar") and is_const(m, b) and m.ops[b].n == 0
+  if (kind == "add" or kind == "sub" or kind == "or" or kind == "xor" or kind == "shl" or kind == "sar") and is_const(m, b) and m.ops[b].n == 0
     return a
   if kind == "add" and is_const(m, a)
     return both(m, kind, number, b, a)
   if kind == "mul" and is_const(m, a)
     return both(m, kind, number, b, a)
+  # The bits that are in only one of the two, as programs wrote it before there was `bit_xor`.
+  if kind == "sub" and m.ops[a].kind == "or" and m.ops[b].kind == "and"
+    let one = m.ops[a].args
+    let two = m.ops[b].args
+    if one[0] == two[0] and one[1] == two[1] or one[0] == two[1] and one[1] == two[0]
+      return both(m, "xor", false, one[0], one[1])
+  # Nothing to cut off.
+  if kind == "and" and is_const(m, b) and m.ops[b].n == 4294967295 and has_32_bits(m, a, 4)
+    return a
   # Whether a power of 2 divides it is in the last bits, also below 0.
   if kind == "eq" and is_const(m, b) and m.ops[b].n == 0 and m.ops[a].kind == "rem" and is_const(m, m.ops[a].args[1])
     let by = m.ops[m.ops[a].args[1]].n
@@ -191,6 +204,21 @@ fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
     if inner.kind == "add" and is_const(m, inner.args[1])
       return both(m, "add", number, inner.args[0], whole_number(m, m.ops[inner.args[1]].n + m.ops[b].n))
   return pure(m, Op(kind=kind, number=number, args=[a, b]))
+
+# Whether this is certain to be from 0 to 4294967295. It looks through so many ops.
+fn has_32_bits(m: Maker, v: int, far: int) -> bool
+  let o = m.ops[v]
+  if o.kind == "const"
+    return o.n >= 0 and o.n <= 4294967295
+  if o.kind == "turn"
+    return true
+  if far == 0
+    return false
+  if o.kind == "and"
+    return has_32_bits(m, o.args[0], far - 1) or has_32_bits(m, o.args[1], far - 1)
+  if o.kind == "or" or o.kind == "xor"
+    return has_32_bits(m, o.args[0], far - 1) and has_32_bits(m, o.args[1], far - 1)
+  return o.kind == "sar" and has_32_bits(m, o.args[0], far - 1)
 
 fn truth_of(m: Maker, yes: bool) -> int
   if yes

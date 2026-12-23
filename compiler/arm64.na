@@ -493,6 +493,11 @@ fn arm_int_op(f: Fast, a: Code, o: Op, to: int)
       # asr to, left, n
       arm_bits(a, "93400000", to, left, n, 63)
       return
+    if kind == "turn"
+      # ror to, left, n, with 32 bits
+      arm_op(a, "13800000", to, left, left)
+      arm_later(a, bit_and(n, 31))
+      return
     if kind == "add" and n > -4096 and n < 4096
       arm_add(a, to, left, n)
       return
@@ -534,8 +539,8 @@ fn arm_int_op(f: Fast, a: Code, o: Op, to: int)
     arm_op(a, "9ac00c00", 14, left, right)
     arm(a, "9b008000", right * 65536 + left * 1024 + 14 * 32 + to)
   else
-    let ops = ["8b000000", "cb000000", "9b007c00", "8a000000", "aa000000", "9ac02000", "9ac02800", "9b407c00"]
-    arm_op(a, ops[arm_place_in(["add", "sub", "mul", "and", "or", "shl", "sar", "mulh"], kind)], to, left, right)
+    let ops = ["8b000000", "cb000000", "9b007c00", "8a000000", "aa000000", "9ac02000", "9ac02800", "9b407c00", "ca000000", "1ac02c00"]
+    arm_op(a, ops[arm_place_in(["add", "sub", "mul", "and", "or", "shl", "sar", "mulh", "xor", "turn"], kind)], to, left, right)
 
 # Numbers with 64 bits, which are kept as ints.
 fn arm_f64(f: Fast, a: Code, o: Op, to: int)

@@ -941,6 +941,26 @@ fn write_int_op(f: Fast, a: Code, o: Op)
     op_reg(a, 0, true, 247, 5, held(f, a, right, 1))
     move(f, a, o.place, 2)
     return
+  if kind == "turn"
+    let to = target(f, a, o, right)
+    if by.kind == "const"
+      bring(f, a, to, left)
+      # ror to, n, with 32 bits
+      op_reg(a, 0, false, 193, 1, to)
+      push(a.code, bit_and(by.n, 31))
+    else
+      bring(f, a, 1, right)
+      bring(f, a, to, left)
+      # ror to, cl
+      op_reg(a, 0, false, 211, 1, to)
+    move(f, a, o.place, to)
+    return
+  if kind == "and" and by.kind == "const" and by.n == 4294967295
+    # mov to, left, with 32 bits. That makes the others 0.
+    let to = target(f, a, o, -1)
+    op_reg(a, 0, false, 139, to, held(f, a, left, to))
+    move(f, a, o.place, to)
+    return
   if kind == "shl" or kind == "sar"
     let which = 4
     if kind == "sar"
@@ -1000,6 +1020,8 @@ fn write_int_op(f: Fast, a: Code, o: Op)
     int_op(f, a, 5, to, right)
   else if kind == "and"
     int_op(f, a, 4, to, right)
+  else if kind == "xor"
+    int_op(f, a, 6, to, right)
   else
     int_op(f, a, 1, to, right)
   move(f, a, o.place, to)

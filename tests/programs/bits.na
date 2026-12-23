@@ -1,0 +1,53 @@
+noira 2
+# `bit_xor` and `rotate_right`, and what the compiler makes shorter: both of them against the same thing written with other
+# functions. Those get their values from `slow`, so that the compiler can't work anything out before.
+
+fn main()
+  print(text(bit_xor(12, 10)) + " " + text(bit_xor(-1, 5)) + " " + text(bit_xor(7, 0)) + " " + text(bit_xor(7, 7)))
+  print(text(rotate_right(1, 1)) + " " + text(rotate_right(4294967296, 3)) + " " + text(rotate_right(-1, 8)) + " " + text(rotate_right(305419896, 8)))
+  # Turning by 32 changes nothing, and a turn to the left is one below 0.
+  print(text(rotate_right(5, 32)) + " " + text(rotate_right(5, 33)) + " " + text(rotate_right(5, -1)) + " " + text(rotate_right(5, 0)))
+  let bad = 0
+  let n = 88172645463325
+  for i in 0..20000
+    n = n * 6364136223846793 + 1442695040888963
+    let a = shift_right(n, i % 64)
+    let b = n * 48271
+    if bit_xor(a, b) != slow_xor(a, b) or bit_or(a, b) - bit_and(b, a) != slow_xor(a, b) or bit_xor(a, 255) != slow_xor(a, 255)
+      bad += 1
+    if bit_xor(a, 1234567890123) != slow_xor(a, 1234567890123) or bit_xor(-5, a) != slow_xor(-5, a)
+      bad += 1
+    let by = i % 40 - 4
+    if rotate_right(a, by) != slow_turn(a, by) or rotate_right(a, 7) != slow_turn(a, 7) or rotate_right(by, by) != slow_turn(by, by) or rotate_right(77, by) != slow_turn(77, by)
+      bad += 1
+    let low = bit_and(a, 4294967295)
+    if low != slow_low(a) or low < 0 or shift_right(low, 32) != 0
+      bad += 1
+    # Only the first of these has 32 bits for certain.
+    let mixed = bit_xor(rotate_right(a, 3), shift_right(low, 2))
+    if bit_and(mixed, 4294967295) != slow_low(mixed) or bit_and(bit_xor(low, b), 4294967295) != slow_low(slow_xor(low, b)) or bit_and(bit_or(shift_right(a, 3), low), 4294967295) != slow_low(bit_or(shift_right(a, 3), low))
+      bad += 1
+  print(text(bad) + " wrong")
+
+fn slow(n: int) -> int
+  if n == 123456789
+    return slow(n + 1) - 1
+  return n
+
+# One bit after the other.
+fn slow_xor(a: int, b: int) -> int
+  let out = 0
+  for i in 0..64
+    if bit_and(shift_right(slow(a), i), 1) != bit_and(shift_right(slow(b), i), 1)
+      out = bit_or(out, shift_left(1, i))
+  return out
+
+fn slow_low(n: int) -> int
+  return slow(n) - shift_left(shift_right(slow(n), 32), 32)
+
+fn slow_turn(n: int, by: int) -> int
+  let out = 0
+  for i in 0..32
+    if bit_and(shift_right(slow(n), i), 1) == 1
+      out += shift_left(1, bit_and(i - slow(by), 31))
+  return out

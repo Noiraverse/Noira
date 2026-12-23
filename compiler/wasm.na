@@ -567,8 +567,8 @@ fn web_condition(w: Web, v: int)
 
 # The instructions that take two values, or one.
 fn web_code(kind: text) -> int
-  let names = ["eq", "lt", "feq", "flt", "fle", "add", "sub", "mul", "div", "rem", "and", "or", "shl", "sar"]
-  let codes = [81, 83, 91, 93, 95, 124, 125, 126, 127, 129, 131, 132, 134, 135]
+  let names = ["eq", "lt", "feq", "flt", "fle", "add", "sub", "mul", "div", "rem", "and", "or", "xor", "shl", "sar"]
+  let codes = [81, 83, 91, 93, 95, 124, 125, 126, 127, 129, 131, 132, 133, 134, 135]
   for i in 0..length(names)
     if names[i] == kind
       return codes[i]
@@ -686,6 +686,12 @@ fn web_op(w: Web, v: int)
     push(w.code, 173)
   else if kind == "div"
     web_division(w, o)
+  else if kind == "turn"
+    # i32.rotr, i64.extend_i32_u
+    get_short(w, o.args[0])
+    get_short(w, o.args[1])
+    push(w.code, 120)
+    push(w.code, 173)
   else if starts_with(kind, "f64_")
     web_f64(w, o)
   else if length(o.args) == 2

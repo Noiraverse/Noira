@@ -40,7 +40,7 @@ A test fails when a word or function is missing here.
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
 | Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results as in games. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
 | Conversion | `int`, `number`, `text`, `is_int`, `is_number` |
-| Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
+| Bits | `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295 |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
@@ -318,6 +318,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.75
+
+- **New in programs:** `bit_xor(a, b)` gives the bits that are in only one of two ints. `rotate_right(n, by)` turns the lowest 32 bits of an int, as hashes and random numbers need it.
+- Work with ints of 32 bits takes less time. The program that makes a SHA-256 of 22 MB went from 282 to 211 milliseconds on a Ryzen 7 5700X3D without a change to it, and takes 165 with the two new functions. The compiler sees that `bit_or(a, b) - bit_and(a, b)` is `bit_xor`, and that `bit_and(n, 4294967295)` only has to cut something off when `n` can be larger.
 
 ### 0.1.74
 
