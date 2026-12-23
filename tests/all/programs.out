@@ -618,8 +618,8 @@ exit 1
 |fn main()
 |  print("x")
 $ noira build library.na --for linux
-library.na:2:1: this library has no name for linux. Add one here, as in `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`.
-exit 1
+build/library
+exit 0
 $ noira build library.na --for web
 library.na:2:1: programs for browsers can't use libraries like this one.
 exit 1
@@ -1592,4 +1592,82 @@ main.na:3:9: a call needs brackets: `print(...)`.
 main.na:4:8: a call needs brackets: `exit(...)`.
 main.na:5:9: a call needs brackets: `print(...)`.
 main.na:7:9: expected the end of the line, not `3`.
+exit 1
+@ main.na
+|noira 2
+|library "kernel32.dll"
+|  fn set_mode(what: int32) -> int32 = "SetConsoleOutputCP"
+|library "libc.so.6"
+|  fn process_id() -> int32 = "getpid"
+|library "libm.so.6"
+|  fn c_abs(x: int32) -> int32 = "abs"
+|
+|record Job name=""
+|
+|fn utf8()
+|  set_mode(65001)
+|
+|fn only_there() -> int
+|  if platform() != "windows"
+|    return 0
+|  let job = Job(name="w")
+|  utf8()
+|  return length(job.name)
+|
+|fn which() -> text
+|  let what = Job(name="none")
+|  if platform() == "windows" and length(args()) == 0
+|    utf8()
+|    what.name = "windows"
+|  else if platform() == "linux"
+|    let job = Job(name="linux " + text(process_id() > 0))
+|    what = job
+|  return what.name
+|
+|fn main()
+|  print(which() + " " + text(only_there()))
+$ noira build main.na --out one --for linux
+one
+exit 0
+$ noira build main.na --out one --for windows
+one
+exit 0
+@ main.na
+|noira 2
+|library "kernel32.dll"
+|  fn set_mode(what: int32) -> int32 = "SetConsoleOutputCP"
+|library "libc.so.6"
+|  fn process_id() -> int32 = "getpid"
+|library "msvcrt.dll", "libm.so.6"
+|  fn c_abs(x: int32) -> int32 = "abs"
+|
+|record Job name=""
+|
+|fn utf8()
+|  set_mode(65001)
+|
+|fn only_there() -> int
+|  if platform() != "windows"
+|    return 0
+|  let job = Job(name="w")
+|  utf8()
+|  return length(job.name)
+|
+|fn which() -> text
+|  let what = Job(name="none")
+|  if platform() == "windows" and length(args()) == 0
+|    utf8()
+|    what.name = "windows"
+|  else if platform() == "linux"
+|    let job = Job(name="linux " + text(process_id() > 0))
+|    what = job
+|  return what.name
+|
+|fn main()
+|  let w = platform() == "windows"
+|  if w
+|    utf8()
+|  print(which() + " " + text(only_there()))
+$ noira build main.na --out one --for linux
+main.na:12:3: `set_mode` is in a library without a name for linux. Put this under `if platform() == ...` for the systems that have it, or add the name in main.na:2.
 exit 1

@@ -1,15 +1,18 @@
 noira 1
 # Says why a program that asks for libraries can't be built for a system.
 use parse
+use check
+use tree
 
 # With the place, or "" when nothing is wrong.
 fn library_problem(program: Program, system: text) -> text
+  let missing = leave_out_missing(program, system)
+  if missing != ""
+    return missing
   for l in program.libraries
     let place = program.folder + program.files[l.file] + ":" + text(l.line) + ":" + text(l.col) + ": "
     if system == "web"
       return place + "programs for browsers can't use libraries like this one."
-    if library_file(l, system) == ""
-      return place + "this library has no name for " + system + ". Add one here, as in `library \"SDL3.dll\", \"libSDL3.so.0\", \"libSDL3.dylib\"`."
   if system == "mac"
     for f in program.functions
       if f.outside != "" and needs_stack(f)
@@ -23,3 +26,185 @@ fn needs_stack(f: Function) -> bool
     if is_kind(p.type, "number")
       numbers += 1
   return numbers > 8 or length(f.params) - numbers > 8
+
+# A library can be missing on a system when no line that runs there calls it. Which lines those are, `if platform() == "windows"`
+# says. What is left out goes from the program. Gives back what is wrong, with the place.
+fn leave_out_missing(program: Program, system: text) -> text
+  let kept: [Library] = []
+  let gone: [text] = []
+  for l in program.libraries
+    if library_file(l, system) == "" and system != "web"
+      push(gone, l.name)
+    else
+      push(kept, l)
+  if length(gone) == 0
+    return ""
+  let functions: [Function] = []
+  let e = missing_call(program, system, functions)
+  if e
+    return program.folder + program.files[e.file] + ":" + text(e.line) + ":" + text(e.col) + ": " + said_missing(program, e, system)
+  for f in functions
+    f.body = lines_for(f.body, system)
+    if f.outside != ""
+      f.slot = new_slot(program, f, system)
+  program.functions = functions
+  program.libraries = kept
+  return ""
+
+fn said_missing(program: Program, e: Expr, system: text) -> text
+  let where = ""
+  let f = find_function(program, e.name)
+  if f
+    let l = library_of(program, f)
+    if l
+      where = " in " + program.files[l.file] + ":" + text(l.line)
+  return "`" + e.name + "` is in a library without a name for " + system + ". Put this under `if platform() == ...` for the systems that have it, or add the name" + where + "."
+
+# The first call on this system of something that it doesn't have. `functions` gets everything that can run there.
+fn missing_call(program: Program, system: text, functions: [Function]) -> Expr?
+  let seen: [text] = []
+  for f in program.functions
+    if f.name == "main" or f.name == "@start" or f.exported
+      push(seen, f.name)
+      push(functions, f)
+  let done = 0
+  while done < length(functions)
+    let calls: [Expr] = []
+    add_calls_for(functions[done].body, system, calls)
+    done += 1
+    for e in calls
+      let other = find_function(program, e.name)
+      if other
+        let l = library_of(program, other)
+        if l and library_file(l, system) == ""
+          return e
+        if not is_in(seen, e.name)
+          push(seen, e.name)
+          push(functions, other)
+  return none
+
+fn library_of(program: Program, f: Function) -> Library?
+  if f.outside == ""
+    return none
+  let slot = 0
+  for l in program.libraries
+    slot += length(l.functions) + 1
+    if f.slot < slot
+      return l
+  return none
+
+# Its place once the libraries before it that are missing are gone.
+fn new_slot(program: Program, f: Function, system: text) -> int
+  let slot = 0
+  let less = 0
+  for l in program.libraries
+    let next = slot + length(l.functions) + 1
+    if f.slot < next
+      return f.slot - less
+    if library_file(l, system) == ""
+      less += length(l.functions) + 1
+    slot = next
+  return f.slot - less
+
+# 1 when a condition is always true on this system, 0 when it never is, and -1 when nobody knows.
+fn known_for(e: Expr, system: text) -> int
+  if e.kind == "not"
+    let inner = known_for(e.args[0], system)
+    if inner == -1
+      return -1
+    return 1 - inner
+  if e.kind == "and" or e.kind == "or"
+    let a = known_for(e.args[0], system)
+    let b = known_for(e.args[1], system)
+    if e.kind == "and" and (a == 0 or b == 0)
+      return 0
+    if e.kind == "or" and (a == 1 or b == 1)
+      return 1
+    if a == -1 or b == -1
+      return -1
+    return a
+  if e.kind != "==" and e.kind != "!="
+    return -1
+  let what = e.args[0]
+  let name = e.args[1]
+  if what.kind == "text"
+    what = e.args[1]
+    name = e.args[0]
+  if what.kind != "call" or without_mark(what.name) != "platform" or name.kind != "text"
+    return -1
+  if (name.name == platform_of(system)) == (e.kind == "==")
+    return 1
+  return 0
+
+fn platform_of(system: text) -> text
+  if system == "linux-arm"
+    return "linux"
+  return system
+
+# The lines that can run on this system.
+fn lines_for(body: [Stmt], system: text) -> [Stmt]
+  let out: [Stmt] = []
+  for s in body
+    s.body = lines_for(s.body, system)
+    if s.kind != "if"
+      push(out, s)
+      continue
+    let arms: [Arm] = []
+    let settled = false
+    for arm in s.arms
+      let known = -1
+      let condition = arm.condition
+      if condition
+        known = known_for(condition, system)
+      if settled or known == 0
+        continue
+      arm.body = lines_for(arm.body, system)
+      if known == 1
+        arm.condition = none
+        settled = true
+      push(arms, arm)
+    if length(arms) > 0 and not arms[0].condition
+      # Always the first one that is left, so there is nothing to ask.
+      for line in arms[0].body
+        push(out, line)
+      if never_goes_on(arms[0].body, true)
+        return out
+    else if length(arms) > 0
+      s.arms = arms
+      push(out, s)
+  return out
+
+# The calls in the lines that can run on this system.
+fn add_calls_for(body: [Stmt], system: text, out: [Expr])
+  for s in body
+    for e in s.args
+      add_calls_of(e, out)
+    # Whether no arm before this one can run.
+    let first = true
+    for arm in s.arms
+      let known = -1
+      let condition = arm.condition
+      if condition and s.kind == "if"
+        known = known_for(condition, system)
+        if known == -1
+          add_calls_of(condition, out)
+      else if condition
+        add_calls_of(condition, out)
+      if known == 0
+        continue
+      add_calls_for(arm.body, system, out)
+      if known == 1
+        if first and never_goes_on(arm.body, true)
+          return
+        break
+      first = false
+    add_calls_for(s.body, system, out)
+
+fn add_calls_of(e: Expr, out: [Expr])
+  if e.kind == "call"
+    push(out, e)
+  for arg in e.args
+    add_calls_of(arg, out)
+  for g in e.given
+    if g.value
+      add_calls_of(g.value, out)

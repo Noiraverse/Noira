@@ -246,7 +246,21 @@ library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"
   fn sdl_quit() = "SDL_Quit"
 ```
 
-Only the systems that you build for need a name. The program looks for the file next to itself first, and then where the system keeps its libraries. It doesn't start if the file or one of the functions is missing.
+Only the systems that you build for need a name. A library that only one system has can be used by a program for several, when each call is under `if platform() == "windows"`:
+
+```
+library "kernel32.dll"
+  fn set_code_page(page: int32) -> int32 = "SetConsoleOutputCP"
+
+fn main()
+  if platform() == "windows"
+    set_code_page(65001)
+  print("Chào")
+```
+
+Building for Linux leaves out the call, the library and every function that only runs on Windows. The question has to be in the `if` itself, also with `!=`, `not`, `and`, `or` and `else`, or as `if platform() != "windows"` with a `return` under it.
+
+The program looks for the file next to itself first, and then where the system keeps its libraries. It doesn't start if the file or one of the functions is missing.
 
 - A function can take `int`, `int32`, `number`, `bool`, `text` and `bytes`, and give back all of these except `bytes`. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`, and only works here. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
 - A library gets a copy of a text, and only for this call. A text with a 0 in it stops the program. A text that comes back is copied too.
@@ -318,6 +332,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.77
+
+- **A program can use a library that only one system has.** Put each call under `if platform() == "windows"`, and the program still builds for Linux, without the call and without the library. Before, building stopped with "this library has no name for linux", even if nothing used the library there. If a call is left that can run on a system without the library, the message names its line.
 
 ### 0.1.76
 
