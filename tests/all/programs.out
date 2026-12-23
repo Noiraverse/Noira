@@ -656,3 +656,37 @@ A Noira file can end in .na, .noi or .noira. Without a name, these look for `mai
 
 Exits with 0 when all went well, 1 when the game has a mistake, 2 when a file can't be read.
 exit 2
+@ filled.na
+|noira 1
+|record A a=0
+|fn main()
+|  let a = filled(3, [1])
+|  let b = filled(3, A())
+|  let c = filled(1.0, 2)
+|  let d = filled(3)
+|  let e = min(1, 2.0)
+|  let f = abs("a")
+|  let g = flor(1.0)
+|  let h: [number] = filled(3, 1)
+|  let i = filled(3, none)
+$ noira check filled.na
+filled.na:4:21: `filled` would put the same one in every place, and this is a list `[int]`. Make each one in a loop with `push`.
+filled.na:5:21: `filled` would put the same one in every place, and this is a `A`. Make each one in a loop with `push`.
+filled.na:6:18: expected an int, but this is a number. `int(...)` drops the part after the dot.
+filled.na:7:11: `filled` takes 2 values, but this gives it 1.
+filled.na:8:18: expected an int, but this is a number. `int(...)` drops the part after the dot.
+filled.na:9:15: expected an int or a number, but this is text.
+filled.na:10:11: there is no function `flor`. Did you mean `floor`?
+filled.na:11:21: expected a list `[number]`, but this is a list `[int]`.
+filled.na:12:21: expected an int, a number, true or false, or text, but this is `none`.
+exit 1
+@ filled.na
+|noira 1
+|fn main()
+|  let a = filled(length(args()) - 3, 1)
+$ noira build filled.na --out filled.exe
+filled.exe
+exit 0
+$ filled.exe
+filled.na:3:11: a list can't have -3 items.
+exit 1

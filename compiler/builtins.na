@@ -96,6 +96,28 @@ fn runtime_mistake(program: Program, m: Mistake)
 
 # What the runtime calls a built-in function, with a `@` in front when it wants to know its place.
 fn in_runtime(name: text, kind: text) -> text
+  if name == "filled" and kind == "text"
+    return "@filled_texts"
+  if name == "filled"
+    return "@filled_list"
+  if name == "min" and kind == "int"
+    return "smaller_int"
+  if name == "min"
+    return "smaller_of"
+  if name == "max" and kind == "int"
+    return "larger_int"
+  if name == "max"
+    return "larger_of"
+  if name == "abs" and kind == "int"
+    return "size_of"
+  if name == "abs"
+    return "positive"
+  if name == "sign" and kind == "int"
+    return "whole_sign"
+  if name == "hypot"
+    return "hypotenuse"
+  if is_in(["atan2", "cos", "floor", "lerp", "round", "sign", "sin"], name)
+    return name + "_of"
   if name == "args"
     return "words"
   if name == "bytes"

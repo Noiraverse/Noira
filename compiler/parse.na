@@ -6,9 +6,9 @@ use lex
 # that each file belongs to, or an empty text, and `fronts` a 1 for the file of a library whose names others can use.
 # `made` is for a game that became a program, which can also use what only runtimes have.
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
-# after `noira`: with 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
+# after `noira`, and `math` is whether it needs `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
-record Program made=false window=false rules=0 newer:[int] careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function]
+record Program made=false window=false rules=0 newer:[int] math=false careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function]
 
 # A file with functions that somebody else made, and what they are called in there.
 record Library file=0 line=0 col=0 name="" functions:[text]

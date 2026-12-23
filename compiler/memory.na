@@ -152,6 +152,11 @@ fn dup_text(at: int) -> int
     store(at - 8, used + 1)
   return at
 
+fn share_text(at: int, more: int)
+  let used = load(at - 8)
+  if used != 0
+    store(at - 8, used + more)
+
 # Something that was handed over is 0 afterwards.
 fn drop_text(at: int)
   if at == 0

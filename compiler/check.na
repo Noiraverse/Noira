@@ -38,7 +38,28 @@ fn builtins() -> [Builtin]
     push(out, builtin(f))
   for f in ["put_byte:Bii:-", "put_int32:Bii:-", "put_number:Bin:-"]
     push(out, builtin(f))
+  for f in newer()
+    push(out, builtin(f))
   return out
+
+# These came when there already were programs with functions of these names. So a program's own ones win.
+fn newer() -> [text]
+  let out = ["abs:c:=", "atan2:nn:n", "clamp:c==:=", "cos:n:n", "filled:iV:L", "floor:n:n", "hypot:nn:n", "lerp:nnn:n", "max:c=:=", "min:c=:="]
+  for f in ["round:n:n", "sign:c:=", "sin:n:n", "sqrt:n:n"]
+    push(out, f)
+  return out
+
+fn is_newer(name: text) -> bool
+  for f in newer()
+    if builtin(f).name == name
+      return true
+  return false
+
+# A name with a `@` in front is the built-in function, and the program has its own.
+fn without_mark(name: text) -> text
+  if slice(name, 0, 1) == "@" and is_newer(slice(name, 1, length(name)))
+    return slice(name, 1, length(name))
+  return name
 
 fn builtin(line: text) -> Builtin
   let name = 0
@@ -110,7 +131,7 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
   let names: [text] = []
   for f in program.functions
     check_small(c, f.file, f.line, f.col, "function", short_name(f.name))
-    if find_builtin(c, short_name(f.name))
+    if find_builtin(c, short_name(f.name)) and not is_newer(short_name(f.name))
       mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` is a built-in function; pick another name.")
     for p in f.params
       check_type(c, p.file, p.line, p.col, p.type)
@@ -651,14 +672,14 @@ fn has_count(c: Checker, e: Expr, takes: int) -> bool
   let s = "s"
   if takes == 1
     s = ""
-  wrong_value(c, e, "`" + e.name + "` takes " + text(takes) + " value" + s + ", but this gives it " + text(gives) + ".")
+  wrong_value(c, e, "`" + without_mark(e.name) + "` takes " + text(takes) + " value" + s + ", but this gives it " + text(gives) + ".")
   return false
 
 fn type_of_call(c: Checker, e: Expr) -> Type?
-  let b = find_builtin(c, e.name)
-  if b
-    return type_of_builtin(c, e, b)
+  let b = find_builtin(c, without_mark(e.name))
   let f = find_function(c.program, e.name)
+  if b and not (f and is_newer(e.name))
+    return type_of_builtin(c, e, b)
   if not f
     let options: [text] = []
     for known in c.builtins
@@ -694,6 +715,9 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
     let program = c.program
     if program and not exists(embedded(program, file))
       return wrong_value(c, file, "can't read `" + file.name + "`.")
+  let program = c.program
+  if program and is_newer(b.name) and b.name != "filled"
+    program.math = true
   let first = plain("nothing")
   for i in 0..length(b.takes)
     let letter = slice(b.takes, i, i + 1)
@@ -707,6 +731,8 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
       if not got
         return none
       first = got
+      if letter == "V" and has_owner(got)
+        return wrong_value(c, arg, "`filled` would put the same one in every place, and this is " + described(got) + ". Make each one in a loop with `push`.")
       if not is_one_of(letter, got.kind)
         return wrong_value(c, arg, "expected " + what + ", but this is " + described(got) + ".")
   return type_of_letter(b.gives, first)
@@ -719,6 +745,8 @@ fn many_types(letter: text) -> text
     return "a list or text"
   if letter == "v"
     return "an int, a number, true or false"
+  if letter == "V"
+    return "an int, a number, true or false, or text"
   if letter == "c"
     return "an int or a number"
   if letter == "o"
@@ -726,6 +754,8 @@ fn many_types(letter: text) -> text
   return ""
 
 fn is_one_of(letter: text, kind: text) -> bool
+  if letter == "V"
+    return kind == "int" or kind == "number" or kind == "bool" or kind == "text"
   if letter == "o"
     return kind == "list" or kind == "record" or kind == "maybe" or kind == "bytes" or kind == "text"
   if kind == "list"
@@ -755,6 +785,8 @@ fn type_of_letter(letter: text, first: Type) -> Type
     return list_of(plain("text"))
   if letter == "="
     return first
+  if letter == "L"
+    return list_of(first)
   if letter == "e" and first.item
     return first.item
   return plain("nothing")

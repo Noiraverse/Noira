@@ -26,7 +26,7 @@ noira build examples/swarm/main.na                 # writes the program to build
 The same file and input must give the same state hash on every frame, to the last bit, on every OS and processor, with or without AVX2. They must also stop on the same mistakes with the same message. So:
 
 - Evaluation order is part of the language. So is the order in which a loop visits things.
-- No fused multiply-add and no reordered sums. Sine and cosine are in `game_runtime.na`, and give the same bits everywhere.
+- No fused multiply-add and no reordered sums. Sine and cosine are in `math.na`, and give the same bits everywhere.
 - `tests/all` has the hashes of 213 random games and 60 random reloads as the last compiler in Rust gave them. They must not change, because people's recordings depend on it.
 - The replays in `examples/` were recorded in NoirEngine. A changed hash there means that Noira no longer matches the engine.
 

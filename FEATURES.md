@@ -33,7 +33,8 @@ A test fails when a word or function is missing here.
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\"` and `\\` work inside quotes |
-| Lists and text | `push`, `pop`, `length`, `slice`, `join`, `from_bytes` |
+| Lists and text | `push`, `pop`, `filled`, `length`, `slice`, `join`, `from_bytes` |
+| Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results as in games. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
 | Conversion | `int`, `number`, `text` |
 | Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
@@ -41,7 +42,7 @@ A test fails when a word or function is missing here.
 | Memory, with `noira 2` | `take`, `copy` |
 | Can't be names | `all`, `component`, `expect`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
 
-`embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. A bad index, a division by 0 and the like stop the program with the file, line and column.
+`embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. `hypot` works with 32 bits like everything else, so its last digit can differ from what another language gets with 64. A bad index, a division by 0 and the like stop the program with the file, line and column.
 
 ### Libraries of Noira
 
@@ -60,7 +61,7 @@ libraries/noice/pixel.na
 - Nothing in a library can see the names of the program. Inside of it, its own names have nothing in front.
 - A library can `use` others from `libraries`. The program doesn't see those unless it uses them too. Two libraries can't use each other.
 - Games can use libraries too. A library for games has functions and components, and can't have `on start`, `on tick` or `on late`. The game calls what it wants. Its components have nothing in front, because scenes use them too: `Patrol speed=2`. Two with the same name are a mistake.
-- One library can be for games and programs. It says the types of its functions and only uses what both have: numbers with a dot such as `2.0`, `+ - * /`, `if`, and `for x in list`. Programs have no `abs`, `min` and the like yet, but a library can have its own. Begin it with `noira 2`, because that works everywhere.
+- One library can be for games and programs. It says the types of its functions and only uses what both have: numbers with a dot such as `2.0`, `+ - * /`, `if`, `for x in list`, and math such as `min` and `sqrt`. Begin it with `noira 2`, because that works everywhere.
 - When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
 
 ### Libraries of Windows
@@ -107,6 +108,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.41
+
+- **New in programs:** the math that games have, such as `abs`, `min`, `sqrt` and `sin`, with the same results to the last bit. If your program has a function with one of these names, that one is used.
+- **New in programs:** `filled(count, value)` makes a list with that many of one value, such as `filled(width * height, -1.0)`. It takes ints, numbers, `true` or `false`, and text.
 
 ### 0.1.37
 

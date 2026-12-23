@@ -585,3 +585,41 @@ exit 1
 $ noira check game/bad.na
 game/bad.na:4:16: expected the end of the line, not `a`.
 exit 1
+@ game/libraries/typed.na
+|noira 2
+|fn far(x: number, y: number) -> number
+|  return max(hypot(x, y), floor(1.5)) + sin(min(x, 0.0))
+@ game/program.na
+|noira 2
+|use typed
+|# The library still means the one of Noira.
+|fn min(a: number, b: number) -> number
+|  return 1000.0
+|fn main()
+|  print(text(typed.far(3.0, 4.0)) + " " + text(min(1.0, 2.0)))
+$ noira build game/program.na --out typed.exe
+typed.exe
+exit 0
+$ typed.exe
+5 1000
+exit 0
+@ game/both.na
+|noira 2
+|use typed
+|fn max(a, b)
+|  return 1000
+|on tick
+|  set(score, typed.far(3, 4))
+|  set(score, max(1, 2))
+$ noira run game/both.na --frames 1
+1 frame, hash 07b847e59255abc8
+score: P 1000
+exit 0
+@ game/libraries/typed.na
+|noira 2
+|fn far(x: number) -> number
+|  return min(x)
+$ noira check game/program.na
+game/program.na:7:14: `typed.far` takes 1 value, but this gives it 2.
+game/libraries/typed.na:3:10: `min` takes 2 values, but this gives it 1.
+exit 1

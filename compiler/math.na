@@ -1,0 +1,354 @@
+noira 1
+# Math on numbers, for games and for programs. Both give the same bits on every system.
+
+fn smaller_of(a: number, b: number) -> number
+  if a < b
+    return a
+  return b
+
+fn smaller_int(a: int, b: int) -> int
+  if a < b
+    return a
+  return b
+
+fn larger_int(a: int, b: int) -> int
+  if a > b
+    return a
+  return b
+
+fn larger_of(a: number, b: number) -> number
+  if a > b
+    return a
+  return b
+
+fn sign_of(n: number) -> number
+  if n > 0.0
+    return 1.0
+  if n < 0.0
+    return -1.0
+  return 0.0
+
+fn size_of(n: int) -> int
+  if n < 0
+    return -n
+  return n
+
+fn whole_sign(n: int) -> int
+  if n > 0
+    return 1
+  if n < 0
+    return -1
+  return 0
+
+fn positive(n: number) -> number
+  return number_at(bit_and(bits(n), 2147483647))
+
+fn floor_of(n: number) -> number
+  # Numbers from 2^23 on have no part after the dot. This also leaves NaN and -0 as they are.
+  if not (positive(n) < 8388608.0) or n == 0.0
+    return n
+  let whole = number(int(n))
+  if whole > n
+    return whole - 1.0
+  if whole == 0.0 and n < 0.0
+    return -0.0
+  return whole
+
+# The nearest whole number, and the one further from 0 when two are as near. Never -0.
+fn round_of(n: number) -> number
+  let size = positive(n)
+  if not (size < 8388608.0)
+    return n
+  let whole = number(int(size))
+  if size - whole >= 0.5
+    whole += 1.0
+  if n < 0.0
+    return 0.0 - whole
+  return whole
+
+# Up to 1 at `t` = 1, where the last digit can differ from `b`.
+fn lerp_of(a: number, b: number, t: number) -> number
+  return a + (b - a) * t
+
+fn hypotenuse(x: number, y: number) -> number
+  return root(x * x + y * y)
+
+# The angle of the way from 0, 0 to x, y, with the same bits as `atan2f` in Rust's libm 0.2.16.
+fn atan2_of(y: number, x: number) -> number
+  if x != x or y != y
+    return x + y
+  let pi = 3.1415927
+  let below = bits(y) >= 2147483648
+  let left = bits(x) >= 2147483648
+  let ix = bit_and(bits(x), 2147483647)
+  let iy = bit_and(bits(y), 2147483647)
+  let infinite = 2139095040
+  let out = 0.0
+  if iy == 0 and not left
+    return y
+  if x == 1.0
+    # For a very large y, this gives another last digit than the way below.
+    out = arc_tangent(positive(y))
+  else if iy == 0
+    out = pi
+  else if ix == infinite and iy == infinite
+    out = pi / 4.0
+    if left
+      out = 3.0 * pi / 4.0
+  else if ix == infinite
+    if left
+      out = pi
+  else if ix == 0 or iy == infinite or iy > ix + 218103808
+    # Straight up or down, or nearly.
+    out = pi / 2.0
+  else
+    if not left or iy + 218103808 >= ix
+      out = arc_tangent(positive(y / x))
+    if left
+      # What is left of pi after its 24 bits.
+      out = pi - (out + number_at(867941678))
+  if below
+    return -out
+  return out
+
+# For numbers from 0 on.
+fn arc_tangent(n: number) -> number
+  let size = bits(n)
+  if size >= 1283457024
+    return 1.5707962513
+  if size < 964689920
+    return n
+  let x = n
+  let high = 0.0
+  let low = 0.0
+  if size >= 1075576832
+    x = -1.0 / n
+    high = 1.5707962513
+    low = number_at(866263400)
+  else if size >= 1066926080
+    x = (n - 1.5) / (1.0 + 1.5 * n)
+    high = 0.98279368877
+    low = number_at(856952756)
+  else if size >= 1060110336
+    x = (n - 1.0) / (n + 1.0)
+    high = 0.78539812565
+    low = number_at(857874792)
+  else if size >= 1054867456
+    x = (2.0 * n - 1.0) / (2.0 + n)
+    high = 0.46364760399
+    low = number_at(833369961)
+  let z = x * x
+  let w = z * z
+  let odd = z * (0.33333328366 + w * (0.14253635705 + w * 0.061687607318))
+  let even = w * (-0.19999158382 + w * -0.10648017377)
+  if size < 1054867456
+    return x - x * (odd + even)
+  return high - ((x * (odd + even) - low) - x)
+
+# Sine and cosine, with the same bits as Rust's libm 0.2.16 for every number there is. The constants and the order of
+# every sum come from there, and from FreeBSD's msun before it. 64-bit numbers are kept as their bits in an int.
+
+# From here on, `many_quarters` has to work out where in the circle a number is, and that needs lists.
+fn is_far(n: number) -> bool
+  let size = bit_and(bits(n), 2147483647)
+  return size >= 1305022427 and size < 2139095040
+
+# For numbers that aren't far.
+fn near_sine_of(n: number) -> number
+  let size = bit_and(bits(n), 2147483647)
+  # Below 2^-12, both are the same.
+  if size < 964689920
+    return n
+  if size >= 2139095040
+    return n - n
+  let turns = quarters(n)
+  return sine_after(turns, rest_after(n, turns))
+
+fn near_cosine_of(n: number) -> number
+  let size = bit_and(bits(n), 2147483647)
+  if size < 964689920
+    return 1.0
+  if size >= 2139095040
+    return n - n
+  let turns = quarters(n)
+  return sine_after(turns + 1, rest_after(n, turns))
+
+# For a program. Games keep their lists.
+fn sin_of(n: number) -> number
+  if not is_far(n)
+    return near_sine_of(n)
+  let digits: [int] = []
+  let turns = many_quarters(two_over_pi(), digits, n)
+  return sine_after(turns, pop(digits))
+
+fn cos_of(n: number) -> number
+  if not is_far(n)
+    return near_cosine_of(n)
+  let digits: [int] = []
+  let turns = many_quarters(two_over_pi(), digits, n)
+  return sine_after(turns + 1, pop(digits))
+
+# The sine of so many quarters of a circle and a rest. The cosine is the sine of one quarter more.
+fn sine_after(turns: int, rest: int) -> number
+  turns = bit_and(turns, 3)
+  if turns == 0
+    return near_sine(rest)
+  if turns == 1
+    return near_cosine(rest)
+  if turns == 2
+    return -near_sine(rest)
+  return -near_cosine(rest)
+
+# How many quarters of a circle this is, to the nearest one.
+fn quarters(n: number) -> int
+  let size = bit_and(bits(n), 2147483647)
+  if size <= 1061752794
+    return 0
+  if size <= 1088565717
+    let turns = 4
+    if size <= 1075235811
+      turns = 1
+    else if size <= 1081824209
+      turns = 2
+    else if size <= 1085271519
+      turns = 3
+    if n < 0.0
+      return -turns
+    return turns
+  # Adding 1.5 * 2^52 and taking it away again rounds to a whole number.
+  let large = halves(1127743488, 0)
+  return f64_to_int(f64_subtract(f64_add(f64_multiply(f64_of_number(n), halves(1071931184, 1841940611)), large), large))
+
+# What is left of a number after that.
+fn rest_after(n: number, turns: int) -> int
+  let x = f64_of_number(n)
+  if turns == 0
+    return x
+  if bit_and(bits(n), 2147483647) <= 1088565717
+    return f64_subtract(x, f64_multiply(f64_of_int(turns), halves(1073291771, 1413754136)))
+  let rest = f64_subtract(x, f64_multiply(f64_of_int(turns), halves(1073291771, 1342177280)))
+  return f64_subtract(rest, f64_multiply(f64_of_int(turns), halves(1045500084, 1629119075)))
+
+# The same for numbers from 2^28 quarters up, where whole circles are left out. What is left is added to `digits`, which
+# starts out empty. This multiplies by 2 / pi exactly, in the digits of 24 bits that `circle` has.
+fn many_quarters(circle: [int], digits: [int], n: number) -> int
+  let size = bit_and(bits(n), 2147483647)
+  let power = shift_right(size, 23) - 150
+  let whole = bit_and(size, 8388607) + 8388608
+  # These digits of 2 / pi would only add whole circles.
+  let skip = (power - 3) / 24
+  # The first digit is times 2^up, which is from 2^-21 to 2^2.
+  let up = power - 24 * (skip + 1)
+  let turns = quarter_digits(circle, digits, whole, skip, up, 4)
+  # Zeros in front would leave too few digits.
+  let zeros = zeros_in_front(digits)
+  if zeros > 0
+    turns = quarter_digits(circle, digits, whole, skip, up, 4 + zeros)
+    zeros = zeros_in_front(digits)
+  # Times pi / 2, from the smallest part to the largest.
+  let sum = 0
+  for i in 0..length(digits) - zeros
+    let at = length(digits) - 1 - i
+    let part = 0
+    for k in 0..4
+      if at - k >= zeros
+        let digit = f64_multiply(f64_of_int(digits[at - k]), shift_left(1023 + up - 24 * (at - k), 52))
+        part = f64_add(part, f64_multiply(quarter_part(k), digit))
+    sum = f64_add(sum, part)
+  if turns < 0
+    sum = opposite(sum)
+    turns = -turns
+  if n < 0.0
+    sum = opposite(sum)
+    turns = -turns
+  push(digits, sum)
+  return turns
+
+fn two_over_pi() -> [int]
+  return [10680707, 7228996, 1387004, 2578385, 16069853, 12639074, 9804092, 4427841, 16666979, 11263675, 12935607]
+
+# The bits of a 64-bit number, whose halves are short enough to write.
+fn halves(high: int, low: int) -> int
+  return shift_left(high, 32) + low
+
+fn opposite(n: int) -> int
+  return n + shift_left(1, 63)
+
+# Good up to an eighth of a circle.
+fn near_sine(x: int) -> number
+  let z = f64_multiply(x, x)
+  let r = f64_add(halves(3207201017, 3804948340), f64_multiply(z, halves(1053216135, 2352694951)))
+  let s = f64_multiply(z, x)
+  let first = f64_add(halves(3217380693, 1422634103), f64_multiply(z, halves(1065423120, 2305751986)))
+  let last = f64_multiply(f64_multiply(s, f64_multiply(z, z)), r)
+  return f64_to_number(f64_add(f64_add(x, f64_multiply(s, first)), last))
+
+fn near_cosine(x: int) -> number
+  let z = f64_multiply(x, x)
+  let zz = f64_multiply(z, z)
+  let r = f64_add(halves(3210133639, 3893304871), f64_multiply(z, halves(1056543554, 3773714537)))
+  let first = f64_add(halves(1072693248, 0), f64_multiply(z, halves(3219128319, 4245446273)))
+  let middle = f64_add(first, f64_multiply(zz, halves(1067799891, 3775216194)))
+  return f64_to_number(f64_add(middle, f64_multiply(f64_multiply(zz, z), r)))
+
+# pi / 2 in parts of 24 bits.
+fn quarter_part(k: int) -> int
+  if k == 0
+    return halves(1073291771, 1073741824)
+  if k == 1
+    return halves(1047807021, 0)
+  if k == 2
+    return halves(1022903960, 2147483648)
+  return halves(997772369, 1610612736)
+
+fn zeros_in_front(digits: [int]) -> int
+  let zeros = 0
+  while digits[zeros] == 0
+    zeros += 1
+  return zeros
+
+# Fills `digits` with how far it is to the nearest quarter, and gives back which one that is. It is negative when the
+# number is below that quarter.
+fn quarter_digits(circle: [int], digits: [int], whole: int, skip: int, up: int, count: int) -> int
+  while length(digits) < count
+    push(digits, 0)
+  let carry = 0
+  for i in 0..count
+    let at = count - 1 - i
+    let n = whole * circle[skip + at] + carry
+    carry = shift_right(n, 24)
+    digits[at] = n
+    if at > 0
+      digits[at] = bit_and(n, 16777215)
+  # The dot is inside the second digit when `up` is above 0, and inside or right after the first one when it isn't.
+  let first = shift_left(1, 24)
+  let turns = 0
+  let above = false
+  if up > 0
+    first = shift_left(1, 24 - up)
+    turns = shift_left(digits[0], up) + digits[1] / first
+    digits[0] = 0
+    digits[1] = digits[1] % first
+    above = digits[1] * 2 >= first
+  else
+    let one = shift_left(1, -up)
+    turns = digits[0] / one
+    digits[0] = digits[0] % one
+    above = digits[0] * 2 >= one or up == 0 and digits[1] * 2 >= first
+  # Only what is left after whole circles, but never 0, so that its sign can tell something.
+  turns = turns % 4 + 4
+  if not above
+    return turns
+  # It is nearer to the next quarter: 1 minus what is after the dot.
+  let borrow = 0
+  for i in 0..count - 1
+    let at = count - 1 - i
+    let one = shift_left(1, 24)
+    if at == 1
+      one = first
+    if digits[at] + borrow > 0
+      digits[at] = one - digits[at] - borrow
+      borrow = 1
+  if up < 0
+    digits[0] = shift_left(1, -up) - digits[0] - borrow
+  return -turns - 1

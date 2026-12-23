@@ -481,3 +481,19 @@ exit 1
 $ noira check main.na
 libraries/shapes.na:1:1: this program begins with `noira 2`, so this library has to begin with it too. Programs with `noira 1` can still use it then.
 exit 1
+@ main.na
+|noira 2
+|fn main()
+|  let names = filled(1000, "a" + text(length(args())))
+|  names[3] = "b" + text(1)
+|  let more = filled(3, names[0])
+|  names = more
+|  print(join(names, " ") + text(sin(123456789000.0)))
+|  let nothing = filled(0, "c" + text(2))
+|  print(text(length(nothing) + length(filled(4, 1))))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+a0 a0 a0-0.96557295
+4
+exit 0

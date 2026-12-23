@@ -1028,12 +1028,17 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     let v = lower_machine(w, m, p, e.name, args)
     if v != -2
       return v
-  let name = e.name
+  let name = without_mark(e.name)
   let kind = ""
   if length(e.args) > 0
     let type = e.args[0].type
     if type
       kind = type.kind
+  if name == "sqrt"
+    return lower_machine(w, m, p, "root", args)
+  if name == "clamp"
+    let above = call_named(w, m, p, in_runtime("max", kind), [args[0], args[1]], e)
+    return call_named(w, m, p, in_runtime("min", kind), [above, args[2]], e)
   if name == "bit_and"
     return both(m, "and", false, args[0], args[1])
   if name == "bit_or"
@@ -1062,6 +1067,10 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return whole_number(m, 0)
   if name == "slice" and kind == "list"
     push(args, whole_number(m, size_of_item(e.args[0].type)))
+  if name == "filled"
+    push(args, whole_number(m, size_of_item(e.type)))
+    if is_kind(e.args[1].type, "text")
+      kind = "text"
   let twin = in_runtime(name, kind)
   if slice(twin, 0, 1) == "@"
     push(args, whole_number(m, packed_place(e)))

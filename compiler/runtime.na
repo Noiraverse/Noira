@@ -135,6 +135,35 @@ fn list_slice(list: int, from: int, to: int, size: int, at: int) -> int
   copy(load(list + 16) + from * size, load(out + 16), (to - from) * size)
   return out
 
+# A list with the same item everywhere, which are the lowest `size` bytes of `item`.
+fn filled_list(count: int, item: int, size: int, at: int) -> int
+  if count < 0 or count > 137438953472
+    stop(at, "a list can't have " + many(count, "item") + ".")
+  let out = new_list(count, size)
+  let items = load(out + 16)
+  let end = count * size
+  let ready = 0
+  while ready < size and ready < end
+    store_byte(items + ready, bit_and(shift_right(item, ready * 8), 255))
+    ready += 1
+  # Twice as much each time.
+  while ready < end
+    let more = ready
+    if more > end - ready
+      more = end - ready
+    copy(items, items + ready, more)
+    ready += more
+  return out
+
+fn filled_texts(count: int, item: int, size: int, at: int) -> int
+  let out = filled_list(count, item, size, at)
+  share_text(item, count)
+  return out
+
+# `memory.na` counts who uses a text.
+fn share_text(at: int, more: int)
+  return
+
 # Text.
 
 fn text_slice(what: int, from: int, to: int, at: int) -> int

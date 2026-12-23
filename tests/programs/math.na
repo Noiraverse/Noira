@@ -1,0 +1,45 @@
+noira 1
+# The math that programs share with games, and `filled`. `tests/all/libraries.out` has a library for both.
+
+# A program's own function wins.
+fn sign(n: int) -> text
+  if n < 0
+    return "below"
+  return "not below"
+
+fn main()
+  print(text(min(1, 2)) + " " + text(min(1.5, 2.0)) + " " + text(max(-1, -2)) + " " + text(max(1.5, 2.0)))
+  print(text(clamp(9, 0, 4)) + " " + text(clamp(-1.0, 0.5, 4.0)) + " " + text(abs(-3)) + " " + text(abs(-3.5)))
+  print(sign(-3) + " " + text(sqrt(2.0)) + " " + text(hypot(3.0, 4.0)) + " " + text(lerp(1.0, 3.0, 0.25)))
+  print(text(floor(-2.5)) + " " + text(floor(2.5)) + " " + text(round(2.5)) + " " + text(round(-2.4)))
+  print(text(atan2(1.0, -1.0)) + " " + text(atan2(-1.0, 0.0)))
+  # The last two are so far from 0 that they take another way.
+  for x in [0.0, 1.0, -2.5, 100.0, 123456789000.0, -987654321000000.0]
+    print(text(sin(x)) + " " + text(cos(x)))
+  let costs = filled(5, -1.5)
+  costs[2] = 7.0
+  push(costs, 1.0)
+  for cost in costs
+    print(text(cost))
+  let seen = filled(3, true)
+  seen[1] = false
+  print(text(seen[0]) + " " + text(seen[1]) + " " + text(seen[2]))
+  let names = filled(3, "a" + "b")
+  names[1] = "c"
+  print(join(names, ",") + " " + text(length(filled(0, "x"))))
+  # Every size from 0 on, because the last bytes of a list are written in another way.
+  let wrong = 0
+  for size in 0..70
+    let sum = 0
+    for n in filled(size, 1234567890123)
+      sum += n
+    let sums = 0.0
+    for n in filled(size, 0.5)
+      sums += n
+    let count = 0
+    for b in filled(size, true)
+      if b
+        count += 1
+    if sum != size * 1234567890123 or sums != number(size) * 0.5 or count != size
+      wrong += 1
+  print(text(wrong) + " wrong")

@@ -93,6 +93,9 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
     if call
       for b in n.known
         if b.name == name
+          # The program may have its own one, and this isn't the program.
+          if not n.game and is_newer(name) and find_function(program, name)
+            return "@" + name
           return name
     push(n.mistakes, Mistake(file=file, line=line, col=col, message="there is no " + what + " `" + name + "` in this library." + did_you_mean(name, names_in(program, home, call, false))))
     return full
