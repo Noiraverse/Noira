@@ -17,7 +17,7 @@ fn load(path: text) -> Loaded
       return out
     let file = out.paths[i]
     if not exists(file)
-      out.unreadable = asked_by(program, out.paths, file) + "can't read " + file + in_libraries(file, path)
+      out.unreadable = line_that_asked(program, out.paths, file) + "can't read " + file + in_libraries(file, path)
       return out
     push(program.files, slice(file, length(folder), length(file)))
     let lexed = lex(read_file(file))
@@ -124,7 +124,7 @@ fn in_libraries(file: text, first: text) -> text
   return ", and there is none in `libraries` either"
 
 # Says which line asked for a file.
-fn asked_by(program: Program, paths: [text], file: text) -> text
+fn line_that_asked(program: Program, paths: [text], file: text) -> text
   for u in program.uses
     if folder_of(paths[u.file]) + u.name + ending_of(paths[u.file]) == file
       return paths[u.file] + ":" + text(u.line) + ":" + text(u.col) + ": can't use this file. "

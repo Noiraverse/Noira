@@ -7,9 +7,11 @@ use lex
 use parse
 use check
 use game_lex
+use game_files
 
 # `calls` has every call, to built-in functions too, in the order they are written.
-record Game components:[Component] events:[Rule] functions:[Rule] calls:[Token]
+# `files` are where they are, from the folder of the first one on.
+record Game components:[Component] events:[Rule] functions:[Rule] calls:[Token] uses:[Use] files:[text]
 
 # A field's type is number, whole, bool, text or color. A `whole` field of the engine has `engine` as its name, and still
 # is a number from 0 to 16777216. A `target` has the name of a component, and starts out empty.
@@ -22,22 +24,26 @@ record Rule line=0 col=0 name="" params:[Token] body:[Stmt] first=0 last=0 types
 record ParsedGame game:Game mistakes:[Mistake]
 
 fn game_parse(source: text) -> ParsedGame
-  let lexed = game_lex(source)
+  return game_parse_from(source, 0)
+
+# `game_files.na` says what `file` does to the lines.
+fn game_parse_from(source: text, file: int) -> ParsedGame
+  let lexed = game_lex(source, file * file_step())
   let game = Game()
   let out = ParsedGame(game=game)
-  let wrong = check_header(lexed.lines)
+  let wrong = check_header(lexed.lines, file * file_step())
   if wrong
     # It may not be a Noira file at all.
     if length(lexed.mistakes) > 0 and lexed.mistakes[0].line == wrong.line
       wrong = lexed.mistakes[0]
     push(out.mistakes, wrong)
     return out
-  let p = Parser(lines=lexed.lines)
+  let p = Parser(lines=lexed.lines, file=file)
   let lost = false
   while p.line < length(p.lines)
     p.at = 0
     let start = p.line
-    let known = is(p, "component") or is(p, "on") or is(p, "fn")
+    let known = is(p, "component") or is(p, "on") or is(p, "fn") or is(p, "use")
     let before = length(p.mistakes)
     read_item(p, game)
     let mistake = p.mistake
@@ -55,9 +61,9 @@ fn game_parse(source: text) -> ParsedGame
   sorted(out.mistakes)
   return out
 
-fn check_header(lines: [Line]) -> Mistake?
+fn check_header(lines: [Line], before: int) -> Mistake?
   if length(lines) == 0
-    return Mistake(line=1, col=1, message="this file is empty. Its first line must be `noira 1`.")
+    return Mistake(line=before + 1, col=1, message="this file is empty. Its first line must be `noira 1`.")
   let first = lines[0]
   let words = first.tokens
   let out = Mistake(line=first.line, col=first.col, message="the first line must be `noira 1`.")
@@ -79,6 +85,11 @@ fn read_item(p: Parser, game: Game)
   let start = peek(p)
   if p.lines[p.line].indent > 0
     fail(p, start, "this line is indented, but nothing above it takes a block.")
+  else if eat(p, "use")
+    let name = game_name(p)
+    game_next_line(p)
+    if not p.mistake
+      push(game.uses, Use(line=name.line, col=name.col, name=name.text))
   else if eat(p, "component")
     let part = read_component(p, start)
     if not p.mistake
@@ -104,7 +115,7 @@ fn read_item(p: Parser, game: Game)
     if not p.mistake
       push(game.functions, rule)
   else
-    fail(p, start, "a line here starts with `component`, `on` or `fn`" + game_found(p) + ".")
+    fail(p, start, "a line here starts with `component`, `on`, `fn` or `use`" + game_found(p) + ".")
 
 # Mistakes.
 
@@ -448,6 +459,11 @@ fn game_unary(p: Parser) -> Expr
     if eat(p, ".")
       # A field's own place is the useful one: that is where a typo is.
       let name = field_name(p)
+      if value.kind == "name" and eat(p, "(")
+        # Things have no functions, so this one is in a library.
+        value.name += "." + name.text
+        value = game_call(p, start, value)
+        continue
       let field = new_expr(p, name, "field")
       field.name = name.text
       push(field.args, value)
@@ -494,12 +510,17 @@ fn game_atom(p: Parser) -> Expr
     out.name = game_name(p).text
     out.kind = "name"
     if eat(p, "(")
-      out.kind = "call"
-      push(p.calls, Token(line=start.line, col=start.col, text=out.name))
-      while another_item(p, ")", length(out.args))
-        push(out.args, game_expr(p))
+      return game_call(p, start, out)
     return out
   else
     fail(p, start, "expected a value" + game_found(p) + ".")
   p.at += 1
+  return out
+
+# What stands between the brackets of a call.
+fn game_call(p: Parser, start: Token, out: Expr) -> Expr
+  out.kind = "call"
+  push(p.calls, Token(line=start.line, col=start.col, text=out.name))
+  while another_item(p, ")", length(out.args))
+    push(out.args, game_expr(p))
   return out

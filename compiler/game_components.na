@@ -1,8 +1,9 @@
 noira 1
 # Tells an engine which components a game declares, because it has to know them before it loads the game's scene.
 use commands
+use game_files
 
-# Each component is a line with its name, and each of its fields a line below that: its name, its type and what it starts
+# When the game has several files, each is a line with where it is, from the folder of the first on. Each component is a line with its name, and each of its fields a line below that: its name, its type and what it starts
 # as. A number is given as its bits, so that none of it is lost, and a color as red, green, blue and alpha in one number.
 fn say_components(path: text)
   if not exists(path)
@@ -12,10 +13,15 @@ fn say_components(path: text)
   if not is_game(path)
     push(read.mistakes, path + ":1:1: this is a program and not a game, because it has `fn main()`.")
   else
-    let parsed = game_parse(read_file(path))
-    add_mistakes(read, path, parsed.mistakes)
+    let parsed = load_game(path)
+    for m in parsed.mistakes
+      push(read.mistakes, said_in(parsed.paths, m))
     let game = parsed.game
     if length(read.mistakes) == 0 and game
+      # The engine watches these. With one file, that is the one it asked for.
+      if length(game.files) > 1
+        for name in game.files
+          print("file " + name)
       for part in game.components
         print("component " + part.name)
         for field in part.fields

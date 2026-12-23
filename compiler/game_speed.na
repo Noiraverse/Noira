@@ -5,6 +5,7 @@ use parse
 use game_parse
 use game_scene
 use game_write
+use game_files
 
 # `slow` are the lines that keep the loop from running for eight things at once.
 record LoopNote line=0 col=0 how="" slow:[SlowLine]
@@ -19,8 +20,8 @@ fn note_loop(w: GameWriter, s: Stmt, how: text, slow: [SlowLine])
   push(w.notes, LoopNote(line=s.line, col=s.col, how=how, slow=slow))
 
 # Every loop over things of a game, in the order of its lines.
-fn speed_text(game: Game, components: [Component], starts: [Start], file: text) -> text
-  let notes = written_game(game, components, starts, file).notes
+fn speed_text(game: Game, components: [Component], starts: [Start], paths: [text]) -> text
+  let notes = written_game(game, components, starts, paths[0]).notes
   for i in 1..length(notes)
     let n = notes[i]
     let at = i
@@ -30,9 +31,9 @@ fn speed_text(game: Game, components: [Component], starts: [Start], file: text) 
     notes[at] = n
   let out: [text] = []
   for n in notes
-    push(out, file + ":" + place(n.line, n.col) + ": " + n.how)
+    push(out, place_in(paths, n.line, n.col) + ": " + n.how)
     for s in n.slow
-      push(out, "  " + file + ":" + place(s.line, s.col) + ": " + s.why)
+      push(out, "  " + place_in(paths, s.line, s.col) + ": " + s.why)
   return join(out, "\n")
 
 # Why a line can't run for eight things at once.

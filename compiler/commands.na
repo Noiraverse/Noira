@@ -16,6 +16,7 @@ use game_library
 use library
 use game_plan
 use game_speed
+use game_files
 use elf
 use macho
 use wasm
@@ -29,7 +30,7 @@ fn do_command(words: [text])
     let game = read_game(words[2])
     stop_with(game)
     if game.game
-      let said = speed_text(game.game, game.components, game.starts, words[2])
+      let said = speed_text(game.game, game.components, game.starts, game.paths)
       if said != ""
         print(said)
     print(words[2] + ": ok")
@@ -84,8 +85,8 @@ fn do_command(words: [text])
       print(shown(words[i], words[0] == "tree"))
 
 # A game's rules, everything that it can have, and what its scene starts with. Or everything that is wrong with them, as
-# lines that say in which file it is. `note` is for whoever builds it, and doesn't stop anything.
-record ReadGame file="" game:Game components:[Component] starts:[Start] mistakes:[text] note="" skipped=""
+# lines that say in which file it is. `paths` are all files of its rules. `note` is for whoever builds it, and doesn't stop anything.
+record ReadGame file="" paths:[text] game:Game components:[Component] starts:[Start] mistakes:[text] note="" skipped=""
 
 fn is_game(path: text) -> bool
   if not exists(path)
@@ -123,7 +124,6 @@ fn read_game_for(path: text, engine: text, scenes: text) -> ReadGame
       for part in theirs.components
         if index_of_component(out.components, part.name) < 0
           push(out.components, part)
-  let source = read_file(path)
   let entities: [Entity] = []
   if exists(place)
     let scene = read_scene(read_file(place))
@@ -140,13 +140,16 @@ fn read_game_for(path: text, engine: text, scenes: text) -> ReadGame
       add_mistakes(out, scenes, [more.mistake])
       return out
     others = more.entities
-  let parsed = game_parse(source)
-  add_mistakes(out, path, parsed.mistakes)
+  let parsed = load_game(path)
+  out.paths = parsed.paths
+  for m in parsed.mistakes
+    push(out.mistakes, said_in(out.paths, m))
   let game = parsed.game
   if not game or length(out.mistakes) > 0
     return out
   out.game = game
-  add_mistakes(out, path, check_game(game, out.components, entities, others))
+  for m in check_game(game, out.components, entities, others)
+    push(out.mistakes, said_in(out.paths, m))
   if length(out.mistakes) > 0
     return out
   # The game only needs those that its rules use.

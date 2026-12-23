@@ -195,6 +195,13 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
       push(about, "event " + e.name)
   line(w, "let w = new_world(" + quoted_list(names) + ", 0, 0, g.c0_x, g.c0_y)")
   line(w, "w.file = " + quoted(file))
+  let game = w.game
+  if game and length(game.files) > 1
+    let files = game.files
+    line(w, "w.files = " + quoted_list(slice(files, 1, length(files))))
+    # The engine watches these too.
+    for name in files
+      push(about, "file " + name)
   line(w, "w.inside = true")
   for e in w.entities
     line(w, "push(w.scene, " + quoted(e.id) + ")")

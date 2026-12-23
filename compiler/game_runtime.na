@@ -15,7 +15,7 @@ noira 1
 # things at once, and `both_bits` gives a bit for each place in a list where something is true. `lowest_bit` says which place comes first.
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 
-record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text] births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int]
+record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text] births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -530,13 +530,18 @@ fn hash_shown(hash: int) -> text
 # While `noira run` watches the files, it starts the game again once the mistake is gone. `live` is where the two leave
 # each other files.
 fn stop_game(w: World, line: int, col: int, message: text)
+  let file = w.file
+  # Lines above a million are in the other files of the game.
+  if line > 1000000
+    file = w.files[line / 1000000 - 1]
+    line = line % 1000000
   if w.live != ""
-    print_error(w.file + ":" + text(line) + ":" + text(col) + ": " + message)
+    print_error(file + ":" + text(line) + ":" + text(col) + ": " + message)
     print("The game waits in frame " + text(w.frame) + " until you fix this.")
     write_file(w.live + ".stopped", text(w.frame))
     exit(1)
   print_error("the game stopped in frame " + text(w.frame) + ":")
-  print_error(w.file + ":" + text(line) + ":" + text(col) + ": " + message)
+  print_error(file + ":" + text(line) + ":" + text(col) + ": " + message)
   exit(1)
 
 # Whether a `whole` field can hold this.

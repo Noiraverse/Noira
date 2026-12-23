@@ -11,7 +11,7 @@ check  Looks for mistakes in a Noira file and the `main.scene` next to it.
   --speed        also say how each loop over things in a game runs, and which lines keep it slow
 
 run    Plays the game without a window, 60 frames a second, until you press Ctrl+C.
-       When you save one of the two files, it picks up the change and plays on.
+       When you save one of its files, it picks up the change and plays on.
 
   --frames N     play N frames as fast as possible, then print a hash of the game and what its texts say
   --replay FILE  the same, with the input and the number of frames in a NoirEngine replay
@@ -40,10 +40,10 @@ A Noira file can end in .na, .noi or .noira. Without a name, these look for `mai
 Exits with 0 when all went well, 1 when the game has a mistake, 2 when a file can't be read.
 exit 2
 $ noira help
-lines 39 hash 6e46d658d8bc636e
+lines 39 hash 04ff60028adf6fd9
 exit 0
 $ noira frobnicate
-lines 39 hash 6e46d658d8bc636e
+lines 39 hash 04ff60028adf6fd9
 exit 2
 $ noira check
 There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
@@ -105,10 +105,10 @@ $ noira check main.noira
 main.noira: ok
 exit 0
 $ noira check main.na main.noi
-lines 39 hash 6e46d658d8bc636e
+lines 39 hash 04ff60028adf6fd9
 exit 2
 $ noira check -x
-lines 39 hash 6e46d658d8bc636e
+lines 39 hash 04ff60028adf6fd9
 exit 2
 $ noira check gone.na
 can't read gone.na
@@ -131,13 +131,13 @@ the game stopped in frame 3:
 main.na:6:17: this list has 1 item, counted from 0, and none at 1.
 exit 1
 $ noira run --hashes
-lines 39 hash 6e46d658d8bc636e
+lines 39 hash 04ff60028adf6fd9
 exit 2
 $ noira run --frames
-lines 39 hash 6e46d658d8bc636e
+lines 39 hash 04ff60028adf6fd9
 exit 2
 $ noira run --frames x
-lines 39 hash 6e46d658d8bc636e
+lines 39 hash 04ff60028adf6fd9
 exit 2
 $ noira run gone.na --frames 1
 can't read gone.na
@@ -167,10 +167,10 @@ $ game.exe --frames
 This game has no window yet. Play it with `--frames N` or `--replay FILE`.
 exit 2
 $ noira build --out
-lines 39 hash 6e46d658d8bc636e
+lines 39 hash 04ff60028adf6fd9
 exit 2
 $ noira build main.na --for toaster
-lines 39 hash 6e46d658d8bc636e
+lines 39 hash 04ff60028adf6fd9
 exit 2
 $ noira build gone.na
 can't read gone.na

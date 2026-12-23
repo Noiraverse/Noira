@@ -835,6 +835,23 @@ fn test_live(t: Tests)
   goes_on(t, folder, both, "orc.x == 7 or orc.x == 6", "goes on after a mistake in the rules")
   check_that(t, "live: it waited only once", count_lines(said, "The game waits ") == waited, read_file(said))
   kill(game)
+  # The other files of a game count too.
+  folder = t.folder + "/used"
+  said = folder + "/said.txt"
+  make_folder(folder + "/libraries")
+  write_file(folder + "/main.scene", "[score]\nCounter\n")
+  write_file(folder + "/main.na", "noira 1\nuse one\non tick\n  one.a()\n")
+  write_file(folder + "/libraries/one.na", "noira 1\nfn a()\n  set(score, 1)\n")
+  game = play_live(t, folder, "said.txt")
+  check_that(t, "live: a game with a library starts", comes(said, "frame ", 1), read_file(said))
+  write_file(folder + "/libraries/one.na", "noira 1\nfn a()\n  st(score, 1)\n")
+  check_that(t, "live: a mistake in a library", comes(said, "Not reloaded. ", 1), read_file(said))
+  write_file(folder + "/libraries/one.na", "noira 1\nuse two\nfn a()\n  two.b()\n")
+  write_file(folder + "/libraries/two.na", "noira 1\nfn b()\n  set(score, 2)\n")
+  check_that(t, "live: another library", comes(said, "Reloaded in ", 1), read_file(said))
+  write_file(folder + "/libraries/two.na", "noira 1\nfn b()\n  set(score, 3)\n")
+  check_that(t, "live: a change in that one", comes(said, "Reloaded in ", 2), read_file(said))
+  kill(game)
   # After a change there can be things with parts that the new rules never put together. The checker can't know that those
   # move, so the search has to notice it. A mistake here stops the game.
   folder = t.folder + "/moving"

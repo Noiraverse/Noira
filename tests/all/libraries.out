@@ -242,3 +242,185 @@ $ bad.exe
 ownthere
 
 exit 0
+@ game/main.na
+|noira 1
+|use patrol
+|use hud
+|use wind
+|
+|component Guard speed=20
+|
+|on start
+|  spawn
+|    Position x=5 y=5
+|    Velocity x=20 y=0
+|    Patrol
+|    Guard
+|
+|on tick
+|  for guard in all Patrol
+|    patrol.turn_at_edges(guard)
+|    if frame() == 100
+|      show_place(guard.x)
+|  let a = clamp(5)
+|  let b = wind.strength(300)
+|  if frame() == 120
+|    show(score, "b")
+|    wind.strength(-1)
+|
+|fn clamp(x)
+|  return x
+@ game/hud.na
+|noira 1
+|use wind
+|fn show_place(x)
+|  set(score, floor(x) + clamp(wind.strength(50)))
+@ game/main.scene
+|noir-scene 1
+|[score]
+|Position x=50 y=8
+|Text text="0"
+|Counter label="P "
+@ game/libraries/patrol/patrol.na
+|noira 1
+|use edges
+|component Patrol left=0 right=30
+|fn turn_at_edges(thing)
+|  if outside(thing)
+|    thing.vx = -thing.vx
+@ game/libraries/patrol/edges.na
+|noira 1
+|fn outside(thing)
+|  return thing.x > thing.right and thing.vx > 0 or thing.x < thing.left and thing.vx < 0
+@ game/libraries/wind.na
+|noira 1
+|fn strength(x)
+|  let list = [1, 2]
+|  if x < 0
+|    return list[5]
+|  return clamp(x, 0, 10)
+$ noira check game/main.na
+game/main.na: ok
+exit 0
+$ noira check --speed game/main.na
+game/main.na:16:3: one at a time, because of this line:
+  game/main.na:17:5: `patrol.turn_at_edges` is a function of this game, and those run for one thing at a time.
+game/main.na: ok
+exit 0
+$ noira components game/main.na
+file main.na
+file libraries/patrol/patrol.na
+file hud.na
+file libraries/wind.na
+file libraries/patrol/edges.na
+component Guard
+field speed number 1101004800
+component Patrol
+field left number 0
+field right number 1106247680
+exit 0
+$ noira run game/main.na --frames 110
+110 frames, hash 8e9646a45da14ad8
+score: P 31
+exit 0
+$ noira run game/main.na --frames 130
+the game stopped in frame 120:
+game/libraries/wind.na:5:17: this list has 2 items, counted from 0, and none at 5.
+exit 1
+@ game/bad.na
+|noira 1
+|use wind
+|use hud
+|on tick
+|  wind.stregth(1)
+|  hud.show_place(1)
+|  patrol.outside(score)
+|  let a = clmp(1)
+$ noira check game/bad.na
+game/bad.na:5:3: `wind` has no function `stregth`. Did you mean `strength`?
+game/bad.na:6:3: `hud` is a file of your own, so leave out the `hud.` here.
+game/bad.na:7:3: there is no library `patrol` here. Libraries need a `use` line.
+exit 1
+@ game/bad.na
+|noira 1
+|use patrol
+|on tick
+|  for a in all Patrol
+|    patrol.outside(a)
+|  score.move(1)
+$ noira check game/bad.na
+game/bad.na:5:5: `outside` is in another file of `patrol`, and only that library can use it.
+game/bad.na:6:3: there is no library `score` here. Libraries need a `use` line.
+exit 1
+@ game/bad.na
+|noira 1
+|use nothing
+|on tick
+|  set(score, 1)
+$ noira check game/bad.na
+game/bad.na:2:5: can't use this file. can't read game/nothing.na, and there is none in `libraries` either
+exit 1
+@ game/bad.na
+|noira 1
+|use patrol
+|component Patrol a=1
+|on tick
+|  set(score, 1)
+$ noira check game/bad.na
+game/libraries/patrol/patrol.na:3:1: there is already a component `Patrol`.
+game/libraries/patrol/edges.na:3:26: expected a number, but this is text.
+exit 1
+@ game/libraries/late.na
+|noira 1
+|on tick
+|  set(score, 1)
+|fn Big()
+|  help()
+|  show_place(1)
+|  let a = 1 +
+@ game/bad.na
+|noira 1
+|use late
+|use hud
+|on tick
+|  set(score, 1)
+$ noira check game/bad.na
+game/libraries/late.na:2:1: only the game's first file can have `on tick`. Make this a function, and call it from there.
+game/libraries/late.na:7:14: expected a value, but the line ends here.
+exit 1
+@ game/libraries/late.na
+|noira 1
+|fn Big()
+|  help()
+|  show_place(1)
+$ noira check game/bad.na
+game/libraries/late.na:3:3: there is no function `help` in this library.
+game/libraries/late.na:4:3: there is no function `show_place` in this library.
+exit 1
+@ game/libraries/one.na
+|noira 1
+|use two
+|fn a()
+|  two.a()
+@ game/libraries/two.na
+|noira 1
+|use one
+|fn a()
+|  one.a()
+@ game/bad.na
+|noira 1
+|use one
+|on tick
+|  one.a()
+$ noira check game/bad.na
+game/libraries/one.na:2:5: `one` and `two` use each other. One of them has to work without the other.
+exit 1
+@ game/libraries/one.na
+|noira 1
+|fn a()
+|  two()
+|fn two()
+|  a()
+$ noira check game/bad.na
+game/libraries/one.na:5:3: `one.a` ends up calling itself here. Noira has no recursion; use a `for` loop.
+exit 1

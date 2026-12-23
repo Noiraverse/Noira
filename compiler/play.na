@@ -1,8 +1,9 @@
 noira 1
-# `noira run`: builds a game and starts it. Without a number of frames or a replay, it then watches the two files of the
+# `noira run`: builds a game and starts it. Without a number of frames or a replay, it then watches the files of the
 # game. When one is saved, it builds a new program, and that goes on from the state of the old one.
 use commands
 use reload
+use game_files
 
 # One `noira run`. `place` is where its programs are, and `id` tells it from others. `said` is when it last said that the
 # place is its own.
@@ -169,8 +170,9 @@ fn split_lines_of(what: text) -> [text]
 fn play_on(r: Run, place: text) -> int
   let file = r.file
   let scene = beside(file, "main.scene")
-  let files = read_files(file, scene)
-  let changed = changed_at(file)
+  let paths = load_game(file).paths
+  let files = read_files(paths, scene)
+  let changed = changes_of(paths)
   let scene_changed = changed_at(scene)
   print(file + ": running. Save it to change the game while it plays; press Ctrl+C to stop.")
   save_start(place)
@@ -185,23 +187,25 @@ fn play_on(r: Run, place: text) -> int
       return exit_code(playing.handle)
     if clock() - r.said > 1000000
       say_mine(r)
-    if changed_at(file) == changed and changed_at(scene) == scene_changed
+    if changes_of(paths) == changed and changed_at(scene) == scene_changed
       continue
     # A file that is being saved can be missing, locked or half there for a moment, so wait until nothing happens to it.
-    let now_changed = changed_at(file)
+    let now_changed = changes_of(paths)
     let now_scene_changed = changed_at(scene)
     sleep(20000)
-    if changed_at(file) != now_changed or changed_at(scene) != now_scene_changed
+    if changes_of(paths) != now_changed or changed_at(scene) != now_scene_changed
       continue
-    if not can_read(file) or exists(scene) and not can_read(scene)
+    if not can_read_all(paths, file) or exists(scene) and not can_read(scene)
       continue
     if files.has_scene and not exists(scene) and gone < 8
       gone += 1
       continue
-    changed = changed_at(file)
+    # The first file can use others now.
+    paths = load_game(file).paths
+    changed = changes_of(paths)
     scene_changed = changed_at(scene)
     gone = 0
-    let now = read_files(file, scene)
+    let now = read_files(paths, scene)
     if now.source == files.source and now.scene == files.scene and now.has_scene == files.has_scene
       continue
     files = now
@@ -215,8 +219,25 @@ fn play_on(r: Run, place: text) -> int
       continue
     playing = handed_over(playing, next)
 
-fn read_files(file: text, scene: text) -> Files
-  let out = Files(source=read_file(file), has_scene=exists(scene))
+# When each file changed.
+fn changes_of(paths: [text]) -> text
+  let out = ""
+  for path in paths
+    out += text(changed_at(path)) + " "
+  return out
+
+# A file that the game uses can be missing, and then building it says so.
+fn can_read_all(paths: [text], first: text) -> bool
+  for path in paths
+    if not can_read(path) and (path == first or exists(path))
+      return false
+  return true
+
+fn read_files(paths: [text], scene: text) -> Files
+  let out = Files(has_scene=exists(scene))
+  for path in paths
+    if exists(path)
+      out.source += path + "\n" + read_file(path)
   if out.has_scene
     out.scene = read_file(scene)
   return out

@@ -84,7 +84,7 @@ A loop that runs for eight things at a time is much faster with thousands of the
 noira run examples/chase/main.na
 ```
 
-This plays the game at 60 frames a second, without a window and without input, and prints a hash of its state once a second. Edit `main.na` or `main.scene` while it runs, and the game picks up the change when you save. Values the game has changed stay as they are, such as an enemy's position. Values it hasn't touched follow the file, so a new `speed=60` works at once. If the new version has a mistake, Noira prints it and the game plays on with the old one.
+This plays the game at 60 frames a second, without a window and without input, and prints a hash of its state once a second. Edit `main.na`, `main.scene` or a file that the game uses while it runs, and the game picks up the change when you save. Values the game has changed stay as they are, such as an enemy's position. Values it hasn't touched follow the file, so a new `speed=60` works at once. If the new version has a mistake, Noira prints it and the game plays on with the old one.
 
 To test a game, play recorded input as fast as possible:
 
@@ -181,6 +181,7 @@ On desktop, NoirEngine builds these libraries with this compiler. For the web an
 
 - The first line is `noira 1`. Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
 - `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true/false, text or color. `every:whole=90` holds a whole number from -2,147,483,648 to 2,147,483,647, which counts exactly and stops at those limits. `target:Enemy` refers to another thing that has an `Enemy`. Component names start with a capital letter and all other names with a small one.
+- `use patrol` adds the file `patrol.na` next to this one, or a library from the folder `libraries`. A library's functions have its name in front: `patrol.turn(guard)`. Only the first file can have `on start`, `on tick` and `on late`.
 - `on start` runs once. `on tick` runs every frame before physics, and `on late` runs after it.
 - `thing.speed` reads a field. `x y`, `vx vy` and `w h` are short for the fields of `Position`, `Velocity` and `Sprite`. If two components of a thing share a field name, write `thing.Enemy.hp`.
 - Entities in the scene can be used by their id, like `player` above.

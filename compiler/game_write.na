@@ -465,6 +465,13 @@ fn write_main(w: GameWriter, starts: [Start], file: text)
       same = "true"
     line(w, "start_slots(w, " + text(w.sorted) + ", [" + join(ways, ", ") + "], " + same + ", [" + join(pool_masks(w), ", ") + "])")
   line(w, "w.file = " + quoted(file))
+  let game = w.game
+  if game
+    let more: [text] = []
+    for i in 1..length(game.files)
+      push(more, folder_of(file) + game.files[i])
+    if length(more) > 0
+      line(w, "w.files = " + quoted_list(more))
   for i in 0..length(starts)
     line(w, "start_" + text(i) + "(w, g)")
   line(w, "run_game(w, g)")
@@ -672,10 +679,18 @@ fn write_function(w: GameWriter, name: text)
   let gives = ""
   if not is_kind(f.gives, "nothing")
     gives = " -> " + code_type(f.gives)
-  open_function(w, "do_" + name + "(" + params + ")" + gives)
+  open_function(w, function_code(name) + "(" + params + ")" + gives)
   w.gives = f.gives
   write_body(w, f.body)
   w.locals = []
+
+# What the program calls a function of the game. The length tells `a.b_c` from `a_b.c`.
+fn function_code(name: text) -> text
+  let short = short_name(name)
+  let home = length(name) - length(short) - 1
+  if home < 0
+    return "do_" + name
+  return "in" + text(home) + "_" + slice(name, 0, home) + "_" + short
 
 fn rule_named(w: GameWriter, name: text) -> Rule?
   if w.game
@@ -1758,7 +1773,7 @@ fn call_code(w: GameWriter, e: Expr) -> text
   if rule_named(w, name)
     if not is_in(w.wanted, name)
       push(w.wanted, name)
-    return "do_" + name + "(w, g" + values_code(w, e) + ")"
+    return function_code(name) + "(w, g" + values_code(w, e) + ")"
   let place = "(w, " + place_code(e)
   let wide = "(w, g, " + place_code(e)
   # Going through everything with a component needs no list of its own.

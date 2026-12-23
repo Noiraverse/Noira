@@ -117,7 +117,7 @@ fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Enti
     add_shapes(c, f.body)
   let rules: [Rule] = []
   for f in game.functions
-    small(c, f.line, f.col, "function", f.name)
+    small(c, f.line, f.col, "function", short_name(f.name))
     if find_signature(c, f.name)
       say(c, f.line, f.col, "there is already a function `" + f.name + "`.")
     else
@@ -267,7 +267,7 @@ fn add_shapes(c: GameChecker, body: [Stmt])
       let parts: [text] = []
       for init in s.args
         push(parts, init.name)
-      add_shape(c, parts, "the `spawn` on line " + text(s.line))
+      add_shape(c, parts, "the `spawn` on line " + text(s.line % file_step()))
     for arm in s.arms
       add_shapes(c, arm.body)
     add_shapes(c, s.body)

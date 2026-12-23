@@ -11,6 +11,7 @@ A test fails when a word or function is missing here.
 | Files | `noira 1` on the first line, one `.na`, `.noi` or `.noira` file and one `.scene` |
 | Data | `component` with starting values, and the engine's `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp` |
 | Types | 32-bit number, `true` and `false`, text, color, thing, list. Fields can also be `whole` (32 bits, and it stops at its limits) or refer to a thing. Types are worked out, never written |
+| Files | `noira 1` on the first line. `use hud` adds the file `hud` from the same folder. `use patrol` also finds `libraries/patrol.na`, and then its functions are `patrol.turn(guard)` |
 | Events | `on start`, `on tick`, `on late` |
 | Lines | `let`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `for` ... `in`, `all`, `near` ... `within`, `touching`, `break`, `continue`, `return`, `fn`, `spawn`, `let rocket = spawn` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]` |
@@ -59,6 +60,7 @@ libraries/noice/pixel.na
 - A library can be one file, or a folder with a file of the same name. Programs can use what is in that file. The others in the folder are for the library itself.
 - Nothing in a library can see the names of the program. Inside of it, its own names have nothing in front.
 - A library can `use` others from `libraries`. The program doesn't see those unless it uses them too. Two libraries can't use each other.
+- Games can use libraries too. A library for games has functions and components, and can't have `on start`, `on tick` or `on late`. The game calls what it wants. Its components have nothing in front, because scenes use them too: `Patrol speed=2`. Two with the same name are a mistake.
 - When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
 
 ### Libraries of Windows
@@ -106,6 +108,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.35
+
+- **New in games:** `use`. A game can have several files, and use libraries from the folder `libraries`. Only the first file can have events.
+- `noira run` also watches the files that a game uses.
+- **For engines:** when a game has more than one file, `noira components` and what a library says about itself have a line such as `file libraries/patrol.na` for each. Watch those for changes.
+
 ### 0.1.32
 
 - **New in programs:** a program with `noira 1` can use libraries with `noira 2`, so one library is enough for both.
@@ -122,7 +130,6 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 - **New in programs:** libraries. `use physics` finds `libraries/physics.na` or `libraries/physics/physics.na` too, and then you write `physics.load()`. Two libraries can have functions with the same name.
 - **Changed in programs:** `embed` looks next to the file that says it. For files in one folder, that is the same as before.
-- For games, this comes next.
 
 ### 0.1.26
 

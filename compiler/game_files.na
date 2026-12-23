@@ -1,0 +1,121 @@
+noira 1
+# Reads a game and every file it uses, and makes one game of them. A line of the second file is 1,000,000 further than it
+# is written, one of the third file 2,000,000, and so on. So a line also tells the file, and everything that compares
+# lines still works.
+use lex
+use parse
+use check
+use load
+use names
+use tree
+use game_lex
+use game_parse
+use game_check
+
+# `paths` has where each file is.
+record GameFiles game:Game mistakes:[Mistake] paths:[text]
+
+fn file_step() -> int
+  return 1000000
+
+fn load_game(path: text) -> GameFiles
+  let program = Program(folder=folder_of(path), homes=[""], fronts=[0])
+  let files = Loaded(program=program, paths=[path])
+  let game = Game()
+  let out = GameFiles(game=game, paths=files.paths)
+  let i = 0
+  # Files that are found on the way are added to the end.
+  while i < length(files.paths)
+    let file = files.paths[i]
+    push(program.files, slice(file, length(program.folder), length(file)))
+    if exists(file)
+      let parsed = game_parse_from(read_file(file), i)
+      for m in parsed.mistakes
+        push(out.mistakes, m)
+      if parsed.game
+        add_file(program, files, parsed.game, game, out.mistakes, i)
+    else
+      for u in program.uses
+        if asked_by(files, u) == file
+          push(out.mistakes, Mistake(line=u.line, col=u.col, message="can't use this file. can't read " + file + in_libraries(file, path)))
+    i += 1
+  game.files = program.files
+  if length(out.mistakes) == 0
+    let circle = circle_in(program)
+    if circle
+      push(out.mistakes, circle)
+  if length(out.mistakes) == 0 and i > 1
+    for m in settle_game(program, game)
+      push(out.mistakes, m)
+  sorted(out.mistakes)
+  return out
+
+fn asked_by(files: Loaded, u: Use) -> text
+  let file = files.paths[u.file]
+  return folder_of(file) + u.name + ending_of(file)
+
+# Adds what one file has to the whole game.
+fn add_file(program: Program, files: Loaded, part: Game, game: Game, mistakes: [Mistake], file: int)
+  for u in part.uses
+    u.file = file
+    push(program.uses, u)
+    find_used(files, program, u)
+    if files.mistake
+      push(mistakes, files.mistake)
+      files.mistake = none
+  for c in part.components
+    push(game.components, c)
+  for e in part.events
+    if file > 0
+      push(mistakes, Mistake(line=e.line, col=e.col, message="only the game's first file can have `on " + e.name + "`. Make this a function, and call it from there."))
+    push(game.events, e)
+  let before = length(game.calls)
+  for call in part.calls
+    push(game.calls, call)
+  for f in part.functions
+    f.first += before
+    f.last += before
+    push(game.functions, f)
+
+# Gives the functions of libraries their full names, such as `patrol.turn`, wherever one is called.
+fn settle_game(program: Program, game: Game) -> [Mistake]
+  let n = Names(program=program, known=game_builtins(), game=true)
+  for f in game.functions
+    f.name = full_name(program, f.line / file_step(), f.name)
+    push(program.functions, Function(file=f.line / file_step(), name=f.name))
+  # A game can have its own `clamp`, but a library that says `clamp` means the one of Noira.
+  let theirs: [text] = []
+  for call in game.calls
+    let file = call.line / file_step()
+    call.text = settled_name(n, file, call.line, call.col, call.text, true)
+    if program.homes[file] != "" and short_name(call.text) == call.text
+      push(theirs, call.text)
+  # The calls had every mistake.
+  let mistakes = n.mistakes
+  n.mistakes = []
+  for e in game.events
+    settle_body(n, e.body)
+  for f in game.functions
+    settle_body(n, f.body)
+  for f in game.functions
+    if is_in(theirs, f.name)
+      n.own = true
+      push(n.renamed, f.name)
+      f.name = "main." + f.name
+  if n.own
+    for call in game.calls
+      if program.homes[call.line / file_step()] == "" and is_in(n.renamed, call.text)
+        call.text = "main." + call.text
+    for e in game.events
+      settle_body(n, e.body)
+    for f in game.functions
+      if program.homes[f.line / file_step()] == ""
+        settle_body(n, f.body)
+  return mistakes
+
+# Where a mistake is, with its file.
+fn said_in(paths: [text], m: Mistake) -> text
+  return place_in(paths, m.line, m.col) + ": " + m.message
+
+fn place_in(paths: [text], line: int, col: int) -> text
+  return paths[line / file_step()] + ":" + place(line % file_step(), col)
