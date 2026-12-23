@@ -57,3 +57,26 @@ export fn stops(code: int)
 
 export fn reads()
   print(read_file("secret.txt"))
+
+# Only reads, also in the function that it calls. `calls.py` hands it memory that nobody may write to.
+export fn sum(a: bytes, b: bytes) -> int
+  return sum_of(a, 0) * 1000 + sum_of(b, 0)
+
+fn sum_of(those: bytes, from: int) -> int
+  if from == length(those)
+    return 0
+  return get_byte(those, from) + sum_of(those, from + 1)
+
+# These could write into what they get, the second one under another name.
+export fn double(a: bytes, b: bytes) -> int
+  twice(b, 0)
+  return sum_of(a, 0)
+
+fn twice(those: bytes, from: int)
+  if from < length(those)
+    put_byte(those, from, get_byte(those, from) * 2)
+    twice(those, from + 1)
+
+export fn other_name(a: bytes) -> int
+  let b = a
+  return length(b)

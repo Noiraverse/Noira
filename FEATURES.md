@@ -212,6 +212,7 @@ export fn count_walls(walls: bytes, kind: int) -> int
 
 - Such a function takes `int`, `int32`, `number`, `bool` and `bytes`, and gives back one of the first four or nothing. For longer results, let it take `bytes` and write into them. The caller sees those changes when the function ends.
 - The caller calls it with the address of a table: the memory to use, a place for the result, and then what the function takes. `compiler/exported.na` says what is where, and [tests/calls.py](tests/calls.py) is a small program that does it.
+- The compiler finds out which `bytes` a function only reads. The caller says which ones nobody may write to, as `exported.na` describes. In Rust, those are a `&[u8]`. If the function could write into them, the call gives back a mistake and nothing else happens. So a new version of a function that starts to write can't damage anything. All other `bytes` need memory that the function may write to.
 - The caller lends the memory, 1 MB or more. Every call starts with all of it empty, so nothing stays from one call to the next. Begin the file with `noira 2`, which clears less between calls.
 - After a mistake the function gives back something other than 0, and the table has the message with its line. The program that called it goes on. On the web, the call ends in a trap that the page has to catch.
 - One library can only run one call at a time, so calls from several threads have to wait for each other.
@@ -250,6 +251,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.65
+
+- **Changed in libraries with `export fn`:** calls take less time. On a Ryzen 7 5700X3D, an empty one went from 149 to 90 nanoseconds, one that makes two lists of 64 ints from 557 to 185, and handing over 1.9 MB to read from 266 to 48 microseconds. `bytes` that a function only reads aren't written back. All others are, so their memory has to allow that. "Functions for other programs" above says how to hand over memory that nobody may write to.
+- Copying texts and lists no longer uses the slow `rep movsb` on Intel and AMD processors, which helps most with short ones.
 
 ### 0.1.64
 

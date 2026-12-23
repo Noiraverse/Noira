@@ -28,6 +28,9 @@ class Library:
                 words.append(struct.unpack("<q", struct.pack("<fi", value, -1))[0])
             elif isinstance(value, int):
                 words.append(value)
+            elif isinstance(value, bytes):
+                # Nobody may write to these.
+                words += [ctypes.cast(ctypes.c_char_p(value), ctypes.c_void_p).value, -1 - len(value)]
             else:
                 words += [ctypes.addressof(value), len(value)]
         table = (ctypes.c_int64 * (6 + len(words)))(self.start, self.start + self.size, self.stack, 7, 7, 7, *words)
@@ -56,3 +59,6 @@ print(library.call("too_large", -5), library.call("too_large", 1 << 40))
 print(library.call("grow", 1000), library.call("grow", 1000000), library.call("grow", 1000))
 print(library.call("deep", 0))
 print(library.call("stops", 3), library.call("stops", 0), library.call("reads"))
+few = (ctypes.c_uint8 * 3)(1, 2, 3)
+print(library.call("sum", b"\1\2", few), library.call("sum", b"", b"\7"), library.call("double", b"\1\2", few), bytes(few))
+print(library.call("double", few, b"\1\2"), library.call("other_name", b""), library.call("other_name", few))

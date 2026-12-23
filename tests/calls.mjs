@@ -30,7 +30,8 @@ function call(name, ...given) {
       bytes.set(value, place);
       buffers.push([value, place]);
       set(word, place);
-      set(word + 8, value.length);
+      // Nobody may write to what comes as a `Buffer`.
+      set(word + 8, Buffer.isBuffer(value) ? -1 - value.length : value.length);
       word += 16;
       place += (value.length + 15) & ~15;
     } else {
@@ -62,3 +63,6 @@ console.log(call("too_large", -5), call("too_large", 2 ** 40));
 console.log(call("grow", 1000), call("grow", 1000000), call("grow", 1000));
 console.log(call("deep", 0));
 console.log(call("stops", 3), call("reads"));
+const few = Uint8Array.of(1, 2, 3);
+console.log(call("sum", Buffer.of(1, 2), few), call("sum", Buffer.of(), Buffer.of(7)), call("double", Buffer.of(1, 2), few), few.join(" "));
+console.log(call("double", few, Buffer.of(1, 2)), call("other_name", Buffer.of()), call("other_name", few));

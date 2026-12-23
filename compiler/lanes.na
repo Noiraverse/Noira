@@ -21,6 +21,26 @@ fn add_question(a: Code)
   put(a, "48 89 1d")
   fix(a, "global", 72)
 
+# Copies rcx bytes from rsi to rdi, which can't overlap. `rep movsb` takes long to start, and is slow when the two places are at
+# certain distances from each other. Up to 32 bytes are two halves that can overlap. Above that, the last 32 come at the end.
+fn add_copy(a: Code)
+  # cmp rcx, 32; ja 101; cmp rcx, 16; jae 84; cmp rcx, 8; jae 67; cmp rcx, 4; jae 54; test rcx, rcx; je 53
+  put(a, "48 83 f9 20 77 5f 48 83 f9 10 73 48 48 83 f9 08 73 31 48 83 f9 04 73 1e 48 85 c9 74 18")
+  # movzx eax, [rsi]; movzx edx, [rsi+rcx-1]; mov [rdi], al; mov [rdi+rcx-1], dl; shr rcx, 1; movzx eax, [rsi+rcx]
+  put(a, "0f b6 06 0f b6 54 0e ff 88 07 88 54 0f ff 48 d1 e9 0f b6 04 0e")
+  # mov [rdi+rcx], al; ret; mov eax, [rsi]; mov edx, [rsi+rcx-4]; mov [rdi], eax; mov [rdi+rcx-4], edx; ret
+  put(a, "88 04 0f c3 8b 06 8b 54 0e fc 89 07 89 54 0f fc c3")
+  # mov rax, [rsi]; mov rdx, [rsi+rcx-8]; mov [rdi], rax; mov [rdi+rcx-8], rdx; ret; movups xmm0, [rsi]
+  put(a, "48 8b 06 48 8b 54 0e f8 48 89 07 48 89 54 0f f8 c3 0f 10 06")
+  # movups xmm1, [rsi+rcx-16]; movups [rdi], xmm0; movups [rdi+rcx-16], xmm1; ret; movups xmm2, [rsi+rcx-32]
+  put(a, "0f 10 4c 0e f0 0f 11 07 0f 11 4c 0f f0 c3 0f 10 54 0e e0")
+  # movups xmm3, [rsi+rcx-16]; lea rdx, [rdi+rcx-32]; movups xmm0, [rsi]; movups xmm1, [rsi+16]; movups [rdi], xmm0
+  put(a, "0f 10 5c 0e f0 48 8d 54 0f e0 0f 10 06 0f 10 4e 10 0f 11 07")
+  # movups [rdi+16], xmm1; add rsi, 32; add rdi, 32; sub rcx, 32; cmp rcx, 32; ja 116; movups [rdx], xmm2
+  put(a, "0f 11 4f 10 48 83 c6 20 48 83 c7 20 48 83 e9 20 48 83 f9 20 77 e0 0f 11 12")
+  # movups [rdx+16], xmm3; ret
+  put(a, "0f 11 5a 10 c3")
+
 # `near_places(starts, xs, ys, rows, found, sizes, x, y, limit, reach, scale)`: a whole search in the squares of
 # `game_runtime.na`. It puts the rows of everything nearer to x and y than the root of `limit` into `found`, and gives
 # back how many there are. `sizes` has how many squares there are in each direction, how many things are in them, and how

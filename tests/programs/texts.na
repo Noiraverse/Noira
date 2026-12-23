@@ -113,6 +113,21 @@ fn main()
   # The accents of the first word come after its letters, as macOS has them in names of files.
   print(without_accents("ế ợ ́"))
 
+  # Copies of every length, from and to places at every distance from a multiple of 16.
+  let letters = ""
+  for i in 0..150
+    letters += from_bytes([33 + i * 7 % 90])
+  let bad = 0
+  for size in 0..130
+    for from in 0..17
+      let part = "<" + slice(letters, from, from + size) + ">"
+      if length(part) != size + 2 or part[0] != 60 or part[size + 1] != 62
+        bad += 1
+      for i in 0..size
+        if part[i + 1] != letters[from + i]
+          bad += 1
+  print(text(bad) + " bad copies")
+
 record Pet name="" age=0 weight=0.0
 
 fn names_of(pets: [Pet]) -> text

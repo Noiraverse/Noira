@@ -29,12 +29,60 @@ fn export_kind(type: Type?) -> text
 
 # The functions of `exported.na`, as `check.na` writes built-in ones.
 fn export_builtins() -> [text]
-  let out = ["@given_event::i", "@given_int:i:i", "@given_int32:i:i", "@given_number:i:n", "@given_bool:i:b", "@given_bytes:i:B"]
+  let out = ["@given_event::i", "@given_int:i:i", "@given_int32:i:i", "@given_number:i:n", "@given_bool:i:b", "@given_bytes:i:B", "@given_bytes_to_change:it:B"]
   for f in ["@give_back_bytes:iB:-", "@give_int:i:-", "@give_int32:i:-", "@give_number:n:-", "@give_bool:b:-", "@end_call::-"]
     push(out, f)
   return out
 
-fn start_source(program: Program) -> text
+# The `bytes` that a function could write into, as `FUNCTION PARAM`. It counts as soon as they are used for anything other
+# than reading, such as `let b = walls`, or go to a function that could write into them.
+fn changed_bytes(program: Program) -> [text]
+  let out: [text] = []
+  let before = -1
+  while before != length(out)
+    before = length(out)
+    for f in program.functions
+      for p in f.params
+        let key = f.name + " " + p.name
+        if is_kind(p.type, "bytes") and not is_in(out, key) and (f.outside != "" or block_changes(program, out, f.body, p.name))
+          push(out, key)
+  return out
+
+fn block_changes(program: Program, known: [text], body: [Stmt], name: text) -> bool
+  for s in body
+    for e in s.args
+      if could_change(program, known, e, name)
+        return true
+    for arm in s.arms
+      if could_change(program, known, arm.condition, name) or block_changes(program, known, arm.body, name)
+        return true
+    if block_changes(program, known, s.body, name)
+      return true
+  return false
+
+fn could_change(program: Program, known: [text], e: Expr?, name: text) -> bool
+  if not e
+    return false
+  if e.kind == "name"
+    return e.name == name
+  for i in 0..length(e.args)
+    let arg = e.args[i]
+    if e.kind == "call" and arg.kind == "name" and arg.name == name
+      let f = find_function(program, e.name)
+      if f
+        if is_in(known, f.name + " " + f.params[i].name)
+          return true
+      else if not is_in(["length", "get_byte", "get_int32", "get_number", "get_text"], without_mark(e.name))
+        return true
+    else if could_change(program, known, arg, name)
+      return true
+  for g in e.given
+    if could_change(program, known, g.value, name)
+      return true
+  return false
+
+# `changed` is what `changed_bytes` found.
+fn start_source(program: Program, changed: [text]) -> text
   let out = ["noira " + text(program.rules), "fn start()"]
   let names = exports_of(program)
   for i in 0..length(names)
@@ -47,9 +95,12 @@ fn start_source(program: Program) -> text
       for p in f.params
         let name = "p" + text(length(given))
         push(given, name)
-        push(out, "    let " + name + " = table.given_" + export_kind(p.type) + "(" + text(at) + ")")
-        if is_kind(p.type, "bytes")
+        if is_in(changed, f.name + " " + p.name)
+          push(out, "    let " + name + " = table.given_bytes_to_change(" + text(at) + ", \"" + p.name + "\")")
           push(back, "    table.give_back_bytes(" + text(at) + ", " + name + ")")
+        else
+          push(out, "    let " + name + " = table.given_" + export_kind(p.type) + "(" + text(at) + ")")
+        if is_kind(p.type, "bytes")
           at += 1
         at += 1
       let call = names[i] + "(" + join(given, ", ") + ")"
@@ -63,9 +114,9 @@ fn start_source(program: Program) -> text
   return join(out, "\n") + "\n"
 
 # Adds it. Its name can't be one of the program's.
-fn add_start(program: Program) -> Mistake?
+fn add_start(program: Program, changed: [text]) -> Mistake?
   program.exports = exports_of(program)
-  return add_made(program, start_source(program))
+  return add_made(program, start_source(program, changed))
 
 # The exit code of a test that got to its end. One that calls `exit(0)` before that has skipped what comes after it.
 fn end_of_test() -> int

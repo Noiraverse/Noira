@@ -117,9 +117,9 @@ fn compile(program: Program, system: text) -> Code
   let own: [int] = []
   for name in lanes()
     push(own, new_label(a))
+  # For `copy`, and `same_bytes` on ARM.
+  push(own, new_label(a))
   if a.arm
-    # For `copy` and `same_bytes`.
-    push(own, new_label(a))
     push(own, new_label(a))
   let first = Fast(words=whole.words, ends=whole.ends, stops=stops, lanes=own, takes_ints=r.takes_ints, takes_numbers=r.takes_numbers)
   write_code(next_function(first), a, lower_start(whole, program.files, inside, true), r)
@@ -150,6 +150,9 @@ fn compile(program: Program, system: text) -> Code
   fill_up(a, 64)
   set_label(a, own[6])
   add_move_along(a)
+  fill_up(a, 64)
+  set_label(a, own[7])
+  add_copy(a)
   return a
 
 # What stays the same for each function.
@@ -867,8 +870,8 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     bring(f, a, 1, o.args[2])
     move_all(f, a, [new_move(f, 6, o.args[0]), new_move(f, 7, o.args[1])])
     if kind == "copy"
-      # rep movsb
-      put(a, "f3 a4")
+      # call
+      jump(a, "e8", f.lanes[length(lanes())])
     else
       # xor eax, eax; repe cmpsb; sete al. The xor makes two empty texts the same.
       put(a, "31 c0 f3 a6 0f 94 c0")

@@ -7,8 +7,13 @@ noira 1
 #   40      after a mistake: the text that says what is wrong, as its length in 8 bytes and then its bytes
 #   48      from here on what the function takes, in the same order. `bytes` need two of these: an address and a length
 #
-# A number has 32 bits, in the first 4 bytes. The library works with a copy of `bytes`, and puts what it changed back at
-# the end. After a mistake nothing comes back. On the web a mistake also ends in a trap.
+# For `bytes` that nobody may write to, the length is -1 for no bytes, -2 for one and so on. In Rust, that is
+# `!(b.len() as i64)` for a `&[u8]`, and `b.len() as i64` for a `&mut [u8]`. A function that could write into them then ends
+# with a mistake before it does anything.
+#
+# A number has 32 bits, in the first 4 bytes. The library works with a copy of `bytes`. If the function could have written
+# into them, all of them are written back at the end. After a mistake nothing comes back. On the web a mistake also ends
+# in a trap.
 #
 # Every call starts with empty memory. The first 8 bytes of it say how far the last call used it, and are written when that
 # one ends. So its message stays until the next call, which then puts zeros there. While a call runs, 48 in `globals` is where
@@ -45,7 +50,10 @@ fn clear_used(at: int, end: int)
   let done = 0
   while done < size and done < 256
     store(at + done, 0)
-    done += 8
+    store(at + done + 8, 0)
+    store(at + done + 16, 0)
+    store(at + done + 24, 0)
+    done += 32
   while done < size
     let more = done
     if size - done < more
@@ -91,27 +99,20 @@ fn given_bool(i: int) -> bool
 fn given_bytes(i: int) -> text
   let size = load(given(i + 1))
   if size < 0
-    print_error_text("bytes can't have a size of " + text(size) + ".")
-    quit(1)
+    size = -1 - size
   let out = new_text(size)
   copy(load(given(i)), out + 8, size)
   return text_at(out)
 
-# What didn't change isn't written, because it can be in memory that nobody may write to.
+# For a function that can write into them.
+fn given_bytes_to_change(i: int, name: text) -> text
+  if load(given(i + 1)) < 0
+    print_error_text("this function can write into `" + name + "`, but got it only to read.")
+    quit(1)
+  return given_bytes(i)
+
 fn give_back_bytes(i: int, what: text)
-  let from = address(what) + 8
-  let to = load(given(i))
-  let at = 0
-  while at + 8 <= length(what)
-    let now = load(from + at)
-    if now != load(to + at)
-      store(to + at, now)
-    at += 8
-  while at < length(what)
-    let now = load_byte(from + at)
-    if now != load_byte(to + at)
-      store_byte(to + at, now)
-    at += 1
+  copy(address(what) + 8, load(given(i)), length(what))
 
 fn give_int(n: int)
   store(load(globals() + 24) + 24, n)

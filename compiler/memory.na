@@ -121,8 +121,17 @@ fn new_bytes(size: int, at: int) -> text
 
 # For a library that starts again: only what `pieces` keeps track of has to be 0. `alloc` is for what no library does.
 fn clear_used(at: int, end: int)
-  for i in 0..256
-    store(at + i * 8, 0)
+  let to = at + 2048
+  while at < to
+    store(at, 0)
+    store(at + 8, 0)
+    store(at + 16, 0)
+    store(at + 24, 0)
+    store(at + 32, 0)
+    store(at + 40, 0)
+    store(at + 48, 0)
+    store(at + 56, 0)
+    at += 64
 
 fn fill_with_0(at: int, size: int)
   let done = 0
