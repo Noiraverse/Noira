@@ -37,9 +37,8 @@ fn text_of_wide(from: int) -> text
 
 # Output.
 
-fn write_line(where: int, what: text)
+fn write_to(where: int, line: text)
   let out = win_GetStdHandle(where)
-  let line = what + "\n"
   let from = address(line) + 8
   let left = length(line)
   let written = globals() + 24
@@ -65,11 +64,15 @@ fn write_line(where: int, what: text)
     from += load(written) * 2
     left -= load(written)
 
+# Without a new line.
+fn print_part(what: text)
+  write_to(-11, what)
+
 fn print_text(what: text)
-  write_line(-11, what)
+  write_to(-11, what + "\n")
 
 fn print_error_text(what: text)
-  write_line(-12, what)
+  write_to(-12, what + "\n")
 
 fn quit(code: int)
   win_ExitProcess(half(code))

@@ -5,8 +5,9 @@
 |fn main()
 |  print(5)
 $ noira check main.na
-main.na:5:9: expected text, but this is an int. `text(...)` turns it into text.
-exit 1
+main.na:2:1: warning: `give` is never called.
+main.na: ok
+exit 0
 @ main.na
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
@@ -286,7 +287,7 @@ exit 1
 |fn main()
 |  enum
 $ noira check main.na
-main.na:5:3: an `enum` is one line with all its choices, such as `enum Page list new`.
+main.na:5:3: an `enum` needs its choices, such as `enum Page list new`.
 exit 1
 @ main.na
 |record Node value=0 next:Node items:[int]
@@ -545,7 +546,7 @@ exit 1
 |    print(x)
 $ noira check library.na
 library.na:4:3: only a list, a dictionary or text has items, and this is bytes.
-library.na:6:11: expected text, but this is bytes.
+library.na:6:11: a text can hold a text, a number, true, false or a choice, and this is bytes.
 library.na:7:20: expected a number, but this is an int. `number(...)` turns it into one, and `1.0` is a number.
 library.na:8:12: expected a list, but this is bytes.
 exit 1
@@ -612,9 +613,8 @@ exit 2
 $ noira check filled.na
 filled.na:3:21: `filled` would put the same one in every place, and this is a list `[int]`. Make each one in a loop with `push`.
 filled.na:4:21: `filled` would put the same one in every place, and this is a `A`. Make each one in a loop with `push`.
-filled.na:5:18: expected an int, but this is a number. `int(...)` drops the part after the dot.
+filled.na:5:18: expected an int, but this is a number. `int(...)` drops the part after the dot. The same: line 7.
 filled.na:6:11: `filled` takes 2 values, but this gives it 1.
-filled.na:7:18: expected an int, but this is a number. `int(...)` drops the part after the dot.
 filled.na:8:15: expected an int or a number, but this is text.
 filled.na:9:11: there is no function `flor`. Did you mean `floor`?
 filled.na:10:21: expected a list `[number]`, but this is a list `[int]`.
@@ -681,12 +681,10 @@ $ noira check texts.na
 texts.na:6:3: `sort` needs a field to sort records by, as in `sort(list, by=name)`. Its fields are name.
 texts.na:7:8: expected a list of ints, numbers or texts, but this is a list `[bool]`.
 texts.na:8:16: expected text, or a list of ints, numbers, texts, or true and false, but this is a list `[Job]`.
-texts.na:9:26: expected an int, but this is a number. `int(...)` drops the part after the dot.
+texts.na:9:26: expected an int, but this is a number. `int(...)` drops the part after the dot. The same: line 11.
 texts.na:10:21: expected text, but this is an int. `text(...)` turns it into text.
-texts.na:11:16: expected an int, but this is a number. `int(...)` drops the part after the dot.
 texts.na:12:19: expected an int, but this is text.
-texts.na:13:18: expected a list, but this is text.
-texts.na:14:9: expected a list, but this is text.
+texts.na:13:18: expected a list, but this is text. The same: line 14.
 texts.na:15:11: `split` takes 2 values, but this gives it 3.
 texts.na:16:15: expected an int, a number or text, but this is true or false.
 texts.na:17:18: expected an int, a number or text, but this is a list `[int]`.
@@ -794,10 +792,9 @@ $ noira check main.na
 main.na:7:1: use spaces, not tabs. Indent with two spaces per level.
 main.na:8:8: expected the end of the line, not `=`.
 main.na:9:12: expected `,` or `)`, but the line ends here.
-main.na:11:16: expected a value, but the line ends here.
+main.na:11:16: expected a value, but the line ends here. The same: line 17.
 main.na:15:13: Noira doesn't use `$`.
 main.na:16:11: this text has no closing `"` on its line.
-main.na:17:7: expected a value, but the line ends here.
 b.na:2:11: Noira doesn't use `@`.
 b.na:3:10: expected a name, but the line ends here.
 exit 1
@@ -810,10 +807,9 @@ $ noira check main.na
 main.na:7:1: use spaces, not tabs. Indent with two spaces per level.
 main.na:8:8: expected the end of the line, not `=`.
 main.na:9:12: expected `,` or `)`, but the line ends here.
-main.na:11:16: expected a value, but the line ends here.
+main.na:11:16: expected a value, but the line ends here. The same: line 17.
 main.na:15:13: Noira doesn't use `$`.
 main.na:16:11: this text has no closing `"` on its line.
-main.na:17:7: expected a value, but the line ends here.
 main.na:22:3: there is no function `prnt`. Did you mean `print`?
 main.na:23:16: expected an int, but this is text.
 main.na:24:12: expected a list, but this is a number.
@@ -868,37 +864,7 @@ exit 1
 |  a()
 |  a()
 $ noira check main.na
-main.na:2:3: there is no function `a`.
-main.na:3:3: there is no function `a`.
-main.na:4:3: there is no function `a`.
-main.na:5:3: there is no function `a`.
-main.na:6:3: there is no function `a`.
-main.na:7:3: there is no function `a`.
-main.na:8:3: there is no function `a`.
-main.na:9:3: there is no function `a`.
-main.na:10:3: there is no function `a`.
-main.na:11:3: there is no function `a`.
-main.na:12:3: there is no function `a`.
-main.na:13:3: there is no function `a`.
-main.na:14:3: there is no function `a`.
-main.na:15:3: there is no function `a`.
-main.na:16:3: there is no function `a`.
-main.na:17:3: there is no function `a`.
-main.na:18:3: there is no function `a`.
-main.na:19:3: there is no function `a`.
-main.na:20:3: there is no function `a`.
-main.na:21:3: there is no function `a`.
-main.na:22:3: there is no function `a`.
-main.na:23:3: there is no function `a`.
-main.na:24:3: there is no function `a`.
-main.na:25:3: there is no function `a`.
-main.na:26:3: there is no function `a`.
-main.na:27:3: there is no function `a`.
-main.na:28:3: there is no function `a`.
-main.na:29:3: there is no function `a`.
-main.na:30:3: there is no function `a`.
-main.na:31:3: there is no function `a`.
-and 3 more.
+main.na:2:3: there is no function `a`. The same: line 3, line 4, line 5, line 6, line 7, line 8, line 9, line 10 and 24 more.
 exit 1
 @ main.na
 |record N v=0
@@ -1066,9 +1032,7 @@ $ noira check main.na
 main.na:26:3: `doubled` changes nothing and only gives something back, and this line does nothing with that.
 main.na:27:3: `area` changes nothing and only gives something back, and this line does nothing with that.
 main.na:28:3: `length` only gives something back, and this line does nothing with it.
-main.na:33:9: this line is never reached, because the line before it never goes on.
-main.na:36:7: this line is never reached, because the line before it never goes on.
-main.na:37:3: this line is never reached, because the line before it never goes on.
+main.na:33:9: this line is never reached, because the line before it never goes on. The same: line 36, line 37.
 exit 1
 @ main.na
 |record Task name="" sizes:[int]
@@ -1113,9 +1077,7 @@ $ noira check main.na
 main.na:26:3: `doubled` changes nothing and only gives something back, and this line does nothing with that.
 main.na:27:3: `area` changes nothing and only gives something back, and this line does nothing with that.
 main.na:28:3: `length` only gives something back, and this line does nothing with it.
-main.na:33:9: this line is never reached, because the line before it never goes on.
-main.na:36:7: this line is never reached, because the line before it never goes on.
-main.na:37:3: this line is never reached, because the line before it never goes on.
+main.na:33:9: this line is never reached, because the line before it never goes on. The same: line 36, line 37.
 exit 1
 @ main.na
 |fn helper()
@@ -1200,11 +1162,10 @@ main.na:15:3: nothing here can go wrong, so leave out `try`.
 main.na:15:7: `length` only gives something back, and this line does nothing with it.
 main.na:16:31: expected text, but this is an int. `text(...)` turns it into text.
 main.na:17:15: there is no value here that this could replace. After `else`, write a name for the mistake and a block under it, such as `print_error(problem.message)`.
-main.na:19:11: expected text, but this is a `mistake`. Use its `message`, as in `problem.message`.
-main.na:21:11: leave out this `try`. One `try`, or the `else` at the end, is enough for a line.
-main.na:22:19: leave out this `try`. One `try`, or the `else` at the end, is enough for a line.
+main.na:19:11: a text can hold a text, a number, true, false or a choice, and this is a `mistake`. Its `message` says what went wrong.
+main.na:21:11: leave out this `try`. The `else` at the end is enough for the line.
 main.na:23:13: expected an int, but this is text.
-`noira fix main.na` can put 6 of these right. With Noi it's `noi fix`.
+`noira fix main.na` can put 5 of these right. With Noi it's `noi fix`.
 exit 1
 @ main.na
 |fn load(path: text) -> text or mistake
@@ -1261,8 +1222,7 @@ exit 1
 |  if some() else true
 |    print("a")
 $ noira check main.na
-main.na:4:19: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
-main.na:6:13: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
+main.na:4:19: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here. The same: line 6.
 exit 1
 @ main.na
 |fn some() -> [int] or mistake
@@ -1285,8 +1245,7 @@ exit 1
 |  let b = int("1") else problem
 |    half(2)
 $ noira check main.na
-main.na:16:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.
-main.na:18:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.
+main.na:16:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`. The same: line 18.
 exit 1
 @ main.na
 |fn stop_all(why: text)
@@ -1467,9 +1426,8 @@ exit 0
 |  let a = 1
 |  a = 2 3
 $ noira check main.na
-main.na:2:9: a call needs brackets: `print(...)`.
+main.na:2:9: a call needs brackets: `print(...)`. The same: line 4.
 main.na:3:8: a call needs brackets: `exit(...)`.
-main.na:4:9: a call needs brackets: `print(...)`.
 main.na:6:9: expected the end of the line, not `3`.
 exit 1
 @ short.na
@@ -1606,9 +1564,7 @@ exit 1
 |  // print it
 |  print(text(half(3)))
 $ noira check main.na
-main.na:3:18: `/` gives a number, such as 3.5 for `7 / 2`. Write `//` for a whole one.
-main.na:4:18: `/` gives a number, such as 3.5 for `7 / 2`. Write `//` for a whole one.
-main.na:5:13: `/` gives a number, such as 3.5 for `7 / 2`. Write `//` for a whole one.
+main.na:3:18: `/` gives a number, such as 3.5 for `7 / 2`. Write `//` for a whole one. The same: line 4, line 5.
 main.na:6:5: `/=` gives a number, and `n` is an int. Write `//=` for a whole one.
 main.na:7:14: `//` is for ints. For numbers, write `floor(a / b)`.
 main.na:8:3: a comment begins with `#`, and `//` divides.
@@ -1778,13 +1734,12 @@ exit 0
 $ noira check main.na
 main.na:2:1: in Noira this line is `enum page a a`.
 main.na:3:21: `Page` has no `lst`. Did you mean `list`? It has `Page.list`, `Page.new` and `Page.import`.
-main.na:3:30: a `Page` is never missing. Leave out the `?`, and give the `enum` a choice for it, such as `unknown`.
+main.na:3:30: a `Page` is never missing. Leave out the `?`, and give the `enum` a choice for it, such as `unknown`. The same: line 4.
 main.na:3:46: there is no enum `Pag`. Did you mean `Page`?
-main.na:4:14: a `Page` is never missing. Leave out the `?`, and give the `enum` a choice for it, such as `unknown`.
 main.na:6:3: this `match` leaves out `Page.new` and `Page.import`. Give each its lines, or end with `else`.
 main.na:9:3: this line is never reached, because the line before it never goes on.
 main.na:12:5: `Page.list` already has its lines further up.
-main.na:14:5: expected a choice of `Page` here, such as `Page.list`.
+main.na:14:5: expected a choice of `Page` here, such as `Page.list`. The same: line 39.
 main.na:16:5: `Page` has no `imort`. Did you mean `import`? It has `Page.list`, `Page.new` and `Page.import`.
 main.na:19:9: `match` goes through the choices of an `enum`, and this is an int. Use `if` and `else if` here.
 main.na:25:3: every choice has its lines here already, so leave out the `else`.
@@ -1794,7 +1749,6 @@ main.na:34:17: expected a `Page`, but this is text. `Page(...)` finds the choice
 main.na:35:15: expected text, but this is a `Page`. `text(...)` turns it into text.
 main.na:36:11: `Page` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
 main.na:38:3: this `match` leaves out `Page.list`, `Page.new` and `Page.import`. Give each its lines, or end with `else`.
-main.na:39:5: expected a choice of `Page` here, such as `Page.list`.
 `noira fix main.na` can put 1 of these right. With Noi it's `noi fix`.
 exit 1
 @ main.na
@@ -1831,8 +1785,7 @@ $ noira check main.na
 main.na:4:5: in Noira this line is `Page.list`.
 main.na:10:5: this line needs an indented block under it.
 main.na:15:5: write `Page.list` on a line of its own here, and what to do under it, two spaces further in.
-main.na:19:3: in Noira this line is `match page`.
-main.na:23:3: in Noira this line is `match page`.
+main.na:19:3: in Noira this line is `match page`. The same: line 23.
 exit 1
 @ main.na
 |enum Page list new
@@ -1856,11 +1809,10 @@ exit 1
 $ noira check main.na
 main.na:5:5: write `Page.list` on a line of its own here, and what to do under it, two spaces further in.
 main.na:6:5: write `Page.new` on a line of its own here, and what to do under it, two spaces further in.
-main.na:8:5: leave this line out. Noira has no `{` and `}`: a block is what is indented under a line.
+main.na:8:5: leave this line out. Noira has no `{` and `}`: a block is what is indented under a line. The same: line 18.
 main.na:9:5: write `else` on a line of its own here, and what to do under it, two spaces further in.
 main.na:10:3: in Noira this line is `match (p)`.
 main.na:13:7: in Noira this line is `break`.
-main.na:18:3: leave this line out. Noira has no `{` and `}`: a block is what is indented under a line.
 exit 1
 @ libraries/box.na
 |enum Side left right
@@ -1954,8 +1906,7 @@ main.na:7:15: `box.Side` has no `top`. It has `box.Side.left` and `box.Side.righ
 main.na:9:3: this `match` leaves out `box.Side.left`. Give each its lines, or end with `else`.
 main.na:10:5: this is a `Side`, but `match` goes through a `box.Side`.
 main.na:14:15: `box.Box` is a record. Make one with `box.Box(...)`.
-main.na:15:11: `Box` is an enum, so write one of its choices, such as `Box.a`.
-main.na:16:11: `Box` is an enum, so write one of its choices, such as `Box.a`.
+main.na:15:11: `Box` is an enum, so write one of its choices, such as `Box.a`. The same: line 16.
 main.na:17:1: a function with `export` can give back int, int32, number and bool, and not Side. For more, let it take `bytes` and write into them.
 main.na:17:13: a function with `export` can take int, int32, number, bool and bytes, and not Side.
 exit 1
@@ -2055,8 +2006,7 @@ main.na:11:20: expected text, but this is an int. `text(...)` turns it into text
 main.na:12:17: there is no `nothing` here.
 main.na:14:12: there is no `wrong` here.
 main.na:20:3: `word` is a constant already. Pick another name.
-main.na:21:3: `dup` is a constant, so it never changes. Use `let` in a function for what does.
-main.na:22:3: `dup` is a constant, so it never changes. Use `let` in a function for what does.
+main.na:21:3: `dup` is a constant, so it never changes. Use `let` in a function for what does. The same: line 22.
 main.na:23:14: `dup` is a constant, so leave out the brackets.
 main.na:24:17: `ui` has no constant `creem`. Did you mean `cream`?
 main.na:25:17: `ui.rgb` is a function, so it needs brackets: `ui.rgb(...)`.
@@ -2081,8 +2031,7 @@ exit 1
 |fn main()
 |  print(text(now + later + loud))
 $ noira check main.na
-main.na:1:1: a constant is always the same, and `clock` can give something else each time. Call it with `let` in `main`.
-main.na:2:1: a constant is always the same, and `clock` can give something else each time. Call it with `let` in `main`.
+main.na:1:1: a constant is always the same, and `clock` can give something else each time. Call it with `let` in `main`. The same: line 2.
 main.na:3:1: a constant can only use functions that do nothing but give a value back, because it is worked out wherever it is used.
 exit 1
 @ main.na
@@ -2095,9 +2044,8 @@ exit 1
 |    print(text(pi))
 |  print(text(f(pi)))
 $ noira check main.na
-main.na:1:6: `pi` is a constant already. Pick another name.
+main.na:1:6: `pi` is a constant already. Pick another name. The same: line 6.
 main.na:5:3: `pi` is a constant, so it never changes. Use `let` in a function for what does.
-main.na:6:3: `pi` is a constant already. Pick another name.
 exit 1
 @ main.na
 |let a = 1
@@ -2128,7 +2076,7 @@ main.na:3:13: a hole has only a value, without a format after `:`. For two digit
 main.na:4:11: this `{` has no `}`. Write `{{` for a plain `{` in a text with `f`.
 main.na:5:12: this `}` has no `{` before it. Write `}}` for a plain `}` in a text with `f`.
 main.na:6:9: this text has no closing `"` on its line.
-main.na:7:11: after `\` in a text comes `n` for a new line, `t` for a tab, `"` or `\`.
+main.na:7:11: after `\` in a text comes `n` for a new line, `r` for a return, `t` for a tab, `"` or `\`.
 exit 1
 @ main.na
 |fn main()
@@ -2138,9 +2086,8 @@ exit 1
 |  print(f"{a +}")
 |  print f"{a}"
 $ noira check main.na
-main.na:3:12: expected a value, but the `{` ends here.
+main.na:3:12: expected a value, but the `{` ends here. The same: line 5.
 main.na:4:14: expected `}`, not `a`.
-main.na:5:15: expected a value, but the `{` ends here.
 main.na:6:9: a call needs brackets: `print(...)`.
 exit 1
 @ main.na
@@ -2433,3 +2380,122 @@ libraries/paint.na:1 enum Color red blue
     libraries/paint.na:3 fn count(list: [Color]) -> {Color: int}
     libraries/paint.na:4 paint.count: let out: {Color: int} = {}
 exit 0
+@ json.na
+|enum State open done
+|const width = 80
+|record Token
+|  kind = "empty"   # what it is
+|  name=""  size=3
+|  next: Token
+|fn read_tokens(n: int) -> [Token]
+|  return [Token(size=n)]
+@ main.na
+|use json
+|enum Page
+|  list
+|  new
+|fn index() -> int
+|  let i = 0
+|  while true
+|    i += 1
+|    if i == 5
+|      return i
+|  return i
+|fn sign(i: int) -> text
+|  if i > 0
+|    return "up"
+|  else
+|    return "down"
+|  return ""
+|fn half(t: text) -> int or mistake
+|  return try int(t) // 2
+|fn both(a: int, b: int) -> int
+|  return a + b
+|fn word(t: text) -> text or mistake
+|  return f"{t}{try int(t)}"
+|fn all() -> int or mistake
+|  return try both(try half("8"), try half(try word("a")))
+|fn main()
+|  write("a")
+|  write(5)
+|  write(Page.new)
+|  print("")
+|  print(9223372036854775807)
+|  print(true)
+|  print(1.5)
+|  let t: [json.Token] = json.read_tokens(4)
+|  print(t[0].size + json.width)
+|  let s = json.State.done
+|  print(s)
+|  print(length("a\r\nb"))
+|  print(length(lines("a\r\nb")[0]))
+|  print(index())
+|  print(sign(1))
+|  let q = all() else 7
+|  print(q)
+|  write(both(try half("8"), try half("4")))
+$ noira run main.na
+a5new
+9223372036854775807
+true
+1.5
+84
+done
+4
+1
+5
+up
+7
+6
+exit 0
+@ main.na
+|use json
+|record A
+|  a=0
+|  let b = 1
+|enum B
+|fn f() -> int
+|  return 1
+|  return 2
+|fn main()
+|  print(json.nothing(1))
+|  print(json.red_tokens(1)[0].size)
+|  let x = f(try int("1")) else 0
+|  print(9223372036854775808)
+|  print([1])
+|  print("a"
+$ noira check main.na
+main.na:4:3: `let` is a word Noira uses itself; pick another name.
+main.na:5:1: an `enum` needs its choices, such as `enum Page list new`.
+main.na:13:9: the largest int is 9223372036854775807.
+main.na:15:12: expected `,` or `)`, but the line ends here.
+exit 1
+@ main.na
+|use json
+|fn f(a: int) -> int
+|  return 1
+|  return 2
+|fn main()
+|  print(json.nothing(1))
+|  print(json.red_tokens(1)[0].size)
+$ noira check main.na
+main.na:6:9: `json.na` has no function `nothing`.
+main.na:7:9: `json.na` has no function `red_tokens`. Did you mean `read_tokens`?
+exit 1
+@ main.na
+|fn f(a: int) -> int
+|  return 1
+|  return 2
+|fn main()
+|  let x = f(try int("1")) else 0
+|  print([1])
+|  print(["a"])
+|  print(none)
+$ noira check main.na
+main.na:3:3: this line is never reached, because the line before it never goes on.
+main.na:5:13: leave out this `try`. The `else` at the end is enough for the line.
+main.na:6:9: a text can hold a text, a number, true, false or a choice, and this is a list `[int]`. For a list of texts, `join(names, ", ")` makes one text.
+main.na:7:9: a text can hold a text, a number, true, false or a choice, and this is a list `[text]`. For a list of texts, `join(names, ", ")` makes one text.
+main.na:8:9: a text can hold a text, a number, true, false or a choice, and this is `none`.
+`noira fix main.na` can put 1 of these right. With Noi it's `noi fix`.
+exit 1

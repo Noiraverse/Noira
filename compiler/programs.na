@@ -202,9 +202,10 @@ fn checked(path: text) -> Program
   let lines: [text] = []
   let fixes = 0
   for m in mistakes
-    push(lines, loaded.paths[m.file] + ":" + said(m))
     if m.fix != ""
       fixes += 1
+  for m in said_once(loaded, mistakes)
+    push(lines, loaded.paths[m.file] + ":" + said(m))
   print_mistakes(lines)
   if fixes > 0
     print_error("`noira fix " + path + "` can put " + text(fixes) + " of these right. With Noi it's `noi fix`.")
@@ -219,6 +220,36 @@ fn checked(path: text) -> Program
     push(lines, loaded.paths[m.file] + ":" + said(m))
   print_mistakes(lines)
   return program
+
+# The same mistake is said once, with the other lines that have it.
+fn said_once(loaded: Loaded, mistakes: [Finding]) -> [Finding]
+  let out: [Finding] = []
+  # The message of each as it was, and how many others have it.
+  let messages: [text] = []
+  let others: [int] = []
+  for m in mistakes
+    let i = 0
+    while i < length(out) and messages[i] != m.message
+      i += 1
+    if i == length(out)
+      push(out, m)
+      push(messages, m.message)
+      push(others, 0)
+      continue
+    let where = "line " + text(m.line)
+    if m.file != out[i].file
+      where = loaded.paths[m.file] + ":" + text(m.line)
+    others[i] += 1
+    if others[i] == 1
+      out[i].message += " The same: " + where
+    else if others[i] < 9
+      out[i].message += ", " + where
+  for i in 0..length(out)
+    if others[i] > 8
+      out[i].message += " and " + text(others[i] - 8) + " more."
+    else if others[i] > 0
+      out[i].message += "."
+  return out
 
 # The checker leaves out functions that couldn't be read, and only looks at a program when the rest of it could.
 fn all_mistakes(loaded: Loaded) -> [Finding]

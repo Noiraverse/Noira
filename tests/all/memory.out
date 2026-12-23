@@ -135,7 +135,7 @@ exit 1
 |  print(t)
 $ noira check main.na
 main.na:5:11: this needs no `take`. Text never changes, so anybody can keep it.
-main.na:6:9: expected text, but this is `none`.
+main.na:6:9: a text can hold a text, a number, true, false or a choice, and this is `none`.
 exit 1
 @ main.na
 |record Job name="" next:Job parts:[Job]
@@ -717,9 +717,8 @@ exit 0
 $ noira check main.na
 main.na:17:10: `board.tasks[...]` belongs to something else, so it can't be kept in what the function gives back too. `copy(board.tasks[...])` makes a second one that changes on its own, and `pop` or `for take` take it out.
 main.na:22:10: `task` is part of something that ends with this function, so it can't be given back. `copy(task)` makes a second one that changes on its own.
-main.na:26:10: `find_task(...)` is part of something that ends with this function, so it can't be given back. `copy(find_task(...))` makes a second one that changes on its own.
+main.na:26:10: `find_task(...)` is part of something that ends with this function, so it can't be given back. `copy(find_task(...))` makes a second one that changes on its own. The same: line 34.
 main.na:31:10: line 30 gives back something of `board`, which is only borrowed, so this can't be something new. Give back `none` here, or `copy(...)` there.
-main.na:34:10: `find_task(...)` is part of something that ends with this function, so it can't be given back. `copy(find_task(...))` makes a second one that changes on its own.
 main.na:39:10: `task` can't be used here, because line 38 can free it. It belongs to `board`.
 main.na:49:6: `a` can't be used here, because line 48 can free it. It belongs to `board`.
 main.na:53:6: `b` can't be used here, because line 52 can free it: `clear_all` does that in main.na:42. It belongs to `board`.
@@ -732,8 +731,7 @@ main.na:69:21: line 68 gave `k` away, so it can't be kept in a list too. `copy(k
 main.na:71:9: `k` can't be used here, because line 70 can free it. It belongs to `board`.
 main.na:75:9: `m` can't be used here, because line 74 gave it away.
 main.na:77:10: `n.parts` may be gone before this is done, because line 77 can free it. It belongs to `n`.
-main.na:82:23: `o` can't be used here, because line 82 gave it away.
-main.na:85:9: `o` can't be used here, because line 82 gave it away.
+main.na:82:23: `o` can't be used here, because line 82 gave it away. The same: line 85.
 main.na:88:23: `p` can't be used here, because line 88 gave it away.
 main.na:91:8: `q` can't be used here, because line 93 can free it. It belongs to `board`.
 exit 1

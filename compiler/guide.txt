@@ -1,4 +1,4 @@
-Noira is a compiled language with fixed types. Blocks are indented by two spaces and have no colon. `noira check main.na` lists every mistake with its fix, so don't guess. `noira run main.na words here` runs it, `noira test main.na` runs every `fn test_...()`, `noira build main.na --out main` makes a program. For a small program, try the task's example and the edge cases, and stop there.
+Noira is a compiled language with fixed types. Blocks are indented by two spaces and have no colon. `noira check main.na` lists every mistake with its fix. `noira run main.na words here` runs it, `noira test main.na` runs every `fn test_...()`, `noira build main.na --out main` makes a program. For a small program, try the task's example and the edge cases, and stop there.
 
 ```
 # Adds up the minutes of each kind of work, with the longest first.
@@ -65,7 +65,7 @@ fn test_find_task()
 - `for i in 0..10` leaves out 10. `else if`, `while`, `break`, `and`, `or`, `not`, `+=` are as usual.
 - `<` only takes numbers. `==` compares what is in texts, lists and records.
 - `word[i]` is a byte, `slice(word, i, i + 1)` a letter. Reading outside stops the program.
-- `use shapes` adds `shapes.na`. From `libraries/shapes.na` it's `shapes.area()`.
+- `use shapes` adds `shapes.na` or `libraries/shapes.na`. Then write `shapes.area()`.
 - `int` and `number` of a text, `read_file`, `write_file`, `rename_file`, `list_folder`, `run` and functions with `or mistake` can go wrong. One `try` hands on every mistake in the rest of its line, and stops the program in `main` and tests. Or end the line with `else` and a value or block: `int(word) else 0`.
 - A function borrows what it gets, and can change it. To keep it, it says `fn add(board: Board, take task: Task)`. `copy(task)` makes a second one.
 
@@ -76,11 +76,11 @@ Text: split(t) split(t, ",") lines(t) join(list, ", ") find(t, part) contains st
 Math: abs min max clamp(x, low, high) floor round sqrt sin cos atan2 hypot
 Bits: bit_and(a, b) bit_or bit_xor shift_left(n, by) shift_right rotate_right(n, by)
 Files: read_file(path) write_file(path, t) exists is_folder list_folder create_folder rename_file(old, new) delete_file
-System: args() read_line() read_input() print print_error environment(name) run(program, [words]) clock() sleep(time) exit(1)
+System: args() read_line() read_input() print print_error write environment(name) run(program, [words]) clock() sleep(time) exit(1)
 ```
 
-`split(t)` splits at spaces and lines. `find` gives `-1` if nothing is there. `sort` keeps equal ones in their order. `read_line` keeps its `\n`, and `""` is the end. `clock` and `sleep` use microseconds, and `rotate_right` 32 bits. `run` gives the exit code.
+`write` prints without a new line. `split(t)` splits at spaces and lines, and `lines` leaves out `\r\n`. `find` gives `-1` if nothing is there. `sort` keeps equal ones in their order. `read_line` keeps its `\n`, and `""` is the end. `clock` and `sleep` use microseconds, `rotate_right` 32 bits. `run` gives the exit code.
 
-In a program you don't know, start with `noira outline`, then `noira outline FILE`, and `noira outline NAME` for who uses a name.
+In a program you don't know, start with `noira outline`, then `noira outline FILE` or `NAME`.
 
 There are no functions as values, classes, network or threads.

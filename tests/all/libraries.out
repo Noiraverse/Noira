@@ -96,7 +96,6 @@ exit 1
 |  print(draw.letters)
 $ noira check bad.na
 bad.na:4:3: `drop` is in another file of `draw`, and only that library can use it.
-bad.na:5:3: `level` is a file of your own, so leave out the `level.` here.
 bad.na:6:3: `draw` has no record or enum `Thing`.
 exit 1
 @ bad.na
@@ -184,8 +183,7 @@ exit 2
 |fn load()
 |  print("")
 $ noira check main.na
-main.na:1:5: this can be physics.na or libraries/physics.na. Rename or delete one of them.
-level.na:1:5: this can be physics.na or libraries/physics.na. Rename or delete one of them.
+main.na:1:5: this can be physics.na or libraries/physics.na. Rename or delete one of them. The same: level.na:1.
 exit 1
 @ libraries/two/two.na
 |fn a()

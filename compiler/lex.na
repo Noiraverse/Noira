@@ -193,7 +193,7 @@ fn read_number(r: Reader, token: Token)
     let c = r.text[r.at]
     if is_digit(c)
       digits += 1
-      if digits <= 18
+      if digits <= 19
         value = value * 10 + c - 48
       if dots > 0
         after += 1
@@ -203,7 +203,9 @@ fn read_number(r: Reader, token: Token)
     else
       break
     r.at += 1
-  if digits > 18
+  if dots == 0 and (digits > 19 or value < 0)
+    wrong(r, start, "the largest int is 9223372036854775807.")
+  else if dots > 0 and digits > 18
     wrong(r, start, "a number has at most 18 digits, and this has " + text(digits) + ".")
   else if dots > 1
     wrong(r, start, "`" + slice(r.text, start, r.at) + "` is not a number Noira can hold.")
@@ -272,12 +274,14 @@ fn read_escape(r: Reader, bytes: [int])
     next = r.text[r.at + 1]
   if next == 110
     push(bytes, 10)
+  else if next == 114
+    push(bytes, 13)
   else if next == 116
     push(bytes, 9)
   else if next == 34 or next == 92
     push(bytes, next)
   else
-    wrong(r, r.at, "after `\\` in a text comes `n` for a new line, `t` for a tab, `\"` or `\\`.")
+    wrong(r, r.at, "after `\\` in a text comes `n` for a new line, `r` for a return, `t` for a tab, `\"` or `\\`.")
   r.at += 2
 
 # `f"{name} is {age}"`.

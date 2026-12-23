@@ -24,7 +24,7 @@ record Local name="" type="" file=0 line=0 col=0 used=false
 
 # `checked` has the records that are known to be there, as written: `node.left`. `unsettled` counts the calls that
 # could have undone that.
-record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside=-1 covered=false risky=0 constant=false mistakes:[Finding]
+record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside=-1 covered=false trying=false risky=0 constant=false mistakes:[Finding]
 
 # The records that are there when a condition holds, and when it doesn't.
 record Branch yes:[text] no:[text]
@@ -63,7 +63,7 @@ fn newer() -> [text]
   return out
 
 fn for_files() -> [text]
-  return ["is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-"]
+  return ["is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "write:t:-"]
 
 # Those in `texts.na`. `find` and `contains` also work on lists.
 fn for_texts() -> [text]
@@ -289,6 +289,14 @@ fn mistake(c: Checker, file: int, line: int, col: int, message: text)
   push(c.mistakes, Finding(file=file, line=line, col=col, message=message))
 
 # For a mistake in an expression. It has no type then.
+# Whether a file is the one that `use name` means in a library or program.
+fn is_from(program: Program, file: int, name: text, home: text) -> bool
+  let path = "/" + program.files[file]
+  let end = "/" + name + ".na"
+  if length(path) < length(end)
+    return false
+  return program.homes[file] == home and slice(path, length(path) - length(end), length(path)) == end
+
 fn wrong_value(c: Checker, e: Expr, message: text) -> text
   mistake(c, e.file, e.line, e.col, message)
   return ""
@@ -703,6 +711,34 @@ fn type_of_list(c: Checker, e: Expr, want: text) -> text
     return wrong_value(c, e, "nothing says what is in this list. Write `let items: [int] = []`.")
   return list_of(item)
 
+# What shows this in a text. Gives `none` for what can't be there.
+fn as_text(c: Checker, e: Expr, type: text) -> Expr?
+  if kind_of(type) == "text"
+    return e
+  if kind_of(type) == "enum"
+    return name_of_choice(c, e, type)
+  if is_in(["int", "number", "bool"], kind_of(type))
+    return Expr(file=e.file, line=e.line, col=e.col, kind="call", name="text", type=plain("text"), args=[e])
+  let hint = ""
+  if is_mistake(type)
+    hint = " Its `message` says what went wrong."
+  else if kind_of(type) == "record" or kind_of(type) == "maybe"
+    hint = " Write its fields instead."
+  else if kind_of(type) == "list"
+    hint = " For a list of texts, `join(names, \", \")` makes one text."
+  wrong_value(c, e, "a text can hold a text, a number, true, false or a choice, and this is " + described(type) + "." + hint)
+  return none
+
+fn type_of_print(c: Checker, e: Expr) -> text
+  let type = value_of(c, e.args[0], "")
+  if type == ""
+    return ""
+  let what = as_text(c, e.args[0], type)
+  if not what
+    return ""
+  e.args[0] = what
+  return plain("nothing")
+
 # Makes `name + " is " + text(age)` of `f"{name} is {age}"`.
 fn type_of_filled(c: Checker, e: Expr) -> text
   let whole: Expr? = none
@@ -710,16 +746,9 @@ fn type_of_filled(c: Checker, e: Expr) -> text
     let type = value_of(c, arg, "")
     if type == ""
       return ""
-    let piece = arg
-    if kind_of(type) == "enum"
-      piece = name_of_choice(c, arg, type)
-    else if is_in(["int", "number", "bool"], kind_of(type))
-      piece = Expr(file=arg.file, line=arg.line, col=arg.col, kind="call", name="text", type=plain("text"), args=[arg])
-    else if kind_of(type) != "text"
-      let hint = "Write its fields instead."
-      if kind_of(type) == "list"
-        hint = "For a list of texts, `join(names, \", \")` makes one text."
-      return wrong_value(c, arg, "a text can hold a text, a number, true, false or a choice, and this is " + described(type) + ". " + hint)
+    let piece = as_text(c, arg, type)
+    if not piece
+      return ""
     if whole
       piece = Expr(file=e.file, line=e.line, col=e.col, kind="+", type=plain("text"), args=[whole, piece])
     whole = piece
@@ -966,11 +995,13 @@ fn type_of_call(c: Checker, e: Expr) -> text
     return ""
   let gives = f.gives
   let covered = c.covered
+  let before = length(c.mistakes)
   for i in 0..length(e.args)
     let want = f.params[i].type
     if want != "" and wanted(c, e.args[i], want) == ""
       return ""
   if f.fails
+    leave_to_first(c, before)
     note_risk(c, e, true, covered)
   # The function may have changed any field.
   c.checked = only_names(c.checked)
@@ -991,6 +1022,12 @@ fn rules_in(program: Program, file: int) -> int
   if file < length(program.newer)
     return program.newer[file]
   return program.rules
+
+# A `try` in front of a call is also for what is in its brackets, so `noira fix` needs none there.
+fn leave_to_first(c: Checker, before: int)
+  for i in before..length(c.mistakes)
+    if c.mistakes[i].fix == "try " and not c.mistakes[i].cut
+      c.mistakes[i].fix = ""
 
 # `covered` is whether there was a `try` before it, and not only in its brackets.
 fn note_risk(c: Checker, e: Expr, own: bool, covered: bool)
@@ -1026,14 +1063,15 @@ fn add_fix(c: Checker, fix: text, line: int, col: int)
   m.fix_col = col
 
 fn type_of_try(c: Checker, e: Expr, want: text) -> text
-  if c.covered
-    # It is for everything after it on the line.
-    wrong_value(c, e, "leave out this `try`. One `try`, or the `else` at the end, is enough for a line.")
+  if c.covered and not c.trying
+    wrong_value(c, e, "leave out this `try`. The `else` at the end is enough for the line.")
     add_fix(c, "try ", e.line, e.col)
     c.mistakes[length(c.mistakes) - 1].cut = true
     return type_of(c, e.args[0], want)
   let risky = c.risky
+  # It is for everything after it on the line, so another one there changes nothing.
   c.covered = true
+  c.trying = true
   let got = type_of(c, e.args[0], want)
   if got == ""
     return ""
@@ -1136,8 +1174,11 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
     return type_of_expect(c, e)
   if b.name == "get"
     return type_of_get(c, e)
+  if b.name == "print" or b.name == "print_error" or b.name == "write"
+    return type_of_print(c, e)
   let first = plain("nothing")
   let covered = c.covered
+  let before = length(c.mistakes)
   for i in 0..length(b.takes)
     let letter = slice(b.takes, i, i + 1)
     let arg = e.args[i]
@@ -1171,6 +1212,7 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
       if item != "" and (letter == "S" and not is_one_of("V", kind_of(item)) or letter == "O" and not is_one_of("C", kind_of(item)))
         return wrong_value(c, arg, "expected " + what + ", but this is " + described(got) + ".")
   if can_go_wrong(b.name, kind_of(first))
+    leave_to_first(c, before)
     note_risk(c, e, false, covered)
   let program = c.program
   let extra = extra_file(b.name, kind_of(first))
@@ -1524,13 +1566,18 @@ fn only_gives(name: text) -> bool
 fn check_body(c: Checker, body: [Stmt])
   let outer = length(c.locals)
   let over = false
+  let before = ""
   for s in body
-    if over
+    # Other languages want a `return` after a loop that never ends, or after an `if` that returns in every part.
+    if over and not (s.kind == "return" and before != "return")
       strict(c, s.file, s.line, s.col, "this line is never reached, because the line before it never goes on.")
     # One time is enough for a block.
     over = false
     check_stmt(c, s)
     over = s.kind != "let" and never_goes_on([s], true)
+    before = "return"
+    if length(s.body) > 0 or length(s.arms) > 0
+      before = "block"
   drop_locals(c, outer)
 
 # Forgets the checks that some round of a loop undoes, because the next round comes back to its start.
@@ -1571,6 +1618,7 @@ fn check_loop(c: Checker, s: Stmt, more: [text], item: text)
 fn check_stmt(c: Checker, s: Stmt)
   let kind = s.kind
   c.covered = kind != "if" and length(s.arms) > 0
+  c.trying = false
   c.risky = 0
   if kind == "let"
     check_let(c, s)

@@ -139,6 +139,10 @@ fn constant_of_library(c: Checker, e: Expr) -> Fixed?
       let k = find_constant(program, u.name + "." + e.name)
       if k and program.fronts[k.file] == 1
         return k
+    else if u.name == front.name and not u.library and program.homes[u.file] == program.homes[e.file]
+      let k = constant_here(c, e.file, e.name)
+      if k and is_from(program, k.file, u.name, program.homes[u.file])
+        return k
   return none
 
 # What to say when a library has no constant with this name, or nothing when `e` isn't about a library.

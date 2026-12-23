@@ -385,6 +385,16 @@ fn next_line(p: Parser)
   p.line += 1
   p.at = 0
 
+# Whether more of a record or an enum comes. It can go on in lines below that are indented.
+fn goes_on(p: Parser) -> bool
+  if peek(p).kind != "end"
+    return true
+  if p.mistake or p.line + 1 >= length(p.lines) or p.lines[p.line + 1].indent == 0
+    return false
+  p.line += 1
+  p.at = 0
+  return true
+
 # How far the next line is indented, or -1 when there is none.
 fn indent(p: Parser) -> int
   if p.mistake or p.line >= length(p.lines)
@@ -419,7 +429,7 @@ fn another(p: Parser, close: text, count: int) -> bool
 
 fn read_record(p: Parser, start: Token) -> Record
   let out = Record(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
-  while peek(p).kind != "end"
+  while goes_on(p)
     let name = read_name(p)
     let field = Field(file=p.file, line=name.line, col=name.col, name=name.text)
     if eat(p, ":")
@@ -447,9 +457,9 @@ fn read_record(p: Parser, start: Token) -> Record
 
 fn read_enum(p: Parser, start: Token) -> Record
   let out = Record(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
-  if peek(p).kind != "word"
-    fail(p, peek(p), "an `enum` needs its choices on the same line, as in `enum Page list new`.")
-  while peek(p).kind != "end"
+  if goes_on(p) and peek(p).kind != "word" or peek(p).kind == "end"
+    fail(p, peek(p), "an `enum` needs its choices, as in `enum Page list new`.")
+  while goes_on(p)
     let name = read_name(p)
     push(out.fields, Field(file=p.file, line=name.line, col=name.col, name=name.text))
   next_line(p)

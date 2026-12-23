@@ -12,21 +12,21 @@ A test fails when a word or function is missing here.
 | Libraries of Noira | `use physics` also finds `libraries/physics.na`, and then its names are `physics.load()` and `physics.Body` |
 | Libraries in C | `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use |
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
-| Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)` |
+| Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)`. The fields can also stand on lines of their own below, indented |
 | Choices | `enum Page list new import`, used as `Page.list`, and `match`. "Choices" below says how |
 | Dictionaries | `{"An": 31}`, of the type `{text: int}`, with `ages["An"]`, `get`, `contains`, `remove`, `clear` and `length`. "Dictionaries" below says how |
 | Constants | `const width = 80` at the left edge. "Constants" below says how |
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
 | Mistakes | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `if`, `else`, `match`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
-| Operators | `+ - * / // %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\t`, `\"` and `\\` work inside quotes, and `f"{name} is {age}"` puts values into a text |
+| Operators | `+ - * / // %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\r`, `\t`, `\"` and `\\` work inside quotes, and `f"{name} is {age}"` puts values into a text |
 | Lists | `push`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
 | Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
 | Conversion | `int`, `number`, `text`, `is_int`, `is_number` |
 | Bits | `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295 |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
+| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `write`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
 | Can't be names | The words in this table that begin a line or stand between values |
@@ -204,7 +204,7 @@ fn main()
 
 | Line | What it does |
 |---|---|
-| `let a = try f(g())` | Hands a mistake to whoever called this function, which needs `or mistake` too. One `try` covers everything after it on the line |
+| `let a = try f(g())` | Hands a mistake to whoever called this function, which needs `or mistake` too. One `try` covers everything after it on the line, and more of them there change nothing |
 | `let a = f(g()) else 0` | Uses another value, for everything on the line |
 | `let a = f() else` and a block | Does something else. The block has to leave with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`, because `a` has no value then |
 | `save(path) else problem` and a block | The same with a name for the mistake. A line that needs no value goes on after the block |
@@ -298,6 +298,7 @@ libraries/noice/pixel.na
 - Nothing in a library can see the names of the program. Inside of it, its own names have nothing in front.
 - A library can `use` others from `libraries`. The program doesn't see those unless it uses them too. Two libraries can't use each other.
 - Games in NoirEngine can use the same libraries, when they only use what games have too. [Its guide](https://github.com/Noiraverse/NoirEngine/blob/main/docs/noira.md) says what that is.
+- `physics.load()` also works when `physics.na` is a file of your own next to the program. `load()` is enough there.
 - When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
 
 ### Libraries in C
@@ -392,6 +393,16 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.2.19
+
+- **`write(text)`** prints without a new line at the end.
+- `print`, `print_error` and `write` take ints, numbers, `true` and `false`, and choices too: `print(5)`.
+- `\r` works in texts, and an int can be written up to 9223372036854775807.
+- The fields of a `record` and the choices of an `enum` can stand on indented lines below its name.
+- After `use shapes`, `shapes.area()` works for a file of your own as well. Before, only libraries could be called like that.
+- A `return` after a loop that never ends, or after an `if` that returns in every part, is no mistake any more. Neither is a second `try` on a line.
+- `noira check` says the same mistake once and lists the other lines that have it.
 
 ### 0.2.18
 

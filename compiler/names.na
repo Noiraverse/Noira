@@ -127,9 +127,30 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
         if is_in(names_in(program, library, call, false), short)
           message = "`" + short + "` is in another file of `" + library + "`, and only that library can use it."
       else
-        message = "`" + library + "` is a file of your own, so leave out the `" + library + ".` here."
+        # A file of the program's own, or of the library that this is in.
+        if is_in(names_of_file(program, library, home, call), short)
+          if home == ""
+            return short
+          return home + "." + short
+        message = "`" + library + ".na` has no " + what + " `" + short + "`." + did_you_mean(short, names_of_file(program, library, home, call))
   push(n.mistakes, Finding(file=file, line=line, col=col, message=message))
   return name
+
+# What is in the file `name.na` of these.
+fn names_of_file(program: Program, name: text, home: text, call: bool) -> [text]
+  let out: [text] = []
+  if call
+    for f in program.functions
+      if is_from(program, f.file, name, home)
+        push(out, short_name(f.name))
+  else
+    for r in program.records
+      if is_from(program, r.file, name, home)
+        push(out, short_name(r.name))
+    for r in program.enums
+      if is_from(program, r.file, name, home)
+        push(out, short_name(r.name))
+  return out
 
 # What a library has. `open` leaves out what isn't in its first file.
 fn names_in(program: Program, library: text, call: bool, open: bool) -> [text]

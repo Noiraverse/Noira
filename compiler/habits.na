@@ -139,7 +139,7 @@ fn habit_answer(line: text, own: [text], libraries: [text]) -> text
       if not plain_call(h)
         let right = line_of(h.pieces)
         if at_piece(h.pieces, 0) == "enum" and length(h.pieces) < 3
-          return "an `enum` is one line with all its choices, such as `enum Page list new`."
+          return "an `enum` needs its choices, such as `enum Page list new`."
         if not h.changed or right == "" or not is_line(right)
           return ""
         return "in Noira this line is `" + right + "`." + h.hint
@@ -1038,8 +1038,8 @@ fn chain_end(pieces: [Scrap], from: int) -> int
 # Calls. Each has its name in Noira behind it.
 
 fn habit_calls() -> [text]
-  let out = ["len", "length", "size", "length", "str", "text", "String", "text", "repr", "text", "float", "number", "println", "print", "printf", "print", "echo", "print", "puts", "print", "eprintln", "print_error"]
-  for word in ["console.log", "print", "console.error", "print_error", "fmt.Println", "print", "fmt.Printf", "print", "System.out.println", "print", "os.Exit", "exit", "sys.exit", "exit", "process.exit", "exit", "input", "read_line"]
+  let out = ["len", "length", "size", "length", "str", "text", "String", "text", "repr", "text", "float", "number", "println", "print", "printf", "write", "echo", "print", "puts", "print", "eprintln", "print_error"]
+  for word in ["console.log", "print", "console.error", "print_error", "fmt.Println", "print", "fmt.Printf", "write", "System.out.println", "print", "os.Exit", "exit", "sys.exit", "exit", "process.exit", "exit", "input", "read_line", "sys.stdout.write", "write", "process.stdout.write", "write", "fmt.Print", "write", "System.out.print", "write"]
     push(out, word)
   for word in ["strconv.Itoa", "text", "strconv.Atoi", "int", "parseInt", "int", "parseFloat", "number", "Number", "number", "assert", "expect", "strings.Split", "split", "strings.Contains", "contains", "strings.Join", "join", "strings.TrimSpace", "trim"]
     push(out, word)
@@ -1176,7 +1176,7 @@ fn plain_call(h: Habit) -> bool
       h.pieces[i].text = right
       h.changed = true
       return true
-    if (name == "print" or name == "print_error") and plain_print(h, i)
+    if (name == "print" or name == "print_error" or name == "write") and plain_print(h, i)
       return true
   return false
 
@@ -1184,6 +1184,16 @@ fn plain_call(h: Habit) -> bool
 fn plain_print(h: Habit, at: int) -> bool
   let parts = values_in(h.pieces, at + 1)
   let end = closing(h.pieces, at + 1)
+  if end >= 0 and length(parts) == 2 and h.pieces[at].text == "print"
+    # `print(a, end="")` of Python.
+    let last = parts[1].pieces
+    if length(last) == 3 and last[0].text == "end" and last[1].text == "=" and last[2].kind == "text"
+      let what = parts[0].pieces
+      if last[2].text != "\"\""
+        what = [Scrap(kind="text", text="f\"" + hole_with(what) + hole_with([last[2]]) + "\"")]
+      h.pieces[at].text = "write"
+      put_pieces(h, at + 2, end, what)
+      return true
   if end < 0 or length(parts) == 0 or length(parts) == 1 and not has_named_hole(h, parts[0].pieces)
     return false
   let what = filled_text(parts)
