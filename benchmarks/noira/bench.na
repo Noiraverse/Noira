@@ -20,7 +20,7 @@ fn run_game(w: World, g: Game)
   let hash = 0
   # In parts of 1 / 2^20, so that it is exact. A number here only has 32 bits.
   let total = 0
-  for row in 0..length(w.ids)
+  for row in 0..count_slots(w)
     let i = 1
     while i < length(words)
       let counts = w.has[read_int(words[i])][row]
