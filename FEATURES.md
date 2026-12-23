@@ -124,7 +124,7 @@ fn test_add()
   expect(add(2, 2) == 5)
 ```
 
-`noira test add.na` runs every function whose name begins with `test_` and that takes nothing. They can be next to what they test, or in a file of their own that has it with `use`. The tests of a library only run when you name a file of it.
+`noira test add.na` runs every function whose name begins with `test_` and that takes nothing. They can be next to what they test, or in a file of their own that has it with `use`. The tests of a library only run when you name a file of it, from the folder of the project: `noira test libraries/physics.na`.
 
 ```
 FAILED test_add
@@ -134,8 +134,9 @@ add.na:8:3: expected 5, but got 4.
 
 - `expect` takes anything that is true or false. When it compares two ints, numbers, texts, bools or lists, it says what they were, and for long lists where they differ. The first one that is wrong ends its test, and the other tests still run.
 - Each test is a process of its own, so one that stops with a mistake doesn't stop the others. After 60 seconds it is stopped.
-- What a test prints is only shown when it fails. A test that calls `exit` with anything but 0 fails too.
+- What a test prints is only shown when it fails. A test that calls `exit` fails too, also with 0, because the rest of it didn't run.
 - `noira test add.na words` only runs the tests with `words` in their names.
+- Its exit code is 0 when all tests pass, 1 when one fails or the file has a mistake, 2 when it can't read the file or write next to it, and 3 when there are no tests to run.
 
 `expect` also works outside of tests, and stops the program there.
 
@@ -237,6 +238,13 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.57
+
+- **Fixed:** a library that uses another library can be checked and tested alone, as in `noira test libraries/physics.na`.
+- **Fixed:** `noira run` and `noira test` take negative exit codes for what they are.
+- **Fixed:** `noira test` works on Macs with an Intel processor.
+- **Changed:** a test that calls `exit(0)` fails, and `noira test` ends with 3 when it finds no tests.
 
 ### 0.1.56
 

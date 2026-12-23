@@ -63,6 +63,10 @@ fn stop_with_start(again: Program, mistake: Mistake?, more: [text])
     wrong = check_owners(again, again.kinds)
   stop_made(again, wrong)
 
+# The exit code of `noira test` when there is nothing to run.
+fn no_tests() -> int
+  return 3
+
 # A program that runs the test whose name it gets, or prints all their names.
 fn program_of_tests(path: text) -> Program
   let program = checked(path)
@@ -72,7 +76,7 @@ fn program_of_tests(path: text) -> Program
       push(names, f.name)
   if length(names) == 0
     print_error(path + " has no tests. A test is a function such as `fn test_add()`, with `expect(add(1, 2) == 3)` in it.")
-    exit(1)
+    exit(no_tests())
   let again = read_again(path)
   stop_with_start(again, add_made(again, tests_source(again.rules, names)), export_builtins())
   return again

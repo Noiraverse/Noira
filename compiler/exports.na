@@ -67,6 +67,10 @@ fn add_start(program: Program) -> Mistake?
   program.exports = exports_of(program)
   return add_made(program, start_source(program))
 
+# The exit code of a test that got to its end. One that calls `exit(0)` before that has skipped what comes after it.
+fn end_of_test() -> int
+  return 86
+
 fn tests_source(rules: int, names: [text]) -> text
   let out = ["noira " + text(rules), "fn start()", "  let given = args()", "  if length(given) == 0"]
   for name in names
@@ -74,6 +78,7 @@ fn tests_source(rules: int, names: [text]) -> text
   for name in names
     push(out, "  if length(given) == 1 and given[0] == \"" + name + "\"")
     push(out, "    " + name + "()")
+    push(out, "    exit(" + text(end_of_test()) + ")")
   return join(out, "\n") + "\n"
 
 # Adds a file whose last function the program then starts with.

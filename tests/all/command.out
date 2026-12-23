@@ -1,7 +1,7 @@
 $ noira
 usage: noira check [--speed] [main.na]
        noira run [main.na] [--frames N] [--replay FILE] [--hashes]
-       noira run [main.na] [WORDS FOR THE PROGRAM]
+       noira run main.na [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
@@ -11,10 +11,10 @@ usage: noira check [--speed] [main.na]
 `noira help` says what they do.
 exit 2
 $ noira help
-lines 46 hash fe7ff88d4515e10e
+lines 46 hash f55a6d391fa9966f
 exit 0
 $ noira frobnicate
-lines 10 hash 3d0fc38c5efec4c9
+lines 10 hash 74ef46c675701467
 exit 2
 $ noira check
 There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
@@ -76,10 +76,10 @@ $ noira check main.noira
 main.noira: ok
 exit 0
 $ noira check main.na main.noi
-lines 10 hash 3d0fc38c5efec4c9
+lines 10 hash 74ef46c675701467
 exit 2
 $ noira check -x
-lines 10 hash 3d0fc38c5efec4c9
+lines 10 hash 74ef46c675701467
 exit 2
 $ noira check gone.na
 can't read gone.na
@@ -102,13 +102,13 @@ the game stopped in frame 3:
 main.na:6:17: this list has 1 item, counted from 0, and none at 1.
 exit 1
 $ noira run --hashes
-lines 10 hash 3d0fc38c5efec4c9
+lines 10 hash 74ef46c675701467
 exit 2
 $ noira run --frames
-lines 10 hash 3d0fc38c5efec4c9
+lines 10 hash 74ef46c675701467
 exit 2
 $ noira run --frames x
-lines 10 hash 3d0fc38c5efec4c9
+lines 10 hash 74ef46c675701467
 exit 2
 $ noira run gone.na --frames 1
 can't read gone.na
@@ -138,10 +138,10 @@ $ game.exe --frames
 This game has no window yet. Play it with `--frames N` or `--replay FILE`.
 exit 2
 $ noira build --out
-lines 10 hash 3d0fc38c5efec4c9
+lines 10 hash 74ef46c675701467
 exit 2
 $ noira build main.na --for toaster
-lines 10 hash 3d0fc38c5efec4c9
+lines 10 hash 74ef46c675701467
 exit 2
 $ noira build gone.na
 can't read gone.na
@@ -226,7 +226,7 @@ $ noira test tests.na maybe b
 exit 0
 $ noira test tests.na nope
 tests.na has no test like that.
-exit 1
+exit 3
 $ noira check tests.na
 tests.na: ok
 exit 0
@@ -238,10 +238,10 @@ tests.na has tests and no `fn main()`. `noira test tests.na` runs them.
 exit 1
 $ noira test hello.na
 hello.na has no tests. A test is a function such as `fn test_add()`, with `expect(add(1, 2) == 3)` in it.
-exit 1
+exit 3
 $ noira test main.na
-main.na is a game, and only programs can have tests so far.
-exit 1
+main.na has no tests. A test is a function such as `fn test_add()`, and only programs can have them so far, not games.
+exit 3
 $ noira test gone.na
 can't read gone.na
 exit 2
@@ -300,3 +300,86 @@ exit 1
 $ noira run tests.na
 main
 exit 0
+@ tests.na
+|noira 2
+|fn test_all()
+|  expect(true)
+|fn test_early()
+|  exit(0)
+|  expect(1 == 2)
+$ noira test tests.na
+FAILED test_early
+It called `exit(0)` before its end, so the rest of it didn't run.
+1 of 2 tests failed.
+exit 1
+$ noira test tests.na all
+1 test passed.
+exit 0
+$ noira test --help
+usage: noira check [--speed] [main.na]
+       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
+       noira run main.na [WORDS FOR THE PROGRAM]
+       noira test [main.na] [PART OF A NAME]
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
+                                [--window] [--engine FILE] [--scenes FILE]
+       noira components FILE
+       noira version
+
+check  Looks for mistakes in a Noira file and the `main.scene` next to it.
+
+  --speed        also say how each loop over things in a game runs, and which lines keep it slow
+
+run    Builds a program with `fn main()` and runs it.
+       Plays a game without a window, 60 frames a second, until you press Ctrl+C.
+       When you save one of its files, it picks up the change and plays on.
+
+  --frames N     play N frames as fast as possible, then print a hash of the game and what its texts say
+  --replay FILE  the same, with the input and the number of frames in a NoirEngine replay
+  --hashes       with one of those, print the hash after every frame, to find where two runs start to differ
+
+test   Runs the functions of a program whose names begin with `test_`, and says which `expect` in them went wrong.
+       With a part of a name, only those with it. Each stops after 60 seconds.
+
+build  Makes a program of the game in `build` next to it, and prints where it is. The program has no window yet.
+       It takes the same options as `run` and gives the same results.
+       A file with `fn main()` isn't a game but a program that runs once. `build` and `check` take those too.
+
+  --out FILE     put the program there instead
+  --for SYSTEM   make it for `windows`, `linux`, `linux-arm`, `mac`, `mac-intel` or `web`, and not for the system
+                 this runs on
+  --window       for a program that opens windows itself, so that Windows opens no console next to it. What it prints
+                 goes nowhere then, and so does the message when it stops on a mistake
+  --library      make a library of a game's rules, for an engine that has the things and shows them.
+  --engine FILE  with `--library`, the components that only the engine has, declared as in a game. The rules can use
+                 them, and the engine checks every change to them
+  --scenes FILE  with `--library`, all things of the game's other scenes, such as levels, written as one scene. They
+                 only tell which components a thing can have
+
+components  Prints what a game's file declares, for an engine that has to know it before it loads the scene. A number is
+            given as its bits.
+
+A Noira file can end in .na, .noi or .noira. Without a name, these look for `main` with each of them in that order.
+
+Exits with 0 when all went well, 1 when there is a mistake or a test fails, 2 when a file can't be read, 3 when
+`test` finds no tests. `run` exits with the code of the program.
+exit 0
+$ noira run 5
+can't read 5. Words for a program come after its file: `noira run main.na 5`.
+exit 2
+@ blocked/build
+|
+@ blocked/tests.na
+|noira 2
+|fn main()
+|  print("a")
+|fn test_a()
+|  print("a")
+$ noira run blocked/tests.na
+can't make the folder blocked/build, because a file has that name
+exit 2
+$ noira test blocked/tests.na
+can't make the folder blocked/build, because a file has that name
+exit 2
+$ noira build blocked/tests.na
+can't make the folder blocked/build, because a file has that name
+exit 2

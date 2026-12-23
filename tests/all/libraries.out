@@ -1111,3 +1111,36 @@ exit 1
 $ noira check ints/wrong.na
 ints/wrong.na:4:15: this list has to hold ints, and somewhere it gets a number.
 exit 1
+@ libraries/vectors.na
+|noira 2
+|fn add(a: int, b: int) -> int
+|  return a + b
+@ libraries/physics.na
+|noira 2
+|use vectors
+|fn test_add()
+|  expect(vectors.add(1, 2) == 4)
+@ libraries/deep/inner.na
+|noira 2
+|fn three() -> int
+|  return 3
+@ libraries/deep/deep.na
+|noira 2
+|use vectors
+|use inner
+|fn test_add()
+|  expect(vectors.add(1, 2) == three())
+$ noira test libraries/physics.na
+FAILED test_add
+libraries/physics.na:4:3: expected 4, but got 3.
+1 of 1 tests failed.
+exit 1
+$ noira test ./libraries/deep/deep.na
+1 test passed.
+exit 0
+$ noira check libraries/deep/deep.na
+libraries/deep/deep.na: ok
+exit 0
+$ noira test libraries/vectors.na
+libraries/vectors.na has no tests. A test is a function such as `fn test_add()`, and only programs can have them so far, not games.
+exit 3

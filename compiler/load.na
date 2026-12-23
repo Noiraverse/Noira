@@ -8,7 +8,7 @@ use parse
 record Loaded program:Program paths:[text] mistake:Mistake mistakes:[Mistake] unreadable=""
 
 fn load(path: text) -> Loaded
-  let folder = folder_of(path)
+  let folder = home_of(folder_of(path))
   let program = Program(folder=folder, homes=[""], fronts=[0])
   let out = Loaded(program=program, paths=[path])
   # Files that are found on the way are added to the end.
@@ -55,7 +55,8 @@ fn find_used(out: Loaded, program: Program, u: Use)
   let own = folder_of(file) + u.name + ending_of(file)
   let there = ""
   let home = program.homes[u.file]
-  let alone = home != "" and folder_of(file) == libraries
+  # The file is a library that is a single file.
+  let alone = is_same_path(folder_of(file), libraries)
   for ending in [ending_of(file), ".na", ".noi", ".noira"]
     for place in [libraries + u.name + ending, libraries + u.name + "/" + u.name + ending]
       if exists(place) and place != there
@@ -63,7 +64,7 @@ fn find_used(out: Loaded, program: Program, u: Use)
           out.mistake = two_files(u, there, place)
           return
         there = place
-  if there != "" and home == "" and exists(own)
+  if there != "" and home == "" and exists(own) and is_same_path(folder_of(file), program.folder)
     out.mistake = two_files(u, own, there)
     return
   u.library = there != "" and (alone or not exists(own))
@@ -82,6 +83,33 @@ fn find_used(out: Loaded, program: Program, u: Use)
   if u.library
     front = 1
   push(program.fronts, front)
+
+# The folder of the program. A library can also be checked and tested without one, and then it's the folder that has
+# `libraries`, so that the library finds the others.
+fn home_of(folder: text) -> text
+  for inside in [folder, folder_above(folder)]
+    let above = folder_above(inside)
+    if inside != "" and is_same_path(slice(inside, length(above), length(inside)), "libraries/")
+      return above
+  return folder
+
+# `a/` for `a/b/`.
+fn folder_above(folder: text) -> text
+  if folder == ""
+    return ""
+  return folder_of(slice(folder, 0, length(folder) - 1))
+
+# Windows has `\` between the names of a path too.
+fn is_same_path(a: text, b: text) -> bool
+  if length(a) != length(b)
+    return false
+  for i in 0..length(a)
+    if a[i] != b[i] and not (is_slash(a[i]) and is_slash(b[i]))
+      return false
+  return true
+
+fn is_slash(c: int) -> bool
+  return c == 47 or c == 92
 
 fn two_files(u: Use, one: text, other: text) -> Mistake
   return Mistake(file=u.file, line=u.line, col=u.col, message="this can be " + one + " or " + other + ". Rename or delete one of them.")
@@ -130,7 +158,7 @@ fn ending_of(path: text) -> text
   return ""
 
 fn in_libraries(file: text, first: text) -> text
-  if file == first or starts_with(file, folder_of(first) + "libraries/")
+  if file == first or starts_with(file, home_of(folder_of(first)) + "libraries/")
     return ""
   return ", and there is none in `libraries` either"
 

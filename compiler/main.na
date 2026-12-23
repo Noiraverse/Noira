@@ -16,11 +16,10 @@ fn main()
     print(usage())
   else if length(words) == 1 and has(["version", "--version", "-V"], what)
     print("noira " + version())
+  else if length(words) == 2 and has(["--help", "-h"], words[1]) and has(["run", "check", "test", "build", "components"], what) and (what != "run" or main_program() == "")
+    print(usage())
   else if what == "run"
-    let code = run_file(slice(words, 1, length(words)))
-    if code < 0
-      wrong_words()
-    exit(code)
+    exit(run_file(slice(words, 1, length(words))))
   else if what == "check" and length(words) > 1 and length(words) < 4 and words[1] == "--speed"
     do_command(["check", "--speed", named_file(slice(words, 2, length(words)))])
   else if what == "check" and length(words) < 3
@@ -38,19 +37,30 @@ fn main()
   else
     wrong_words()
 
-# `words` are what comes after `noira run`. After the file of a program, they are all for that. Gives back the exit code,
-# or -1 when a game can't have them.
+# `words` are what comes after `noira run`. After the file of a program, they are all for that. Gives back the exit code.
 fn run_file(words: [text]) -> int
   let file = ""
   let rest = words
   if length(words) > 0 and slice(words[0] + " ", 0, 1) != "-"
     file = words[0]
     rest = slice(words, 1, length(words))
-  else if exists("main.na") and not is_game("main.na")
-    file = "main.na"
+    if not can_read(file) and ending_of(file) == ""
+      print_error("can't read " + file + ". Words for a program come after its file: `noira run main.na " + file + "`.")
+      return 2
+  else
+    file = main_program()
   if file != "" and can_read(file) and not is_game(file)
     return run_program(file, rest)
-  return play_game(words)
+  let code = play_game(words)
+  if code == -1
+    wrong_words()
+  return code
+
+# The `main.na` in this folder, or "" when there is none or it's a game.
+fn main_program() -> text
+  if exists("main.na") and not is_game("main.na")
+    return "main.na"
+  return ""
 
 # `words` are what comes after `noira test`: `[file] [part of a name]...`.
 fn test_file(words: [text]) -> int
@@ -70,8 +80,8 @@ fn test_file(words: [text]) -> int
     print_error("can't read " + file)
     return 2
   if is_game(file)
-    print_error(file + " is a game, and only programs can have tests so far.")
-    return 1
+    print_error(file + " has no tests. A test is a function such as `fn test_add()`, and only programs can have them so far, not games.")
+    return no_tests()
   return test_program(file, only)
 
 # The commands are enough here. `noira help` says more.
@@ -158,10 +168,7 @@ fn build_file(words: [text])
     print_error("`--window` is for a program with `fn main()`, and " + file + " is a game.")
     exit(2)
   if system == ""
-    system = this_system()
-    if system == "mac" and read_file(own_path())[4] == 7
-      # This compiler is one for Intel processors.
-      system = "mac-intel"
+    system = own_system()
   # Before anything is made next to a file that isn't there.
   if out == "" and can_read(file)
     out = usual_place(file, system, library)
@@ -194,8 +201,7 @@ fn build_file(words: [text])
 # Where a program goes when nobody says so: into `build` next to the file. A program is named after its file, because
 # several can be in one folder, and a game after its folder.
 fn usual_place(file: text, system: text, library: bool) -> text
-  let folder = beside(file, "build")
-  make_folder(folder)
+  let folder = make_build_folder(file)
   let name = slice(file, length(folder_of(file)), length(file) - length(ending_of(file)))
   if is_game(file)
     name = name_of_folder(folder_of(file), folder + "/folder.said")
