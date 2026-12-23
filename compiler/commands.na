@@ -4,6 +4,7 @@ use lex
 use parse
 use load
 use check
+use names
 use tree
 use x64
 use pe
@@ -351,6 +352,9 @@ fn all_mistakes(loaded: Loaded) -> [Mistake]
   let program = loaded.program
   if loaded.unreadable != "" or not program
     return []
+  let wrong = settle_names(program)
+  if length(wrong) > 0
+    return wrong
   return check(program)
 
 # A program with its types, or everything that is wrong with it.

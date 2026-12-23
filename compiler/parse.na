@@ -2,15 +2,16 @@ noira 1
 # Turns the lines of a program's file into its records and functions.
 use lex
 
-# `files` has the names of the files, without their folders. Everything says which of them it is in. `embed` looks for
-# files in `folder`. `made` is for a game that became a program, which can also use what only runtimes have.
+# `files` has the names of the files, from `folder` on. Everything says which of them it is in. `homes` has the library
+# that each file belongs to, or an empty text, and `fronts` a 1 for the file of a library whose names others can use. `made` is for a game that became a program, which can also use what only runtimes have.
 # `window` is for a program that opens windows of its own, so Windows gives it no console.
-record Program made=false window=false folder="" files:[text] uses:[Use] libraries:[Library] records:[Record] functions:[Function]
+record Program made=false window=false folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function]
 
 # A file with functions that somebody else made, and what they are called in there.
 record Library file=0 line=0 col=0 name="" functions:[text]
 
-record Use file=0 line=0 col=0 name=""
+# `library` says that this isn't another file of the same program or library.
+record Use file=0 line=0 col=0 name="" library=false
 
 record Record file=0 line=0 col=0 name="" fields:[Field]
 
@@ -176,6 +177,8 @@ fn read_type(p: Parser) -> Type
   let name = read_name(p).text
   if name == "int" or name == "number" or name == "bool" or name == "text" or name == "bytes"
     return Type(kind=name)
+  if eat(p, ".")
+    name += "." + read_name(p).text
   if eat(p, "?")
     return Type(kind="maybe", name=name)
   return Type(kind="record", name=name)
@@ -476,11 +479,18 @@ fn read_unary(p: Parser) -> Expr
     else
       push(out.args, Expr())
     return out
-  let value = read_atom(p)
+  return read_after(p, start, read_atom(p))
+
+# The fields and items after a value.
+fn read_after(p: Parser, start: Token, value: Expr) -> Expr
   for i in 0..longest(p)
     if eat(p, ".")
       # A field's own place is the useful one: that is where a typo is.
       let name = read_name(p)
+      if value.kind == "name" and is(p, "(")
+        # Records have no functions, so this one is in a library.
+        value.name += "." + name.text
+        return read_after(p, start, read_given(p, value, name.text))
       let field = new_expr(p, name, "field")
       field.name = name.text
       push(field.args, value)
@@ -529,9 +539,14 @@ fn read_atom(p: Parser) -> Expr
 fn read_named(p: Parser, out: Expr) -> Expr
   out.name = read_name(p).text
   out.kind = "name"
-  if not eat(p, "(")
+  if not is(p, "(")
     return out
-  if out.name[0] < 65 or out.name[0] > 90
+  return read_given(p, out, out.name)
+
+# What stands between the brackets of a call or a new record. `own` is what it is called in its own file.
+fn read_given(p: Parser, out: Expr, own: text) -> Expr
+  need(p, "(")
+  if own[0] < 65 or own[0] > 90
     out.kind = "call"
     while another(p, ")", length(out.args))
       push(out.args, read_expr(p))

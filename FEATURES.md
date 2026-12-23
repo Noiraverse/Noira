@@ -26,8 +26,9 @@ A test fails when a word or function is missing here.
 
 | Area | What there is |
 |---|---|
-| Files | `noira 1` on the first line. `use lex` adds the file `lex` from the same folder, with the same ending as the first file |
-| Libraries | `library "SDL3.dll"`, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use. Only in programs for Windows on x64 so far |
+| Files | `noira 1` on the first line. `use lex` adds the file `lex` from the same folder, with the same ending |
+| Libraries of Noira | `use physics` also finds `libraries/physics.na`, and then its names are `physics.load()` and `physics.Body` |
+| Libraries of Windows | `library "SDL3.dll"`, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use. Only in programs for Windows on x64 so far |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)` |
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
@@ -39,11 +40,29 @@ A test fails when a word or function is missing here.
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `environment`, `print`, `print_error`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Can't be names | `all`, `component`, `expect`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
 
-`embed("level.txt")` is the text of a file next to the program's first file, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. A bad index, a division by 0 and the like stop the program with the file, line and column.
+`embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. A bad index, a division by 0 and the like stop the program with the file, line and column.
 
-### Libraries
+### Libraries of Noira
 
-A library is a `.dll` file made in C or the like. Windows looks for it next to the program first. The program doesn't start if the file or one of the functions is missing.
+These are for code that several programs use. They are in a folder `libraries` next to the program's first file:
+
+```
+main.na                 use physics, use noice
+level.na                a file of the program, so its names need nothing in front
+libraries/physics.na
+libraries/noice/noice.na
+libraries/noice/pixel.na
+```
+
+- The program writes the name of the library in front: `physics.load("world.txt")`, `physics.Body(mass=2)` and `let body: physics.Body? = none`. A `use physics` in one file of the program is enough for all of them.
+- A library can be one file, or a folder with a file of the same name. Programs can use what is in that file. The others in the folder are for the library itself.
+- Nothing in a library can see the names of the program. Inside of it, its own names have nothing in front.
+- A library can `use` others from `libraries`. The program doesn't see those unless it uses them too. Two libraries can't use each other.
+- When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
+
+### Libraries of Windows
+
+Such a library is a `.dll` file made in C or the like. Windows looks for it next to the program first. The program doesn't start if the file or one of the functions is missing.
 
 - A function can take `int`, `int32`, `number`, `bool`, `text` and `bytes`, and give back all of these except `bytes`. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`, and only works here. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
 - A library gets a copy of a text, and only for this call. A text with a 0 in it stops the program. A text that comes back is copied too.
@@ -57,6 +76,12 @@ A library is a `.dll` file made in C or the like. Windows looks for it next to t
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.29
+
+- **New in programs:** libraries. `use physics` finds `libraries/physics.na` or `libraries/physics/physics.na` too, and then you write `physics.load()`. Two libraries can have functions with the same name.
+- **Changed in programs:** `embed` looks next to the file that says it. For files in one folder, that is the same as before.
+- For games, this comes next.
 
 ### 0.1.26
 

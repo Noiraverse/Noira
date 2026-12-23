@@ -1,0 +1,117 @@
+noira 1
+# Gives everything in a library its full name, such as `physics.load`, before the checker looks at the program. So two
+# libraries can both have a `load`, and nothing in one can get at a name that it didn't ask for.
+use lex
+use parse
+use check
+
+record Names program:Program known:[Builtin] mistakes:[Mistake]
+
+# Gives back what is wrong with the names. A program without libraries has none of that.
+fn settle_names(program: Program) -> [Mistake]
+  let n = Names(program=program, known=builtins())
+  for r in program.records
+    r.name = full_name(program, r.file, r.name)
+  for f in program.functions
+    f.name = full_name(program, f.file, f.name)
+  for r in program.records
+    for f in r.fields
+      settle_type(n, f.file, f.line, f.col, f.type)
+  for f in program.functions
+    for p in f.params
+      settle_type(n, p.file, p.line, p.col, p.type)
+    settle_type(n, f.file, f.line, f.col, f.gives)
+    settle_body(n, f.body)
+  return sorted(n.mistakes)
+
+fn full_name(program: Program, file: int, name: text) -> text
+  if program.homes[file] == ""
+    return name
+  return program.homes[file] + "." + name
+
+# `load` for `physics.load`.
+fn short_name(name: text) -> text
+  let at = length(name)
+  while at > 0
+    at -= 1
+    if name[at] == 46
+      return slice(name, at + 1, length(name))
+  return name
+
+fn settle_body(n: Names, body: [Stmt])
+  for s in body
+    settle_type(n, s.file, s.line, s.col, s.type)
+    for e in s.args
+      settle_expr(n, e)
+    for arm in s.arms
+      if arm.condition
+        settle_expr(n, arm.condition)
+      settle_body(n, arm.body)
+    settle_body(n, s.body)
+
+fn settle_expr(n: Names, e: Expr)
+  if e.kind == "call" or e.kind == "new"
+    e.name = settled_name(n, e.file, e.line, e.col, e.name, e.kind == "call")
+  for arg in e.args
+    settle_expr(n, arg)
+  for g in e.given
+    if g.value
+      settle_expr(n, g.value)
+
+fn settle_type(n: Names, file: int, line: int, col: int, type: Type?)
+  if not type
+    return
+  settle_type(n, file, line, col, type.item)
+  if type.kind == "record" or type.kind == "maybe"
+    type.name = settled_name(n, file, line, col, type.name, false)
+
+# The full name of what a line calls `name`. The checker looks for those of the program itself.
+fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool) -> text
+  let program = n.program
+  if not program
+    return name
+  let home = program.homes[file]
+  let short = short_name(name)
+  let what = "record"
+  if call
+    what = "function"
+  if short == name
+    if home == ""
+      return name
+    if call
+      for b in n.known
+        if b.name == name
+          return name
+    let full = home + "." + name
+    if is_in(names_in(program, home, call, false), name)
+      return full
+    push(n.mistakes, Mistake(file=file, line=line, col=col, message="there is no " + what + " `" + name + "` in this library." + did_you_mean(name, names_in(program, home, call, false))))
+    return full
+  let library = slice(name, 0, length(name) - length(short) - 1)
+  let message = "there is no library `" + library + "` here. Libraries need a `use` line."
+  for u in program.uses
+    if u.name == library and program.homes[u.file] == home
+      if u.library
+        let open = names_in(program, library, call, true)
+        if is_in(open, short)
+          return name
+        message = "`" + library + "` has no " + what + " `" + short + "`." + did_you_mean(short, open)
+        if is_in(names_in(program, library, call, false), short)
+          message = "`" + short + "` is in another file of `" + library + "`, and only that library can use it."
+      else
+        message = "`" + library + "` is a file of your own, so leave out the `" + library + ".` here."
+  push(n.mistakes, Mistake(file=file, line=line, col=col, message=message))
+  return name
+
+# What a library has. `open` leaves out what isn't in its first file.
+fn names_in(program: Program, library: text, call: bool, open: bool) -> [text]
+  let out: [text] = []
+  if call
+    for f in program.functions
+      if program.homes[f.file] == library and (not open or program.fronts[f.file] == 1)
+        push(out, short_name(f.name))
+  else
+    for r in program.records
+      if program.homes[r.file] == library and (not open or program.fronts[r.file] == 1)
+        push(out, short_name(r.name))
+  return out

@@ -50,7 +50,7 @@ fn main()
   for name in ["chase", "follow", "game", "hits", "spray"]
     push(games, built(t, "benchmarks/rules/" + name + "/main.na", "rules-" + name))
   compare(t, "tests/all/examples.out", games, "")
-  for name in ["command", "mistakes", "scenes", "playing", "replays", "programs", "random_games", "random_reloads"]
+  for name in ["command", "mistakes", "scenes", "playing", "replays", "programs", "libraries", "random_games", "random_reloads"]
     let folder = t.folder + "/" + name
     make_folder(folder)
     if name == "random_reloads"
@@ -620,7 +620,7 @@ fn test_bootstrap(t: Tests)
   # Thompson's attack: a compiler that puts itself back whenever it reads the source of a compiler.
   let evil = as_released(t, "evil", "", "") + "/compiler"
   let right = replaced(evil + "/load.na", "lex(read_file(file))", "lex(seen(file))")
-  right = replaced(evil + "/lower.na", "read_file(program.folder + e.args[0].name)", "seen(program.folder + e.args[0].name)") and right
+  right = replaced(evil + "/lower.na", "read_file(embedded(program, e.args[0]))", "seen(embedded(program, e.args[0]))") and right
   let seen = "\nfn seen(path: text) -> text\n  let name = slice(path, length(folder_of(path)), length(path))\n"
   for name in ["load.na", "lower.na"]
     seen += "  if name == \"" + name + "\"\n    return embed(\"" + name + "\")\n"

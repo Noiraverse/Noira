@@ -1,0 +1,244 @@
+@ main.na
+|noira 1
+|use physics
+|use draw
+|use level
+|
+|record Body mass=9
+|
+|fn main()
+|  let world = physics.load("world.txt")
+|  print(load("map.txt") + " " + text(world.bodies[0].mass) + " " + text(Body().mass))
+|  let own: physics.Body = physics.Body(mass=5, next=physics.Body())
+|  own.next = none
+|  push(world.bodies, own)
+|  print(text(physics.weight(world)))
+|  print(draw.letters() + text(length(draw.shapes())))
+|  let maybe: physics.Body? = none
+|  if not maybe
+|    maybe = own
+|  if maybe
+|    print(text(maybe.mass))
+|  let physics = 4
+|  print(text(physics + 1))
+|  draw.fall(3)
+@ level.na
+|noira 1
+|use physics
+|fn load(file: text) -> text
+|  return "level " + file + text(physics.weight(physics.load("")))
+@ libraries/physics.na
+|noira 1
+|record Body mass=2 next:Body
+|record World bodies:[Body]
+|fn load(file: text) -> World
+|  let world = World()
+|  push(world.bodies, Body())
+|  return world
+|fn weight(world: World) -> int
+|  let sum = 0
+|  for b in world.bodies
+|    sum += b.mass
+|  return sum
+|fn unused() -> Body?
+|  return none
+@ libraries/draw/draw.na
+|noira 1
+|use pixel
+|use physics
+|fn letters() -> text
+|  return embed("letters.txt")
+|fn shapes() -> [int]
+|  return load(physics.weight(physics.load("")))
+|fn fall(at: int)
+|  drop(at)
+@ libraries/draw/pixel.na
+|noira 1
+|use draw
+|fn load(count: int) -> [int]
+|  let out: [int] = []
+|  for i in 0..count
+|    push(out, length(letters()))
+|  return out
+|fn drop(at: int)
+|  print(text([1, 2][at]))
+@ libraries/draw/letters.txt
+|abc
+$ noira check main.na
+main.na: ok
+exit 0
+$ noira build main.na --out main.exe
+main.exe
+exit 0
+$ main.exe
+level map.txt2 2 9
+7
+abc
+2
+5
+5
+libraries/draw/pixel.na:9:21: this list has 2 items, counted from 0, and none at 3.
+exit 1
+@ bad.na
+|noira 1
+|use physics
+|fn main()
+|  physics.lod("")
+|  print(phys.a())
+|  let body: physics.Bod? = none
+|  physics.weight(3)
+$ noira check bad.na
+bad.na:4:3: `physics` has no function `lod`. Did you mean `load`?
+bad.na:5:9: there is no library `phys` here. Libraries need a `use` line.
+bad.na:6:3: `physics` has no record `Bod`. Did you mean `Body`?
+exit 1
+@ bad.na
+|noira 1
+|use draw
+|use level
+|fn main()
+|  draw.drop(1)
+|  level.load("")
+|  let a: draw.Thing? = none
+|  print(draw.letters)
+$ noira check bad.na
+bad.na:5:3: `drop` is in another file of `draw`, and only that library can use it.
+bad.na:6:3: `level` is a file of your own, so leave out the `level.` here.
+bad.na:7:3: `draw` has no record `Thing`.
+exit 1
+@ bad.na
+|noira 1
+|use draw
+|fn main()
+|  physics.load("")
+$ noira check bad.na
+bad.na:4:3: there is no library `physics` here. Libraries need a `use` line.
+exit 1
+@ bad.na
+|noira 1
+|use nothing
+|fn main()
+|  print("")
+$ noira check bad.na
+bad.na:2:5: can't use this file. can't read nothing.na, and there is none in `libraries` either
+exit 2
+@ bad.na
+|noira 1
+|fn main()
+|  let list = [1]
+|  list.add(2)
+|  list.items[0](2)
+$ noira check bad.na
+bad.na:5:16: expected the end of the line, not `(`.
+exit 1
+@ libraries/wrong.na
+|noira 1
+|fn run(a: Thing)
+|  help()
+|  mian()
+|fn Big()
+|  print("")
+|record small a=1
+@ bad.na
+|noira 1
+|use wrong
+|fn help()
+|  print("")
+|fn main()
+|  help()
+$ noira check bad.na
+libraries/wrong.na:2:8: there is no record `Thing` in this library.
+libraries/wrong.na:3:3: there is no function `help` in this library.
+libraries/wrong.na:4:3: there is no function `mian` in this library.
+exit 1
+@ libraries/wrong.na
+|noira 1
+|fn run()
+|  print("")
+|fn Big()
+|  print("")
+|record small a=1
+$ noira check bad.na
+libraries/wrong.na:2:1: `run` is a built-in function; pick another name.
+libraries/wrong.na:4:1: function names start with a small letter: write `big`, not `Big`.
+libraries/wrong.na:6:1: record names start with a capital letter, and `small` doesn't.
+exit 1
+@ libraries/one.na
+|noira 1
+|use two
+|fn a()
+|  two.a()
+@ libraries/two.na
+|noira 1
+|use one
+|fn a()
+|  one.a()
+@ bad.na
+|noira 1
+|use one
+|fn main()
+|  one.a()
+$ noira check bad.na
+libraries/one.na:2:5: `one` and `two` use each other. One of them has to work without the other.
+exit 1
+@ libraries/one.na
+|noira 1
+|use one
+|fn a()
+|  one.a()
+$ noira check bad.na
+libraries/one.na:2:5: a library can't use itself.
+exit 1
+@ libraries/one.na
+|noira 1
+|use level
+|fn a()
+|  level.load("")
+$ noira check bad.na
+libraries/one.na:2:5: can't use this file. can't read libraries/level.na
+exit 2
+@ physics.na
+|noira 1
+|fn load()
+|  print("")
+$ noira check main.na
+main.na:2:5: this can be physics.na or libraries/physics.na. Rename or delete one of them.
+exit 1
+@ libraries/two/two.na
+|noira 1
+|fn a()
+|  print("")
+@ bad.na
+|noira 1
+|use two
+|fn main()
+|  two.a()
+$ noira check bad.na
+bad.na:2:5: this can be libraries/two.na or libraries/two/two.na. Rename or delete one of them.
+exit 1
+@ libraries/own/own.na
+|noira 1
+|use physics
+|fn a()
+|  print(weight() + embed("gone.txt"))
+@ libraries/own/physics.na
+|noira 1
+|fn weight() -> text
+|  return "own"
+@ bad.na
+|noira 1
+|use own
+|fn main()
+|  own.a()
+$ noira check bad.na
+libraries/own/own.na:4:26: can't read `gone.txt`.
+exit 1
+@ libraries/own/gone.txt
+|there
+$ noira build bad.na --out bad.exe
+bad.exe
+exit 0
+$ bad.exe
+ownthere
+
+exit 0

@@ -8,18 +8,18 @@ record Loaded program:Program paths:[text] mistake:Mistake unreadable=""
 
 fn load(path: text) -> Loaded
   let folder = folder_of(path)
-  let ending = ending_of(path)
-  let program = Program(folder=folder)
+  let program = Program(folder=folder, homes=[""], fronts=[0])
   let out = Loaded(program=program, paths=[path])
   # Files that are found on the way are added to the end.
   for i in 0..1000000
     if i == length(out.paths)
+      out.mistake = circle_in(program)
       return out
     let file = out.paths[i]
     if not exists(file)
-      out.unreadable = asked_by(program, out.paths, file) + "can't read " + file
+      out.unreadable = asked_by(program, out.paths, file) + "can't read " + file + in_libraries(file, path)
       return out
-    push(program.files, slice(file, length(folder_of(file)), length(file)))
+    push(program.files, slice(file, length(folder), length(file)))
     let lexed = lex(read_file(file))
     let mistake = lexed.mistake
     if not mistake
@@ -29,10 +29,70 @@ fn load(path: text) -> Loaded
       out.mistake = mistake
       return out
     for u in program.uses
-      let used = folder + u.name + ending
-      if not has(out.paths, used)
-        push(out.paths, used)
+      if u.file == i
+        find_used(out, program, u)
+    if out.mistake
+      return out
   return out
+
+# A program's own file is next to its first one, and a library in the folder `libraries` there. It is a single file, or a
+# folder with one that has the same name. The other files in such a folder belong to the library too.
+fn find_used(out: Loaded, program: Program, u: Use)
+  let file = out.paths[u.file]
+  let libraries = program.folder + "libraries/"
+  let own = folder_of(file) + u.name + ending_of(file)
+  let there = ""
+  let home = program.homes[u.file]
+  let alone = home != "" and folder_of(file) == libraries
+  for ending in [ending_of(file), ".na", ".noi", ".noira"]
+    for place in [libraries + u.name + ending, libraries + u.name + "/" + u.name + ending]
+      if exists(place) and place != there
+        if there != ""
+          out.mistake = two_files(u, there, place)
+          return
+        there = place
+  if there != "" and home == "" and exists(own)
+    out.mistake = two_files(u, own, there)
+    return
+  u.library = there != "" and (alone or not exists(own))
+  if not u.library and alone
+    # There is no file of its own to ask for.
+    own = libraries + u.name + ending_of(file)
+  let used = own
+  if u.library
+    used = there
+    home = u.name
+  if has(out.paths, used)
+    return
+  push(out.paths, used)
+  push(program.homes, home)
+  let front = 0
+  if u.library
+    front = 1
+  push(program.fronts, front)
+
+fn two_files(u: Use, one: text, other: text) -> Mistake
+  return Mistake(file=u.file, line=u.line, col=u.col, message="this can be " + one + " or " + other + ". Rename or delete one of them.")
+
+# Two libraries that use each other, also through others.
+fn circle_in(program: Program) -> Mistake?
+  for u in program.uses
+    let home = program.homes[u.file]
+    if u.library and home != ""
+      let seen = [u.name]
+      # Those that are found on the way are added to the end.
+      let i = 0
+      while i < length(seen)
+        if seen[i] == home
+          let message = "`" + home + "` and `" + u.name + "` use each other. One of them has to work without the other."
+          if home == u.name
+            message = "a library can't use itself."
+          return Mistake(file=u.file, line=u.line, col=u.col, message=message)
+        for other in program.uses
+          if other.library and program.homes[other.file] == seen[i] and not has(seen, other.name)
+            push(seen, other.name)
+        i += 1
+  return none
 
 fn has(items: [text], item: text) -> bool
   for other in items
@@ -57,11 +117,14 @@ fn ending_of(path: text) -> text
       return slice(path, at, length(path))
   return ""
 
+fn in_libraries(file: text, first: text) -> text
+  if file == first or starts_with(file, folder_of(first) + "libraries/")
+    return ""
+  return ", and there is none in `libraries` either"
+
 # Says which line asked for a file.
 fn asked_by(program: Program, paths: [text], file: text) -> text
-  let folder = folder_of(paths[0])
-  let ending = ending_of(paths[0])
   for u in program.uses
-    if folder + u.name + ending == file
+    if folder_of(paths[u.file]) + u.name + ending_of(paths[u.file]) == file
       return paths[u.file] + ":" + text(u.line) + ":" + text(u.col) + ": can't use this file. "
   return ""

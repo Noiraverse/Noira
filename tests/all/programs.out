@@ -413,7 +413,7 @@ exit 1
 |fn main()
 |  print("")
 $ noira check main.na
-main.na:2:5: can't use this file. can't read nowhere.na
+main.na:2:5: can't use this file. can't read nowhere.na, and there is none in `libraries` either
 exit 2
 @ main.na
 |noira 1
@@ -441,14 +441,14 @@ exit 0
 |fn main()
 |  b()
 $ noira check uses/main.noi
-uses/main.noi:2:5: can't use this file. can't read uses/used.noi
+uses/main.noi:2:5: can't use this file. can't read uses/used.noi, and there is none in `libraries` either
 exit 2
 @ uses/used.na
 |noira 1
 |fn b()
 |  print("b")
 $ noira check uses/main.noi
-uses/main.noi:2:5: can't use this file. can't read uses/used.noi
+uses/main.noi:2:5: can't use this file. can't read uses/used.noi, and there is none in `libraries` either
 exit 2
 @ uses/used.noi
 |noira 1

@@ -4,6 +4,8 @@ noira 1
 # A function here that gives back `Type?` gives `none` after a mistake. The mistake is in the list by then.
 use lex
 use parse
+use load
+use names
 
 # `takes` has a letter for each value, and `gives` one for what comes back:
 #   i int, n number, b bool, t text, I list of ints, T list of texts, - nothing
@@ -71,8 +73,8 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
 fn check_records(c: Checker, program: Program)
   let names: [text] = []
   for r in program.records
-    if not is_capital(r.name)
-      mistake(c, r.file, r.line, r.col, "record names start with a capital letter, and `" + r.name + "` doesn't.")
+    if not is_capital(short_name(r.name))
+      mistake(c, r.file, r.line, r.col, "record names start with a capital letter, and `" + short_name(r.name) + "` doesn't.")
     let fields: [text] = []
     for f in r.fields
       check_small(c, f.file, f.line, f.col, "field", f.name)
@@ -91,9 +93,9 @@ fn check_records(c: Checker, program: Program)
 fn check_signatures(c: Checker, program: Program, starts: bool)
   let names: [text] = []
   for f in program.functions
-    check_small(c, f.file, f.line, f.col, "function", f.name)
-    if find_builtin(c, f.name)
-      mistake(c, f.file, f.line, f.col, "`" + f.name + "` is a built-in function; pick another name.")
+    check_small(c, f.file, f.line, f.col, "function", short_name(f.name))
+    if find_builtin(c, short_name(f.name))
+      mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` is a built-in function; pick another name.")
     for p in f.params
       check_type(c, p.file, p.line, p.col, p.type)
     check_type(c, f.file, f.line, f.col, f.gives)
@@ -633,6 +635,10 @@ fn type_of_call(c: Checker, e: Expr) -> Type?
   c.unsettled += 1
   return gives
 
+# Where a file for `embed` is: next to the one that says it.
+fn embedded(program: Program, e: Expr) -> text
+  return program.folder + folder_of(program.files[e.file]) + e.name
+
 fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
   if not has_count(c, e, length(b.takes))
     return none
@@ -641,7 +647,7 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
     if file.kind != "text"
       return wrong_value(c, file, "`embed` needs the name of a file, written here in quotes.")
     let program = c.program
-    if program and not exists(program.folder + file.name)
+    if program and not exists(embedded(program, file))
       return wrong_value(c, file, "can't read `" + file.name + "`.")
   let first = plain("nothing")
   for i in 0..length(b.takes)

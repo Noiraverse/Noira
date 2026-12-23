@@ -864,7 +864,7 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if e.name == "embed"
     let program = w.program
     if program
-      return words(w, m, read_file(program.folder + e.args[0].name))
+      return words(w, m, read_file(embedded(program, e.args[0])))
   let args = values_of(w, m, p, e)
   let callee = callee_of(w, owner, e)
   if callee >= 0 and w.functions[callee].outside != ""
