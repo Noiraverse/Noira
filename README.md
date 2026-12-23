@@ -1,8 +1,8 @@
-<p align="center"><img src="https://raw.githubusercontent.com/kynthesis/Noira/main/assets/logo/noira_logo.png" alt="Noira logo: a cream cat sitting between two grey curly braces" width="320"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Noiraverse/Noira/main/assets/logo/noira_logo.png" alt="Noira logo: a cream cat sitting between two grey curly braces" width="320"></p>
 
 # Noira
 
-An open-source, AI-first programming language for games, made for [NoirEngine](https://github.com/kynthesis/NoirEngine) and inspired by Rust and Rattle. Designed for less code, instant reloads and fast native builds.
+An open-source, AI-first programming language for games, made for [NoirEngine](https://github.com/Noiraverse/NoirEngine) and inspired by Rust and Rattle. Designed for less code, instant reloads and fast native builds.
 
 Noira's compiler is written in Noira and builds itself.
 
@@ -29,7 +29,7 @@ on tick
       enemy.vy = 0
 ```
 
-[examples/](https://github.com/kynthesis/Noira/tree/main/examples) has this file, three small games ([Asteroids](https://github.com/kynthesis/Noira/blob/main/examples/asteroids/main.na), [Flappy](https://github.com/kynthesis/Noira/blob/main/examples/flappy/main.na) and [Swarm](https://github.com/kynthesis/Noira/blob/main/examples/swarm/main.na)) and two more short rules.
+[examples/](https://github.com/Noiraverse/Noira/tree/main/examples) has this file, three small games ([Asteroids](https://github.com/Noiraverse/Noira/blob/main/examples/asteroids/main.na), [Flappy](https://github.com/Noiraverse/Noira/blob/main/examples/flappy/main.na) and [Swarm](https://github.com/Noiraverse/Noira/blob/main/examples/swarm/main.na)) and two more short rules.
 
 ## Install
 
@@ -37,17 +37,17 @@ Download one file. Noira needs nothing else, no other compiler and no linker.
 
 | System | File |
 |---|---|
-| Windows | [noira.exe](https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.24/noira.exe) |
-| Linux | [noira](https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.24/noira) |
-| Linux on ARM | [noira-linux-arm](https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.24/noira-linux-arm) |
-| Mac with an Apple processor | [noira-mac](https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.24/noira-mac) |
-| Mac with an Intel processor | [noira-mac-intel](https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.24/noira-mac-intel) |
+| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.24/noira.exe) |
+| Linux | [noira](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.24/noira) |
+| Linux on ARM | [noira-linux-arm](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.24/noira-linux-arm) |
+| Mac with an Apple processor | [noira-mac](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.24/noira-mac) |
+| Mac with an Intel processor | [noira-mac-intel](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.24/noira-mac-intel) |
 
 Rename it to `noira` and put it into a folder on your `PATH`. On Linux and Macs, run `chmod +x noira` first. `noira version` then prints `noira 0.1.24`.
 
-Windows may warn about the file and macOS may block it, because no registered developer signed it. [The release](https://github.com/kynthesis/Noira/releases/tag/compiler-v0.1.24) says how to open it on a Mac and has the SHA-256 of each file.
+Windows may warn about the file and macOS may block it, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.24) says how to open it on a Mac and has the SHA-256 of each file.
 
-The commands below use the examples in [the repository](https://github.com/kynthesis/Noira), so clone it to try them. To build the newest version yourself on Windows, run `bootstrap.bat` there. It takes a few seconds, starts from an earlier release and puts the compiler at `build\bootstrap\stage2.exe`.
+The commands below use the examples in [the repository](https://github.com/Noiraverse/Noira), so clone it to try them. To build the newest version yourself on Windows, run `bootstrap.bat` there. It takes a few seconds, starts from an earlier release and puts the compiler at `build\bootstrap\stage2.exe`.
 
 `cargo install noira` still gives you version 0.0, whose compiler was written in Rust. It gets no new versions.
 
@@ -113,7 +113,7 @@ noira build examples/swarm/main.na
 
 This puts a program of the game into a `build` folder next to it, and prints where it is. That takes about a tenth of a second for the examples. The scene is built in. The program has no window yet, so it takes the same `--frames`, `--replay` and `--hashes` options as `noira run` and prints the same.
 
-`--for` makes it for another system, such as `--for linux` or `--for mac`. The program plays exactly the same there. `--for web` makes WebAssembly, for browsers from the spring of 2023 or later. There is no page around it yet: [tests/web.mjs](https://github.com/kynthesis/Noira/blob/main/tests/web.mjs) runs it with Node, and shows the ten functions that a page has to bring.
+`--for` makes it for another system, such as `--for linux` or `--for mac`. The program plays exactly the same there. `--for web` makes WebAssembly, for browsers from the spring of 2023 or later. There is no page around it yet: [tests/web.mjs](https://github.com/Noiraverse/Noira/blob/main/tests/web.mjs) runs it with Node, and shows the ten functions that a page has to bring.
 
 For every change to Noira, GitHub plays 200 random games on Windows, Linux and macOS and compares their hashes.
 
@@ -128,9 +128,9 @@ fn main()
     print("Hello " + name)
 ```
 
-A program that stays open for hours can begin with `noira 2`. It then gives memory back as soon as nobody needs it, and [FEATURES.md](https://github.com/kynthesis/Noira/blob/main/FEATURES.md) shows how.
+A program that stays open for hours can begin with `noira 2`. It then gives memory back as soon as nobody needs it, and [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) shows how.
 
-`noira build hello.na --out hello.exe` builds it. Noira's own compiler is such a program, in [compiler/](https://github.com/kynthesis/Noira/tree/main/compiler). It writes the machine code itself, for x64, ARM and WebAssembly. [FEATURES.md](https://github.com/kynthesis/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
+`noira build hello.na --out hello.exe` builds it. Noira's own compiler is such a program, in [compiler/](https://github.com/Noiraverse/Noira/tree/main/compiler). It writes the machine code itself, for x64, ARM and WebAssembly. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
 
 A compiler that builds itself could have a hidden backdoor that it copies into every new one. So `bootstrap.bat verify` also starts from a second compiler, the last one that was written in Rust, and only accepts the result when both ways give the same bytes. GitHub does that for every change.
 
@@ -138,11 +138,11 @@ A compiler that builds itself could have a hidden backdoor that it copies into e
 
 One small game with 10,000 enemies, written in six languages and timed on one PC. Noira is the orange bar and the best result is on top with a gold band.
 
-![Whole game, plain code: Noira is first with 0.129 ms](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/game_plain.svg)
+![Whole game, plain code: Noira is first with 0.129 ms](https://raw.githubusercontent.com/Noiraverse/Noira/main/benchmarks/charts/game_plain.svg)
 
-![Whole game, tuned by hand: C++ with AVX2 is first with 0.078 ms, and Noira second with 0.129](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/game_tuned.svg)
+![Whole game, tuned by hand: C++ with AVX2 is first with 0.078 ms, and Noira second with 0.129](https://raw.githubusercontent.com/Noiraverse/Noira/main/benchmarks/charts/game_tuned.svg)
 
-![1,000 shots look for enemies, plain code: Noira is first with 0.043 ms](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/hits_plain.svg)
+![1,000 shots look for enemies, plain code: Noira is first with 0.043 ms](https://raw.githubusercontent.com/Noiraverse/Noira/main/benchmarks/charts/hits_plain.svg)
 
 **★** marks the best in each row. The four rules below the game are in more languages.
 
@@ -165,17 +165,17 @@ C++ tuned by hand is still ahead when it uses AVX2: it plays the whole game 1.6 
 
 Noira has the same number in both rows, because its compiler does the tuning. The game keeps the enemies' health as a plain number. As a `whole` field, it makes the game 14% slower in 0.1.24. Since 0.1.31 that costs nothing. Since 0.1.37 it doesn't either when a rule adds or takes away a field that is a plain number.
 
-All of this was measured with Noira 0.1.24, which is as fast as 0.1.15 here. [The benchmarks](https://github.com/kynthesis/Noira/tree/main/benchmarks) have ten charts, all the languages and how everything was measured.
+All of this was measured with Noira 0.1.24, which is as fast as 0.1.15 here. [The benchmarks](https://github.com/Noiraverse/Noira/tree/main/benchmarks) have ten charts, all the languages and how everything was measured.
 
 On processors without AVX2, games play the same but large ones are slower.
 
 ## Use it in an engine
 
-`noira build main.na --library` turns the rules of a game into a library: a `.dll`, `.so`, `.dylib` or `.wasm`. The engine keeps all things in its own memory and calls the library for each event. The library never talks to the system. With `--engine FILE`, rules can also use components that only the engine has. [tests/library.py](https://github.com/kynthesis/Noira/blob/main/tests/library.py) is a small engine that does all of this.
+`noira build main.na --library` turns the rules of a game into a library: a `.dll`, `.so`, `.dylib` or `.wasm`. The engine keeps all things in its own memory and calls the library for each event. The library never talks to the system. With `--engine FILE`, rules can also use components that only the engine has. [tests/library.py](https://github.com/Noiraverse/Noira/blob/main/tests/library.py) is a small engine that does all of this.
 
 On desktop, NoirEngine builds these libraries with this compiler. For the web and Android it still uses the last Noira that was written in Rust.
 
-[The comparison](https://github.com/kynthesis/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/kynthesis/Noira/tree/main/exam) scores each version of Noira on 42 checks.
+[The comparison](https://github.com/Noiraverse/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/Noiraverse/Noira/tree/main/exam) scores each version of Noira on 42 checks.
 
 ## The language so far
 
@@ -205,4 +205,4 @@ If Noira is useful to you, you can [sponsor its development on GitHub](https://g
 
 ## License
 
-[Apache 2.0](https://github.com/kynthesis/Noira/blob/main/LICENSE)
+[Apache 2.0](https://github.com/Noiraverse/Noira/blob/main/LICENSE)

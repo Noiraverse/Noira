@@ -1,6 +1,6 @@
 # Working on Noira
 
-Noira is a small programming language for games, made for [NoirEngine](https://github.com/kynthesis/NoirEngine). Its compiler is `compiler/`, written in Noira. The README describes the language.
+Noira is a small programming language for games, made for [NoirEngine](https://github.com/Noiraverse/NoirEngine). Its compiler is `compiler/`, written in Noira. The README describes the language.
 
 ## Commands
 
