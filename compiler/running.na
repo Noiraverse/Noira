@@ -55,6 +55,7 @@ fn make_build_folder(file: text) -> text
 # Runs a program and gives back its exit code. `given` is for the program.
 fn run_program(file: text, given: [text]) -> int
   let r = new_run(file, [])
+  r.kept = false
   let place = first_place(r)
   if place == ""
     return r.code
@@ -82,6 +83,7 @@ fn seconds_for_test() -> int
 # of its own, so that one that stops doesn't stop the others. It only says what went wrong.
 fn test_program(file: text, only: [text]) -> int
   let r = new_run(file, ["--tests", this_system()])
+  r.kept = false
   let place = first_place(r)
   if place == ""
     return r.code
