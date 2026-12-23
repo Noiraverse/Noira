@@ -251,6 +251,13 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.64
+
+- **Changed in programs:** in `noira 2`, a line that is never reached is a mistake. So is a call that changes nothing when nothing uses what it gives back, such as `area(3, 4)` on a line of its own. In `noira 1` both are warnings, so old programs still build.
+- **New in programs:** `noira check` and `noira build` warn about a `let` that nothing reads, and about a function that nothing calls. A name that begins with `_` gets no warning.
+- **New in programs:** `noira check` warns when two variables stand in each other's places, as in `area(height, width)` for `fn area(width: int, height: int)`.
+- **New in programs:** `let _ = f()` throws a value away. It can be written as often as needed.
+
 ### 0.1.63
 
 - Reading and writing `bytes` is about as fast as with a list. `get_byte`, `get_int32`, `get_number` and the `put_` functions took 4.1 to 4.5 nanoseconds each, and now take 0.65 to 1.0 on a Ryzen 7 5700X3D. They still stop the program when the place isn't inside.

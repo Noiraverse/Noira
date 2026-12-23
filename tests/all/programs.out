@@ -46,6 +46,8 @@ exit 1
 |fn main()
 |  let a = [1] == [1]
 $ noira check main.na
+main.na:3:1: warning: `give` is never called.
+main.na:6:3: warning: `a` is never used.
 main.na: ok
 exit 0
 @ main.na
@@ -433,6 +435,11 @@ exit 2
 |  give(a)
 |  give(b)
 $ noira check main.na
+main.na:8:5: warning: `give` changes nothing and only gives something back, and this line does nothing with that.
+main.na:11:3: warning: `give` changes nothing and only gives something back, and this line does nothing with that.
+main.na:14:3: warning: `give` changes nothing and only gives something back, and this line does nothing with that.
+main.na:15:3: warning: `give` changes nothing and only gives something back, and this line does nothing with that.
+main.na:16:3: warning: `give` changes nothing and only gives something back, and this line does nothing with that.
 main.na: ok
 exit 0
 @ uses/main.noi
@@ -684,6 +691,7 @@ exit 1
 |fn main()
 |  let a = filled(length(args()) - 3, 1)
 $ noira build filled.na --out filled.exe
+filled.na:3:3: warning: `a` is never used.
 filled.exe
 exit 0
 $ filled.exe
@@ -772,6 +780,7 @@ exit 1
 |  let l = [1.5]
 |  let a = remove(l, 1)
 $ noira build stop.na --out stop.exe
+stop.na:4:3: warning: `a` is never used.
 stop.exe
 exit 0
 $ stop.exe
@@ -782,6 +791,7 @@ exit 1
 |fn main()
 |  let l = split("a", "")
 $ noira build stop.na --out stop.exe
+stop.na:3:3: warning: `l` is never used.
 stop.exe
 exit 0
 $ stop.exe
@@ -792,6 +802,7 @@ exit 1
 |fn main()
 |  let l = replace("a", "", "b")
 $ noira build stop.na --out stop.exe
+stop.na:3:3: warning: `l` is never used.
 stop.exe
 exit 0
 $ stop.exe
@@ -802,6 +813,7 @@ exit 1
 |fn main()
 |  let l = int("1x")
 $ noira build stop.na --out stop.exe
+stop.na:3:3: warning: `l` is never used.
 stop.exe
 exit 0
 $ stop.exe
@@ -812,6 +824,7 @@ exit 1
 |fn main()
 |  let l = number("")
 $ noira build stop.na --out stop.exe
+stop.na:3:3: warning: `l` is never used.
 stop.exe
 exit 0
 $ stop.exe
@@ -1097,3 +1110,148 @@ main.na:6:25: can't compare a list `[bytes]` with a list `[bytes]`.
 main.na:7:21: expected a list `[int]`, but this is an int.
 main.na:8:11: `<` doesn't work on a list `[int]`.
 exit 1
+@ main.na
+|noira 2
+|record Task name="" sizes:[int]
+|fn doubled(l: [int]) -> [int]
+|  let out: [int] = []
+|  for x in l
+|    push(out, x * 2)
+|  return out
+|fn area(w: int, h: int) -> int
+|  return w * h
+|fn grow(t: Task) -> int
+|  let sizes = t.sizes
+|  push(sizes, 1)
+|  return length(sizes)
+|fn later(path: text) -> bool
+|  return false
+|fn spare()
+|  let _ = 1
+|fn main()
+|  let t = Task()
+|  let never = 5
+|  let set = 1
+|  set = 2
+|  let _ = area(1, 2)
+|  let _ = "a"
+|  grow(t)
+|  later("a")
+|  doubled([1])
+|  area(3, 4)
+|  length(t.sizes)
+|  while true
+|    for i in 0..3
+|      if i == 2
+|        break
+|        print("a")
+|      else
+|        continue
+|      print("b")
+|  print("c")
+|  print("d")
+$ noira check main.na
+main.na:27:3: `doubled` changes nothing and only gives something back, and this line does nothing with that.
+main.na:28:3: `area` changes nothing and only gives something back, and this line does nothing with that.
+main.na:29:3: `length` only gives something back, and this line does nothing with it.
+main.na:34:9: this line is never reached, because the line before it never goes on.
+main.na:37:7: this line is never reached, because the line before it never goes on.
+main.na:38:3: this line is never reached, because the line before it never goes on.
+exit 1
+@ main.na
+|noira 1
+|record Task name="" sizes:[int]
+|fn doubled(l: [int]) -> [int]
+|  let out: [int] = []
+|  for x in l
+|    push(out, x * 2)
+|  return out
+|fn area(w: int, h: int) -> int
+|  return w * h
+|fn grow(t: Task) -> int
+|  let sizes = t.sizes
+|  push(sizes, 1)
+|  return length(sizes)
+|fn later(path: text) -> bool
+|  return false
+|fn spare()
+|  let _ = 1
+|fn main()
+|  let t = Task()
+|  let never = 5
+|  let set = 1
+|  set = 2
+|  let _ = area(1, 2)
+|  let _ = "a"
+|  grow(t)
+|  later("a")
+|  doubled([1])
+|  area(3, 4)
+|  length(t.sizes)
+|  while true
+|    for i in 0..3
+|      if i == 2
+|        break
+|        print("a")
+|      else
+|        continue
+|      print("b")
+|  print("c")
+|  print("d")
+$ noira check main.na
+main.na:16:1: warning: `spare` is never called.
+main.na:20:3: warning: `never` is never used.
+main.na:21:3: warning: `set` is never used.
+main.na:27:3: warning: `doubled` changes nothing and only gives something back, and this line does nothing with that.
+main.na:28:3: warning: `area` changes nothing and only gives something back, and this line does nothing with that.
+main.na:29:3: warning: `length` only gives something back, and this line does nothing with it.
+main.na:34:9: warning: this line is never reached, because the line before it never goes on.
+main.na:37:7: warning: this line is never reached, because the line before it never goes on.
+main.na:38:3: warning: this line is never reached, because the line before it never goes on.
+main.na: ok
+exit 0
+@ main.na
+|noira 2
+|fn helper()
+|  print("a")
+|fn _helper()
+|  let _x = 1
+|fn main()
+|  let never = 5
+|  print("b")
+$ noira check main.na
+main.na:2:1: warning: `helper` is never called.
+main.na:7:3: warning: `never` is never used.
+main.na: ok
+exit 0
+$ noira run main.na
+main.na:2:1: warning: `helper` is never called.
+main.na:7:3: warning: `never` is never used.
+b
+exit 0
+@ main.na
+|noira 2
+|fn area(width: int, height: int, name: text) -> int
+|  print(name)
+|  return width - height
+|fn less(a: int, b: int) -> bool
+|  return a < b
+|fn turned(width: int, height: int)
+|  print(text(area(height, width, "both ") + area(width, height, "ways")))
+|fn both(yes: int, no: int, n: int) -> int
+|  if n == 0
+|    return yes
+|  return both(no, yes, n - 1)
+|fn main()
+|  let width = 5
+|  let height = 2
+|  let a = 1
+|  let b = 2
+|  print(text(less(b, a)))
+|  turned(width, height)
+|  print(text(both(1, 2, 3)))
+|  print(text(area(height, width, "a" + "b")))
+$ noira check main.na
+main.na:21:14: warning: `width` and `height` are swapped here. Write `area(width, height, ...)`, or rename one of them if the swap is meant.
+main.na: ok
+exit 0

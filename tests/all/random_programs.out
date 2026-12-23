@@ -128,13 +128,23 @@
 |    push(v10, v6)
 |  let v12: [B] = v8.bs
 |  say(showC(v8, 0))
-|  f2(v11, v10)
+|  let _ = f2(v11, v10)
 |  let v16 = v8.u
 |  say(showC(v8, 0))
 |  say(v11)
 |  say(text(length(v12)))
 |  say(v16)
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:106:1: warning: `f1` is never called.
+main.na:111:1: warning: `f3` is never called.
+main.na:117:5: warning: `v5` is never used.
 exit 0
 $ main.exe
 C(;B(;--)-)
@@ -289,6 +299,15 @@ exit 0
 |  say(join(v8, "/"))
 |  say(text(length(v9)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:109:1: warning: `f1` is never called.
+main.na:133:3: warning: `v17` is never used.
+main.na:138:7: warning: `v19` is never used.
 exit 0
 $ main.exe
 A(;12;;-)
@@ -427,6 +446,17 @@ exit 0
 |  say(v8)
 |  say(text(v9))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:105:1: warning: `f1` is never called.
+main.na:107:3: warning: `v1` is never used.
+main.na:109:1: warning: `f2` is never called.
+main.na:110:3: warning: `v2` is never used.
 exit 0
 $ main.exe
 x y
@@ -545,7 +575,7 @@ exit 0
 |fn f1(take p0: [text], p1: int) -> text
 |  let v5: [int] = [sizeB(B(s=p0[2], a=none))]
 |  let v6 = p0[2]
-|  f0(p1)
+|  let _ = f0(p1)
 |  if "hello" == "hello"
 |    tick()
 |  let v7 = short("hello")
@@ -576,8 +606,8 @@ exit 0
 |  say(text(sizeB(v17.next)))
 |  let v23 = v18
 |  let v24: [B] = v23.bs
-|  f0(17)
-|  f0(((7 - 14) + (13 - 15)))
+|  let _ = f0(17)
+|  let _ = f0(((7 - 14) + (13 - 15)))
 |  let v26: A? = v17.a
 |  let v28: A? = v23.ca
 |  say(showA(v16, 0))
@@ -587,6 +617,17 @@ exit 0
 |  say(showC(v23, 0))
 |  say(text(length(v24)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:107:3: warning: `v5` is never used.
+main.na:108:3: warning: `v6` is never used.
+main.na:112:3: warning: `v7` is never used.
+main.na:121:3: warning: `v12` is never used.
+main.na:123:1: warning: `f3` is never called.
+main.na:142:3: warning: `v26` is never used.
+main.na:143:3: warning: `v28` is never used.
 exit 0
 $ main.exe
 
@@ -750,6 +791,11 @@ exit 0
 |  say(showA(v9, 0))
 |  say(text(length(v13)))
 $ noira build main.na --out main.exe --careful
+main.na:86:1: warning: `mutB` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:111:3: warning: `v3` is never used.
+main.na:130:1: warning: `f2` is never called.
+main.na:132:3: warning: `v7` is never used.
 exit 0
 $ main.exe
 A(;0;;B(;B(;--)-))
@@ -895,6 +941,13 @@ exit 0
 |  say(text(length(v10)))
 |  say(text(length(v18)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:111:3: warning: `v5` is never used.
 exit 0
 $ main.exe
 B(;--)
@@ -1056,6 +1109,14 @@ exit 0
 |    say(text(8))
 |    tick()
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:104:3: warning: `v1` is never used.
+main.na:113:1: warning: `f2` is never called.
+main.na:116:3: warning: `v3` is never used.
+main.na:117:3: warning: `v4` is never used.
 exit 0
 $ main.exe
 r
@@ -1215,6 +1276,14 @@ exit 0
 |  say(text(v16))
 |  say(v19)
 $ noira build main.na --out main.exe --careful
+main.na:7:1: warning: `tick` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:108:1: warning: `f2` is never called.
+main.na:110:3: warning: `v1` is never used.
+main.na:113:1: warning: `f3` is never called.
+main.na:121:3: warning: `v5` is never used.
 exit 0
 $ main.exe
 7
@@ -1356,6 +1425,19 @@ exit 0
 |  for v19 in 0..3
 |    tick()
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:111:1: warning: `f1` is never called.
+main.na:112:3: warning: `v3` is never used.
+main.na:114:1: warning: `f2` is never called.
+main.na:115:3: warning: `v4` is never used.
+main.na:117:3: warning: `v6` is never used.
+main.na:119:1: warning: `f3` is never called.
+main.na:122:3: warning: `v8` is never used.
 exit 0
 $ main.exe
 exit 0
@@ -1508,6 +1590,16 @@ exit 0
 |  say(showC(v16, 0))
 |  say(v21)
 $ noira build main.na --out main.exe --careful
+main.na:59:1: warning: `sizeC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:105:3: warning: `v2` is never used.
+main.na:108:3: warning: `v3` is never used.
+main.na:109:3: warning: `v4` is never used.
+main.na:115:3: warning: `v6` is never used.
+main.na:136:3: warning: `v20` is never used.
 exit 0
 $ main.exe
 -1
@@ -1672,6 +1764,16 @@ exit 0
 |  say(showB(v13, 0))
 |  say(text(v23))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:122:3: warning: `v4` is never used.
+main.na:125:3: warning: `v5` is never used.
+main.na:127:1: warning: `f2` is never called.
+main.na:136:3: warning: `v8` is never used.
 exit 0
 $ main.exe
 B(;B(bc;--)-)
@@ -1818,6 +1920,15 @@ exit 0
 |  say(text(length(v8)))
 |  say(text(length(v14)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:104:3: warning: `v1` is never used.
+main.na:108:1: warning: `f2` is never called.
 exit 0
 $ main.exe
 A(q;0;;-A(;0;;-))
@@ -1969,6 +2080,17 @@ exit 0
 |  say(showB(v15, 0))
 |  say(text(length(v22)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:106:5: warning: `v2` is never used.
+main.na:116:1: warning: `f1` is never called.
+main.na:118:3: warning: `v4` is never used.
+main.na:123:1: warning: `f3` is never called.
+main.na:128:3: warning: `v7` is never used.
 exit 0
 $ main.exe
 B(;-A(x yhello;2;;-A(a;0;q|hello;B(q;--))))
@@ -2122,6 +2244,15 @@ exit 0
 |  say(v12)
 |  say(v18)
 $ noira build main.na --out main.exe --careful
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:108:3: warning: `v1` is never used.
+main.na:116:3: warning: `v5` is never used.
+main.na:119:1: warning: `f2` is never called.
+main.na:128:5: warning: `v17` is never used.
+main.na:135:5: warning: `v21` is never used.
 exit 0
 $ main.exe
 B(;-A(bc;0;q;-))
@@ -2276,6 +2407,13 @@ exit 0
 |  say(join(v8, "/"))
 |  say(v10)
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:108:1: warning: `f1` is never called.
+main.na:109:3: warning: `v3` is never used.
+main.na:110:3: warning: `v4` is never used.
 exit 0
 $ main.exe
 
@@ -2425,6 +2563,19 @@ exit 0
 |    let v22 = 0
 |    tick()
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:106:5: warning: `v1` is never used.
+main.na:116:3: warning: `v2` is never used.
+main.na:119:1: warning: `f1` is never called.
+main.na:123:3: warning: `v5` is never used.
+main.na:125:1: warning: `f2` is never called.
+main.na:134:3: warning: `v8` is never used.
+main.na:136:5: warning: `v22` is never used.
 exit 0
 $ main.exe
 exit 0
@@ -2568,6 +2719,20 @@ exit 0
 |  say(v8)
 |  say(text(length(v25)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:105:1: warning: `f1` is never called.
+main.na:106:3: warning: `v1` is never used.
+main.na:107:3: warning: `v2` is never used.
+main.na:115:5: warning: `v11` is never used.
+main.na:119:5: warning: `v13` is never used.
+main.na:120:5: warning: `v14` is never used.
+main.na:125:3: warning: `v18` is never used.
+main.na:129:5: warning: `v21` is never used.
 exit 0
 $ main.exe
 B(;B(;-A(;0;;-))A(;0;;B(;-A(;0;;-))A(;18;;-)A(;0;;-A(;0;;-))A(bc;0;;-)))
@@ -2711,6 +2876,16 @@ exit 0
 |fn main()
 |  let v8 = A(t=join(f1(["q"], "bc", ["q"]), ","), ts=[text(19)], b=B(next=B(next=none, a=none, ns=[1]), ns=[18, 6]))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:104:3: warning: `v1` is never used.
+main.na:106:5: warning: `v2` is never used.
+main.na:129:1: warning: `f2` is never called.
+main.na:131:3: warning: `v7` is never used.
+main.na:134:3: warning: `v8` is never used.
 exit 0
 $ main.exe
 0
@@ -2845,6 +3020,17 @@ exit 0
 |  say(showB(v4, 0))
 |  say(v8)
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:104:3: warning: `v1` is never used.
+main.na:106:1: warning: `f1` is never called.
+main.na:108:5: warning: `v2` is never used.
 exit 0
 $ main.exe
 a
@@ -2962,7 +3148,7 @@ exit 0
 |  let v2: [B] = take p1.bs
 |  let v3: [A] = [A(n=(0 + 17), ts=f0(v2, none, p1.bs), b=B(s=p1.u, a=none, ns=[1]))]
 |  let v4: [int] = [sizeC(p1), sizeB(B(next=none, a=none))]
-|  f0(p1.bs, take p1.ca, p1.bs)
+|  let _ = f0(p1.bs, take p1.ca, p1.bs)
 |  let v5 = v2[0]
 |  let v6 = p2[1]
 |  return take v6.ts
@@ -2998,6 +3184,16 @@ exit 0
 |  say(showA(v7, 0))
 |  say(text(length(v11)))
 $ noira build main.na --out main.exe --careful
+main.na:68:1: warning: `showC` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:104:3: warning: `v1` is never used.
+main.na:106:1: warning: `f1` is never called.
+main.na:108:3: warning: `v3` is never used.
+main.na:109:3: warning: `v4` is never used.
+main.na:111:3: warning: `v5` is never used.
+main.na:122:5: warning: `v18` is never used.
 exit 0
 $ main.exe
 mbcbc
@@ -3150,6 +3346,19 @@ exit 0
 |    tick()
 |  say(showB(v9, 0))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:108:5: warning: `v2` is never used.
+main.na:111:5: warning: `v3` is never used.
+main.na:113:3: warning: `v4` is never used.
+main.na:114:3: warning: `v6` is never used.
+main.na:116:1: warning: `f1` is never called.
+main.na:127:3: warning: `v7` is never used.
+main.na:134:7: warning: `v15` is never used.
 exit 0
 $ main.exe
 B(;B(;--)A(;1;;-))
@@ -3287,6 +3496,15 @@ exit 0
 |  say(showB(v12, 0))
 |  say(showB(v24, 0))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:111:3: warning: `v9` is never used.
+main.na:114:3: warning: `v10` is never used.
 exit 0
 $ main.exe
 B(;-A(;0;q|5|a;-A(hello;0;q;-)))
@@ -3438,6 +3656,16 @@ exit 0
 |  say(showC(v12, 0))
 |  say(text(length(v13)))
 $ noira build main.na --out main.exe --careful
+main.na:59:1: warning: `sizeC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:114:3: warning: `v2` is never used.
+main.na:116:1: warning: `f1` is never called.
+main.na:117:3: warning: `v3` is never used.
+main.na:123:3: warning: `v7` is never used.
+main.na:126:3: warning: `v14` is never used.
 exit 0
 $ main.exe
 A(;5;;B(q;-A(;0;;-)))
@@ -3582,6 +3810,14 @@ exit 0
 |  say(showB(v20, 0))
 |  say(v23)
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:104:3: warning: `v1` is never used.
+main.na:108:1: warning: `f1` is never called.
+main.na:116:1: warning: `f3` is never called.
+main.na:125:3: warning: `v14` is never used.
 exit 0
 $ main.exe
 q
@@ -3731,6 +3967,13 @@ exit 0
 |  say(showA(v6, 0))
 |  say(text(length(v10)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:105:5: warning: `v1` is never used.
+main.na:108:1: warning: `f1` is never called.
+main.na:115:3: warning: `v5` is never used.
 exit 0
 $ main.exe
 bcabc
@@ -3897,6 +4140,17 @@ exit 0
 |  say(join(v10, "/"))
 |  say(text(length(v11)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:107:3: warning: `v4` is never used.
+main.na:111:3: warning: `v6` is never used.
+main.na:113:1: warning: `f1` is never called.
+main.na:117:1: warning: `f2` is never called.
+main.na:127:3: warning: `v16` is never used.
+main.na:130:5: warning: `v23` is never used.
+main.na:135:5: warning: `v25` is never used.
 exit 0
 $ main.exe
 3
@@ -4057,6 +4311,15 @@ exit 0
 |  say(text(length(v12)))
 |  say(text(v22))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:108:3: warning: `v2` is never used.
+main.na:113:1: warning: `f1` is never called.
+main.na:125:5: warning: `v7` is never used.
+main.na:136:5: warning: `v20` is never used.
 exit 0
 $ main.exe
 B(bcx ybc;-A(bcx ybc;0;a;-))
@@ -4209,6 +4472,19 @@ exit 0
 |  say(join(v11, "/"))
 |  say(text(length(v12)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:114:7: warning: `v5` is never used.
+main.na:116:5: warning: `v6` is never used.
+main.na:120:1: warning: `f1` is never called.
+main.na:122:3: warning: `v7` is never used.
+main.na:132:3: warning: `v15` is never used.
+main.na:133:3: warning: `v17` is never used.
+main.na:134:3: warning: `v18` is never used.
+main.na:137:3: warning: `v23` is never used.
 exit 0
 $ main.exe
 A(;0;;-A(;0;;-))
@@ -4365,6 +4641,18 @@ exit 0
 |  say(text(length(v14)))
 |  say(v15)
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:110:3: warning: `v4` is never used.
+main.na:112:1: warning: `f2` is never called.
+main.na:114:3: warning: `v6` is never used.
+main.na:115:3: warning: `v7` is never used.
+main.na:116:3: warning: `v8` is never used.
+main.na:117:3: warning: `v9` is never used.
 exit 0
 $ main.exe
 13
@@ -4514,6 +4802,16 @@ exit 0
 |  say(text(length(v11)))
 |  say(v16)
 $ noira build main.na --out main.exe --careful
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:111:3: warning: `v2` is never used.
+main.na:112:3: warning: `v3` is never used.
+main.na:118:5: warning: `v5` is never used.
+main.na:123:5: warning: `v6` is never used.
+main.na:128:3: warning: `v8` is never used.
+main.na:133:3: warning: `v15` is never used.
 exit 0
 $ main.exe
 bcx ybcbc
@@ -4665,6 +4963,17 @@ exit 0
 |  say(join(v11, "/"))
 |  say(text(length(v12)))
 $ noira build main.na --out main.exe --careful
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:104:3: warning: `v1` is never used.
+main.na:105:3: warning: `v2` is never used.
+main.na:106:3: warning: `v3` is never used.
+main.na:108:1: warning: `f1` is never called.
+main.na:110:1: warning: `f2` is never called.
+main.na:120:5: warning: `v7` is never used.
+main.na:133:5: warning: `v17` is never used.
 exit 0
 $ main.exe
 19
@@ -4807,6 +5116,16 @@ exit 0
 |  say(text(length(v11)))
 |  say(text(length(v18)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:111:1: warning: `f1` is never called.
+main.na:112:3: warning: `v3` is never used.
+main.na:114:1: warning: `f2` is never called.
+main.na:119:3: warning: `v5` is never used.
+main.na:120:3: warning: `v6` is never used.
 exit 0
 $ main.exe
 A(;0;;B(;-A(x y;0;;-)))
@@ -4945,6 +5264,14 @@ exit 0
 |  say(showA(v6, 0))
 |  say(text(length(v10)))
 $ noira build main.na --out main.exe --careful
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:105:1: warning: `f1` is never called.
+main.na:115:5: warning: `v4` is never used.
 exit 0
 $ main.exe
 x y
@@ -5071,6 +5398,16 @@ exit 0
 |    tick()
 |  say(showB(v5, 0))
 $ noira build main.na --out main.exe --careful
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:106:1: warning: `f1` is never called.
+main.na:107:3: warning: `v3` is never used.
+main.na:114:3: warning: `v14` is never used.
 exit 0
 $ main.exe
 B(;-A(;0;q;B(;--)A(hello;0;q;-)))
@@ -5206,7 +5543,7 @@ exit 0
 |    if (7 == length([B()]) or ("" == v4.u and true))
 |      tick()
 |    tick()
-|  f2(B())
+|  let _ = f2(B())
 |  let v6 = 0
 |  while v6 < 1
 |    v6 += 1
@@ -5225,6 +5562,12 @@ exit 0
 |  say(showC(v9, 0))
 |  say(text(length(v11)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:141:3: warning: `v13` is never used.
 exit 0
 $ main.exe
 x y
@@ -5372,6 +5715,16 @@ exit 0
 |  say(join(v8, "/"))
 |  say(text(length(v19)))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:105:1: warning: `f1` is never called.
+main.na:108:3: warning: `v1` is never used.
+main.na:111:3: warning: `v2` is never used.
+main.na:113:1: warning: `f2` is never called.
+main.na:124:5: warning: `v17` is never used.
 exit 0
 $ main.exe
 knoneknone
@@ -5525,6 +5878,15 @@ exit 0
 |  say(showA(v13, 0))
 |  say(showB(v14, 0))
 $ noira build main.na --out main.exe --careful
+main.na:9:1: warning: `smaller` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:120:5: warning: `v1` is never used.
+main.na:122:3: warning: `v2` is never used.
+main.na:132:3: warning: `v3` is never used.
 exit 0
 $ main.exe
 a
@@ -5684,6 +6046,17 @@ exit 0
 |  say(showA(v16, 0))
 |  say(v21)
 $ noira build main.na --out main.exe --careful
+main.na:59:1: warning: `sizeC` is never called.
+main.na:68:1: warning: `showC` is never called.
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:108:3: warning: `v2` is never used.
+main.na:122:7: warning: `v13` is never used.
+main.na:123:7: warning: `v14` is never used.
+main.na:129:1: warning: `f2` is never called.
+main.na:144:3: warning: `v26` is never used.
 exit 0
 $ main.exe
 
@@ -5825,6 +6198,13 @@ exit 0
 |  say(v10)
 |  say(text(length(v17)))
 $ noira build main.na --out main.exe --careful
+main.na:79:1: warning: `mutA` is never called.
+main.na:86:1: warning: `mutB` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:105:3: warning: `v2` is never used.
+main.na:115:1: warning: `f3` is never called.
 exit 0
 $ main.exe
 A(aa;3;;B(;--))
@@ -5978,6 +6358,16 @@ exit 0
 |  say(v12)
 |  say(join(v20, "/"))
 $ noira build main.na --out main.exe --careful
+main.na:59:1: warning: `sizeC` is never called.
+main.na:90:1: warning: `mutC` is never called.
+main.na:95:1: warning: `mutL` is never called.
+main.na:103:1: warning: `f0` is never called.
+main.na:110:3: warning: `v2` is never used.
+main.na:112:1: warning: `f1` is never called.
+main.na:117:3: warning: `v5` is never used.
+main.na:118:3: warning: `v6` is never used.
+main.na:127:3: warning: `v17` is never used.
+main.na:134:3: warning: `v19` is never used.
 exit 0
 $ main.exe
 1m

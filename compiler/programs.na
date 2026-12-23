@@ -189,6 +189,9 @@ fn checked(path: text) -> Program
   if length(mistakes) > 0 or not program
     exit(1)
     return Program()
+  for m in program.warnings
+    push(lines, loaded.paths[m.file] + ":" + said(m))
+  print_mistakes(lines)
   return program
 
 # The checker leaves out functions that couldn't be read, and only looks at a program when the rest of it could.

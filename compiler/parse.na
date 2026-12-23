@@ -10,7 +10,7 @@ use lex
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
 # after `noira`, and `extras` are the files of the runtime that only some programs need, such as `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
-record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function] exports:[text] broken=false
+record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function] exports:[text] broken=false warnings:[Mistake]
 
 # A file with functions that somebody else made, and what they are called in there. `name` is what the file is called on
 # Windows, `linux` on Linux and `mac` on Macs. The ones that the program doesn't say are empty.
@@ -26,7 +26,7 @@ record Field file=0 line=0 col=0 name="" type:Type default:Expr
 
 # A function of a library has no body. `outside` is what it is called there, and `slot` its place in the list that
 # `pe.na` makes of all libraries, where a 0 follows each one. `exported` is for one with `export`, which other programs can call.
-record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt] outside="" slot=0 exported=false broken=false
+record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt] outside="" slot=0 exported=false broken=false effects=0
 
 # `taken` is whether the function becomes the owner.
 record Param file=0 line=0 col=0 name="" type:Type taken=false

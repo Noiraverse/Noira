@@ -14,11 +14,12 @@ use names
 #   C int, number or text, V the same or bool, S text or a list of those, O a list that can be sorted, L a list of the first value
 record Builtin name="" takes="" gives=""
 
-record Local name="" type:Type
+# `used` is whether something reads it. The place is only there for what `let` made.
+record Local name="" type:Type file=0 line=0 col=0 used=false
 
 # `checked` has the records that are known to be there, as written: `node.left`. `unsettled` counts the calls that
 # could have undone that.
-record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives:Type mistakes:[Mistake]
+record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives:Type inside:Function mistakes:[Mistake]
 
 # The records that are there when a condition holds, and when it doesn't.
 record Branch yes:[text] no:[text]
@@ -146,11 +147,14 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
     for p in f.params
       if p.type
         add_local(c, p.file, p.line, p.col, p.name, p.type)
+    c.inside = f
     check_body(c, f.body)
     if f.outside == "" and not is_kind(f.gives, "nothing") and not never_goes_on(f.body, false)
       mistake(c, f.file, f.line, f.col, "`" + f.name + "` has to return a value, and can end without one.")
     c.locals = []
     c.checked = []
+  warn_of_unused(c, program)
+  sorted(program.warnings)
   return sorted(c.mistakes)
 
 fn check_records(c: Checker, program: Program)
@@ -545,6 +549,7 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
   if kind == "name"
     let local = find_local(c, e.name)
     if local
+      local.used = true
       return local.type
     return wrong_value(c, e, "there is no `" + e.name + "` here." + did_you_mean(e.name, local_names(c)))
   if kind == "list"
@@ -781,6 +786,8 @@ fn type_of_call(c: Checker, e: Expr) -> Type?
       for known in program.functions
         push(options, known.name)
     return wrong_value(c, e, "there is no function `" + e.name + "`." + did_you_mean(e.name, options))
+  if length(e.args) == length(f.params)
+    look_for_swap(c, e, f)
   if not has_count(c, e, length(f.params))
     return none
   let gives = f.gives
@@ -974,14 +981,210 @@ fn add_local(c: Checker, file: int, line: int, col: int, name: text, type: Type)
   forget_name(c, name)
   push(c.locals, Local(name=name, type=type))
 
+fn add_let(c: Checker, s: Stmt, type: Type)
+  add_local(c, s.file, s.line, s.col, s.name, type)
+  let local = c.locals[length(c.locals) - 1]
+  local.file = s.file
+  local.line = s.line
+  local.col = s.col
+
 fn drop_locals(c: Checker, count: int)
   while length(c.locals) > count
-    pop(c.locals)
+    let local = pop(c.locals)
+    if local.line > 0 and not local.used and local.name[0] != 95
+      warn(c, local.file, local.line, local.col, "`" + local.name + "` is never used.")
+
+# Says what is sure to be useless, but keeps nothing from being built. Names that begin with `_` are meant to be like that.
+fn warn(c: Checker, file: int, line: int, col: int, message: text)
+  let program = c.program
+  if program
+    push(program.warnings, Mistake(file=file, line=line, col=col, message="warning: " + message))
+
+# Two names that stand exactly in each other's places, as in `area(height, width)` for `fn area(width: int, height: int)`.
+# Names of one letter are left alone, because swapping `a` and `b` is often meant. So is a swap in a function that
+# calls itself, or that also makes the call the right way round.
+fn look_for_swap(c: Checker, e: Expr, f: Function)
+  for i in 0..length(e.args)
+    for j in i + 1..length(e.args)
+      let a = f.params[i].name
+      let b = f.params[j].name
+      if length(a) > 1 and length(b) > 1 and is_the_name(e.args[i], b) and is_the_name(e.args[j], a) and not swaps_on_purpose(c.inside, e.name, i, a, j, b)
+        let right = ""
+        for k in 0..length(e.args)
+          let word = "..."
+          if k == i
+            word = a
+          else if k == j
+            word = b
+          else if e.args[k].kind == "name"
+            word = e.args[k].name
+          if k > 0
+            right += ", "
+          right += word
+        warn(c, e.file, e.line, e.col, "`" + a + "` and `" + b + "` are swapped here. Write `" + without_mark(e.name) + "(" + right + ")`, or rename one of them if the swap is meant.")
+        return
+
+fn swaps_on_purpose(inside: Function?, name: text, i: int, a: text, j: int, b: text) -> bool
+  if not inside
+    return false
+  return inside.name == name or calls_with(inside.body, name, i, a, j, b)
+
+# Whether some call of `name` in these lines has `a` at `i` and `b` at `j`.
+fn calls_with(body: [Stmt], name: text, i: int, a: text, j: int, b: text) -> bool
+  for s in body
+    for e in s.args
+      if call_with(e, name, i, a, j, b)
+        return true
+    for arm in s.arms
+      if arm.condition and call_with(arm.condition, name, i, a, j, b) or calls_with(arm.body, name, i, a, j, b)
+        return true
+    if calls_with(s.body, name, i, a, j, b)
+      return true
+  return false
+
+fn call_with(e: Expr, name: text, i: int, a: text, j: int, b: text) -> bool
+  if e.kind == "call" and e.name == name and length(e.args) > j and is_the_name(e.args[i], a) and is_the_name(e.args[j], b)
+    return true
+  for arg in e.args
+    if call_with(arg, name, i, a, j, b)
+      return true
+  for g in e.given
+    if g.value and call_with(g.value, name, i, a, j, b)
+      return true
+  return false
+
+fn is_the_name(e: Expr, name: text) -> bool
+  return e.kind == "name" and e.name == name
+
+# What `noira 1` only warns about, because its programs were written before this was looked at.
+fn strict(c: Checker, file: int, line: int, col: int, message: text)
+  let program = c.program
+  if program and program.rules == 1
+    warn(c, file, line, col, message)
+  else
+    mistake(c, file, line, col, message)
+
+# Whether calling a function may do something, apart from giving a value back. When that isn't sure, it does.
+fn has_effects(c: Checker, f: Function) -> bool
+  let gives = f.gives
+  if not gives or gives.kind == "nothing" or length(f.body) == 1 and length(f.body[0].args) == 1 and length(f.body[0].args[0].args) == 0
+    # Probably somebody will still write it.
+    return true
+  if f.effects == 0
+    # While it is being looked at, other functions that call it count as if they did something.
+    f.effects = 1
+    if f.outside == "" and not f.broken and not body_has_effects(c, f, f.body, [])
+      f.effects = 2
+  return f.effects == 1
+
+# `own` are the lists and records that the function has made itself, so changing those changes nothing outside.
+fn body_has_effects(c: Checker, f: Function, body: [Stmt], own: [text]) -> bool
+  let count = length(own)
+  for s in body
+    if s.kind == "let" and length(s.args) > 0
+      let value = s.args[0]
+      if value.kind == "list" or value.kind == "call" and is_capital(without_mark(value.name))
+        push(own, s.name)
+    if s.kind == "set" and s.args[0].kind != "name" and not is_made_here(s.args[0], own)
+      return true
+    if s.kind == "set" and s.args[0].kind == "name" and is_in(own, s.args[0].name)
+      # From here on it may be a list from outside.
+      return true
+    for e in s.args
+      if expr_has_effects(c, f, e, own)
+        return true
+    for arm in s.arms
+      if arm.condition and expr_has_effects(c, f, arm.condition, own)
+        return true
+      if body_has_effects(c, f, arm.body, own)
+        return true
+    if body_has_effects(c, f, s.body, own)
+      return true
+  while length(own) > count
+    pop(own)
+  return false
+
+# Whether it is `name[i]` or `name.field` of something the function has made. What lies deeper can be from outside.
+fn is_made_here(e: Expr, own: [text]) -> bool
+  return length(e.args) > 0 and e.args[0].kind == "name" and is_in(own, e.args[0].name)
+
+fn expr_has_effects(c: Checker, f: Function, e: Expr, own: [text]) -> bool
+  if e.kind == "call"
+    let name = without_mark(e.name)
+    let other: Function? = none
+    if not starts_with(e.name, "@")
+      other = find_function(c.program, name)
+    if other
+      if other.name != f.name and (other.effects == 1 or has_effects(c, other))
+        return true
+    else if not is_capital(name) and not only_gives(name)
+      if not is_in(["push", "pop", "insert", "remove", "clear", "sort", "reverse"], name) or not is_made_here(e, own)
+        return true
+  for arg in e.args
+    if expr_has_effects(c, f, arg, own)
+      return true
+  for g in e.given
+    if g.value and expr_has_effects(c, f, g.value, own)
+      return true
+  return false
+
+# The functions of the file with `fn main()` that nothing else calls. Other programs may use the other files.
+fn warn_of_unused(c: Checker, program: Program)
+  let called: [text] = []
+  let start = false
+  for f in program.functions
+    if f.broken or f.exported
+      return
+    start = start or f.name == "main" and f.file == 0
+    let here: [text] = []
+    add_called_in(f.body, here)
+    for name in here
+      if name != f.name and not is_in(called, name)
+        push(called, name)
+  if not start
+    return
+  for f in program.functions
+    if f.file == 0 and f.name != "main" and f.outside == "" and not is_test(f) and f.name[0] != 95 and not is_in(called, f.name)
+      warn(c, f.file, f.line, f.col, "`" + f.name + "` is never called.")
+
+fn add_called_in(body: [Stmt], out: [text])
+  for s in body
+    for e in s.args
+      add_called(e, out)
+    for arm in s.arms
+      if arm.condition
+        add_called(arm.condition, out)
+      add_called_in(arm.body, out)
+    add_called_in(s.body, out)
+
+fn add_called(e: Expr, out: [text])
+  if e.kind == "call" and not is_in(out, e.name)
+    push(out, e.name)
+  for arg in e.args
+    add_called(arg, out)
+  for g in e.given
+    if g.value
+      add_called(g.value, out)
+
+# The built-in functions that do nothing but give something back.
+fn only_gives(name: text) -> bool
+  if has_builtin(for_lists(), name)
+    return false
+  for f in ["bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text"]
+    if f == name
+      return true
+  return is_newer(name) and not has_builtin(for_files(), name)
 
 fn check_body(c: Checker, body: [Stmt])
   let outer = length(c.locals)
+  let over = false
   for s in body
+    if over
+      strict(c, s.file, s.line, s.col, "this line is never reached, because the line before it never goes on.")
+    # One time is enough for a block.
+    over = false
     check_stmt(c, s)
+    over = s.kind != "let" and never_goes_on([s], true)
   drop_locals(c, outer)
 
 # Forgets the checks that some round of a loop undoes, because the next round comes back to its start.
@@ -1044,13 +1247,25 @@ fn check_stmt(c: Checker, s: Stmt)
       enter_loop(c, s.body)
       check_loop(c, s, [], whole)
   else if kind == "call"
-    type_of(c, s.args[0], none)
+    let e = s.args[0]
+    type_of(c, e, none)
+    let name = without_mark(e.name)
+    let f: Function? = none
+    if not starts_with(e.name, "@")
+      f = find_function(c.program, name)
+    if not f and only_gives(name)
+      strict(c, e.file, e.line, e.col, "`" + name + "` only gives something back, and this line does nothing with it.")
+    else if f and not has_effects(c, f)
+      strict(c, e.file, e.line, e.col, "`" + name + "` changes nothing and only gives something back, and this line does nothing with that.")
   else if kind == "return"
     check_return(c, s)
   else if c.loops == 0
     mistake(c, s.file, s.line, s.col, "this only works inside a loop.")
 
 fn check_let(c: Checker, s: Stmt)
+  if s.name == "_"
+    # A value that isn't needed. There can be many, and nothing can read them.
+    s.name = "_ " + text(length(c.locals))
   let value = s.args[0]
   let type = s.type
   if not type or type.kind == "nothing"
@@ -1063,11 +1278,11 @@ fn check_let(c: Checker, s: Stmt)
       wrong_value(c, value, "nothing says what this is. Write `let node: Node? = none`.")
       return
     s.type = got
-    add_local(c, s.file, s.line, s.col, s.name, got)
+    add_let(c, s, got)
     return
   check_type(c, s.file, s.line, s.col, type)
   let got = wanted(c, value, type)
-  add_local(c, s.file, s.line, s.col, s.name, type)
+  add_let(c, s, type)
   if type.kind == "maybe" and is_kind(got, "record")
     push(c.checked, s.name)
 
@@ -1079,7 +1294,14 @@ fn check_set(c: Checker, s: Stmt)
     let message = "there is no `" + target.name + "` yet. Write `let " + target.name + " = ...` to make it." + hint
     mistake(c, s.file, s.line, s.col, message)
     return
+  let local: Local? = none
+  if target.kind == "name"
+    local = find_local(c, target.name)
+  let used = not local or local.used
   let type = unchecked_type(c, target, none)
+  if local
+    # Setting it doesn't use it.
+    local.used = used
   if not type
     return
   target.type = type
