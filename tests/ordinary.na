@@ -1,0 +1,333 @@
+noira 2
+# Looks for mistakes in Noira's compiler with random programs that aren't games. `NOIRA` is the one to test:
+#
+#   noira build tests/ordinary.na --out build/ordinary.exe
+#   build/ordinary.exe NOIRA FOLDER COUNT SEED
+#
+# Every function in these programs is there twice. In `fast` it is written as anybody would. In `slow`, a call does each
+# step of the work, and every block has another call in it. The compiler can't look through those, so what makes `fast` fast
+# doesn't happen there, and both still have to do the same. A mistake in what both share doesn't show.
+#
+# The same count and seed always make the same programs, and `tests/all.na` runs a few of them. A program with a mistake
+# stays in the folder.
+
+record Dice state=1
+
+# The same line or value, in both ways.
+record Pair fast="" slow=""
+
+# What a function is made of so far. `names` are its ints, `places` the ints that are places in every list, and `fixed` how
+# many of `names` nothing may change. `calls` are the functions that it may call, and `loops` how many are around this.
+record Making fast:[text] slow:[text] names:[text] places:[text] calls:[int] loops=0 made=0 called=false
+
+fn main()
+  let words = args()
+  if length(words) != 4
+    print_error("usage: ordinary NOIRA FOLDER COUNT SEED")
+    exit(2)
+  let folder = words[1]
+  if exists(folder + "/0.na")
+    print_error(folder + " has files from an earlier run. Delete it or name another one.")
+    exit(2)
+  if not is_folder(folder)
+    create_folder(folder)
+  let count = try int(words[2])
+  let seed = try int(words[3])
+  let bad = 0
+  for i in 0..count
+    let dice = Dice(state=((seed + i) * 7919 + 13) % 2147483646 + 1)
+    # The first numbers of seeds that are close together are close together too.
+    for skip in 0..5
+      roll(dice, 2)
+    let path = folder + "/" + text(i) + ".na"
+    try write_file(path, random_program(dice, 24))
+    let program = folder + "/" + text(i) + ".exe"
+    let said = try said_by(words[0], ["build", path, "--out", program], folder)
+    if ends_with(said, "\nexit 0")
+      said = try said_by(program, [], folder)
+    if said == "0 bad\nexit 0"
+      try write_file(path, "")
+    else
+      bad += 1
+      print("seed " + text(seed + i) + ", " + path + ": " + said)
+      if said == too_long()
+        # The others would take as long, and this one only ends together with this program.
+        exit(1)
+  print(text(count - bad) + " of " + text(count) + " programs do the same in both ways")
+  if bad > 0
+    exit(1)
+
+fn said_by(program: text, words: [text], folder: text) -> text or mistake
+  let began = clock()
+  let running = start(program, words, "", folder + "/said.txt")
+  while not finished(running)
+    if clock() - began > 30000000
+      return too_long()
+    sleep(1000)
+  let code = exit_code(running)
+  return join(lines(try read_file(folder + "/said.txt")), "\n") + "\nexit " + text(code)
+
+fn too_long() -> text
+  return "takes longer than 30 seconds"
+
+fn roll(dice: Dice, below: int) -> int
+  dice.state = dice.state * 48271 % 2147483647
+  return dice.state / 8 % below
+
+fn pick(dice: Dice, words: [text]) -> text
+  return words[roll(dice, length(words))]
+
+# A value that is written the same in both.
+fn same(what: text) -> Pair
+  return Pair(fast=what, slow=what)
+
+fn an_int(d: Dice, m: Making, deep: int) -> Pair
+  let what = roll(d, 20)
+  if deep == 0 or what < 5
+    if roll(d, 3) > 0
+      return same(pick(d, m.names))
+    let literal = pick(d, ["0", "1", "2", "-1", "7", "10", "255", "-300", "65536", "4294967296", "-2147483649", "123456789012345678"])
+    return Pair(fast=literal, slow="int_by(k, 0, " + literal + ", 0)")
+  if what < 11
+    let kind = roll(d, 3)
+    return int_by(kind, ["+", "-", "*"][kind], an_int(d, m, deep - 1), an_int(d, m, deep - 1))
+  if what < 13
+    let by = pick(d, ["1", "2", "3", "4", "7", "8", "10", "64", "1000", "4294967296"])
+    # Besides this, only `int_by` in `start_of_all` divides ints.
+    let kind = 3 + roll(d, 2)
+    return int_by(kind, ["/", "%"][kind - 3], an_int(d, m, deep - 1), same(by))
+  if what < 15
+    let kind = roll(d, 3)
+    return int_call(5 + kind, ["bit_and", "bit_or", "bit_xor"][kind], an_int(d, m, deep - 1), an_int(d, m, deep - 1))
+  if what == 15
+    let by = same(text(roll(d, 64)))
+    if roll(d, 3) == 0
+      by = int_call(5, "bit_and", an_int(d, m, 0), same("63"))
+    let kind = roll(d, 2)
+    return int_call(8 + kind, ["shift_left", "shift_right"][kind], an_int(d, m, deep - 1), by)
+  if what == 16
+    return same("q.n")
+  if what == 17
+    return same("length(" + pick(d, ["l", "v", "q.items"]) + ")")
+  if what == 18
+    let place = a_place(d, m)
+    return Pair(fast="t[" + place.fast + "]", slow="t[" + place.slow + "]")
+  if length(m.calls) > 0 and m.loops == 0 and roll(d, 4) == 0
+    let callee = text(m.calls[roll(d, length(m.calls))])
+    let first = an_int(d, m, 1)
+    let second = an_int(d, m, 0)
+    m.called = true
+    let rest = ", 3, x, 0.5, q.l, v, u, t)"
+    return Pair(fast="fast" + callee + "(k, q, " + first.fast + ", " + second.fast + rest, slow="slow" + callee + "(k, q, " + first.slow + ", " + second.slow + rest)
+  return an_item(d, m, ["l", "q.l"])
+
+fn int_by(kind: int, sign: text, a: Pair, b: Pair) -> Pair
+  return Pair(fast="(" + a.fast + " " + sign + " " + b.fast + ")", slow="int_by(k, " + text(kind) + ", " + a.slow + ", " + b.slow + ")")
+
+fn int_call(kind: int, name: text, a: Pair, b: Pair) -> Pair
+  return Pair(fast=name + "(" + a.fast + ", " + b.fast + ")", slow="int_by(k, " + text(kind) + ", " + a.slow + ", " + b.slow + ")")
+
+# Every list has at least 8 items.
+fn a_place(d: Dice, m: Making) -> Pair
+  if length(m.places) > 0 and roll(d, 4) > 0
+    return same(pick(d, m.places))
+  if roll(d, 2) == 0
+    return same(text(roll(d, 8)))
+  return int_call(5, "bit_and", an_int(d, m, 1), same("7"))
+
+fn an_item(d: Dice, m: Making, lists: [text]) -> Pair
+  let list = pick(d, lists)
+  let place = a_place(d, m)
+  return Pair(fast=list + "[" + place.fast + "]", slow=list + "[" + place.slow + "]")
+
+fn a_number(d: Dice, m: Making, deep: int) -> Pair
+  let what = roll(d, 12)
+  if deep == 0 or what < 3
+    if roll(d, 3) > 0
+      return same(pick(d, ["x", "y"]))
+    let literal = pick(d, ["0.0", "1.0", "0.5", "-2.25", "0.1", "1000.0"])
+    return Pair(fast=literal, slow="number_by(k, 0, " + literal + ", 0.0)")
+  if what < 8
+    let kind = roll(d, 4)
+    let a = a_number(d, m, deep - 1)
+    let b = a_number(d, m, deep - 1)
+    let sign = ["+", "-", "*", "/"][kind]
+    return Pair(fast="(" + a.fast + " " + sign + " " + b.fast + ")", slow="number_by(k, " + text(kind) + ", " + a.slow + ", " + b.slow + ")")
+  if what == 8
+    let a = a_number(d, m, deep - 1)
+    return Pair(fast="sqrt(" + a.fast + ")", slow="number_by(k, 4, " + a.slow + ", 0.0)")
+  if what == 9
+    let a = an_int(d, m, 1)
+    return Pair(fast="number(" + a.fast + ")", slow="number(" + a.slow + ")")
+  if what == 10
+    return same("q.h")
+  return an_item(d, m, ["v", "u", "v", "q.v"])
+
+fn a_condition(d: Dice, m: Making, deep: int) -> Pair
+  let what = roll(d, 10)
+  if deep > 0 and what < 3
+    let a = a_condition(d, m, deep - 1)
+    let b = a_condition(d, m, deep - 1)
+    let word = pick(d, [" and ", " or "])
+    return Pair(fast="(" + a.fast + word + b.fast + ")", slow="(" + a.slow + word + b.slow + ")")
+  if deep > 0 and what == 3
+    let a = a_condition(d, m, deep - 1)
+    return Pair(fast="not " + a.fast, slow="not " + a.slow)
+  let kind = roll(d, 6)
+  let sign = " " + ["<", ">", "<=", ">=", "==", "!="][kind] + " "
+  if what == 4
+    let a = a_number(d, m, 1)
+    let b = a_number(d, m, 1)
+    return Pair(fast="(" + a.fast + sign + b.fast + ")", slow="number_is(k, " + text(kind) + ", " + a.slow + ", " + b.slow + ")")
+  let a = an_int(d, m, 1)
+  let b = an_int(d, m, 0)
+  if what == 5
+    a = int_by(4, "%", an_int(d, m, 0), same(pick(d, ["2", "3", "4", "8"])))
+    b = same("0")
+  return Pair(fast="(" + a.fast + sign + b.fast + ")", slow="int_is(k, " + text(kind) + ", " + a.slow + ", " + b.slow + ")")
+
+fn add(m: Making, before: text, line: Pair, after: text)
+  push(m.fast, before + line.fast + after)
+  push(m.slow, before + line.slow + after)
+
+# The lines in a block, which starts with a call in `slow`.
+fn add_block(d: Dice, m: Making, space: text, deep: int)
+  let names = length(m.names)
+  push(m.slow, space + "keep(k)")
+  for i in 0..roll(d, 3) + 1
+    add_line(d, m, space, deep)
+  while length(m.names) > names
+    pop(m.names)
+
+fn add_line(d: Dice, m: Making, space: text, deep: int)
+  let what = roll(d, 24)
+  # Names of loops come after these, and nothing changes them.
+  let name = pick(d, ["a", "b", "c"])
+  if what < 4 or deep == 0 and what > 14
+    add(m, space + name + pick(d, [" = ", " = ", " += ", " -= "]), an_int(d, m, 2), "")
+  else if what < 6
+    add(m, space + pick(d, ["x", "y"]) + pick(d, [" = ", " += ", " *= "]), a_number(d, m, 2), "")
+  else if what == 6
+    let to = an_item(d, m, ["l", "q.l"])
+    let v = an_int(d, m, 2)
+    let by = pick(d, [" = ", " += "])
+    add(m, space, Pair(fast=to.fast + by + v.fast, slow=to.slow + by + v.slow), "")
+  else if what < 9
+    let to = an_item(d, m, ["v", "u", "q.v"])
+    let v = a_number(d, m, 2)
+    let by = pick(d, [" = ", " += ", " -= "])
+    add(m, space, Pair(fast=to.fast + by + v.fast, slow=to.slow + by + v.slow), "")
+  else if what == 9
+    add(m, space + pick(d, ["q.n = ", "q.n += "]), an_int(d, m, 2), "")
+  else if what == 10
+    add(m, space + "q.h = ", a_number(d, m, 2), "")
+  else if what == 11
+    let new = "n" + text(m.made)
+    m.made += 1
+    add(m, space + "let " + new + " = ", an_int(d, m, 2), "")
+    push(m.names, new)
+  else if what == 12
+    add(m, space + "push(q.items, ", an_int(d, m, 1), ")")
+  else if what == 13
+    add(m, space + "q.words += text(", an_int(d, m, 1), ") + \",\"")
+  else if what == 14
+    add(m, space + "if ", a_condition(d, m, 1), "")
+    push(m.slow, space + "  keep(k)")
+    if m.loops > 0
+      add(m, space + "  ", same(pick(d, ["break", "continue"])), "")
+    else
+      add(m, space + "  return ", an_int(d, m, 1), "")
+  else if what < 19
+    add(m, space + "if ", a_condition(d, m, 1), "")
+    add_block(d, m, space + "  ", deep - 1)
+    if roll(d, 2) == 0
+      add(m, space, same("else"), "")
+      add_block(d, m, space + "  ", deep - 1)
+  else if what == 19
+    # What a loop for eight numbers looks like.
+    let place = "i" + text(m.made)
+    m.made += 1
+    let to = pick(d, ["length(v)", "length(v) - 1", "length(l)", "8", "bit_and(a, 7)"])
+    add(m, space + "for " + place + " in " + pick(d, ["0", "0", "1"]) + "..", same(to), "")
+    push(m.slow, space + "  keep(k)")
+    push(m.places, place)
+    let inside = Making(places=[place], names=["a"])
+    for i in 0..roll(d, 2) + 1
+      add(m, space + "  " + pick(d, ["v[", "u["]) + place + pick(d, ["] = ", "] += ", "] *= "]), a_number(d, inside, 2), "")
+    pop(m.places)
+  else if what == 20
+    # And one for eight letters.
+    let place = "i" + text(m.made)
+    m.made += 1
+    add(m, space + "for " + place + " in " + pick(d, ["0", "3"]) + "..", same(pick(d, ["length(t)", "length(t) - 1"])), "")
+    push(m.slow, space + "  keep(k)")
+    add(m, space + "  if t[" + place + "] == ", same(pick(d, ["97", "32", "b"])), "")
+    push(m.slow, space + "    keep(k)")
+    add(m, space + "    ", same(pick(d, ["a", "c"]) + " += 1"), "")
+  else if m.loops < 2
+    let place = "i" + text(m.made)
+    m.made += 1
+    m.loops += 1
+    let kind = roll(d, 3)
+    if kind == 0
+      add(m, space + "for " + place + " in 0..", same("length(l)"), "")
+      push(m.places, place)
+    else if kind == 1
+      add(m, space + "for " + place + " in ", same("l"), "")
+    else
+      add(m, space + "let " + place + " = ", same("0"), "")
+      add(m, space + "while " + place + " < 6 and ", a_condition(d, m, 1), "")
+      add(m, space + "  ", same(place + " += 1"), "")
+    push(m.names, place)
+    add_block(d, m, space + "  ", deep - 1)
+    pop(m.names)
+    if kind == 0
+      pop(m.places)
+    m.loops -= 1
+  else
+    add(m, space + name + " = ", an_int(d, m, 3), "")
+
+fn random_program(d: Dice, functions: int) -> text
+  let out = [start_of_all()]
+  let calls: [int] = []
+  for i in 0..functions
+    let m = Making(names=["a", "b", "c"], calls=copy(calls))
+    for j in 0..roll(d, 5) + 2
+      add_line(d, m, "  ", 2)
+    let head = text(i) + "(k: Kept, q: State, a: int, b: int, c: int, x: number, y: number, l: [int], v: [number], u: [number], t: text) -> int"
+    let end = "  q.h += x - y\n  return a * 31 + b * 17 + c\n"
+    push(out, "fn fast" + head + "\n" + join(m.fast, "\n") + "\n" + end)
+    push(out, "fn slow" + head + "\n" + join(m.slow, "\n") + "\n" + end)
+    # One that calls others isn't called, so that nothing takes long.
+    if not m.called
+      push(calls, i)
+  push(out, "fn main()\n  let bad = 0\n  let k = Kept()\n  for round in 0..24")
+  for i in 0..functions
+    push(out, "    if differs(round, k, " + text(i) + ")\n      bad += 1")
+  push(out, "  print(text(bad) + \" bad\")\n")
+  push(out, "fn differs(round: int, k: Kept, which: int) -> bool\n  let p = new_state(round)\n  let q = new_state(round)\n  let a = 0\n  let b = 0")
+  for i in 0..functions
+    let rest = ".n, round - 3, 5, 0.75, 1.5, "
+    push(out, "  if which == " + text(i))
+    for way in ["a = fast", "b = slow"]
+      let s = "p"
+      if way == "b = slow"
+        s = "q"
+      push(out, "    " + way + text(i) + "(k, " + s + ", " + s + rest + s + ".l, " + s + ".v, " + s + ".u, some_text(round))")
+  push(out, "  if a == b and same_state(p, q)\n    return false\n  print(\"function \" + text(which) + \" differs in round \" + text(round) + \": \" + text(a) + \" and \" + text(b))\n  return true\n")
+  return join(out, "\n")
+
+fn start_of_all() -> text
+  let out = ["noira 2", "record Kept n=0", "record State n=0 h=0.0 l:[int] v:[number] u:[number] items:[int] words=\"\"", ""]
+  push(out, "fn keep(k: Kept)\n  k.n += 1\n")
+  # They call themselves, so that they never end up inside of another function.
+  push(out, "fn int_by(k: Kept, kind: int, a: int, b: int) -> int\n  if kind > 20\n    return int_by(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return a + b\n  if kind == 1\n    return a - b\n  if kind == 2\n    return a * b\n  if kind == 3\n    return a / b\n  if kind == 4\n    return a % b")
+  push(out, "  if kind == 5\n    return bit_and(a, b)\n  if kind == 6\n    return bit_or(a, b)\n  if kind == 7\n    return bit_xor(a, b)\n  if kind == 8\n    return shift_left(a, b)\n  return shift_right(a, b)\n")
+  push(out, "fn number_by(k: Kept, kind: int, a: number, b: number) -> number\n  if kind > 20\n    return number_by(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return a + b\n  if kind == 1\n    return a - b\n  if kind == 2\n    return a * b\n  if kind == 3\n    return a / b\n  return sqrt(a)\n")
+  for type in ["int", "number"]
+    push(out, "fn " + type + "_is(k: Kept, kind: int, a: " + type + ", b: " + type + ") -> bool\n  if kind > 20\n    return " + type + "_is(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return a < b\n  if kind == 1\n    return a > b\n  if kind == 2\n    return a <= b\n  if kind == 3\n    return a >= b\n  if kind == 4\n    return a == b\n  return a != b\n")
+  push(out, "fn new_state(round: int) -> State\n  let s = State(n=round * 1000003 - 5000000, h=0.25)\n  for i in 0..round + 8\n    push(s.l, (i * 7919 + round) * (i % 3 - 1))\n    push(s.v, number(i * 5 - round) * 0.75)\n    push(s.u, number(i + 1))\n  if round % 5 == 1\n    s.l[2] = shift_left(1, 63)\n  return s\n")
+  push(out, "fn some_text(round: int) -> text\n  let out = \"a big \"\n  for i in 0..round + 2\n    out += \"a b\" + text(i)\n  if round == 9\n    # Longer than what a byte can count.\n    while length(out) < 5000\n      out += slice(out, 0, length(out)) + \"aaaaaaaaa\"\n  return out\n")
+  push(out, "fn same_numbers(a: [number], b: [number]) -> bool\n  for i in 0..length(a)\n    if a[i] != b[i] and (a[i] == a[i] or b[i] == b[i])\n      return false\n  return true\n")
+  push(out, "fn same_state(a: State, b: State) -> bool\n  return a.n == b.n and same_numbers([a.h], [b.h]) and a.l == b.l and same_numbers(a.v, b.v) and same_numbers(a.u, b.u) and a.items == b.items and a.words == b.words\n")
+  return join(out, "\n")

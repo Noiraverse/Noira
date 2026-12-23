@@ -42,7 +42,7 @@ fn main()
 fn groups(write: bool) -> [text]
   let out: [text] = []
   if not write
-    out = ["bootstrap 0", "bootstrap 3", "bootstrap 2", "web", "small", "bootstrap 1", "library"]
+    out = ["bootstrap 0", "bootstrap 3", "bootstrap 2", "web", "small", "bootstrap 1", "library", "ordinary 0", "ordinary 1", "ordinary 2"]
   else
     push(out, "small")
   for name in ["runtime", "random_programs", "programs", "command", "mistakes", "libraries", "memory", "numbers"]
@@ -140,6 +140,8 @@ fn run_group(t: Tests, group: text)
     test_runtime(t)
   else if name == "broken"
     test_broken(t, part)
+  else if name == "ordinary"
+    test_ordinary(t, part)
   else if name == "bootstrap"
     test_bootstrap(t, part)
   else if name == "web"
@@ -906,6 +908,14 @@ fn test_itself(t: Tests)
   let said = join(output_of(t, once, ["run", "main.na"], t.folder + "/elsewhere", false), "\n")
   check_that(t, "it starts the right program", said == "right\nexit 0", said)
   t.compiler = given
+
+# Random programs, always the same ones. `tests/ordinary.na` says how to try others.
+fn test_ordinary(t: Tests, part: int)
+  let program = built(t, "tests/ordinary.na", "ordinary")
+  if program == ""
+    return
+  let said = output_of(t, program, [t.compiler, t.folder + "/programs", "16", text(part * 1000)], "", false)
+  check_that(t, "random programs " + text(part), pop(said) == "exit 0", join(said, "\n"))
 
 fn check_that(t: Tests, name: text, right: bool, said: text)
   t.count += 1

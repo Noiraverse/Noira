@@ -312,6 +312,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.1
+
+- Noira's tests now include random programs that aren't games. Every function in them is there twice: once as anybody would write it, and once so that the compiler can't make it faster. Both have to give the same results. In 1,620 of these programs, with about 39,000 functions, Noira made no mistake. `tests/ordinary.na` says how to try others.
+
 ### 0.2.0
 
 - **Noira is a language for any kind of program now, and everything for games is in [NoirEngine](https://github.com/Noiraverse/NoirEngine).** `noira` no longer checks, runs or builds games. It says so when it gets one, and that `noir run --scene FOLDER` plays it. The rules of a game stay as they are.
