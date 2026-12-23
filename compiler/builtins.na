@@ -6,7 +6,7 @@ use check
 
 # How many bytes `globals` has room for.
 fn globals_size() -> int
-  return 88
+  return 96
 
 # How many calls can be inside each other.
 fn max_calls() -> int
@@ -21,7 +21,7 @@ fn windows() -> [text]
     push(out, f)
   for f in ["win_MoveFileExW:iii:b", "win_MultiByteToWideChar:iiiiii:i", "win_ReadFile:iiiii:b", "win_SearchPathW:iiiiii:i", "win_VirtualAlloc:iiii:i"]
     push(out, f)
-  for f in ["win_WaitForSingleObject:ii:i", "win_WideCharToMultiByte:iiiiiiii:i", "win_WriteConsoleW:iiiii:b"]
+  for f in ["win_WaitForSingleObject:ii:i", "win_WideCharToMultiByte:iiiiiiii:i", "win_ReadConsoleW:iiiii:b", "win_WriteConsoleW:iiiii:b"]
     push(out, f)
   for f in ["win_CreateJobObjectW:ii:i", "win_CreateWaitableTimerExW:iiii:i"]
     push(out, f)
@@ -100,6 +100,8 @@ fn add_extras(program: Program, runtime: Program)
     add_runtime(program, runtime, "texts.na", embed("texts.na"))
   if is_in(program.extras, "lists.na")
     add_runtime(program, runtime, "lists.na", embed("lists.na"))
+  if is_in(program.extras, "input.na")
+    add_runtime(program, runtime, "input.na", embed("input.na"))
   if is_in(program.extras, "expects.na")
     add_runtime(program, runtime, "expects.na", embed("expects.na"))
   if is_in(program.extras, "expect_lists.na")
@@ -164,6 +166,10 @@ fn in_runtime(name: text, kind: text) -> text
     return "@expected_" + slice(name, 8, length(name))
   if name == "rename_file"
     return "@rename_or_stop"
+  if name == "read_line"
+    return "input_line"
+  if name == "read_input"
+    return "all_input"
   if name == "list_folder"
     return "@folder_texts"
   if name == "platform"

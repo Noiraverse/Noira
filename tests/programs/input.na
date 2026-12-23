@@ -1,0 +1,40 @@
+noira 2
+# Starts itself again with a file as what somebody types.
+fn main()
+  let words = args()
+  if length(words) == 2
+    read(words[1])
+    return
+  write_file("typed.txt", "Mai\n\nđể tôi" + from_bytes([13]) + "\nend")
+  pipe("typed.txt", "lines")
+  pipe("typed.txt", "both")
+  write_file("typed.txt", "")
+  pipe("typed.txt", "both")
+  # More than comes at once.
+  let long: [text] = []
+  for i in 0..300
+    push(long, join(filled(i * 7, "é"), "") + "\n")
+  write_file("typed.txt", join(long, "") + join(filled(200000, "x"), ""))
+  pipe("typed.txt", "count")
+
+fn read(how: text)
+  if how == "both"
+    print("[" + trim(read_line()) + "] [" + replace(replace(read_input(), from_bytes([13]), "R"), "\n", "N") + "] [" + read_line() + read_input() + "]")
+    return
+  let count = 0
+  let size = 0
+  while true
+    let line = read_line()
+    if line == ""
+      break
+    if how == "lines"
+      print("[" + trim(line) + "]")
+    count += 1
+    size += length(line)
+  print(text(count) + " lines, " + text(size) + " bytes")
+
+fn pipe(file: text, how: text)
+  if platform() == "windows"
+    run("cmd", ["/c", "type " + file + " | input.exe read " + how])
+  else
+    run("sh", ["-c", "cat " + file + " | \"$0\" read " + how, own_path()])

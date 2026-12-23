@@ -49,6 +49,14 @@ fn print_error_text(what: text)
 fn quit(code: int)
   system(exit_group_call(), code, 0, 0, 0, 0, 0)
 
+# Puts up to `room` bytes at an address that somebody typed or another program sent. Waits for them, and gives back how many
+# there are. 0 is the end.
+fn read_some(into: int, room: int) -> int
+  let got = ask(read_call(), 0, into, room, 0)
+  if got < 0
+    return 0
+  return got
+
 # Files.
 
 fn is_there(path: text) -> bool

@@ -34,7 +34,7 @@ fn main()
   test_everywhere(t)
   # These start themselves and leave files, so each has a folder of its own. `ME` is the path of the program
   # from there, because the path that this got may count from another folder.
-  for name in ["files", "folders", "watch", "tied", "system", "linux"]
+  for name in ["files", "folders", "input", "watch", "tied", "system", "linux"]
     if name != "linux" or exists("/proc/self/exe")
       let folder = t.folder + "/" + name
       make_folder(folder)
@@ -1010,7 +1010,7 @@ fn test_nothing_left(t: Tests)
     sleep(i * 20000)
     kill(game)
   sleep(300000)
-  # Each round that starts within three seconds of the last one has another number.
+  # Each round that starts within ten seconds of the last one has another number.
   for i in 1..20
     for part in ["a", "b"]
       let program = "build/play-main.na-" + text(i) + part + ".exe"

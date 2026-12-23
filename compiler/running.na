@@ -11,12 +11,12 @@ record Run file="" how:[text] compiler="" id="" place="" said=0 code=0 late=fals
 
 fn new_run(file: text, how: [text]) -> Run
   make_build_folder(file)
-  return Run(file=file, how=how, compiler=own_path(), id=text(clock()))
+  return Run(file=file, how=how, compiler=own_path(), id=new_id())
 
 # The folder `build` next to a file, where programs go when nobody says where.
 fn make_build_folder(file: text) -> text
   let folder = beside(file, "build")
-  make_folder(folder)
+  create_folder(folder)
   if not is_folder(folder)
     let why = ""
     if exists(folder)
@@ -32,7 +32,7 @@ fn run_program(file: text, given: [text]) -> int
   if place == ""
     return r.code
   let code = wait_for(r, start(place + ".exe", given, "", ""), 0)
-  write_file(r.place + ".owner", "")
+  leave_place(r)
   return code
 
 # The exit code, once it has ended. After `limit` seconds it is stopped, unless that is 0.
@@ -92,7 +92,7 @@ fn test_program(file: text, only: [text]) -> int
           print("It called `exit(0)` before its end, so the rest of it didn't run.")
         else if out == ""
           print("It ended with the exit code " + text(code) + ".")
-  write_file(r.place + ".owner", "")
+  leave_place(r)
   if count == 0
     print_error(file + " has no test like that.")
     return no_tests()
@@ -115,7 +115,7 @@ fn first_place(r: Run) -> text
   while true
     i += 1
     r.place = beside(r.file, "build") + "/play-" + name + "-" + text(i)
-    if not is_mine(r)
+    if not takes_place(r)
       continue
     let code = build_at(r, r.place + "a")
     let said = split_lines_of(read_file(r.place + "a.said"))
@@ -128,42 +128,67 @@ fn first_place(r: Run) -> text
         print_error(line)
     if code == 0
       return r.place + "a"
-    write_file(r.place + ".owner", "")
+    leave_place(r)
     r.code = code
     return ""
   return ""
 
-# `PLACE.owner` says which noira uses a place, and when it last said so. It does that every second, and after three
-# seconds of nothing somebody else can have it. This takes the place if nobody has it.
-fn is_mine(r: Run) -> bool
-  let owner = r.place + ".owner"
-  if exists(owner)
-    let words = split_words_of(read_file(owner))
-    if length(words) == 0
-      # It could be written right now.
-      sleep(5000)
-      words = split_words_of(read_file(owner))
-    if length(words) == 2 and clock() - int(words[1]) < 3000000 and clock() >= int(words[1])
-      return false
-  say_mine(r)
-  # When two take it at the same moment, the last one has it.
-  sleep(20000)
-  let now = split_words_of(read_file(owner))
-  return length(now) == 2 and now[0] == r.id
+# Two noiras can look for a place at the same moment, on a machine of any speed, so each says what it does with files that
+# only it writes. `PLACE.ID.tries` says that it would like the place, and `PLACE.ID.uses` that it has it. Whoever finds
+# another one that uses it, or one with a smaller id that tries, goes away. Whoever finds one with a larger id waits for
+# it to go, because that one may have looked before this one was there. Both files stay until the place is free again.
+# They are written again every second, and after ten seconds of nothing their noira was stopped.
+fn takes_place(r: Run) -> bool
+  let mine = r.place + "." + r.id + ".tries"
+  let folder = folder_of(r.place)
+  let start = slice(r.place, length(folder), length(r.place)) + "."
+  while true
+    write_file(mine, "")
+    let now = changed_at(mine)
+    let waits = false
+    for name in list_folder(folder)
+      if not starts_with(name, start)
+        continue
+      let rest = slice(name, length(start), length(name))
+      let uses = ends_with(rest, ".uses")
+      let id = slice(rest, 0, max(find(rest, "."), 0))
+      if id == "" or id[0] < 48 or id[0] > 57 or id == r.id
+        continue
+      let changed = changed_at(folder + name)
+      if changed != -1 and now - changed > 10 * second_of_files()
+        delete_file(folder + name)
+      else if uses or int(id) < int(r.id)
+        delete_file(mine)
+        return false
+      else
+        waits = true
+    if not waits
+      say_mine(r)
+      return true
+    sleep(2000)
+  return false
+
+# What `changed_at` counts in.
+fn second_of_files() -> int
+  if platform() == "windows"
+    return 10000000
+  return 1000000000
 
 fn say_mine(r: Run)
   r.said = clock()
-  write_file(r.place + ".owner", r.id + " " + text(r.said))
+  write_file(r.place + "." + r.id + ".tries", "")
+  write_file(r.place + "." + r.id + ".uses", "")
 
-fn split_words_of(what: text) -> [text]
-  let out: [text] = []
-  let from = 0
-  for i in 0..length(what) + 1
-    if i == length(what) or what[i] == 32
-      if i > from
-        push(out, slice(what, from, i))
-      from = i + 1
-  return out
+fn leave_place(r: Run)
+  delete_file(r.place + "." + r.id + ".uses")
+  delete_file(r.place + "." + r.id + ".tries")
+
+# A number that no other noira has. Two can start at the same moment, but no two take equally long for the same steps.
+fn new_id() -> text
+  let out = clock()
+  for i in 0..2000
+    out = bit_and(out * 31 + clock(), 576460752303423487)
+  return text(out)
 
 # Another noira builds it, because the memory for that is only free again once a program has ended.
 fn build_at(r: Run, place: text) -> int

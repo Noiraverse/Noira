@@ -48,7 +48,7 @@ fn play_game(words: [text]) -> int
     return 1
   if timed
     let code = exit_code(start(place + ".exe", given, "", ""))
-    write_file(r.place + ".owner", "")
+    leave_place(r)
     return code
   return play_on(r, place)
 
@@ -74,7 +74,7 @@ fn play_on(r: Run, place: text) -> int
     sleep(20000)
     if finished(playing.handle) and not exists_text(playing.live + ".stopped")
       # It didn't stop by a mistake in its rules, so there is nothing to wait for.
-      write_file(r.place + ".owner", "")
+      leave_place(r)
       return exit_code(playing.handle)
     if clock() - r.said > 1000000
       say_mine(r)

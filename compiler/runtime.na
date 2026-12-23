@@ -24,11 +24,12 @@ noira 1
 #   lowest_bit               the place of the lowest bit that is 1. There has to be one
 #   f64_...                  numbers with 64 bits, which are kept as those bits in an int. `f64_add(a, b)` and the like
 #                            round as the processor does. `f64_to_int` drops the part after the dot
-#   globals                  the address of 88 bytes: where free memory starts, where it ends, the list of file
+#   globals                  the address of 96 bytes: where free memory starts, where it ends, the list of file
 #                            names, room for what the system gives back (24 and 32), on Linux where the stack began (40), the
 #                            started programs (48), on Windows what ends them (56), and
 #                            how many calls are inside each other (64), and whether the
-#                            processor has AVX2 (72), and what `memory.na` keeps track of (80)
+#                            processor has AVX2 (72), what `memory.na` keeps track of (80),
+#                            and what `input.na` keeps (88)
 #
 # What depends on the system is in `windows.na` and `linux.na`, which have the same functions. Each program gets
 # one of them.

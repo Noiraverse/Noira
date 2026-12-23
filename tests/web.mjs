@@ -58,7 +58,7 @@ const system = {
     fs.closeSync(files.get(id));
     files.delete(id);
   }),
-  fd_read: tried((id, parts, count, done) => through(parts, count, done, (to) => fs.readSync(files.get(id), to))),
+  fd_read: tried((id, parts, count, done) => through(parts, count, done, (to) => fs.readSync(id === 0 ? 0 : files.get(id), to))),
   fd_write: tried((id, parts, count, done) =>
     through(parts, count, done, (from) => fs.writeSync(id < 3 ? id : files.get(id), from)),
   ),

@@ -45,6 +45,14 @@ fn print_error_text(what: text)
 fn quit(code: int)
   web_proc_exit(code)
 
+# What `linux.na` says about it.
+fn read_some(into: int, room: int) -> int
+  let part = globals() + 24
+  store(part, into + shift_left(room, 32))
+  if web_fd_read(0, part, 1, part + 8) != 0
+    return 0
+  return load_half(part + 8)
+
 # Files.
 
 # The address of 64 bytes about a file, or 0 when there is none: what kind it is (16), and when it changed (48).

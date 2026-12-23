@@ -74,6 +74,38 @@ fn print_error_text(what: text)
 fn quit(code: int)
   win_ExitProcess(half(code))
 
+# What `linux.na` says about it. A console gives wide text, and its lines end in two bytes, 13 and 10.
+fn read_some(into: int, room: int) -> int
+  let from = win_GetStdHandle(-10)
+  let got = globals() + 24
+  store(got, 0)
+  if not win_GetConsoleMode(from, globals() + 32)
+    if not win_ReadFile(from, into, room, got, 0)
+      return 0
+    return load(got)
+  # Each of these can take 3 bytes as UTF-8, so what comes out ends before this starts.
+  let most = 8000
+  let typed = into + room - most * 2 - 8
+  if not win_ReadConsoleW(from, typed, most, got, 0)
+    return 0
+  let count = load(got)
+  # Ctrl+Z at the start of a line.
+  if count == 0 or bit_and(load(typed), 65535) == 26
+    return 0
+  # The first half of a letter that takes two pieces.
+  if bit_and(load_byte(typed + count * 2 - 1), 252) == 216
+    store(got, 0)
+    win_ReadConsoleW(from, typed + count * 2, 1, got, 0)
+    count += load(got)
+  let size = half(win_WideCharToMultiByte(65001, 0, typed, count, into, most * 3 + 3, 0, 0))
+  let out = into
+  for i in 0..size
+    let c = load_byte(into + i)
+    if c != 13 or i + 1 == size or load_byte(into + i + 1) != 10
+      store_byte(out, c)
+      out += 1
+  return out - into
+
 # Files.
 
 fn is_there(path: text) -> bool

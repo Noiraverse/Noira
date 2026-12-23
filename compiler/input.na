@@ -1,0 +1,62 @@
+noira 1
+# What a program reads that somebody types or that another program sends it: `read_line` and `read_input`. `builtins.na`
+# adds this file to programs that use one of them, and the files of the systems have `read_some`.
+#
+# More than one line can come at once, so what nobody has asked for yet is kept. The address of that is in `globals`: where
+# it starts, where it ends (8), a 1 when nothing more comes (16), and room for the bytes (24).
+
+fn input_room() -> int
+  return 65536
+
+fn kept_input() -> int
+  let kept = load(globals() + 88)
+  if kept == 0
+    kept = alloc(input_room() + 24)
+    store(kept, kept + 24)
+    store(kept + 8, kept + 24)
+    store(kept + 16, 0)
+    store(globals() + 88, kept)
+  return kept
+
+# Waits until there is something, and gives back whether there is.
+fn has_input(kept: int) -> bool
+  if load(kept) < load(kept + 8)
+    return true
+  if load(kept + 16) == 1
+    return false
+  let got = read_some(kept + 24, input_room())
+  store(kept, kept + 24)
+  store(kept + 8, kept + 24 + got)
+  if got == 0
+    store(kept + 16, 1)
+  return got > 0
+
+fn input_line() -> text
+  return input_until(10)
+
+fn all_input() -> text
+  return input_until(-1)
+
+# Everything up to the byte `last` and with it, or up to the end.
+fn input_until(last: int) -> text
+  let kept = kept_input()
+  let out = new_text(256)
+  let done = 0
+  let more = true
+  while more and has_input(kept)
+    let from = load(kept)
+    let to = from
+    let end = load(kept + 8)
+    while more and to < end
+      more = load_byte(to) != last
+      to += 1
+    if done + to - from > load(out)
+      let larger = new_text((done + to - from) * 2)
+      copy(out + 8, larger + 8, done)
+      forget_text(out)
+      out = larger
+    copy(from, out + 8 + done, to - from)
+    done += to - from
+    store(kept, to)
+  store(out, done)
+  return text_at(out)

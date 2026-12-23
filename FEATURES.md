@@ -41,7 +41,7 @@ A test fails when a word or function is missing here.
 | Conversion | `int`, `number`, `text`, `is_int`, `is_number` |
 | Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `print_error`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
+| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory, with `noira 2` | `take`, `copy` |
 | Can't be names | `all`, `component`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
@@ -110,6 +110,18 @@ fn save(path: text, what: text)
 ```
 
 Programs for browsers can't rename files or list folders yet.
+
+### What somebody types
+
+`read_line()` waits for a line and gives it back with the `\n` at its end. At the end of the input it gives `""`, so an empty line isn't mistaken for it. `trim` takes the `\n` off, and the `\r` that files from Windows have. `read_input()` gives everything up to the end, for a program that another one sends something, as in `type notes.txt | count.exe`.
+
+```
+while true
+  let line = read_line()
+  if line == ""
+    break
+  print("Hello, " + trim(line))
+```
 
 ### Tests
 
@@ -238,6 +250,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.58
+
+- **New in programs:** `read_line` and `read_input`, for what somebody types or another program sends.
+- **Fixed:** two `noira run` that start at the same moment in the same folder no longer get in each other's way.
 
 ### 0.1.57
 
