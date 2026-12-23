@@ -14,8 +14,8 @@ record Scrap kind="" text="" gap=false
 record Habit pieces:[Scrap] own:[text] libraries:[text] changed=false hint="" top=false
 
 # Goes through what is wrong with a program, and gives back at most one mistake for a line that is a habit.
-fn answer_habits(loaded: Loaded, mistakes: [Mistake]) -> [Mistake]
-  let out: [Mistake] = []
+fn answer_habits(loaded: Loaded, mistakes: [Finding]) -> [Finding]
+  let out: [Finding] = []
   let program = loaded.program
   if not program or length(mistakes) == 0
     return mistakes
@@ -46,12 +46,12 @@ fn answer_habits(loaded: Loaded, mistakes: [Mistake]) -> [Mistake]
       last_file = m.file
       last_line = m.line
       # Whatever was said about this line before is answered by this too.
-      let kept: [Mistake] = []
+      let kept: [Finding] = []
       for other in out
         if other.file != m.file or other.line != m.line
           push(kept, other)
       out = kept
-      push(out, Mistake(file=m.file, line=m.line, col=first_col(lines[m.line - 1]), message=answer))
+      push(out, Finding(file=m.file, line=m.line, col=first_col(lines[m.line - 1]), message=answer))
   return out
 
 fn lines_in(source: text) -> [text]

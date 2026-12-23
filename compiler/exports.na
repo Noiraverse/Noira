@@ -115,7 +115,7 @@ fn start_source(program: Program, changed: [text]) -> text
   return join(out, "\n") + "\n"
 
 # Adds it. Its name can't be one of the program's.
-fn add_start(program: Program, changed: [text]) -> Mistake?
+fn add_start(program: Program, changed: [text]) -> Finding?
   program.exports = exports_of(program)
   return add_made(program, start_source(program, changed))
 
@@ -142,7 +142,7 @@ fn tests_source(rules: int, names: [text]) -> text
   return join(out, "\n") + "\n"
 
 # Adds a file whose last function the program then starts with.
-fn add_made(program: Program, source: text) -> Mistake?
+fn add_made(program: Program, source: text) -> Finding?
   let file = length(program.files)
   push(program.files, "exports.na")
   push(program.homes, "")

@@ -11,7 +11,7 @@ use types
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
 # after `noira`, and `extras` are the files of the runtime that only some programs need, such as `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
-record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] functions:[Function] exports:[text] broken=false warnings:[Mistake]
+record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] functions:[Function] exports:[text] broken=false warnings:[Finding]
 
 # A file with functions that somebody else made, and what they are called in there. `name` is what the file is called on
 # Windows, `linux` on Linux and `mac` on Macs. The ones that the program doesn't say are empty.
@@ -87,7 +87,7 @@ record Given file=0 line=0 col=0 name="" value:Expr
 # still being read ends by itself. Whoever reads a line then puts the mistake
 # with the others in `mistakes` and goes on, and `broken` says that there was one. `calls` has every call that it read. Noira itself can nest as deeply as it wants to.
 # `signs` is how many operators the line `signs_line` has so far.
-record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake mistakes:[Mistake] calls:[Token] any_length=false signs=0 signs_line=0 rules=1 broken=false
+record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Finding mistakes:[Finding] calls:[Token] any_length=false signs=0 signs_line=0 rules=1 broken=false
 
 # How deeply a file can nest, and how long `1 + 1 + 1` can get.
 fn max_depth() -> int
@@ -102,7 +102,7 @@ fn max_chain() -> int
   return 256
 
 # Adds what is in a file to the program. Gives back the first mistake, if there is one.
-fn parse(lines: [Line], file: int, program: Program) -> Mistake?
+fn parse(lines: [Line], file: int, program: Program) -> Finding?
   let wrong = parse_all(lines, file, program)
   if length(wrong) > 0
     return wrong[0]
@@ -110,7 +110,7 @@ fn parse(lines: [Line], file: int, program: Program) -> Mistake?
 
 # Adds what is in a file to the program, and gives back every mistake. Lines that `lex` couldn't split up are left out of
 # those. A function with a mistake in its block is `broken`, and a program is when anything else in it has one.
-fn parse_all(lines: [Line], file: int, program: Program) -> [Mistake]
+fn parse_all(lines: [Line], file: int, program: Program) -> [Finding]
   let wrong = wrong_header(lines, file, program)
   if wrong
     program.broken = true
@@ -165,25 +165,25 @@ fn how_to_bring_up(program: Program, file: int) -> text
     return " Get a newer version of this library, or run `noira fix " + program.folder + program.files[file] + "`."
   return " `noira fix " + program.folder + program.files[0] + "` brings it up to date."
 
-fn wrong_header(lines: [Line], file: int, program: Program) -> Mistake?
+fn wrong_header(lines: [Line], file: int, program: Program) -> Finding?
   let rules = rules_of(lines)
   let first = Line(line=1)
   if length(lines) > 0
     first = lines[0]
   if rules < 1 or rules > newest_rules()
-    return Mistake(file=file, line=first.line, col=1, message="files don't begin with a number any more, so leave out this line.")
+    return Finding(file=file, line=first.line, col=1, message="files don't begin with a number any more, so leave out this line.")
   if rules < newest_rules() and not program.older and not program.runtime_functions
-    return Mistake(file=file, line=first.line, col=1, message="this file is for an older Noira." + how_to_bring_up(program, file))
+    return Finding(file=file, line=first.line, col=1, message="this file is for an older Noira." + how_to_bring_up(program, file))
   if program.rules == 0
     program.rules = rules
   let library = file < length(program.homes) and program.homes[file] != ""
   if library and program.rules > rules
-    return Mistake(file=file, line=first.line, col=1, message="this library is older than the program that uses it." + how_to_bring_up(program, file))
+    return Finding(file=file, line=first.line, col=1, message="this library is older than the program that uses it." + how_to_bring_up(program, file))
   if not library and program.rules != rules and program.older
     if rules < program.rules
       program.rules = rules
   else if not library and program.rules != rules
-    return Mistake(file=file, line=first.line, col=1, message="this file is for another version of Noira than the first one. `noira fix` brings both up to date.")
+    return Finding(file=file, line=first.line, col=1, message="this file is for another version of Noira than the first one. `noira fix` brings both up to date.")
   return none
 
 # One thing at the left edge, with the block under it.
@@ -221,7 +221,7 @@ fn read_top(p: Parser, program: Program)
     fail(p, start, "a line here starts with `use`, `record`, `enum`, `const` or `fn`" + found(p) + ".")
 
 # Keeps a mistake. When the line couldn't be split up, `lex` has already said what is wrong there.
-fn keep_wrong(p: Parser, mistake: Mistake)
+fn keep_wrong(p: Parser, mistake: Finding)
   p.broken = true
   for line in p.lines
     if line.broken and line.line == mistake.line
@@ -258,7 +258,7 @@ fn go_past_deeper(p: Parser, level: int)
 
 fn fail(p: Parser, at: Token, message: text)
   if not p.mistake
-    p.mistake = Mistake(file=p.file, line=at.line, col=at.col, message=message)
+    p.mistake = Finding(file=p.file, line=at.line, col=at.col, message=message)
 
 # The next token. At the end of a line it has the kind `end` and the place where the line ends.
 fn peek(p: Parser) -> Token

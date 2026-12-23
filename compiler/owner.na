@@ -47,10 +47,10 @@ record Moment held:[Held] reached=true
 record Round outer=0 depth=0 ends:[Moment] nexts:[Moment]
 
 # `frees` has for each function what it can free.
-record Owner program:Program names:[text] frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Mistake] kinds:[text] gives="" fresh_names=0 lendings:[Lending] function:Function lending:Lending depth=0 sets:[text] more=false
+record Owner program:Program names:[text] frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Finding] kinds:[text] gives="" fresh_names=0 lendings:[Lending] function:Function lending:Lending depth=0 sets:[text] more=false
 
 # Everything that breaks the rules. `kinds` are the types that something frees, and more of them are added.
-fn check_owners(program: Program, kinds: [text]) -> [Mistake]
+fn check_owners(program: Program, kinds: [text]) -> [Finding]
   let o = Owner(program=program, kinds=kinds)
   find_drops(o, program)
   let looked_at: [int] = []
@@ -317,7 +317,7 @@ fn find_held(o: Owner, name: text) -> Held?
   return none
 
 fn copy_held(h: Held) -> Held
-  let out = Held(name=h.name, how=h.how, roots=slice(h.roots, 0, length(h.roots)), edges=copy(h.edges), path=copy(h.path), exact=h.exact, gone=h.gone, fresh=h.fresh, number=h.number, given=h.given, given_line=h.given_line)
+  let out = Held(name=h.name, how=h.how, roots=slice(h.roots, 0, length(h.roots)), edges=copied_names(h.edges), path=copied_names(h.path), exact=h.exact, gone=h.gone, fresh=h.fresh, number=h.number, given=h.given, given_line=h.given_line)
   out.type = h.type
   out.at = h.at
   out.cause = h.cause
@@ -394,20 +394,20 @@ fn by_number(o: Owner, number: int) -> Held?
   return none
 
 fn lent_by(h: Held) -> Lent
-  let out = Lent(roots=slice(h.roots, 0, length(h.roots)), edges=copy(h.edges), path=copy(h.path), exact=h.exact, via=[h.number])
+  let out = Lent(roots=slice(h.roots, 0, length(h.roots)), edges=copied_names(h.edges), path=copied_names(h.path), exact=h.exact, via=[h.number])
   if h.how == "own"
     out.roots = [h.number]
   return out
 
 fn borrow(h: Held, from: Lent)
   h.roots = slice(from.roots, 0, length(from.roots))
-  h.edges = copy(from.edges)
-  h.path = copy(from.path)
+  h.edges = copied_names(from.edges)
+  h.path = copied_names(from.path)
   h.exact = from.exact
   h.gone = ""
 
 fn further(from: Lent, edge: text) -> Lent
-  let out = Lent(roots=slice(from.roots, 0, length(from.roots)), edges=copy(from.edges), path=copy(from.path), exact=from.exact, via=slice(from.via, 0, length(from.via)))
+  let out = Lent(roots=slice(from.roots, 0, length(from.roots)), edges=copied_names(from.edges), path=copied_names(from.path), exact=from.exact, via=slice(from.via, 0, length(from.via)))
   add_once(out.edges, edge)
   push(out.path, edge)
   return out
@@ -490,10 +490,10 @@ fn wrong_use_after(o: Owner, e: Expr, h: Held, message: text)
   o.mistakes[length(o.mistakes) - 1].cause = where
 
 # One line can be behind many mistakes. Only the first of them stays then, and says where the others are.
-fn without_repeats(program: Program, mistakes: [Mistake]) -> [Mistake]
-  let out: [Mistake] = []
+fn without_repeats(program: Program, mistakes: [Finding]) -> [Finding]
+  let out: [Finding] = []
   for m in mistakes
-    let first: Mistake? = none
+    let first: Finding? = none
     if m.cause != ""
       for other in out
         if other.cause == m.cause
@@ -532,7 +532,7 @@ fn belongs_to(o: Owner, h: Held) -> text
 
 fn wrong_use(o: Owner, e: Expr, message: text)
   if o.sure
-    push(o.mistakes, Mistake(file=e.file, line=e.line, col=e.col, message=message))
+    push(o.mistakes, Finding(file=e.file, line=e.line, col=e.col, message=message))
 
 # The name in front of all fields and indexes, for messages.
 fn shown_place(e: Expr) -> text
@@ -794,7 +794,7 @@ fn look_call(o: Owner, e: Expr) -> Lent?
 
 # Something that comes from inside `more`, and perhaps from inside `one` instead.
 fn both_lent(one: Lent?, more: Lent, edges: [text]) -> Lent
-  let out = Lent(roots=slice(more.roots, 0, length(more.roots)), edges=copy(more.edges), exact=false, via=slice(more.via, 0, length(more.via)))
+  let out = Lent(roots=slice(more.roots, 0, length(more.roots)), edges=copied_names(more.edges), exact=false, via=slice(more.via, 0, length(more.via)))
   for edge in edges
     add_once(out.edges, edge)
   if one
@@ -1651,8 +1651,8 @@ fn reaches_itself(program: Program, runtime: Program, type: text) -> bool
   return false
 
 # Puts everything into the runtime that a program with `noira 2` needs. `runtime` was checked. Gives back what is wrong.
-fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Mistake]
-  let mistakes: [Mistake] = []
+fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Finding]
+  let mistakes: [Finding] = []
   if program.rules >= 2
     mistakes = check_owners(runtime, program.kinds)
   else
@@ -1673,7 +1673,7 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Mis
   if mistake
     return [mistake]
   # They call functions of the runtime, which work with addresses here.
-  let known = copy(more)
+  let known = copied_names(more)
   let called = ["new_text:i:i", "new_list:ii:i", "alloc:i:i", "list_slice:iiiii:i"]
   if program.rules >= 2
     called = ["next_to_drop::i", "drop_items:ii:-", "new_list:ii:i", "list_slice:iiiii:i", "free:ii:-", "new_record:i:i", "wait_to_drop:ii:b", "drop_text:i:-", "dup_text:i:i", "copy_bytes:i:i"]

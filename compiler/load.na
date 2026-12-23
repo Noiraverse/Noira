@@ -5,7 +5,7 @@ use parse
 
 # `paths` says where each file is, and `program.files` how it is called. `unreadable` says which file can't be read.
 # `mistake` is what `find_used` found, until `load` adds it to the others.
-record Loaded program:Program paths:[text] mistake:Mistake mistakes:[Mistake] unreadable=""
+record Loaded program:Program paths:[text] mistake:Finding mistakes:[Finding] unreadable=""
 
 fn load(path: text) -> Loaded
   return load_any(path, is_older_part(folder_of(path)))
@@ -49,7 +49,7 @@ fn load_any(path: text, older: bool) -> Loaded
         out.mistake = none
   return out
 
-fn keep_found(out: Loaded, mistake: Mistake?)
+fn keep_found(out: Loaded, mistake: Finding?)
   let program = out.program
   if mistake and program
     program.broken = true
@@ -119,11 +119,11 @@ fn is_same_path(a: text, b: text) -> bool
 fn is_slash(c: int) -> bool
   return c == 47 or c == 92
 
-fn two_files(u: Use, one: text, other: text) -> Mistake
-  return Mistake(file=u.file, line=u.line, col=u.col, message="this can be " + one + " or " + other + ". Rename or delete one of them.")
+fn two_files(u: Use, one: text, other: text) -> Finding
+  return Finding(file=u.file, line=u.line, col=u.col, message="this can be " + one + " or " + other + ". Rename or delete one of them.")
 
 # Two libraries that use each other, also through others.
-fn circle_in(program: Program) -> Mistake?
+fn circle_in(program: Program) -> Finding?
   for u in program.uses
     let home = program.homes[u.file]
     if u.library and home != ""
@@ -135,7 +135,7 @@ fn circle_in(program: Program) -> Mistake?
           let message = "`" + home + "` and `" + u.name + "` use each other. One of them has to work without the other."
           if home == u.name
             message = "a library can't use itself."
-          return Mistake(file=u.file, line=u.line, col=u.col, message=message)
+          return Finding(file=u.file, line=u.line, col=u.col, message=message)
         for other in program.uses
           if other.library and program.homes[other.file] == seen[i] and not has(seen, other.name)
             push(seen, other.name)

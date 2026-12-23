@@ -12,13 +12,13 @@ record Line indent=0 line=0 col=0 tokens:[Token] broken=false
 # `fix` is what `noira fix` puts at `fix_line` and `fix_col`, or at the end of that line when the column is 0. With `cut`,
 # it takes `fix` away there instead. `cause` is the same for mistakes that one line somewhere
 # else causes, and `more` is how many of those this one stands for.
-record Mistake file=0 line=0 col=0 message="" fix="" fix_line=0 fix_col=0 cut=false cause="" more=0
+record Finding file=0 line=0 col=0 message="" fix="" fix_line=0 fix_col=0 cut=false cause="" more=0
 
 # `mistake` is the first one.
-record Lexed lines:[Line] mistake:Mistake mistakes:[Mistake]
+record Lexed lines:[Line] mistake:Finding mistakes:[Finding]
 
 # Everything that is known about the line at hand. `text` has no spaces at its end. `col` is the column of the last token, which began at `counted`.
-record Reader text="" line=0 at=0 mistake:Mistake counted=0 col=1
+record Reader text="" line=0 at=0 mistake:Finding counted=0 col=1
 
 fn lex(source: text) -> Lexed
   let out = Lexed()
@@ -57,7 +57,7 @@ fn likely_indent(source: text, start: int, end: int) -> int
   return tabs + (at - start - tabs + 1) / 2
 
 # A file with tabs has them everywhere, and once is enough to say so.
-fn add_new(mistakes: [Mistake], mistake: Mistake)
+fn add_new(mistakes: [Finding], mistake: Finding)
   if mistake.col == 1 or length(mistakes) > 0 and mistakes[length(mistakes) - 1].message == mistake.message
     for other in mistakes
       if other.message == mistake.message
@@ -115,7 +115,7 @@ fn column(line: text, at: int) -> int
   return col
 
 fn wrong(r: Reader, at: int, message: text)
-  r.mistake = Mistake(line=r.line, col=column(r.text, at), message=message)
+  r.mistake = Finding(line=r.line, col=column(r.text, at), message=message)
 
 fn is_digit(c: int) -> bool
   return c >= 48 and c <= 57

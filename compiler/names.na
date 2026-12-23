@@ -5,10 +5,10 @@ use lex
 use parse
 use check
 
-record Names program:Program known:[Builtin] mistakes:[Mistake]
+record Names program:Program known:[Builtin] mistakes:[Finding]
 
 # Gives back what is wrong with the names. A program without libraries has none of that.
-fn settle_names(program: Program) -> [Mistake]
+fn settle_names(program: Program) -> [Finding]
   let n = Names(program=program, known=builtins())
   if program.rules >= 2
     push(n.known, builtin("copy:o:="))
@@ -113,7 +113,7 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
           if is_newer(name) and find_function(program, name)
             return "@" + name
           return name
-    push(n.mistakes, Mistake(file=file, line=line, col=col, message="there is no " + what + " `" + name + "` in this library." + did_you_mean(name, names_in(program, home, call, false))))
+    push(n.mistakes, Finding(file=file, line=line, col=col, message="there is no " + what + " `" + name + "` in this library." + did_you_mean(name, names_in(program, home, call, false))))
     return full
   let library = slice(name, 0, length(name) - length(short) - 1)
   let message = "there is no library `" + library + "` here. Libraries need a `use` line."
@@ -128,7 +128,7 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
           message = "`" + short + "` is in another file of `" + library + "`, and only that library can use it."
       else
         message = "`" + library + "` is a file of your own, so leave out the `" + library + ".` here."
-  push(n.mistakes, Mistake(file=file, line=line, col=col, message=message))
+  push(n.mistakes, Finding(file=file, line=line, col=col, message=message))
   return name
 
 # What a library has. `open` leaves out what isn't in its first file.

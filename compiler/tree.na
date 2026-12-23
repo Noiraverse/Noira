@@ -94,11 +94,11 @@ fn print_mistakes(lines: [text])
       return
     print_error(lines[i])
 
-fn said_all(mistakes: [Mistake]) -> [text]
+fn said_all(mistakes: [Finding]) -> [text]
   let out: [text] = []
   for m in mistakes
     push(out, said(m))
   return out
 
-fn said(m: Mistake) -> text
+fn said(m: Finding) -> text
   return place(m.line, m.col) + ": " + m.message

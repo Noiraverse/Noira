@@ -53,7 +53,7 @@ fn read_again(path: text) -> Program
   return again
 
 # Checks a program that got another start.
-fn stop_with_start(again: Program, mistake: Mistake?, more: [text])
+fn stop_with_start(again: Program, mistake: Finding?, more: [text])
   if mistake
     stop_made(again, [mistake])
   let wrong = settle_names(again)
@@ -162,12 +162,12 @@ fn with_runtime_functions(sources: [text], names: [text]) -> Program
       stop_made(program, [mistake])
   for u in program.uses
     if not has(names, u.name + ".na")
-      stop_made(program, [Mistake(file=u.file, line=u.line, col=u.col, message="`" + u.name + "` isn't one of these files, and this can't use libraries.")])
+      stop_made(program, [Finding(file=u.file, line=u.line, col=u.col, message="`" + u.name + "` isn't one of these files, and this can't use libraries.")])
   stop_made(program, check_with(program, machine()))
   return program
 
 # Whatever is wrong here isn't the fault of the game.
-fn stop_made(program: Program, mistakes: [Mistake])
+fn stop_made(program: Program, mistakes: [Finding])
   for m in mistakes
     print_error("Noira made a mistake of its own. Please report it: " + program.files[m.file] + ":" + said(m))
   if length(mistakes) > 0
@@ -221,7 +221,7 @@ fn checked(path: text) -> Program
   return program
 
 # The checker leaves out functions that couldn't be read, and only looks at a program when the rest of it could.
-fn all_mistakes(loaded: Loaded) -> [Mistake]
+fn all_mistakes(loaded: Loaded) -> [Finding]
   let program = loaded.program
   let wrong = loaded.mistakes
   if loaded.unreadable != "" or not program or program.broken

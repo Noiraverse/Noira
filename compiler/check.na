@@ -24,7 +24,7 @@ record Local name="" type="" file=0 line=0 col=0 used=false
 
 # `checked` has the records that are known to be there, as written: `node.left`. `unsettled` counts the calls that
 # could have undone that.
-record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside:Function covered=false risky=0 constant=false mistakes:[Mistake]
+record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside:Function covered=false risky=0 constant=false mistakes:[Finding]
 
 # The records that are there when a condition holds, and when it doesn't.
 record Branch yes:[text] no:[text]
@@ -126,11 +126,11 @@ fn has_newer(program: Program) -> bool
   return false
 
 # Every mistake in the program, in the order they are written.
-fn check(program: Program) -> [Mistake]
+fn check(program: Program) -> [Finding]
   return check_with(program, [])
 
 # `more` has built-in functions that only this program can use, and then it needs no `main`.
-fn check_with(program: Program, more: [text]) -> [Mistake]
+fn check_with(program: Program, more: [text]) -> [Finding]
   let c = Checker(program=program, builtins=builtins())
   if program.rules >= 2
     push(c.builtins, builtin("copy:o:="))
@@ -285,14 +285,14 @@ fn record_names(program: Program?) -> [text]
 # Mistakes.
 
 fn mistake(c: Checker, file: int, line: int, col: int, message: text)
-  push(c.mistakes, Mistake(file=file, line=line, col=col, message=message))
+  push(c.mistakes, Finding(file=file, line=line, col=col, message=message))
 
 # For a mistake in an expression. It has no type then.
 fn wrong_value(c: Checker, e: Expr, message: text) -> text
   mistake(c, e.file, e.line, e.col, message)
   return ""
 
-fn is_before(a: Mistake, b: Mistake) -> bool
+fn is_before(a: Finding, b: Finding) -> bool
   if a.file != b.file
     return a.file < b.file
   if a.line != b.line
@@ -300,7 +300,7 @@ fn is_before(a: Mistake, b: Mistake) -> bool
   return a.col < b.col
 
 # Two mistakes at the same place stay in the order they were found.
-fn sorted(mistakes: [Mistake]) -> [Mistake]
+fn sorted(mistakes: [Finding]) -> [Finding]
   for i in 1..length(mistakes)
     let m = mistakes[i]
     let at = i
@@ -507,7 +507,7 @@ fn only_names(paths: [text]) -> [text]
       push(out, path)
   return out
 
-fn copy(items: [text]) -> [text]
+fn copied_names(items: [text]) -> [text]
   return slice(items, 0, length(items))
 
 fn add_all(items: [text], more: [text])
@@ -852,7 +852,7 @@ fn list_layout(type: text) -> int
 
 fn type_of_logic(c: Checker, e: Expr) -> text
   let unsettled = c.unsettled
-  let before = copy(c.checked)
+  let before = copied_names(c.checked)
   if not check_condition(c, e.args[0])
     return ""
   # The right side only counts when the left side didn't settle it.
@@ -1065,7 +1065,7 @@ fn check_other(c: Checker, s: Stmt, type: text)
       wanted(c, other, type)
     c.covered = false
     return
-  let before = copy(c.checked)
+  let before = copied_names(c.checked)
   let outer = length(c.locals)
   if arm.name != ""
     add_local(c, s.file, s.line, s.col, arm.name, mistake_type())
@@ -1324,7 +1324,7 @@ fn drop_locals(c: Checker, count: int)
 fn warn(c: Checker, file: int, line: int, col: int, message: text)
   let program = c.program
   if program
-    push(program.warnings, Mistake(file=file, line=line, col=col, message="warning: " + message))
+    push(program.warnings, Finding(file=file, line=line, col=col, message="warning: " + message))
 
 # Two names that stand exactly in each other's places, as in `area(height, width)` for `fn area(width: int, height: int)`.
 # Names of one letter are left alone, because swapping `a` and `b` is often meant. So is a swap in a function that
@@ -1543,7 +1543,7 @@ fn add_set_names(body: [Stmt], names: [text])
 
 # `more` is there at the start of each round. `item` is the type of the loop's own name, if it has one.
 fn check_loop(c: Checker, s: Stmt, more: [text], item: text)
-  let checked = copy(c.checked)
+  let checked = copied_names(c.checked)
   let outer = length(c.locals)
   add_all(c.checked, more)
   if s.first != ""
@@ -1716,7 +1716,7 @@ fn check_if(c: Checker, s: Stmt)
     c.covered = false
     if arm.condition
       let there = branch(c, arm.condition)
-      let before = copy(c.checked)
+      let before = copied_names(c.checked)
       add_all(c.checked, there.yes)
       check_body(c, arm.body)
       if not never_goes_on(arm.body, true)

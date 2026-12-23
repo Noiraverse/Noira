@@ -108,7 +108,7 @@ fn renew(path: text, files: [Mended], divided: [text], compared: [text])
       last = sign
       let m = mended(files, loaded.paths[last / 1000000000000])
       let line = last / 100000 % 10000000 - 1
-      m.lines[line] = with_fix(m.lines[line], Mistake(fix="/", fix_col=last % 100000))
+      m.lines[line] = with_fix(m.lines[line], Finding(fix="/", fix_col=last % 100000))
   for i in 0..length(program.files)
     if program.homes[i] == ""
       let m = mended(files, loaded.paths[i])
@@ -214,8 +214,8 @@ fn mend(path: text, files: [Mended]) -> [text]
       save(mended(files, name))
 
 # The first one of each line, because the others may not be needed after that. Libraries stay as they are.
-fn first_ones(loaded: Loaded, mistakes: [Mistake]) -> [Mistake]
-  let out: [Mistake] = []
+fn first_ones(loaded: Loaded, mistakes: [Finding]) -> [Finding]
+  let out: [Finding] = []
   let program = loaded.program
   if not program
     return out
@@ -249,7 +249,7 @@ fn mended(files: [Mended], path: text) -> Mended
   return out
 
 # `col` counts letters from 1, and 0 stands for the end of the line, before a comment.
-fn with_fix(line: text, m: Mistake) -> text
+fn with_fix(line: text, m: Finding) -> text
   let at = 0
   if m.fix_col == 0
     at = length(line)
