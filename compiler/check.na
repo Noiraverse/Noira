@@ -24,7 +24,7 @@ record Local name="" type="" file=0 line=0 col=0 used=false
 
 # `checked` has the records that are known to be there, as written: `node.left`. `unsettled` counts the calls that
 # could have undone that.
-record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside:Function covered=false risky=0 constant=false mistakes:[Finding]
+record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside=-1 covered=false risky=0 constant=false mistakes:[Finding]
 
 # The records that are there when a condition holds, and when it doesn't.
 record Branch yes:[text] no:[text]
@@ -146,7 +146,8 @@ fn check_with(program: Program, more: [text]) -> [Finding]
   check_signatures(c, program, length(more) == 0)
   check_records(c, program)
   check_constants(c, program)
-  for f in program.functions
+  for i in 0..length(program.functions)
+    let f = program.functions[i]
     if f.broken
       # What is missing there would look like more mistakes.
       continue
@@ -158,7 +159,7 @@ fn check_with(program: Program, more: [text]) -> [Finding]
     for p in f.params
       if p.type != ""
         add_local(c, p.file, p.line, p.col, p.name, p.type)
-    c.inside = f
+    c.inside = i
     check_body(c, f.body)
     if f.outside == "" and not is_kind(f.gives, "nothing") and not never_goes_on(f.body, false)
       mistake(c, f.file, f.line, f.col, "`" + f.name + "` has to return a value, and can end without one.")
@@ -298,6 +299,13 @@ fn is_before(a: Finding, b: Finding) -> bool
   if a.line != b.line
     return a.line < b.line
   return a.col < b.col
+
+# The function that is looked at right now. A constant is in none.
+fn function_inside(c: Checker) -> Function?
+  let program = c.program
+  if program and c.inside >= 0
+    return program.functions[c.inside]
+  return none
 
 # Two mistakes at the same place stay in the order they were found.
 fn sorted(mistakes: [Finding]) -> [Finding]
@@ -994,7 +1002,7 @@ fn note_risk(c: Checker, e: Expr, own: bool, covered: bool)
     # There is no `try` in here. A function of a library stops the program, as everything did before.
     e.risky = own
     return
-  let inside = c.inside
+  let inside = function_inside(c)
   if c.constant
     mistake(c, e.file, e.line, e.col, "`" + name + "` can go wrong, and a constant can't do anything about that. Call it with `let` in a function.")
     return
@@ -1039,7 +1047,7 @@ fn type_of_try(c: Checker, e: Expr, want: text) -> text
 
 # `try` and `fail` end the function they are in, so it has to say that it can go wrong.
 fn check_leaves(c: Checker, file: int, line: int, col: int, word: text)
-  let f = c.inside
+  let f = function_inside(c)
   if not f or f.fails or f.name == "main" or is_test(f)
     return
   if f.exported
@@ -1334,7 +1342,7 @@ fn look_for_swap(c: Checker, e: Expr, f: Function)
     for j in i + 1..length(e.args)
       let a = f.params[i].name
       let b = f.params[j].name
-      if length(a) > 1 and length(b) > 1 and is_the_name(e.args[i], b) and is_the_name(e.args[j], a) and not swaps_on_purpose(c.inside, e.name, i, a, j, b)
+      if length(a) > 1 and length(b) > 1 and is_the_name(e.args[i], b) and is_the_name(e.args[j], a) and not swaps_on_purpose(function_inside(c), e.name, i, a, j, b)
         let right = ""
         for k in 0..length(e.args)
           let word = "..."
@@ -1720,16 +1728,16 @@ fn check_if(c: Checker, s: Stmt)
       add_all(c.checked, there.yes)
       check_body(c, arm.body)
       if not never_goes_on(arm.body, true)
-        push(ends, c.checked)
+        push(ends, copied_names(c.checked))
       c.checked = before
       add_all(c.checked, there.no)
     else
       otherwise = true
       check_body(c, arm.body)
       if not never_goes_on(arm.body, true)
-        push(ends, c.checked)
+        push(ends, copied_names(c.checked))
   if not otherwise
-    push(ends, c.checked)
+    push(ends, copied_names(c.checked))
   c.checked = []
   if length(ends) == 0
     return

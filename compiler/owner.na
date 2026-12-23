@@ -25,7 +25,7 @@ use check
 # `path` has them in order when `exact` is true. `gone` says why it can't be used now. `fresh` is for what this function
 # made itself, so nothing else can be inside it. `at` is the line that can mark a text as `dup`. `given` is for one that gave
 # what it had to a field or a list in `given_line`, and says how deep in blocks that was.
-record Held name="" how="" type="" roots:[int] edges:[text] path:[text] exact=true gone="" fresh=false at:Stmt number=0 given=0 given_line=0 cause:Drop
+record Held name="" how="" type="" roots:[int] edges:[text] path:[text] exact=true gone="" fresh=false at=0 number=0 given=0 given_line=0 cause:Drop
 
 # A line that frees something of a field or a list. `edge` says which, and `inside` is the function with that line.
 record Drop edge="" file=0 line=0 inside=""
@@ -47,7 +47,7 @@ record Moment held:[Held] reached=true
 record Round outer=0 depth=0 ends:[Moment] nexts:[Moment]
 
 # `frees` has for each function what it can free.
-record Owner program:Program names:[text] frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Finding] kinds:[text] gives="" fresh_names=0 lendings:[Lending] function:Function lending:Lending depth=0 sets:[text] more=false
+record Owner program:Program names:[text] frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Finding] kinds:[text] gives="" fresh_names=0 lendings:[Lending] at=0 owning:[bool] depth=0 sets:[text] more=false
 
 # Everything that breaks the rules. `kinds` are the types that something frees, and more of them are added.
 fn check_owners(program: Program, kinds: [text]) -> [Finding]
@@ -77,8 +77,7 @@ fn find_lending(o: Owner, program: Program, i: int)
   let sets: [text] = []
   add_set_names(f.body, sets)
   o.sets = sets
-  o.function = f
-  o.lending = o.lendings[i]
+  o.at = i
   o.gives = f.gives
   mark_lent(o, f.body, [])
   o.again = true
@@ -588,6 +587,28 @@ fn release(o: Owner, kept: [Held], values: [Expr])
       else
         wrong_use_after(o, values[i], now, "`" + shown_place(values[i]) + "` may be gone before this is done, because ")
 
+fn function_at(o: Owner) -> Function?
+  let program = o.program
+  if program
+    return program.functions[o.at]
+  return none
+
+# The line that made this name gives it a text of its own in the next round.
+fn let_own(o: Owner, h: Held)
+  if h.at > 0
+    o.owning[h.at - 1] = true
+    o.again = true
+
+# A number for a line that `let_own` can be about.
+fn line_number(o: Owner, s: Stmt) -> int
+  if s.number == 0
+    push(o.owning, false)
+    s.number = length(o.owning)
+  return s.number
+
+fn is_owning(o: Owner, s: Stmt) -> bool
+  return s.number > 0 and o.owning[s.number - 1]
+
 # Looks at an expression. Gives back where it comes from when it is borrowed.
 fn look(o: Owner, e: Expr) -> Lent?
   e.own = ""
@@ -597,10 +618,8 @@ fn look(o: Owner, e: Expr) -> Lent?
     if not h
       return none
     if h.gone != ""
-      let s = h.at
-      if is_text(h.type) and h.how == "lend" and s
-        s.op = "dup"
-        o.again = true
+      if is_text(h.type) and h.how == "lend"
+        let_own(o, h)
       let what = "`" + e.name + "` can't be used here, because "
       if starts_with(e.name, "@d")
         what = "this dictionary may be gone while the loop still goes through it, because "
@@ -1019,9 +1038,9 @@ fn give_back_value(o: Owner, e: Expr)
   if has_owner(e.type) and lends(o, e)
     return
   hand_over(o, e, "what the function gives back")
-  let from = o.lending
-  if from and length(from.roots) > 0 and has_owner(e.type)
-    let f = o.function
+  let from = o.lendings[o.at]
+  if length(from.roots) > 0 and has_owner(e.type)
+    let f = function_at(o)
     let whose = "what it got"
     if f
       whose = "`" + f.params[from.roots[0]].name + "`"
@@ -1040,8 +1059,8 @@ fn lends(o: Owner, e: Expr) -> bool
     o.sure = false
   let from = look(o, e)
   o.sure = sure
-  let to = o.lending
-  if not from or not to or length(from.roots) == 0
+  let to = o.lendings[o.at]
+  if not from or length(from.roots) == 0
     return e.kind == "name"
   for root in from.roots
     if not is_borrowed_parameter(o, root)
@@ -1067,7 +1086,7 @@ fn lends(o: Owner, e: Expr) -> bool
   return true
 
 fn is_borrowed_parameter(o: Owner, number: int) -> bool
-  let f = o.function
+  let f = function_at(o)
   if not f or number >= length(f.params)
     return false
   return not f.params[number].taken
@@ -1088,7 +1107,7 @@ fn walk_let(o: Owner, s: Stmt, rest: [Stmt])
       # It is in the program itself, and stays.
       add_held(o, s.name, "plain", type)
       return
-    if s.op == "dup" or is_in(sets, s.name) or is_new(value) or not from
+    if is_owning(o, s) or is_in(sets, s.name) or is_new(value) or not from
       if not is_new(value) and value.kind != "text"
         value.own = "dup"
       let h = add_held(o, s.name, "own", type)
@@ -1096,7 +1115,7 @@ fn walk_let(o: Owner, s: Stmt, rest: [Stmt])
       return
     let h = add_held(o, s.name, "lend", type)
     borrow(h, from)
-    h.at = s
+    h.at = line_number(o, s)
     return
   if makes_new(value) or gets_new(rest, s.name)
     hand_over(o, value, "`" + s.name + "`")
@@ -1138,10 +1157,7 @@ fn walk_set(o: Owner, s: Stmt)
     if h.how == "lend"
       if is_text(h.type)
         # Only when a loop comes back to it. It is marked, so it has an owner in the next round.
-        let at = h.at
-        if at
-          at.op = "dup"
-          o.again = true
+        let_own(o, h)
         return
       let from = look(o, value)
       if is_new(value)
@@ -1243,13 +1259,15 @@ fn walk_each(o: Owner, s: Stmt, out: [Stmt])
   let how = "plain"
   if needs_care(item)
     how = "lend"
+  if is_owning(o, s)
+    s.op = "dup"
   if s.op == "take" or s.op == "dup"
     how = "own"
   let first = Held(name=s.name, how=how, fresh=how == "own", type=item)
   if how == "lend" and from
     borrow(first, further(from, "[" + item_name(type) + "]"))
     if is_text(item)
-      first.at = s
+      first.at = line_number(o, s)
   walk_loop(o, s, first, shown_place(list))
   push(out, s)
   if made and o.reached
