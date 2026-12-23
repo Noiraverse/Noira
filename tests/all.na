@@ -184,6 +184,7 @@ fn test_small(t: Tests) or mistake
   if not exists("/proc/self/exe") and not exists("/usr/lib/dyld")
     # What only Windows has, with more values than fit in registers.
     try compare(t, "tests/programs/outside.out", [built(t, "tests/programs/outside.na", "outside")], t.folder)
+    try compare(t, "tests/programs/detached.out", [built(t, "tests/programs/detached.na", "detached")], t.folder)
 
 # Builds a file and says where the program is, or gives back "" when it can't be built.
 fn built(t: Tests, file: text, name: text) -> text or mistake

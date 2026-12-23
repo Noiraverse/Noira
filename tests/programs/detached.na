@@ -1,0 +1,76 @@
+# AI tools and build servers start programs without a console. What such a program starts itself still has to read the
+# same input, and print to the same place.
+library "kernel32.dll"
+  fn create_pipe(from: bytes, to: bytes, how: bytes, size: int32) -> int32 = "CreatePipe"
+  fn create_file(path: text, access: int32, share: int32, how: bytes, when: int32, flags: int32, like: int) -> int = "CreateFileA"
+  fn create_process(program: int, line: text, a: int, b: int, inherit: int32, flags: int32, c: int, folder: int, how: bytes, made: bytes) -> int32 = "CreateProcessA"
+  fn read_from(file: int, into: bytes, size: int32, got: bytes, a: int) -> int32 = "ReadFile"
+  fn close_it(what: int) -> int32 = "CloseHandle"
+  fn wait_for(what: int, time: int32) -> int32 = "WaitForSingleObject"
+  fn code_of(what: int, code: bytes) -> int32 = "GetExitCodeProcess"
+
+fn handle_at(b: bytes, at: int) -> int
+  return bit_or(bit_and(get_int32(b, at), 4294967295), shift_left(get_int32(b, at + 4), 32))
+
+fn put_handle(b: bytes, at: int, n: int)
+  put_int32(b, at, bit_and(n, 4294967295))
+  put_int32(b, at + 4, shift_right(n, 32))
+
+# Starts this program again without a console, and says what comes out of the pipe.
+fn detached(what: text, with_errors: bool)
+  # Its size, and that programs get it too.
+  let shared = bytes(24)
+  put_int32(shared, 0, 24)
+  put_int32(shared, 16, 1)
+  let from = bytes(8)
+  let to = bytes(8)
+  create_pipe(from, to, shared, 0)
+  let input = create_file("detached.in", 2147483648, 7, shared, 3, 128, 0)
+  let errors = 0
+  if with_errors
+    errors = create_file("detached.err", 1073741824, 7, shared, 2, 128, 0)
+  let how = bytes(104)
+  put_int32(how, 0, 104)
+  put_int32(how, 60, 256)
+  put_handle(how, 80, input)
+  put_handle(how, 88, handle_at(to, 0))
+  put_handle(how, 96, errors)
+  let made = bytes(24)
+  # 8 is without a console.
+  print(text(create_process(0, "\"" + own_path() + "\" " + what, 0, 0, 1, 8, 0, 0, how, made)))
+  close_it(handle_at(to, 0))
+  close_it(input)
+  if with_errors
+    close_it(errors)
+  let part = bytes(200)
+  let got = bytes(4)
+  while read_from(handle_at(from, 0), part, 200, got, 0) != 0 and get_int32(got, 0) > 0
+    for i in 0..get_int32(got, 0)
+      write(from_bytes([get_byte(part, i)]))
+  close_it(handle_at(from, 0))
+  wait_for(handle_at(made, 0), 10000)
+  code_of(handle_at(made, 0), got)
+  print("exit " + text(get_int32(got, 0)))
+  close_it(handle_at(made, 0))
+  close_it(handle_at(made, 8))
+
+fn main()
+  let words = args()
+  if length(words) == 0
+    try write_file("detached.in", "from a file")
+    detached("run", true)
+    print("errors: " + try read_file("detached.err"))
+    detached("start", true)
+    print("errors: " + try read_file("detached.err"))
+    detached("run", false)
+    return
+  if words[0] == "last"
+    print("read: " + read_input())
+    print_error("a mistake")
+    exit(5)
+  print("before")
+  if words[0] == "run"
+    print("code " + text(try run(own_path(), ["last"])))
+  else
+    let id = start(own_path(), ["last"], "", "")
+    print("code " + text(exit_code(id)))

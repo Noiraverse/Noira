@@ -404,6 +404,13 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
   # When this program has no console, Windows would open one for each program that wants one.
   if alone or half(win_GetConsoleCP()) == 0
     flags += 134217728
+    # It would then use an invisible console for its input and output, unless these say otherwise.
+    let given_any = win_GetStdHandle(-10) != 0 or win_GetStdHandle(-11) != 0 or win_GetStdHandle(-12) != 0
+    if not alone and output == "" and given_any
+      store(how + 56, shift_left(256, 32))
+      store(how + 80, win_GetStdHandle(-10))
+      store(how + 88, win_GetStdHandle(-11))
+      store(how + 96, win_GetStdHandle(-12))
   let shares = 1
   if alone
     shares = 0
