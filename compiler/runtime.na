@@ -396,6 +396,24 @@ fn reaches(top: [int], more: [int], under: [int], even: bool) -> bool
 
 # For the files of each system.
 
+# Makes a folder and those around it. Gives back whether it is there now.
+fn make_folders(path: text) -> bool
+  if path == "" or has_zero(path)
+    return false
+  for i in 1..length(path)
+    if ends_folder(path[i])
+      make_folder(slice(path, 0, i))
+  make_folder(path)
+  return is_folder(path)
+
+fn environment_text(name: text) -> text
+  if name == "" or has_zero(name)
+    return ""
+  for i in 0..length(name)
+    if name[i] == 61
+      return ""
+  return environment_of(name)
+
 # A name with a 0 in it would end there.
 fn has_zero(what: text) -> bool
   for i in 0..length(what)

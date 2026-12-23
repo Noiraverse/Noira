@@ -33,7 +33,7 @@ fn main()
     compare(t, "tests/programs/" + name + ".out", [program], t.folder)
   # These start themselves and leave files, so each has a folder of its own. `ME` is the path of the program
   # from there, because the path that this got may count from another folder.
-  for name in ["watch", "tied", "system", "linux"]
+  for name in ["folders", "watch", "tied", "system", "linux"]
     if name != "linux" or exists("/proc/self/exe")
       let folder = t.folder + "/" + name
       make_folder(folder)

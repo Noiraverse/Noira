@@ -27,6 +27,10 @@ fn plain_system(what: int, a: int, b: int, c: int, d: int, e: int, f: int) -> in
     return mac_answer(mac_int(mac_close(a)))
   if what == faccessat_call()
     return mac_answer(mac_int(mac_access(b, c)))
+  if what == unlinkat_call()
+    return mac_answer(mac_int(mac_unlink(b)))
+  if what == mkdirat_call()
+    return mac_answer(mac_int(mac_mkdir(b, c)))
   if what == openat_call()
     # 16777216 says that other programs don't get it. 1537 is 577 there: write, make it, and empty it.
     let how = 16777216

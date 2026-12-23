@@ -68,6 +68,34 @@ fn quit(code: int)
 fn is_there(path: text) -> bool
   return not has_zero(path) and ask(faccessat_call(), here(), ended(path), 0, 0) == 0
 
+# What is between the names of a path.
+fn ends_folder(c: int) -> bool
+  return c == 47
+
+fn is_folder(path: text) -> bool
+  let about = alloc(144)
+  if ask(newfstatat_call(), here(), ended(path), about, 0) != 0
+    return false
+  return bit_and(load(about + place_of_mode()), 61440) == 16384
+
+# Whether it was there and is gone now.
+fn remove_file(path: text) -> bool
+  return not has_zero(path) and ask(unlinkat_call(), here(), ended(path), 0, 0) == 0
+
+# Everybody may use it, except for what the user doesn't want.
+fn make_folder(path: text)
+  ask(mkdirat_call(), here(), ended(path), 511, 0)
+
+fn environment_of(name: text) -> text
+  let start = name + "="
+  let at = environment_place()
+  while load(at) != 0
+    let line = text_of_ended(load(at))
+    if length(line) >= length(start) and slice(line, 0, length(start)) == start
+      return slice(line, length(start), length(line))
+    at += 8
+  return ""
+
 # Below 0 when it can't be opened. Programs that this one starts don't get the file.
 fn open(path: text, how: int) -> int
   if has_zero(path)
@@ -124,19 +152,16 @@ fn path_of_this() -> text
   ask(readlinkat_call(), here(), ended("/proc/self/exe"), out, 4096)
   return text_of_ended(out)
 
-fn environment() -> int
+fn environment_place() -> int
   let start = load(globals() + 40)
   return start + 16 + load(start) * 8
 
 # The folders where programs are, with a `:` between them.
 fn folders() -> text
-  let at = environment()
-  while load(at) != 0
-    let line = text_of_ended(load(at))
-    if length(line) >= 5 and slice(line, 0, 5) == "PATH="
-      return slice(line, 5, length(line))
-    at += 8
-  return "/bin:/usr/bin"
+  let out = environment_of("PATH")
+  if out == ""
+    return "/bin:/usr/bin"
+  return out
 
 # Where a program is. A name without a folder is only looked up in the folders of PATH. An empty one there would mean
 # the current folder, where anybody could have put something, so it is left out.
@@ -190,7 +215,7 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
   let where = 0
   if folder != ""
     where = ended(folder)
-  let child = begin(file, list, environment(), where, into, tied)
+  let child = begin(file, list, environment_place(), where, into, tied)
   if into >= 0
     system(close_call(), into, 0, 0, 0, 0, 0)
   if child < 0

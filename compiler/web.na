@@ -61,6 +61,24 @@ fn is_there(path: text) -> bool
   give_back(from, end)
   return about != 0
 
+# shortcut: these do nothing here, until a program for browsers needs them. WASI has them, but then every page would
+# have to bring more functions.
+# What is between the names of a path.
+fn ends_folder(c: int) -> bool
+  return c == 47
+
+fn is_folder(path: text) -> bool
+  return false
+
+fn remove_file(path: text) -> bool
+  return false
+
+fn make_folder(path: text)
+  return
+
+fn environment_of(name: text) -> text
+  return ""
+
 # Below 0 when it can't be opened. `can` is 2 for reading and 64 for writing.
 fn open(path: text, how: int, can: int) -> int
   let out = globals() + 24

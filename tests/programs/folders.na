@@ -1,0 +1,13 @@
+noira 1
+# Makes and deletes files and folders, and reads the environment.
+fn main()
+  let deep = "é new/a b/c"
+  print(text(exists("é new")) + " " + text(create_folder(deep)) + " " + text(create_folder(deep)) + " " + text(exists("é new/a b")))
+  let file = deep + "/🐱.txt"
+  write_file(file, "x")
+  print(text(create_folder(file)) + " " + text(create_folder(file + "/d")) + " " + text(create_folder(deep + "/")))
+  # A folder is not a file, and what is gone can't be deleted again.
+  print(text(delete_file(deep)) + " " + text(delete_file(file)) + " " + text(delete_file(file)) + " " + text(exists(file)))
+  let zero = from_bytes([97, 0])
+  print(text(create_folder("")) + " " + text(create_folder(zero)) + " " + text(delete_file("")) + " " + text(delete_file(zero)))
+  print(text(length(environment("PATH")) > 0) + " [" + environment("NOIRA_HAS_NO_SUCH_NAME") + environment("") + environment("PATH=") + environment(zero) + "]")

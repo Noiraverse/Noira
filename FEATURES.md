@@ -34,7 +34,7 @@ A test fails when a word or function is missing here.
 | Lists and text | `push`, `pop`, `length`, `slice`, `join`, `from_bytes` |
 | Conversion | `int`, `number`, `text` |
 | Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `print`, `print_error`, `run`, `exit`, `start`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
+| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `environment`, `print`, `print_error`, `run`, `exit`, `start`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Can't be names | `all`, `component`, `expect`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
 
 `embed("level.txt")` is the text of a file next to the program's first file, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. A bad index, a division by 0 and the like stop the program with the file, line and column.
@@ -44,6 +44,12 @@ A test fails when a word or function is missing here.
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.22
+
+- **New in programs:** `create_folder("saves/old")` makes a folder and the ones around it, and is true when the folder is there afterwards. `delete_file("old.txt")` is true when it deleted the file. It doesn't delete folders.
+- **New in programs:** `environment("PATH")` is the text of an environment variable, or `""` when there is none.
+- All three do nothing in a program for browsers. A program that has a function with one of these names has to rename it.
 
 ### 0.1.21
 

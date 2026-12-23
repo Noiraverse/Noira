@@ -79,6 +79,30 @@ fn quit(code: int)
 fn is_there(path: text) -> bool
   return not has_zero(path) and half(win_GetFileAttributesW(wide(path))) != 4294967295
 
+# What is between the names of a path.
+fn ends_folder(c: int) -> bool
+  return c == 47 or c == 92
+
+fn is_folder(path: text) -> bool
+  let about = half(win_GetFileAttributesW(wide(path)))
+  return about != 4294967295 and bit_and(about, 16) != 0
+
+# Whether it was there and is gone now.
+fn remove_file(path: text) -> bool
+  return not has_zero(path) and win_DeleteFileW(wide(path))
+
+fn make_folder(path: text)
+  win_CreateDirectoryW(wide(path), 0)
+
+fn environment_of(name: text) -> text
+  let wide_name = wide(name)
+  let size = half(win_GetEnvironmentVariableW(wide_name, 0, 0))
+  if size == 0
+    return ""
+  let out = alloc(size * 2 + 2)
+  win_GetEnvironmentVariableW(wide_name, out, size)
+  return text_of_wide(out)
+
 # Others can use the file at the same time. -1 when it can't be opened.
 fn open(path: text, access: int, how: int) -> int
   if has_zero(path)

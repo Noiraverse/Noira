@@ -24,6 +24,8 @@ fn builtins() -> [Builtin]
   let out: [Builtin] = []
   for f in ["args::T", "bit_and:ii:i", "bit_or:ii:i", "can_read:t:b", "changed_at:t:i", "clock::i", "embed:t:t", "exists:t:b", "exit:i:-"]
     push(out, builtin(f))
+  for f in ["create_folder:t:b", "delete_file:t:b", "environment:t:t"]
+    push(out, builtin(f))
   for f in ["exit_code:i:i", "finished:i:b", "from_bytes:I:t", "int:c:i", "join:Tt:t", "kill:i:-"]
     push(out, builtin(f))
   for f in ["length:s:i", "number:c:n", "own_path::t", "pop:l:e", "print:t:-", "print_error:t:-", "push:le:-", "read_file:t:t"]
