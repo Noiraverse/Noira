@@ -691,6 +691,10 @@ fn walk_line(o: Owner, s: Stmt, rest: [Stmt], out: [Stmt])
   else
     let round = o.rounds[length(o.rounds) - 1]
     add_drops(o, out, round.outer, s.file, s.line)
+    # Names around the loop may have borrowed from what goes here.
+    for i in round.outer..length(o.held)
+      if o.held[i].how == "own"
+        free_root(o, o.held[i].number, s.line)
     if kind == "break"
       push(round.ends, moment(o))
     else

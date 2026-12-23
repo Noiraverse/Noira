@@ -102,6 +102,10 @@ fn open(path: text, how: int) -> int
 fn stop_file(at: int, what: text, path: text)
   stop(at, "can't " + what + " `" + path + "`.")
 
+# The same for a program that handles it.
+fn cannot(what: text, path: text)
+  note_mistake("can't " + what + " `" + path + "`.")
+
 # The address of its text, or 0. Some files don't say how large they are, so this reads until nothing comes.
 fn read_all(path: text) -> int
   let file = open(path, 0)

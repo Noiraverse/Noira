@@ -19,10 +19,9 @@ noira 2
 fn main()
   let found = 0
   for path in args()
-    if not exists(path)
-      print_error("There is no file " + path)
+    let rows = lines(read_file(path)) else problem
+      print_error(problem.message)
       continue
-    let rows = lines(read_file(path))
     for i in 0..length(rows)
       if contains(rows[i], "TODO")
         found += 1
@@ -38,6 +37,8 @@ notes.txt:2: TODO: water the plants
 notes.txt:4: TODO: call Mai
 2 left to do
 ```
+
+`else` says what to do when something goes wrong, here when a file can't be read. It came in 0.1.66, so the download below doesn't have it yet.
 
 Games are another use. They have rules that run in every frame. Here every enemy walks toward the player and stops when it gets close:
 

@@ -28,7 +28,7 @@ fn main()
   make_folder(words[1])
   let t = Tests(compiler=words[0], folder=words[1], write=write)
   # Programs run in the folder, because some write files.
-  for name in ["language", "stops", "bytes", "block", "math", "texts", "everywhere"]
+  for name in ["language", "stops", "bytes", "block", "math", "texts", "everywhere", "tries"]
     let program = built(t, "tests/programs/" + name + ".na", name)
     compare(t, "tests/programs/" + name + ".out", [program], t.folder)
   test_everywhere(t)
@@ -393,6 +393,11 @@ fn call_library(t: Tests, program: text, script: text, system: text, file: text)
   for rules in ["1", "2"]
     let from = t.folder + "/calls.na"
     write_file(from, "noira " + rules + slice(source, 7, length(source)))
+    let reads = "calls.na:59:14: a library can't do this."
+    if rules == "1"
+      replaced(from, " else \"none\"", "")
+    else
+      reads = "4"
     let library = t.folder + "/calls" + rules + "-" + system + ".dll"
     let words = ["build", from, "--out", library, "--library"]
     if system == "web"
@@ -401,6 +406,8 @@ fn call_library(t: Tests, program: text, script: text, system: text, file: text)
     output_of(t, t.compiler, words, "", false)
     let got = join(output_of(t, program, [script, library], "", false), "\n")
     let expected = join(lines_of(read_file(file)), "\n")
+    let parts = split_at(expected, "READS")
+    expected = parts[0] + reads + parts[1]
     check_that(t, "calls into a library for " + system + " with `noira " + rules + "`", got == expected, got)
 
 # An engine with a component of its own gets every change to it, and can refuse one.

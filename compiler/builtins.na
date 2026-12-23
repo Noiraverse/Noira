@@ -6,7 +6,7 @@ use check
 
 # How many bytes `globals` has room for.
 fn globals_size() -> int
-  return 96
+  return 112
 
 # How many calls can be inside each other.
 fn max_calls() -> int
@@ -157,11 +157,31 @@ fn text_in_runtime(name: text, kind: text) -> text
     return name + "_text"
   return ""
 
+# The functions that keep the mistake instead of stopping the program.
+fn tried_in_runtime(name: text) -> text
+  if name == "int" or name == "number"
+    return "try_" + name + "_of_text"
+  if name == "list_folder"
+    return "try_folder_texts"
+  if name == "read_file"
+    return "try_read_text"
+  if name == "rename_file"
+    return "try_rename"
+  if name == "run"
+    return "try_run_program"
+  if name == "write_bytes"
+    return "@try_write_items"
+  return "try_write_text"
+
 # What the runtime calls a built-in function, with a `@` in front when it wants to know its place.
 fn in_runtime(name: text, kind: text) -> text
   let twin = text_in_runtime(name, kind)
   if twin != ""
     return twin
+  if starts_with(name, "@try_")
+    return tried_in_runtime(slice(name, 5, length(name)))
+  if name == "@mistake_here"
+    return "@keep_place"
   if starts_with(name, "@expect_")
     return "@expected_" + slice(name, 8, length(name))
   if name == "rename_file"

@@ -145,10 +145,20 @@ fn has_in_texts(items: [text], item: text) -> bool
   return find_in_texts(items, item) >= 0
 
 # What is in a folder, in order.
+fn try_folder_texts(path: text) -> [text]
+  let every: [text] = []
+  if not add_names_in(path, every)
+    cannot("list", path)
+  return without_dots(every)
+
 fn folder_texts(path: text, at: int) -> [text]
   let every: [text] = []
   if not add_names_in(path, every)
     stop_file(at, "list", path)
+  return without_dots(every)
+
+# `.` and `..` are the folder itself and the one around it.
+fn without_dots(every: [text]) -> [text]
   let out: [text] = []
   for name in every
     if name != "." and name != ".."

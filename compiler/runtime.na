@@ -24,12 +24,13 @@ noira 1
 #   lowest_bit               the place of the lowest bit that is 1. There has to be one
 #   f64_...                  numbers with 64 bits, which are kept as those bits in an int. `f64_add(a, b)` and the like
 #                            round as the processor does. `f64_to_int` drops the part after the dot
-#   globals                  the address of 96 bytes: where free memory starts, where it ends, the list of file
+#   globals                  the address of 112 bytes: where free memory starts, where it ends, the list of file
 #                            names, room for what the system gives back (24 and 32), on Linux where the stack began (40), the
 #                            started programs (48), on Windows what ends them (56), and
 #                            how many calls are inside each other (64), and whether the
 #                            processor has AVX2 (72), what `memory.na` keeps track of (80),
-#                            and what `input.na` keeps (88)
+#                            what `input.na` keeps (88), and the text of a mistake that nobody has looked at yet (96),
+#                            with its place (104)
 #
 # What depends on the system is in `windows.na` and `linux.na`, which have the same functions. Each program gets
 # one of them.
@@ -453,6 +454,60 @@ fn read_text(path: text, at: int) -> text
   if out == 0
     stop_file(at, "read", path)
   return text_at(out)
+
+# What went wrong. `tries.na` writes the lines that call these.
+
+fn note_mistake(what: text)
+  share_text(address(what), 1)
+  store(globals() + 96, address(what))
+
+fn went_wrong() -> bool
+  return load(globals() + 96) != 0
+
+fn the_mistake() -> text
+  let what = load(globals() + 96)
+  store(globals() + 96, 0)
+  return text_at(what)
+
+fn forget_mistake()
+  forget_text(load(globals() + 96))
+  store(globals() + 96, 0)
+
+fn stop_with_mistake()
+  stop(load(globals() + 104), text_at(load(globals() + 96)))
+
+fn keep_place(at: int)
+  store(globals() + 104, at)
+
+fn line_of_mistake() -> int
+  return bit_and(shift_right(load(globals() + 104), 24), 16777215)
+
+fn try_read_text(path: text) -> text
+  let out = read_all(path)
+  if out == 0
+    cannot("read", path)
+    return ""
+  return text_at(out)
+
+fn try_write_text(path: text, what: text)
+  if not write_whole(path, what)
+    cannot("write", path)
+
+fn try_write_items(path: text, items: [int], at: int)
+  try_write_text(path, text_of_bytes(items, at))
+
+fn try_rename(old: text, new: text)
+  if not rename_file(old, new)
+    cannot("rename", old)
+
+fn try_run_program(program: text, given: [text]) -> int
+  let started = alloc(24)
+  store(started, launch(program, given, "", "", false, false))
+  if load(started) == 0
+    cannot("run", program)
+    return 0
+  look_for_end(started, true)
+  return load(started + 16)
 
 fn write_text(path: text, what: text, at: int)
   if not write_whole(path, what)

@@ -3,6 +3,7 @@ usage: noira check [--speed] [main.na]
        noira run [main.na] [--frames N] [--replay FILE] [--hashes]
        noira run main.na [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
+       noira fix [main.na]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE
@@ -12,10 +13,10 @@ usage: noira check [--speed] [main.na]
 `noira help` says what they do.
 exit 2
 $ noira help
-lines 49 hash 25580ff46438cf6b
+lines 53 hash 27ed188f028ac66e
 exit 0
 $ noira frobnicate
-lines 11 hash 1923d2d590b66858
+lines 12 hash 1219b59da883d38e
 exit 2
 $ noira check
 There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
@@ -77,10 +78,10 @@ $ noira check main.noira
 main.noira: ok
 exit 0
 $ noira check main.na main.noi
-lines 11 hash 1923d2d590b66858
+lines 12 hash 1219b59da883d38e
 exit 2
 $ noira check -x
-lines 11 hash 1923d2d590b66858
+lines 12 hash 1219b59da883d38e
 exit 2
 $ noira check gone.na
 can't read gone.na
@@ -103,13 +104,13 @@ the game stopped in frame 3:
 main.na:6:17: this list has 1 item, counted from 0, and none at 1.
 exit 1
 $ noira run --hashes
-lines 11 hash 1923d2d590b66858
+lines 12 hash 1219b59da883d38e
 exit 2
 $ noira run --frames
-lines 11 hash 1923d2d590b66858
+lines 12 hash 1219b59da883d38e
 exit 2
 $ noira run --frames x
-lines 11 hash 1923d2d590b66858
+lines 12 hash 1219b59da883d38e
 exit 2
 $ noira run gone.na --frames 1
 can't read gone.na
@@ -139,10 +140,10 @@ $ game.exe --frames
 This game has no window yet. Play it with `--frames N` or `--replay FILE`.
 exit 2
 $ noira build --out
-lines 11 hash 1923d2d590b66858
+lines 12 hash 1219b59da883d38e
 exit 2
 $ noira build main.na --for toaster
-lines 11 hash 1923d2d590b66858
+lines 12 hash 1219b59da883d38e
 exit 2
 $ noira build gone.na
 can't read gone.na
@@ -321,6 +322,7 @@ usage: noira check [--speed] [main.na]
        noira run [main.na] [--frames N] [--replay FILE] [--hashes]
        noira run main.na [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
+       noira fix [main.na]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE
@@ -341,6 +343,9 @@ run    Builds a program with `fn main()` and runs it.
 
 test   Runs the functions of a program whose names begin with `test_`, and says which `expect` in them went wrong.
        With a part of a name, only those with it. Each stops after 60 seconds.
+
+fix    Brings a program that was written for an older Noira up to date, and prints each line that it changes. What it
+       can't put right by itself, it lists. Libraries stay as they are.
 
 build  Makes a program of the game in `build` next to it, and prints where it is. The program has no window yet.
        It takes the same options as `run` and gives the same results.
@@ -386,4 +391,111 @@ can't make the folder blocked/build, because a file has that name
 exit 2
 $ noira build blocked/tests.na
 can't make the folder blocked/build, because a file has that name
+exit 2
+@ old/main.na
+|noira 2
+|use save
+|# The size of a file, or 0 without one.
+|record Shop name="" sizes:[int]
+|
+|fn size_of(path: text) -> int  # in bytes
+|  if not exists(path)
+|    return 0
+|  return length(read_file(path))
+|
+|fn add(s: Shop, path: text)
+|  push(s.sizes, size_of(path)) # "é", and so on
+|
+|fn main()
+|  let s = Shop(name="é")
+|  add(s, "main.na")
+|  save("é " + text(int("12")), int("3") + size_of("main.na"))
+|  let _ = try length(s.name)
+|  print("done")
+@ old/save.na
+|noira 2
+|fn save(name: text, size: int)
+|  write_file("saved.txt", name + text(size))
+$ noira check old/main.na
+old/main.na:9:17: `read_file` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
+old/main.na:17:20: `int` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
+old/main.na:17:32: `int` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
+old/main.na:18:11: nothing here can go wrong, so leave out `try`.
+old/save.na:3:3: `write_file` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
+`noira fix old/main.na` can put 5 of these right.
+exit 1
+$ noira fix old/main.na
+old/main.na:6: fn size_of(path: text) -> int or mistake  # in bytes
+old/main.na:9: return length(try read_file(path))
+old/main.na:11: fn add(s: Shop, path: text) or mistake
+old/main.na:12: push(s.sizes, try size_of(path)) # "é", and so on
+old/main.na:16: try add(s, "main.na")
+old/main.na:17: try save("é " + text(int("12")), int("3") + size_of("main.na"))
+old/main.na:18: let _ = length(s.name)
+old/save.na:2: fn save(name: text, size: int) or mistake
+old/save.na:3: try write_file("saved.txt", name + text(size))
+9 lines changed.
+exit 0
+$ noira check old/main.na
+old/main.na: ok
+exit 0
+$ noira fix old/main.na
+0 lines changed.
+exit 0
+@ old/one.na
+|noira 1
+|record Job name=""
+|fn main()
+|  let j = Job(name=read_file("saved.txt"))
+|  print(j.name)
+$ noira fix old/one.na
+old/one.na:1: noira 2
+old/one.na:4: let j = Job(name=try read_file("saved.txt"))
+2 lines changed.
+exit 0
+$ noira check old/one.na
+old/one.na: ok
+exit 0
+@ old/one.na
+|noira 1
+|record Job name=""
+|record Shop best:Job
+|fn keep(s: Shop, j: Job)
+|  s.best = j
+|fn main()
+|  keep(Shop(), Job(name=read_file("saved.txt")))
+$ noira fix old/one.na
+This program can't go from `noira 1` to `noira 2` by itself, so nothing was changed. These lines need somebody to look at them:
+old/one.na:5:12: `j` is only borrowed, so it can't be kept in `s.best`. Use `copy(j)`, or write `take j` where the function says what it gets.
+exit 1
+$ noira check old/one.na
+old/one.na: ok
+exit 0
+@ old/engine.na
+|noira 2
+|export fn size_of(limit: int) -> int
+|  return min(limit, length(read_file("main.na")))
+|export fn twice(n: int) -> int
+|  return n * 2
+$ noira fix old/engine.na
+0 lines changed.
+These are left:
+old/engine.na:3:28: `read_file` can go wrong, and whoever calls a function with `export` gets no mistakes. Write `else` and what to do then at the end of the line.
+exit 1
+$ noira fix old/nothing.na
+can't read old/nothing.na
+exit 2
+$ noira fix a b
+usage: noira check [--speed] [main.na]
+       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
+       noira run main.na [WORDS FOR THE PROGRAM]
+       noira test [main.na] [PART OF A NAME]
+       noira fix [main.na]
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
+                                [--window] [--engine FILE] [--scenes FILE]
+       noira components FILE
+       noira guide
+       noira version
+
+`noira help` says what they do.
 exit 2

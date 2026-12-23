@@ -1,0 +1,111 @@
+noira 2
+# Mistakes that a program handles, in every place where they can stand. With a word, it stops at one instead.
+record Job name="" size=0 parts:[text]
+
+fn load_size(path: text) -> int or mistake
+  let size = try int(read_file(path))
+  if size < 1
+    fail path + " needs a size above 0"
+  return size
+
+fn load_job(path: text) -> Job or mistake
+  return Job(name=path, size=try load_size(path), parts=[path, read_file(path)])
+
+fn save(path: text) or mistake
+  try write_file(path, "x" + text(load_size(path)))
+
+fn every(paths: [text]) -> [Job] or mistake
+  let out: [Job] = []
+  for p in paths
+    push(out, try load_job(p))
+  return out
+
+fn size_or_three(path: text) -> int
+  return load_size(path) else 3
+
+fn one(i: int) -> int or mistake
+  if i == 4
+    fail "four"
+  return i
+
+fn turn(i: int) -> Job or mistake
+  return Job(name=text(try one(i)), size=i)
+
+# What comes after a mistake never runs, and what `and` and `or` leave out can't go wrong.
+fn conditions() or mistake
+  let i = 0
+  while i < 9 and try one(i) < 3
+    i += 1
+    if i == 1
+      continue
+    print(text(i))
+  if i == 0
+    print("wrong")
+  else if try one(i) == 3 and one(i - 1) == 2
+    print("yes")
+  else if try turn(4)
+    print("wrong")
+  let j: Job? = none
+  if j or try turn(2)
+    print("a job")
+  if not j and not try turn(1)
+    print("wrong")
+  for k in try one(1)..one(3)
+    print("k" + text(k))
+  if i == 9
+    print("wrong")
+  else if try turn(4)
+    print("wrong")
+  print("wrong")
+
+fn main()
+  let words = args()
+  if length(words) == 1
+    try stop_at(words[0])
+    return
+  try write_file("size.txt", "41")
+  try write_file("bad.txt", "abc")
+  let a = load_size("size.txt") else 10
+  let b = load_size("nope.txt") else 10
+  print(text(a) + " " + text(b) + " " + text(size_or_three("bad.txt")))
+  for path in ["size.txt", "nope.txt", "bad.txt", "size.txt"]
+    let j = load_job(path) else problem
+      print("no: " + problem.message + " (line " + text(problem.line) + ")")
+      continue
+    print(j.name + text(j.size) + j.parts[1])
+  let jobs: [Job] = []
+  jobs = every(["size.txt"]) else []
+  print(text(length(jobs)))
+  jobs = every(["size.txt", "nope.txt"]) else []
+  print(text(length(jobs)))
+  save("nope.txt") else why
+    print("save: " + why.message)
+  save("nope.txt") else
+    print("no name for it")
+  conditions() else why
+    print(why.message + " in line " + text(why.line))
+  let n = int("5") else 1
+  let m = int("5x") else 1
+  let q = number("5x") else 1.5
+  print(text(n + m) + text(q))
+  let code = run("nothing-here", []) else -1
+  let files = list_folder("nowhere") else []
+  print(text(code) + text(length(files)))
+  let right = 1 == 1 and one(4) == 4 else true
+  let both = [one(1), one(2)] else []
+  print(text(right) + text(length(both)))
+  let some: Job? = turn(4) else none
+  if not some
+    print("none")
+  let last = 0
+  while true
+    last = one(last + 1) else
+      break
+  print(text(last))
+
+fn stop_at(what: text) or mistake
+  if what == "file"
+    print(try read_file("gone.txt"))
+  if what == "number"
+    print(text(try int("4 1")))
+  fail "nothing is called " + what

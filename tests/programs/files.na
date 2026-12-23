@@ -4,36 +4,36 @@ fn main()
   let words = args()
   if length(words) == 1
     if words[0] == "list"
-      list_folder("ü files/a.txt")
+      try list_folder("ü files/a.txt")
     if words[0] == "missing"
-      list_folder("no such")
+      try list_folder("no such")
     if words[0] == "none"
-      rename_file("no such", "ü files/none")
+      try rename_file("no such", "ü files/none")
     if words[0] == "nowhere"
-      rename_file("ü files/a.txt", "ü files/none/y")
+      try rename_file("ü files/a.txt", "ü files/none/y")
     if words[0] == "zero"
-      list_folder("ü files/" + from_bytes([97, 0]))
+      try list_folder("ü files/" + from_bytes([97, 0]))
   print(text(contains(["windows", "linux", "linux-arm", "mac", "mac-intel"], platform())))
   create_folder("ü files/b")
   print(text(is_folder("ü files")) + " " + text(is_folder("ü files/c")) + " " + text(is_folder("")) + " " + text(is_folder("ü files" + from_bytes([0]))))
   # Saving this way never leaves half a file under the real name.
   let place = "ü files/save.txt"
   for what in ["first", "", "last"]
-    write_file(place + ".new", what)
-    rename_file(place + ".new", place)
-    print(text(exists(place + ".new")) + " [" + read_file(place) + "]")
+    try write_file(place + ".new", what)
+    try rename_file(place + ".new", place)
+    print(text(exists(place + ".new")) + " [" + try read_file(place) + "]")
   for name in ["z.txt", "É.txt", "a.txt", "🐱", "Z", ".hidden"]
-    write_file("ü files/" + name, name)
-  print(join(list_folder("ü files"), ", "))
-  print(join(list_folder("ü files/"), ", ") + " " + text(length(list_folder("ü files/b"))))
+    try write_file("ü files/" + name, name)
+  print(join(try list_folder("ü files"), ", "))
+  print(join(try list_folder("ü files/"), ", ") + " " + text(length(list_folder("ü files/b"))))
   # A folder with more names than come at once.
   for i in 0..1200
-    write_file("ü files/b/a file with quite a long name, so that they take more room " + text(i), "")
-  let many = list_folder("ü files/b")
+    try write_file("ü files/b/a file with quite a long name, so that they take more room " + text(i), "")
+  let many = try list_folder("ü files/b")
   let wrong = 0
   for i in 1..length(many)
     if many[i] == many[i - 1]
       wrong += 1
   print(text(length(many)) + " " + text(wrong))
-  rename_file("ü files/b", "ü files/c")
-  print(text(is_folder("ü files/b")) + " " + text(length(list_folder("ü files/c"))))
+  try rename_file("ü files/b", "ü files/c")
+  print(text(is_folder("ü files/b")) + " " + text(length(try list_folder("ü files/c"))))

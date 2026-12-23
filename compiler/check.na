@@ -4,6 +4,7 @@ noira 1
 # A function here that gives back `Type?` gives `none` after a mistake. The mistake is in the list by then.
 use lex
 use parse
+use tries
 use load
 use names
 
@@ -19,7 +20,7 @@ record Local name="" type:Type file=0 line=0 col=0 used=false
 
 # `checked` has the records that are known to be there, as written: `node.left`. `unsettled` counts the calls that
 # could have undone that.
-record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives:Type inside:Function mistakes:[Mistake]
+record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives:Type inside:Function covered=false risky=0 mistakes:[Mistake]
 
 # The records that are there when a condition holds, and when it doesn't.
 record Branch yes:[text] no:[text]
@@ -133,6 +134,8 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
     push(c.builtins, builtin("@copy:o:="))
   for f in more
     push(c.builtins, builtin(f))
+  if (program.rules == 2 or has_newer(program)) and not find_record(program, "mistake")
+    push(program.records, mistake_record())
   check_records(c, program)
   check_signatures(c, program, length(more) == 0)
   for f in program.functions
@@ -155,12 +158,14 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
     c.checked = []
   warn_of_unused(c, program)
   sorted(program.warnings)
+  if length(c.mistakes) == 0
+    take_tries_out(program)
   return sorted(c.mistakes)
 
 fn check_records(c: Checker, program: Program)
   let names: [text] = []
   for r in program.records
-    if not is_capital(short_name(r.name))
+    if not is_capital(short_name(r.name)) and r.name != "mistake"
       mistake(c, r.file, r.line, r.col, "record names start with a capital letter, and `" + short_name(r.name) + "` doesn't.")
     let fields: [text] = []
     for f in r.fields
@@ -193,6 +198,8 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
     check_type(c, f.file, f.line, f.col, f.gives)
     if f.name == "main" and (length(f.params) > 0 or not is_kind(f.gives, "nothing") or f.outside != "")
       mistake(c, f.file, f.line, f.col, "`main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.")
+    if f.fails and (f.name == "main" or is_test(f))
+      mistake(c, f.file, f.line, f.col, "leave out `or mistake`. A `try` in here stops the program and says what went wrong.")
     if is_in(names, f.name)
       mistake(c, f.file, f.line, f.col, "there is already a function `" + f.name + "`.")
     push(names, f.name)
@@ -419,6 +426,8 @@ fn must_fit(c: Checker, e: Expr, want: Type, got: Type) -> bool
     hint = " `text(...)` turns it into text."
   else if want.kind == "record" and got.kind == "maybe"
     hint = " Check it first with `if`."
+  else if want.kind == "text" and is_mistake(got)
+    hint = " Use its `message`, as in `problem.message`."
   wrong_value(c, e, "expected " + described(want) + ", but this is " + described(got) + "." + hint)
   return false
 
@@ -577,6 +586,8 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
     return got
   if kind == "take"
     return type_of_take(c, e, want)
+  if kind == "try"
+    return type_of_try(c, e, want)
   if kind == "not"
     if check_condition(c, e.args[0])
       return plain("bool")
@@ -791,14 +802,129 @@ fn type_of_call(c: Checker, e: Expr) -> Type?
   if not has_count(c, e, length(f.params))
     return none
   let gives = f.gives
+  let covered = c.covered
   for i in 0..length(e.args)
     let want = f.params[i].type
     if want and not wanted(c, e.args[i], want)
       return none
+  if f.fails
+    note_risk(c, e, true, covered)
   # The function may have changed any field.
   c.checked = only_names(c.checked)
   c.unsettled += 1
   return gives
+
+# The built-in functions whose mistakes a program can do something about. `kind` is that of the first value.
+fn can_go_wrong(name: text, kind: text) -> bool
+  if name == "int" or name == "number"
+    return kind == "text"
+  return is_in(["list_folder", "read_file", "rename_file", "run", "write_bytes", "write_file"], name)
+
+fn is_mistake(type: Type) -> bool
+  return type.kind == "record" and type.name == "mistake"
+
+# The number after `noira` in a file.
+fn rules_in(program: Program, file: int) -> int
+  if program.rules == 1 and file < length(program.newer)
+    return program.newer[file]
+  return program.rules
+
+# `covered` is whether there was a `try` before it, and not only in its brackets.
+fn note_risk(c: Checker, e: Expr, own: bool, covered: bool)
+  let program = c.program
+  if not program
+    return
+  let name = without_mark(e.name)
+  if rules_in(program, e.file) < 2
+    # There is no `try` in here. A function of a library stops the program, as everything did before.
+    e.risky = own
+    return
+  let inside = c.inside
+  if not covered and inside and inside.exported
+    mistake(c, e.file, e.line, e.col, "`" + name + "` can go wrong, and whoever calls a function with `export` gets no mistakes. Write `else` and what to do then at the end of the line.")
+    return
+  if not covered
+    mistake(c, e.file, e.line, e.col, "`" + name + "` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.")
+    add_fix(c, "try ", e.line, e.col)
+    return
+  c.risky += 1
+  e.risky = true
+  if not own
+    e.value = 1
+
+# What `noira fix` can do about the last mistake.
+fn add_fix(c: Checker, fix: text, line: int, col: int)
+  let m = c.mistakes[length(c.mistakes) - 1]
+  m.fix = fix
+  m.fix_line = line
+  m.fix_col = col
+
+fn type_of_try(c: Checker, e: Expr, want: Type?) -> Type?
+  if c.covered
+    # It is for everything after it on the line.
+    wrong_value(c, e, "leave out this `try`. One `try`, or the `else` at the end, is enough for a line.")
+    add_fix(c, "try ", e.line, e.col)
+    c.mistakes[length(c.mistakes) - 1].cut = true
+    return type_of(c, e.args[0], want)
+  let risky = c.risky
+  c.covered = true
+  let got = type_of(c, e.args[0], want)
+  if not got
+    return none
+  if c.risky == risky
+    wrong_value(c, e, "nothing here can go wrong, so leave out `try`.")
+    add_fix(c, "try ", e.line, e.col)
+    c.mistakes[length(c.mistakes) - 1].cut = true
+    return got
+  check_leaves(c, e.file, e.line, e.col, "try")
+  return got
+
+# `try` and `fail` end the function they are in, so it has to say that it can go wrong.
+fn check_leaves(c: Checker, file: int, line: int, col: int, word: text)
+  let f = c.inside
+  if not f or f.fails or f.name == "main" or is_test(f)
+    return
+  if f.exported
+    mistake(c, file, line, col, "whoever calls a function with `export` gets no mistakes, so use `else` here instead of `" + word + "`.")
+    return
+  mistake(c, file, line, col, "`" + word + "` hands a mistake to whoever calls `" + short_name(f.name) + "`, so write `or mistake` at the end of line " + text(f.line) + ".")
+  add_fix(c, " or mistake", f.line, 0)
+
+# What comes after `else` at the end of a line. `type` is that of the value before it.
+fn check_other(c: Checker, s: Stmt, type: Type?)
+  if length(s.arms) == 0 or not type
+    return
+  let arm = s.arms[0]
+  c.covered = false
+  if c.risky == 0
+    mistake(c, s.file, s.line, s.col, "nothing on this line can go wrong, so leave out `else`.")
+    return
+  if arm.condition
+    if type.kind == "nothing"
+      wrong_value(c, arm.condition, "there is no value here that this could replace. After `else`, write a name for the mistake and a block under it, such as `print_error(problem.message)`.")
+    else
+      wanted(c, arm.condition, type)
+    c.covered = false
+    return
+  let before = copy(c.checked)
+  let outer = length(c.locals)
+  if arm.name != ""
+    add_local(c, s.file, s.line, s.col, arm.name, mistake_type())
+  check_body(c, arm.body)
+  drop_locals(c, outer)
+  let both: [text] = []
+  for path in before
+    if never_goes_on(arm.body, true) or is_in(c.checked, path)
+      push(both, path)
+  c.checked = both
+  if s.kind != "call" and not never_goes_on(arm.body, true) and not ends_with_exit(arm.body)
+    mistake(c, s.file, s.line, s.col, "there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail` or `exit`.")
+
+fn ends_with_exit(body: [Stmt]) -> bool
+  if length(body) == 0
+    return false
+  let last = body[length(body) - 1]
+  return last.kind == "call" and last.args[0].name == "exit"
 
 # Where a file for `embed` is: next to the one that says it.
 fn embedded(program: Program, e: Expr) -> text
@@ -820,6 +946,7 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
   if b.name == "expect"
     return type_of_expect(c, e)
   let first = plain("nothing")
+  let covered = c.covered
   for i in 0..length(b.takes)
     let letter = slice(b.takes, i, i + 1)
     let arg = e.args[i]
@@ -845,6 +972,8 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
       let item = got.item
       if item and (letter == "S" and not is_one_of("V", item.kind) or letter == "O" and not is_one_of("C", item.kind))
         return wrong_value(c, arg, "expected " + what + ", but this is " + described(got) + ".")
+  if can_go_wrong(b.name, first.kind)
+    note_risk(c, e, false, covered)
   let program = c.program
   let extra = extra_file(b.name, first.kind)
   if program and extra != "" and not is_in(program.extras, extra)
@@ -1085,6 +1214,8 @@ fn body_has_effects(c: Checker, f: Function, body: [Stmt], own: [text]) -> bool
       let value = s.args[0]
       if value.kind == "list" or value.kind == "call" and is_capital(without_mark(value.name))
         push(own, s.name)
+    if s.kind == "fail"
+      return true
     if s.kind == "set" and s.args[0].kind != "name" and not is_made_here(s.args[0], own)
       return true
     if s.kind == "set" and s.args[0].kind == "name" and is_in(own, s.args[0].name)
@@ -1218,6 +1349,8 @@ fn check_loop(c: Checker, s: Stmt, more: [text], item: Type?)
 
 fn check_stmt(c: Checker, s: Stmt)
   let kind = s.kind
+  c.covered = kind != "if" and length(s.arms) > 0
+  c.risky = 0
   if kind == "let"
     check_let(c, s)
   else if kind == "set"
@@ -1248,7 +1381,9 @@ fn check_stmt(c: Checker, s: Stmt)
       check_loop(c, s, [], whole)
   else if kind == "call"
     let e = s.args[0]
-    type_of(c, e, none)
+    check_other(c, s, type_of(c, e, none))
+    if e.kind == "try"
+      e = e.args[0]
     let name = without_mark(e.name)
     let f: Function? = none
     if not starts_with(e.name, "@")
@@ -1259,6 +1394,10 @@ fn check_stmt(c: Checker, s: Stmt)
       strict(c, e.file, e.line, e.col, "`" + name + "` changes nothing and only gives something back, and this line does nothing with that.")
   else if kind == "return"
     check_return(c, s)
+  else if kind == "fail"
+    let got = value_of(c, s.args[0], plain("text"))
+    if got and (is_mistake(got) or must_fit(c, s.args[0], plain("text"), got))
+      check_leaves(c, s.file, s.line, s.col, "fail")
   else if c.loops == 0
     mistake(c, s.file, s.line, s.col, "this only works inside a loop.")
 
@@ -1278,12 +1417,14 @@ fn check_let(c: Checker, s: Stmt)
       wrong_value(c, value, "nothing says what this is. Write `let node: Node? = none`.")
       return
     s.type = got
+    check_other(c, s, got)
     add_let(c, s, got)
     return
   check_type(c, s.file, s.line, s.col, type)
   let got = wanted(c, value, type)
+  check_other(c, s, type)
   add_let(c, s, type)
-  if type.kind == "maybe" and is_kind(got, "record")
+  if type.kind == "maybe" and is_kind(got, "record") and length(s.arms) == 0
     push(c.checked, s.name)
 
 fn check_set(c: Checker, s: Stmt)
@@ -1314,6 +1455,9 @@ fn check_set(c: Checker, s: Stmt)
   let got = wanted(c, value, type)
   if not got
     return
+  check_other(c, s, type)
+  if length(s.arms) > 0
+    got = type
   if target.kind == "name"
     forget_name(c, target.name)
   else if target.kind == "field"
@@ -1327,6 +1471,7 @@ fn check_if(c: Checker, s: Stmt)
   let ends: [[text]] = []
   let otherwise = false
   for arm in s.arms
+    c.covered = false
     if arm.condition
       let there = branch(c, arm.condition)
       let before = copy(c.checked)
@@ -1364,13 +1509,13 @@ fn check_return(c: Checker, s: Stmt)
   else if gives.kind == "nothing"
     let message = "this function gives nothing back. Write `-> int` or another type after its `)`."
     mistake(c, s.file, s.line, s.col, message)
-  else
-    wanted(c, s.args[0], gives)
+  else if wanted(c, s.args[0], gives)
+    check_other(c, s, gives)
 
 # Whether every path through a block returns, or with `leaves` also ends in `break` or `continue`.
 fn never_goes_on(body: [Stmt], leaves: bool) -> bool
   for s in body
-    if s.kind == "return" or leaves and (s.kind == "break" or s.kind == "continue")
+    if s.kind == "return" or s.kind == "fail" or leaves and (s.kind == "break" or s.kind == "continue")
       return true
     if s.kind == "while" and s.args[0].kind == "bool" and s.args[0].value == 1 and not has_break(s.body)
       return true
@@ -1403,5 +1548,7 @@ fn check_export(c: Checker, f: Function)
       mistake(c, p.file, p.line, p.col, "whoever calls this keeps `" + p.name + "`, so leave out `take`.")
     if p.type and not is_in(["int", "number", "bool", "bytes"], p.type.kind)
       mistake(c, p.file, p.line, p.col, "a function with `export` can take int, int32, number, bool and bytes, and not " + written(p.type) + ".")
+  if f.fails
+    mistake(c, f.file, f.line, f.col, "whoever calls a function with `export` gets no mistakes. Leave out `or mistake`, and use `else` in it.")
   if f.gives and not is_in(["int", "number", "bool", "nothing"], f.gives.kind)
     mistake(c, f.file, f.line, f.col, "a function with `export` can give back int, int32, number and bool, and not " + written(f.gives) + ". For more, let it take `bytes` and write into them.")

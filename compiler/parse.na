@@ -26,7 +26,8 @@ record Field file=0 line=0 col=0 name="" type:Type default:Expr
 
 # A function of a library has no body. `outside` is what it is called there, and `slot` its place in the list that
 # `pe.na` makes of all libraries, where a 0 follows each one. `exported` is for one with `export`, which other programs can call.
-record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt] outside="" slot=0 exported=false broken=false effects=0
+# `fails` is for one with `or mistake`.
+record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt] outside="" slot=0 exported=false broken=false effects=0 fails=false
 
 # `taken` is whether the function becomes the owner.
 record Param file=0 line=0 col=0 name="" type:Type taken=false
@@ -44,10 +45,13 @@ record Type kind="" name="" item:Type what="" var=0
 # range     name, args: from and to, and body
 # call      args: the call
 # return    args: the value, if there is one
+# fail      args: the text of the mistake
 # break and continue have nothing else.
+# let, set, call and return can also have one arm: what comes after `else`. Its condition is the other value, or it has a
+# body, and maybe a name for the text of the mistake. `tries.na` takes these, `fail` and `try` out.
 record Stmt file=0 line=0 col=0 kind="" name="" op="" type:Type args:[Expr] arms:[Arm] body:[Stmt]
 
-record Arm condition:Expr body:[Stmt]
+record Arm condition:Expr body:[Stmt] name=""
 
 # int, number, bool    value: the number, its bits, or 1 and 0
 # text, name           name
@@ -60,11 +64,13 @@ record Arm condition:Expr body:[Stmt]
 # index                args: the list and the index
 # neg, not             args: one
 # take                 args: a name, a field or an item, which is empty after that
+# try                  args: one, and everything in it that goes wrong is for the caller
 # Everything else is an operator, such as `+` or `and`, with two args.
 # The checker fills in the type. `meaning` is for the checker of another notation.
 # `own` and `after` are what `owner.na` finds out: `own` is `dup` for one more user of a text and `move` for a name that
-# hands over what it has, and `after` is the function that frees this once it was used.
-record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given] meaning="" own="" after=""
+# hands over what it has, and `after` is the function that frees this once it was used. `risky` marks a call that can go
+# wrong when the program does something about it.
+record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given] meaning="" own="" after="" risky=false
 
 record Given file=0 line=0 col=0 name="" value:Expr
 
@@ -325,9 +331,15 @@ fn deeper(p: Parser) -> bool
   p.depth += 1
   return true
 
+fn else_is_last() -> text
+  return "`else` only works at the end of a line, such as `let x = f() else 0`. Put this value on a line of its own above."
+
 # Whether another item comes in a list that ends with `close`. `count` is how many there were.
 fn another(p: Parser, close: text, count: int) -> bool
   if p.mistake or eat(p, close)
+    return false
+  if count > 0 and p.rules >= 2 and is(p, "else")
+    fail(p, peek(p), else_is_last())
     return false
   if count > 0 and not eat(p, ",")
     fail(p, peek(p), "expected `,` or `" + close + "`" + found(p) + ".")
@@ -472,6 +484,11 @@ fn read_function(p: Parser, start: Token, outside: bool, exported: bool) -> Func
       out.gives = Type(kind="int", what="int32")
     else
       out.gives = read_type(p)
+  if not outside and is(p, "or") and is_next(p, "mistake")
+    if p.rules < 2
+      fail(p, peek(p), needs_rules_2("or mistake"))
+    p.at += 2
+    out.fails = true
   if outside
     need(p, "=")
     let name = peek(p)
@@ -562,8 +579,44 @@ fn read_stmt(p: Parser, level: int) -> Stmt
     out.body = read_block(p, level + 1)
     return out
   read_line_of(p, start, out)
+  if p.rules >= 2 and length(out.args) > 0 and eat(p, "else")
+    push(out.arms, read_other(p, level))
+  else
+    next_line(p)
+  return out
+
+# What comes after `else` at the end of a line: another value, or a block that can start with a name for the mistake.
+fn read_other(p: Parser, level: int) -> Arm
+  let name = ""
+  let next = peek(p)
+  if next.kind == "word" and p.line + 1 < length(p.lines) and p.lines[p.line + 1].indent > level and p.at + 1 == length(p.lines[p.line].tokens)
+    name = read_name(p).text
+  if name != "" or next.kind == "end"
+    return Arm(body=read_block(p, level + 1), name=name)
+  let out = Arm(condition=read_expr(p))
   next_line(p)
   return out
+
+fn needs_rules_2(what: text) -> text
+  return "`" + what + "` needs `noira 2` in the first line of the file."
+
+# Whether `word` begins something here that belongs to it. Programs can still have functions with these names.
+fn eat_before_value(p: Parser, word: text) -> bool
+  if not is(p, word)
+    return false
+  let start = peek(p)
+  p.at += 1
+  let next = peek(p)
+  let begins = next.kind == "word" and not is_operator_word(next.text) and next.text != "else"
+  if p.rules < 2 and (begins or word == "fail" and next.kind == "text")
+    fail(p, start, needs_rules_2(word))
+  if p.rules < 2
+    p.at -= 1
+    return false
+  if begins or word == "fail" and next.kind == "text" or next.kind == "sign" and next.text == "(" and next.col > start.col + length(word)
+    return true
+  p.at -= 1
+  return false
 
 fn read_arm(p: Parser, level: int) -> Arm
   let condition = read_expr(p)
@@ -582,6 +635,9 @@ fn read_line_of(p: Parser, start: Token, out: Stmt)
     out.kind = "return"
     if peek(p).kind != "end"
       push(out.args, read_expr(p))
+  else if eat_before_value(p, "fail")
+    out.kind = "fail"
+    push(out.args, read_expr(p))
   else if eat(p, "break")
     out.kind = "break"
   else if eat(p, "continue")
@@ -601,7 +657,9 @@ fn read_line_of(p: Parser, start: Token, out: Stmt)
         push(out.args, read_expr(p))
         return
     out.kind = "call"
-    if peek(p).kind != "end"
+    if kind == "try"
+      kind = target.args[0].kind
+    if peek(p).kind != "end" and (p.rules < 2 or not is(p, "else"))
       fail(p, peek(p), "expected the end of the line" + found(p) + ".")
     else if kind != "call"
       fail(p, start, "this line works out a value and then does nothing with it.")
@@ -646,6 +704,15 @@ fn read_binary(p: Parser, level: int) -> Expr
       push(out.args, read_binary(p, 2))
       p.depth -= 1
     return out
+  if level == 0 and eat_before_value(p, "try")
+    # At the start it is for everything up to the end.
+    let out = new_expr(p, start, "try")
+    if deeper(p)
+      push(out.args, read_binary(p, 0))
+      p.depth -= 1
+    else
+      push(out.args, Expr())
+    return out
   let left = read_binary(p, level + 1)
   for i in 0..longest(p)
     let sign = eat_operator(p, level)
@@ -668,6 +735,10 @@ fn read_unary(p: Parser) -> Expr
       p.depth -= 1
     else
       push(out.args, Expr())
+    return out
+  if eat_before_value(p, "try")
+    let out = new_expr(p, start, "try")
+    push(out.args, read_after(p, start, read_atom(p)))
     return out
   if eat_take(p, "")
     let out = new_expr(p, start, "take")
@@ -704,6 +775,8 @@ fn read_atom(p: Parser) -> Expr
   let start = peek(p)
   if eat(p, "(")
     let inner = read_expr(p)
+    if p.rules >= 2 and is(p, "else")
+      fail(p, peek(p), else_is_last())
     need(p, ")")
     return inner
   if eat(p, "[")

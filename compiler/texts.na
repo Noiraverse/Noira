@@ -289,6 +289,18 @@ fn after_sign(what: text) -> int
     return 1
   return 0
 
+fn try_int_of_text(what: text) -> int
+  if is_int_text(what)
+    return int_of_text(what, 0)
+  note_mistake("`" + what + "` isn't an int.")
+  return 0
+
+fn try_number_of_text(what: text) -> number
+  if is_number_text(what)
+    return number_of_text(what, 0)
+  note_mistake("`" + what + "` isn't a number.")
+  return 0.0
+
 fn int_of_text(what: text, at: int) -> int
   if not is_int_text(what)
     stop(at, "`" + what + "` isn't an int. `is_int` says whether a text is one.")

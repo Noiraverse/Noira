@@ -1,0 +1,362 @@
+noira 1
+# Takes `try`, `fail` and the `else` at the end of a line out of a checked program, so that nothing after this has to know
+# them.
+#
+# What went wrong is a text that `runtime.na` keeps in `globals`. A function that fails puts it there and gives back
+# something empty, and whoever called it looks right after the call. So
+#
+#   let size = int(try read_file(path)) + 1
+#
+# becomes
+#
+#   let try 1 = read_file(path)
+#   if something went wrong
+#     return 0
+#   let size = int(try 1) + 1
+#
+# In `main` and in tests, the program stops there instead of the `return`. What has to be worked out before the call gets
+# a name too, so everything stays in its order.
+use parse
+use check
+
+# `gives` is what the function gives back, and `stops` whether nobody is there to hand a mistake to. `leaves` is true
+# in a line with `else`: a mistake then goes to the end of a loop around it, which only runs once.
+record Tries gives:Type stops=false leaves=false count=0
+
+# What a program sees of a mistake. A record of its own can't have this name, because those start with a capital letter.
+fn mistake_record() -> Record
+  let message = Field(name="message", type=plain("text"), default=Expr(kind="text", type=plain("text")))
+  let line = Field(name="line", type=plain("int"), default=Expr(kind="int", type=plain("int")))
+  return Record(name="mistake", fields=[message, line])
+
+fn mistake_type() -> Type
+  return Type(kind="record", name="mistake")
+
+fn take_tries_out(program: Program)
+  for f in program.functions
+    if f.outside == ""
+      let gives = f.gives
+      let t = Tries(stops=not f.fails)
+      t.gives = gives
+      f.body = without_tries(t, f.body)
+
+fn without_tries(t: Tries, body: [Stmt]) -> [Stmt]
+  let out: [Stmt] = []
+  for s in body
+    if length(s.body) > 0
+      s.body = without_tries(t, s.body)
+    for arm in s.arms
+      arm.body = without_tries(t, arm.body)
+    if s.kind == "fail"
+      add_failure(t, s, out)
+    else if s.kind != "if" and length(s.arms) > 0
+      add_with_other(t, s, out)
+    else
+      if s.kind == "if"
+        pull_out_of_if(t, s, out)
+      else if s.kind == "while"
+        pull_out_of_while(t, s)
+      else if length(s.args) == 2 and has_risk(s.args[1]) and s.kind == "range"
+        pull_out(t, s.args[0], out)
+        give_name(t, s.args[0], out)
+        pull_out(t, s.args[1], out)
+      else
+        for e in s.args
+          pull_out(t, e, out)
+      if s.kind != "call" or s.args[0].kind == "call"
+        push(out, s)
+  return out
+
+# What a later condition needs goes into the `else` before it, with the rest of the `if`.
+fn pull_out_of_if(t: Tries, s: Stmt, out: [Stmt])
+  let first = s.arms[0].condition
+  if first
+    pull_out(t, first, out)
+  for i in 1..length(s.arms)
+    let condition = s.arms[i].condition
+    if condition and has_risk(condition)
+      let rest = Stmt(file=condition.file, line=condition.line, col=condition.col, kind="if", arms=slice(s.arms, i, length(s.arms)))
+      s.arms = slice(s.arms, 0, i)
+      let body: [Stmt] = []
+      pull_out_of_if(t, rest, body)
+      push(body, rest)
+      push(s.arms, Arm(body=body))
+      return
+
+# The condition is worked out in the loop then, which goes on until it isn't true.
+fn pull_out_of_while(t: Tries, s: Stmt)
+  let condition = s.args[0]
+  if not has_risk(condition)
+    return
+  let body: [Stmt] = []
+  pull_out(t, condition, body)
+  let done = Expr(file=condition.file, line=condition.line, col=condition.col, kind="not", args=[moved(condition)], type=plain("bool"))
+  let end = stmt_at(condition, "if")
+  push(end.arms, Arm(condition=done, body=[stmt_at(condition, "break")]))
+  push(body, end)
+  for line in s.body
+    push(body, line)
+  s.body = body
+  s.args = [Expr(file=condition.file, line=condition.line, col=condition.col, kind="bool", value=1, type=plain("bool"))]
+
+# The right side of `and` and `or` only runs when the left one didn't settle it.
+fn pull_out_of_logic(t: Tries, e: Expr, out: [Stmt])
+  pull_out(t, e.args[0], out)
+  t.count += 1
+  let name = "try " + text(t.count)
+  let line = stmt_at(e, "let")
+  line.name = name
+  line.type = plain("bool")
+  push(line.args, no(no(moved(e.args[0]))))
+  push(out, line)
+  let more: [Stmt] = []
+  pull_out(t, e.args[1], more)
+  push(more, set_line(e, name, plain("bool"), no(no(moved(e.args[1])))))
+  let when = stmt_at(e, "if")
+  let so_far = name_at(e, name, plain("bool"))
+  if e.kind == "or"
+    so_far = no(so_far)
+  push(when.arms, Arm(condition=so_far, body=more))
+  push(out, when)
+  become(e, name_at(e, name, plain("bool")))
+
+# Two of these make true or false of a record that may be empty.
+fn no(e: Expr) -> Expr
+  return Expr(file=e.file, line=e.line, col=e.col, kind="not", args=[e], type=plain("bool"))
+
+# Whether something in here can go wrong. Only calls of functions that say so count.
+fn has_risk(e: Expr) -> bool
+  if e.risky
+    return true
+  for arg in e.args
+    if has_risk(arg)
+      return true
+  for g in e.given
+    if g.value and has_risk(g.value)
+      return true
+  return false
+
+# Puts every call in `e` that can go wrong on lines of their own, and leaves names for what they gave back.
+fn pull_out(t: Tries, e: Expr, out: [Stmt])
+  if not has_risk(e)
+    return
+  if e.kind == "try"
+    let inner = e.args[0]
+    pull_out(t, inner, out)
+    become(e, inner)
+    return
+  if (e.kind == "and" or e.kind == "or") and has_risk(e.args[1])
+    pull_out_of_logic(t, e, out)
+    return
+  let parts: [Expr] = []
+  for arg in e.args
+    push(parts, arg)
+  for g in e.given
+    if g.value
+      push(parts, g.value)
+  for i in 0..length(parts)
+    let later = false
+    for j in i + 1..length(parts)
+      later = later or has_risk(parts[j])
+    pull_out(t, parts[i], out)
+    if later and is_worked_out(parts[i])
+      give_name(t, parts[i], out)
+  if not e.risky
+    return
+  e.risky = false
+  let first = e.value == 1
+  if first
+    # A built-in function. Its twin doesn't stop the program.
+    e.name = "@try_" + without_mark(e.name)
+  let at = copy_place(e)
+  if is_kind(e.type, "nothing")
+    let line = stmt_at(at, "call")
+    push(line.args, moved(e))
+    push(out, line)
+    # Nothing is left of the line itself.
+    e.kind = "none"
+  else
+    give_name(t, e, out)
+  let next = way_out(t, at)
+  if first
+    # This is where it went wrong, however far the mistake goes from here.
+    next = [call_line(at, call_at(at, "@mistake_here", [], "nothing"))]
+    for line in way_out(t, at)
+      push(next, line)
+  push(out, when_wrong(at, next))
+
+# Whether a value could be another one after a call. What belongs to something stays where it is, so that `owner.na` sees
+# where it comes from.
+fn is_worked_out(e: Expr) -> bool
+  if e.kind == "int" or e.kind == "number" or e.kind == "bool" or e.kind == "text" or e.kind == "none" or e.kind == "name"
+    return false
+  if e.kind == "field" or e.kind == "index"
+    return is_one_of("V", kind_of(e)) and kind_of(e) != "text" or has_call(e)
+  return true
+
+fn kind_of(e: Expr) -> text
+  let type = e.type
+  if type
+    return type.kind
+  return ""
+
+fn has_call(e: Expr) -> bool
+  if e.kind == "call"
+    return true
+  for arg in e.args
+    if has_call(arg)
+      return true
+  return false
+
+# `let try 1 = e`, and `e` becomes that name.
+fn give_name(t: Tries, e: Expr, out: [Stmt])
+  let line = stmt_at(e, "let")
+  t.count += 1
+  # No program can have a name with a space.
+  line.name = "try " + text(t.count)
+  line.type = e.type
+  push(line.args, moved(e))
+  push(out, line)
+  become(e, handed(e, line.name, e.type))
+
+# The name hands over what it has, as the call itself would have done.
+fn handed(at: Expr, name: text, type: Type?) -> Expr
+  let out = name_at(at, name, type)
+  if not has_owner(type)
+    return out
+  return Expr(file=at.file, line=at.line, col=at.col, kind="take", args=[out], type=type)
+
+fn moved(e: Expr) -> Expr
+  let out = Expr()
+  become(out, e)
+  return out
+
+fn become(e: Expr, other: Expr)
+  e.file = other.file
+  e.line = other.line
+  e.col = other.col
+  e.kind = other.kind
+  e.name = other.name
+  e.value = other.value
+  e.type = other.type
+  e.args = other.args
+  e.given = other.given
+  e.meaning = other.meaning
+  e.risky = other.risky
+
+fn copy_place(e: Expr) -> Expr
+  return Expr(file=e.file, line=e.line, col=e.col)
+
+fn stmt_at(e: Expr, kind: text) -> Stmt
+  return Stmt(file=e.file, line=e.line, col=e.col, kind=kind)
+
+fn name_at(at: Expr, name: text, type: Type?) -> Expr
+  let out = Expr(file=at.file, line=at.line, col=at.col, kind="name", name=name)
+  out.type = type
+  return out
+
+fn call_at(at: Expr, name: text, args: [Expr], gives: text) -> Expr
+  return Expr(file=at.file, line=at.line, col=at.col, kind="call", name=name, args=args, type=plain(gives))
+
+# `if something went wrong`, with these lines under it.
+fn when_wrong(at: Expr, body: [Stmt]) -> Stmt
+  let out = stmt_at(at, "if")
+  push(out.arms, Arm(condition=call_at(at, "@went_wrong", [], "bool"), body=body))
+  return out
+
+# How a line goes on when something in it went wrong.
+fn way_out(t: Tries, at: Expr) -> [Stmt]
+  if t.leaves
+    return [stmt_at(at, "break")]
+  if t.stops
+    return [call_line(at, call_at(at, "@stop_with_mistake", [], "nothing"))]
+  let out = stmt_at(at, "return")
+  if not is_kind(t.gives, "nothing")
+    push(out.args, empty_value(at, t.gives))
+  return [out]
+
+fn call_line(at: Expr, call: Expr) -> Stmt
+  let out = stmt_at(at, "call")
+  push(out.args, call)
+  return out
+
+# Something of this type that takes no memory. Nobody looks at it.
+fn empty_value(at: Expr, type: Type?) -> Expr
+  let out = Expr(file=at.file, line=at.line, col=at.col, kind="none")
+  out.type = type
+  if type and is_one_of("V", type.kind)
+    out.kind = type.kind
+  else if type and type.kind == "list"
+    out.kind = "list"
+  return out
+
+fn add_failure(t: Tries, s: Stmt, out: [Stmt])
+  let why = s.args[0]
+  pull_out(t, why, out)
+  let at = Expr(file=s.file, line=s.line, col=s.col)
+  if not is_kind(why.type, "text")
+    why = Expr(file=why.file, line=why.line, col=why.col, kind="field", name="message", args=[why], type=plain("text"))
+  push(out, call_line(at, call_at(at, "@note_mistake", [why], "nothing")))
+  push(out, call_line(at, call_at(at, "@mistake_here", [], "nothing")))
+  for line in way_out(t, at)
+    push(out, line)
+
+# A line with `else`. Its value gets a name first, and the line itself only runs when it has one.
+fn add_with_other(t: Tries, s: Stmt, out: [Stmt])
+  let arm = s.arms[0]
+  s.arms = []
+  let value = s.args[length(s.args) - 1]
+  let at = Expr(file=s.file, line=s.line, col=s.col)
+  let type = value.type
+  if s.type and s.kind == "let"
+    type = s.type
+  let name = ""
+  let once = stmt_at(at, "while")
+  push(once.args, Expr(file=s.file, line=s.line, col=s.col, kind="bool", value=1, type=plain("bool")))
+  let nothing = is_kind(type, "nothing")
+  if not nothing
+    t.count += 1
+    name = "try " + text(t.count)
+    let empty = stmt_at(at, "let")
+    empty.name = name
+    empty.type = type
+    push(empty.args, empty_value(at, type))
+    push(out, empty)
+  t.leaves = true
+  pull_out(t, value, once.body)
+  t.leaves = false
+  if not nothing
+    push(once.body, set_line(at, name, type, moved(value)))
+  else if value.kind == "call"
+    push(once.body, call_line(at, moved(value)))
+  push(once.body, stmt_at(at, "break"))
+  push(out, once)
+  let other: [Stmt] = []
+  if arm.name != ""
+    let why = stmt_at(at, "let")
+    why.name = arm.name
+    why.type = mistake_type()
+    let made = Expr(file=s.file, line=s.line, col=s.col, kind="new", name="mistake", type=mistake_type())
+    push(made.given, Given(file=s.file, line=s.line, col=s.col, name="message", value=call_at(at, "@the_mistake", [], "text")))
+    push(made.given, Given(file=s.file, line=s.line, col=s.col, name="line", value=call_at(at, "@line_of_mistake", [], "int")))
+    push(why.args, made)
+    push(other, why)
+  else
+    push(other, call_line(at, call_at(at, "@forget_mistake", [], "nothing")))
+  let instead = arm.condition
+  if instead
+    pull_out(t, instead, other)
+    push(other, set_line(at, name, type, instead))
+  for line in arm.body
+    push(other, line)
+  push(out, when_wrong(at, other))
+  if s.kind != "call"
+    become(value, handed(at, name, type))
+    push(out, s)
+
+fn set_line(at: Expr, name: text, type: Type?, value: Expr) -> Stmt
+  let out = stmt_at(at, "set")
+  out.op = "="
+  push(out.args, name_at(at, name, type))
+  push(out.args, value)
+  return out

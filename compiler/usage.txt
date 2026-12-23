@@ -2,6 +2,7 @@ usage: noira check [--speed] [main.na]
        noira run [main.na] [--frames N] [--replay FILE] [--hashes]
        noira run main.na [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
+       noira fix [main.na]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE
@@ -22,6 +23,9 @@ run    Builds a program with `fn main()` and runs it.
 
 test   Runs the functions of a program whose names begin with `test_`, and says which `expect` in them went wrong.
        With a part of a name, only those with it. Each stops after 60 seconds.
+
+fix    Brings a program that was written for an older Noira up to date, and prints each line that it changes. What it
+       can't put right by itself, it lists. Libraries stay as they are.
 
 build  Makes a program of the game in `build` next to it, and prints where it is. The program has no window yet.
        It takes the same options as `run` and gives the same results.

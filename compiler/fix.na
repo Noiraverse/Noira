@@ -1,0 +1,127 @@
+noira 1
+# `noira fix`: brings a program up to date. Each mistake that Noira can put right by itself says what is missing and where,
+# so this only writes it there and looks again, until nothing is left that it can do. It never guesses.
+use programs
+
+record Mended path="" was:[text] lines:[text]
+
+# Gives back the exit code. A program with `noira 1` becomes one with `noira 2`, but only when all of it can.
+fn fix_program(path: text) -> int
+  let files: [Mended] = []
+  let left = mend(path, files)
+  let loaded = load(path)
+  let program = loaded.program
+  if length(left) == 0 and program and program.rules == 1
+    let sure = [path]
+    for i in 1..length(program.files)
+      if program.homes[i] == ""
+        push(sure, loaded.paths[i])
+    for name in sure
+      let m = mended(files, name)
+      for i in 0..length(m.lines)
+        if starts_with(m.lines[i], "noira 1")
+          m.lines[i] = "noira 2" + slice(m.lines[i], 7, length(m.lines[i]))
+          write_file(name, join(m.lines, "\n"))
+          break
+    left = mend(path, files)
+    if length(left) > 0
+      for m in files
+        write_file(m.path, join(m.was, "\n"))
+      print_error("This program can't go from `noira 1` to `noira 2` by itself, so nothing was changed. These lines need somebody to look at them:")
+      print_mistakes(left)
+      return 1
+  let count = 0
+  for m in files
+    for i in 0..length(m.lines)
+      if m.lines[i] != m.was[i]
+        print(m.path + ":" + text(i + 1) + ": " + trim(m.lines[i]))
+        count += 1
+  if count == 1
+    print("1 line changed.")
+  else
+    print(text(count) + " lines changed.")
+  if length(left) > 0
+    print_error("These are left:")
+    print_mistakes(left)
+    return 1
+  return 0
+
+# Writes every fix there is, and gives back the mistakes that have none.
+fn mend(path: text, files: [Mended]) -> [text]
+  while true
+    let loaded = load(path)
+    let mistakes = answer_habits(loaded, all_mistakes(loaded))
+    if loaded.unreadable != ""
+      print_error(loaded.unreadable)
+      exit(2)
+    let left: [text] = []
+    let changed = false
+    for m in mistakes
+      push(left, loaded.paths[m.file] + ":" + said(m))
+    let done: [text] = []
+    for m in first_ones(loaded, mistakes)
+      let file = mended(files, loaded.paths[m.file])
+      file.lines[m.fix_line - 1] = with_fix(file.lines[m.fix_line - 1], m)
+      changed = true
+      if not has(done, file.path)
+        push(done, file.path)
+    if not changed
+      return left
+    for name in done
+      write_file(name, join(mended(files, name).lines, "\n"))
+
+# The first one of each line, because the others may not be needed after that. Libraries stay as they are.
+fn first_ones(loaded: Loaded, mistakes: [Mistake]) -> [Mistake]
+  let out: [Mistake] = []
+  let program = loaded.program
+  if not program
+    return out
+  for m in mistakes
+    if m.fix != "" and program.homes[m.file] == ""
+      let first = true
+      for i in 0..length(out)
+        if out[i].file == m.file and out[i].fix_line == m.fix_line
+          first = false
+          if m.fix_col < out[i].fix_col
+            out[i] = m
+      if first
+        push(out, m)
+  return out
+
+fn mended(files: [Mended], path: text) -> Mended
+  for m in files
+    if m.path == path
+      return m
+  # `split` of the compiler is another one.
+  let lines: [text] = []
+  let source = read_file(path)
+  let start = 0
+  for i in 0..length(source)
+    if source[i] == 10
+      push(lines, slice(source, start, i))
+      start = i + 1
+  push(lines, slice(source, start, length(source)))
+  let out = Mended(path=path, was=lines, lines=slice(lines, 0, length(lines)))
+  push(files, out)
+  return out
+
+# `col` counts letters from 1, and 0 stands for the end of the line, before a comment.
+fn with_fix(line: text, m: Mistake) -> text
+  let at = 0
+  if m.fix_col == 0
+    at = length(line)
+    for i in 0..length(line)
+      if line[i] == 35
+        at = i
+        break
+    while at > 0 and line[at - 1] <= 32
+      at -= 1
+  else
+    let left = m.fix_col - 1
+    while at < length(line) and (left > 0 or line[at] >= 128 and line[at] < 192)
+      if line[at] < 128 or line[at] >= 192
+        left -= 1
+      at += 1
+  if m.cut
+    return slice(line, 0, at) + slice(line, at + length(m.fix), length(line))
+  return slice(line, 0, at) + m.fix + slice(line, at, length(line))

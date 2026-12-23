@@ -44,7 +44,8 @@ export fn all_of_it(n: int) -> int
   sort(words)
   let what = join(words, "")
   what += upper(trim(" d "))
-  let places = [find(what, "c"), find(words, "a"), int("40")]
+  let forty = int("40") else 0
+  let places = [find(what, "c"), find(words, "a"), forty]
   remove(places, 1)
   let jobs = [Job(name="b"), Job(name=without_accents("á"))]
   sort(jobs, by=name)
@@ -53,7 +54,8 @@ export fn all_of_it(n: int) -> int
   let own = is_blank(n) + is_space(n) + place_of(n) + find_int(n) + smaller_of(n) + grow_text(n) + check_insert(n) + reverse_list(n) + in_order(n) + plain_text(n) + has_input(n) - 11
   if n > 1000
     what += read_line()
-  return own + places[0] + places[1] + max(length(what), 3) + int(sqrt(number("16")) + sin(0.0))
+  let sixteen = number("16") else 0.0
+  return own + places[0] + places[1] + max(length(what), 3) + int(sqrt(sixteen) + sin(0.0))
 
 fn main()
   print(text(all_of_it(0)))

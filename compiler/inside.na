@@ -47,6 +47,9 @@ fn never(at: int)
 fn stop_file(at: int, what: text, path: text)
   never(at)
 
+fn cannot(what: text, path: text)
+  note_mistake("can't " + what + " `" + path + "`, because a library has no files and programs.")
+
 fn read_some(into: int, room: int) -> int
   return 0
 

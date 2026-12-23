@@ -8,7 +8,9 @@ record Token kind="" text="" value=0 line=0 col=0
 # keeps it from being split up, and then it has no tokens.
 record Line indent=0 line=0 col=0 tokens:[Token] broken=false
 
-record Mistake file=0 line=0 col=0 message=""
+# `fix` is what `noira fix` puts at `fix_line` and `fix_col`, or at the end of that line when the column is 0. With `cut`,
+# it takes `fix` away there instead.
+record Mistake file=0 line=0 col=0 message="" fix="" fix_line=0 fix_col=0 cut=false
 
 # `mistake` is the first one.
 record Lexed lines:[Line] mistake:Mistake mistakes:[Mistake]

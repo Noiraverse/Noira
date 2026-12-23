@@ -55,8 +55,9 @@ export fn deep(n: int) -> int
 export fn stops(code: int)
   exit(code)
 
-export fn reads()
-  print(read_file("secret.txt"))
+export fn reads() -> int
+  let what = read_file("secret.txt") else "none"
+  return length(what)
 
 # Only reads, also in the function that it calls. `calls.py` hands it memory that nobody may write to.
 export fn sum(a: bytes, b: bytes) -> int

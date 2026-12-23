@@ -272,9 +272,9 @@ exit 0
 |    n += 1
 |    at = at.next
 |  print(text(n))
-|  write_file("some.txt", "hello")
+|  try write_file("some.txt", "hello")
 |  for i in 0..3
-|    let t = read_file("some.txt")
+|    let t = try read_file("some.txt")
 |    print(t)
 |  let grid: [[int]] = [[1, 2], [3]]
 |  for take row in grid
@@ -522,7 +522,7 @@ exit 0
 |  clear(rows[1])
 |  remove(rows, 0)
 |  print(text(length(rows[0])) + text(rows[1][0]) + lines(join(words, "\n"))[2])
-|  print(text(number("0.1")) + text(number("1.00000000000000000001e-7")))
+|  print(text(try number("0.1")) + text(number("1.00000000000000000001e-7")))
 $ noira build lists.na --out lists.exe --careful
 exit 0
 $ lists.exe
@@ -642,4 +642,33 @@ $ noira build length.na --out length.exe --careful
 exit 0
 $ length.exe
 0 bad
+exit 0
+@ main.na
+|noira 2
+|record Job name=""
+|fn main()
+|  let t: Job? = none
+|  while true
+|    let u = Job(name="a")
+|    t = u
+|    break
+|  if t
+|    print(t.name)
+$ noira check main.na
+main.na:9:6: `t` can't be used here, because line 8 can free it.
+exit 1
+@ main.na
+|noira 2
+|record Job name=""
+|fn main()
+|  let t: Job? = none
+|  for i in 0..3
+|    let u = Job(name=text(i))
+|    if i == 1
+|      t = take u
+|      break
+|  if t
+|    print(t.name)
+$ noira check main.na
+main.na: ok
 exit 0

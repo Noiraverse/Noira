@@ -33,6 +33,7 @@ A test fails when a word or function is missing here.
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)` |
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
+| Mistakes, with `noira 2` | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\t`, `\"` and `\\` work inside quotes |
 | Lists | `push`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
@@ -81,7 +82,7 @@ These give something back:
 | `lower("ĐÀ NẴNG")`, `upper("phở")` | `"đà nẵng"`, `"PHỞ"`. Latin, Greek and Cyrillic letters, apart from rare ones |
 | `without_accents("Đặng Huệ")` | `"Dang Hue"`. For Latin letters, so that a search for `hue` can find `Huệ` |
 | `slice("banana", 1, 3)` | `"an"`, from byte 1 up to byte 3. `slice(names, 0, 2)` has the first two items |
-| `int("-12")`, `number("1.5e3")` | `-12`, `1500.0`. Anything else stops the program, so ask first |
+| `int("-12")`, `number("1.5e3")` | `-12`, `1500.0`. Anything else goes wrong |
 | `is_int("12a")`, `is_number("1.5")` | `false`, `true` |
 
 `find` and `contains` look for ints, numbers, texts, `true` or `false` in a list. If your program has a function with one of the names that came in 0.1.46 or later, that one is used.
@@ -101,15 +102,58 @@ In `sort`, capital letters come before small ones, and letters with accents come
 | `delete_file("a.txt")`, `create_folder("a/b")` | `true` when the file was there and is gone, and when the folder is there |
 | `platform()` | The system the program was built for, as `--for` calls it: `"windows"`, `"linux"`, `"linux-arm"`, `"mac"`, `"mac-intel"` or `"web"`. Empty in a library |
 
-The first four stop the program with the line and the path when they can't do their work. A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
+The first four can go wrong, as the next part explains. A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
 
 ```
-fn save(path: text, what: text)
-  write_file(path + ".new", what)
-  rename_file(path + ".new", path)
+fn save(path: text, what: text) or mistake
+  try write_file(path + ".new", what)
+  try rename_file(path + ".new", path)
 ```
 
 Programs for browsers can't rename files or list folders yet.
+
+### When something goes wrong
+
+Some calls can go wrong: `int` and `number` of a text, `read_file`, `write_file`, `write_bytes`, `rename_file`, `list_folder`, `run`, and every function of your own that says `or mistake`. In a file with `noira 2`, each line with such a call has to say what happens then.
+
+```
+noira 2
+fn load_size(path: text) -> int or mistake
+  let size = try int(read_file(path))
+  if size < 1
+    fail path + " needs a size above 0"
+  return size
+
+fn main()
+  let width = load_size("width.txt") else 80
+  let height = load_size("height.txt") else problem
+    print_error(problem.message)
+    exit(1)
+  print(text(width * height))
+```
+
+| Line | What it does |
+|---|---|
+| `let a = try f(g())` | Hands a mistake to whoever called this function, which needs `or mistake` too. One `try` covers everything after it on the line |
+| `let a = f(g()) else 0` | Uses another value, for everything on the line |
+| `let a = f() else` and a block | Does something else. The block has to leave with `return`, `break`, `continue`, `fail` or `exit`, because `a` has no value then |
+| `save(path) else problem` and a block | The same with a name for the mistake. A line that needs no value goes on after the block |
+| `fail "no name"` | Ends the function with a mistake of your own |
+
+- `problem.message` is what went wrong, and `problem.line` is the line where it started. The type is called `mistake`, so a function can take one: `fn log(problem: mistake)`.
+- `or mistake` stands at the end of the first line of a function, also of one that gives nothing back.
+- In `main` and in tests, `try` stops the program with the message, the file and the line, and exit code 1.
+- A function with `export` can't hand on a mistake, because its caller may not know Noira. Use `else` there.
+- A bad index or a division by 0 is a mistake in the program itself, so that always stops it.
+- `noira check` names every line that is missing one of these, and `noira fix main.na` writes `try` and `or mistake` there.
+
+In a file with `noira 1`, the calls of Noira stop the program as they always did.
+
+### Programs for an older Noira
+
+The language still changes. `noira fix main.na` rewrites a program for the Noira you have: the file, and the files that it uses from its own folder. It only changes the lines that need it, prints each of them, and keeps comments and spaces. What it can't do safely, it lists instead of guessing. Libraries stay as they are, because they belong to somebody else.
+
+A program with `noira 1` becomes one with `noira 2`, when all of it can. Otherwise nothing is changed, and you see which lines are in the way.
 
 ### What somebody types
 
@@ -251,6 +295,13 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.66
+
+- **Changed in programs:** in `noira 2`, a line that can go wrong needs `try` or `else`. That goes for `read_file`, `write_file`, `write_bytes`, `rename_file`, `list_folder`, `run`, and `int` and `number` of a text. `noira fix main.na` adds what is missing, and the program then does the same as before.
+- **New in programs:** `or mistake`, `try`, `else` at the end of a line and `fail`, to handle what went wrong.
+- **New:** `noira fix` brings a program for an older Noira up to date.
+- **Fixed in programs:** with `noira 2`, a program could use memory that was freed after `break` or `continue`, when a name from outside of the loop borrowed something from inside it. `noira check` finds that now.
 
 ### 0.1.65
 

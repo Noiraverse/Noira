@@ -654,6 +654,7 @@ usage: noira check [--speed] [main.na]
        noira run [main.na] [--frames N] [--replay FILE] [--hashes]
        noira run main.na [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
+       noira fix [main.na]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE
@@ -1253,5 +1254,90 @@ exit 0
 |  print(text(area(height, width, "a" + "b")))
 $ noira check main.na
 main.na:21:14: warning: `width` and `height` are swapped here. Write `area(width, height, ...)`, or rename one of them if the swap is meant.
+main.na: ok
+exit 0
+@ main.na
+|noira 2
+|fn load(path: text) -> text
+|  let a = read_file(path)
+|  return try read_file(path)
+|fn five() -> int or mistake
+|  fail "5"
+|fn save() or mistake
+|  fail "a"
+|export fn give(a: int) -> int
+|  fail "x"
+|fn main() or mistake
+|  save()
+|  let a = length("a") else 3
+|  let b = read_file("a") else
+|    print("b")
+|  try length("a")
+|  let d = read_file("a") else 5
+|  save() else false
+|  let e = read_file("a") else problem
+|    print(problem)
+|    return
+|  let f = try read_file("a") else ""
+|  let g = try int(try read_file("a"))
+|  print(a + b + d + e + f + text(g + five()))
+$ noira check main.na
+main.na:3:11: `read_file` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
+main.na:4:10: `try` hands a mistake to whoever calls `load`, so write `or mistake` at the end of line 2.
+main.na:10:3: whoever calls a function with `export` gets no mistakes, so use `else` here instead of `fail`.
+main.na:11:1: leave out `or mistake`. A `try` in here stops the program and says what went wrong.
+main.na:12:3: `save` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
+main.na:13:3: nothing on this line can go wrong, so leave out `else`.
+main.na:14:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail` or `exit`.
+main.na:16:3: nothing here can go wrong, so leave out `try`.
+main.na:16:7: `length` only gives something back, and this line does nothing with it.
+main.na:17:31: expected text, but this is an int. `text(...)` turns it into text.
+main.na:18:15: there is no value here that this could replace. After `else`, write a name for the mistake and a block under it, such as `print_error(problem.message)`.
+main.na:20:11: expected text, but this is a `mistake`. Use its `message`, as in `problem.message`.
+main.na:22:11: leave out this `try`. One `try`, or the `else` at the end, is enough for a line.
+main.na:23:19: leave out this `try`. One `try`, or the `else` at the end, is enough for a line.
+main.na:24:13: expected an int, but this is text.
+`noira fix main.na` can put 6 of these right.
+exit 1
+@ main.na
+|noira 1
+|fn load(path: text) -> text or mistake
+|  return try read_file(path)
+|fn main()
+|  print(load("a"))
+$ noira check main.na
+main.na:2:29: `or mistake` needs `noira 2` in the first line of the file.
+exit 1
+@ main.na
+|noira 1
+|fn main()
+|  print(text(int(read_file("size.txt")) + length(args())))
+$ noira check main.na
+main.na: ok
+exit 0
+@ main.na
+|noira 2
+|fn main()
+|  print("a" + (read_file("a") else ""))
+$ noira check main.na
+main.na:3:31: `else` only works at the end of a line, such as `let x = f() else 0`. Put this value on a line of its own above.
+exit 1
+@ main.na
+|noira 1
+|fn main()
+|  fail "a"
+$ noira check main.na
+main.na:3:3: `fail` needs `noira 2` in the first line of the file.
+exit 1
+@ main.na
+|noira 1
+|fn try(n: int) -> int
+|  return n
+|fn fail(n: int) -> int
+|  return n
+|fn main()
+|  let fail_at = try(1) + fail(2)
+|  print(text(fail_at))
+$ noira check main.na
 main.na: ok
 exit 0

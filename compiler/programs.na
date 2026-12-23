@@ -179,9 +179,14 @@ fn checked(path: text) -> Program
   let loaded = load(path)
   let mistakes = answer_habits(loaded, all_mistakes(loaded))
   let lines: [text] = []
+  let fixes = 0
   for m in mistakes
     push(lines, loaded.paths[m.file] + ":" + said(m))
+    if m.fix != ""
+      fixes += 1
   print_mistakes(lines)
+  if fixes > 0
+    print_error("`noira fix " + path + "` can put " + text(fixes) + " of these right.")
   if loaded.unreadable != ""
     print_error(loaded.unreadable)
     exit(2)

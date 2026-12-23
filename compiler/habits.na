@@ -82,6 +82,9 @@ fn habit_answer(line: text, own: [text], libraries: [text]) -> text
     return "`use shapes` adds the file `shapes.na`. What Noira has itself needs no line for it."
   if first == "class" or first == "struct" or first == "interface" or first == "type" and (has_piece(h, "struct") or has_piece(h, "="))
     return "a record is one line with a start value for each field: `record Task name=\"\" minutes=0`. Its functions stand on their own."
+  let second = at_piece(h.pieces, 1)
+  if first == "try" and (length(h.pieces) == 1 or second == ":" or second == "{") or first == "except" or first == "catch" or first == "finally" or first == "}" and (second == "catch" or second == "finally")
+    return "Noira has no block for mistakes. End the line that can go wrong with `else problem`, and write what to do then under it, such as `print_error(problem.message)`."
   if has_piece(h, "lambda") or has_piece(h, "=>")
     return "Noira has no functions as values. Write a `for` loop."
   if has_choice(h)
@@ -90,6 +93,7 @@ fn habit_answer(line: text, own: [text], libraries: [text]) -> text
     h.pieces = part_of_pieces(h.pieces, 1, length(h.pieces))
     h.changed = true
   plain_ends(h)
+  plain_mistakes(h)
   plain_records(h)
   plain_words(h)
   plain_types(h)
@@ -274,6 +278,36 @@ fn plain_ends(h: Habit)
       put_pieces(h, length(h.pieces) - 1, length(h.pieces), [])
   if at_piece(h.pieces, 0) == "}" and length(h.pieces) > 1
     put_pieces(h, 0, 1, [])
+
+# `raise ValueError("a")`, `throw new Error("a")`, `return Err("a")`, `a()?` and `a().unwrap()`.
+fn plain_mistakes(h: Habit)
+  let first = at_piece(h.pieces, 0)
+  let last = length(h.pieces) - 1
+  if first == "raise" or first == "throw" or first == "return" and at_piece(h.pieces, 1) == "Err"
+    for i in 1..last
+      if at_piece(h.pieces, i) == "(" and at_piece(h.pieces, last) == ")" and i + 1 < last
+        let why = part_of_pieces(h.pieces, i + 1, last)
+        why[0].gap = true
+        h.pieces = [word_piece("fail", false)]
+        add_pieces(h.pieces, why)
+        h.changed = true
+        return
+  let end = last
+  if at_piece(h.pieces, last) == ")" and at_piece(h.pieces, last - 1) == "(" and at_piece(h.pieces, last - 2) == "unwrap" and at_piece(h.pieces, last - 3) == "."
+    end = last - 3
+  else if at_piece(h.pieces, last) != "?" or at_piece(h.pieces, last - 1) != ")"
+    return
+  let from = 0
+  if first == "return"
+    from = 1
+  for i in 0..end
+    if at_piece(h.pieces, i) == "="
+      from = i + 1
+      break
+  put_pieces(h, end, last + 1, [])
+  let gap = h.pieces[from].gap
+  h.pieces[from].gap = true
+  put_pieces(h, from, from, [word_piece("try", gap)])
 
 # `Task { name: a }`, and the empty lists and texts of Rust.
 fn plain_records(h: Habit)

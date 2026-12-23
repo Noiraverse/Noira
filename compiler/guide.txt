@@ -10,15 +10,18 @@ fn read_tasks(what: text) -> [Task]
   let tasks: [Task] = []
   for line in lines(what)
     let parts = split(line, ",")
-    if length(parts) == 2 and is_int(parts[1])
-      push(tasks, Task(name=parts[0], minutes=int(parts[1])))
+    if length(parts) != 2
+      continue
+    let minutes = int(parts[1]) else
+      continue
+    push(tasks, Task(name=parts[0], minutes=minutes))
   return tasks
 
 fn main()
-  if length(args()) != 1 or not exists(args()[0])
+  if length(args()) != 1
     print_error("usage: main FILE")
     exit(1)
-  let tasks = read_tasks(read_file(args()[0]))
+  let tasks = read_tasks(try read_file(args()[0]))
   sort(tasks, by=minutes)
   for i in 0..length(tasks)
     print(text(i) + " " + tasks[i].name)
@@ -31,7 +34,7 @@ fn test_read_tasks()
 
 ## Types
 - `int` (64 bits, wraps), `number` (32 bits, `1.0`), `bool`, `text`, `bytes`, `[int]`, a record, and `Task?` which may be `none`. There is no `int?` or `text?`.
-- `int` and `number` don't mix. Convert with `number(i)`, `int(x)`, `text(i)`. `7 / 2` is `3` and `-7 / 2` is `-3`. Dividing an int by 0 stops the program.
+- `int` and `number` don't mix. Convert with `number(i)`, `int(x)`, `text(i)`. `int` of a text takes no spaces around it. `7 / 2` is `3` and `-7 / 2` is `-3`. Dividing an int by 0 stops the program.
 - Fields of a record always have a default. `next:Task` starts as `none`, `items:[int]` as an empty list. Functions name the types of what they take and give back.
 
 ## Lines
@@ -41,6 +44,27 @@ fn test_read_tasks()
 - Texts use `"` and only know `\n`, `\t`, `\"` and `\\`. Join them with `+` after `text(...)`.
 - `list[i]` is an item. `word[i]` is a byte, so write `slice(word, i, i + 1)` for a letter without accents.
 - `use shapes` adds the functions and records of `shapes.na`. From `libraries/shapes.na` they are `shapes.area()`.
+
+## Mistakes
+These can go wrong: `int` and `number` of a text, `read_file`, `write_file`, `rename_file`, `list_folder`, `run`, and your functions with `or mistake`. Every line with one needs `try` or `else`.
+```
+noira 2
+fn load_size(path: text) -> int or mistake
+  let size = try int(read_file(path))
+  if size < 1
+    fail path + " needs a size above 0"
+  return size
+
+fn main()
+  let size = load_size("no.txt") else 10
+  let other = load_size("no.txt") else problem
+    print("Line " + text(problem.line) + ": " + problem.message)
+    return
+  print(text(size + other))
+```
+- One `try` covers everything after it on its line. It hands the mistake to the caller, which needs `or mistake` too. In `main` and in tests it stops the program with the message and the line.
+- `else` stands at the end of a line, with a value or a block under it. The block has to leave with `return`, `continue`, `break`, `fail` or `exit` when the line needs a value. A name after `else` is optional.
+- `noira fix main.na` puts `try` and `or mistake` where they are missing.
 
 ## Memory
 A name, field or list owns what is in it. A function borrows: it can change what it gets, but not keep it.
@@ -80,7 +104,6 @@ fn main()
 ## What it doesn't have, and what to write
 - **Dictionary:** a list of records and a loop, or sort first and count neighbours.
 - **enum, const:** a text such as `kind="runner"`, and a function such as `fn limit() -> int`.
-- **Handling a mistake:** a failed `read_file` or `int` stops the program, so ask `exists` or `is_int` first. `is_int` is `false` for `""`, spaces around it and ints that are too large.
 - **for with a place and an item:** `for i in 0..length(l)` and `l[i]`.
 - **Not there at all:** functions as values, classes, network, threads.
 - **Can't be names:** `all component match on spawn test wait within`.
