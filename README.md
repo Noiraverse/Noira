@@ -66,7 +66,7 @@ on tick
 |---|---|
 | Noira | The language and its compiler, in this repository |
 | [Noi](https://github.com/Noiraverse/Noi) | The package manager. Its first release isn't out yet |
-| [Noice](https://github.com/Noiraverse/Noice) | A library for windows and everything you see in them. It only runs on Windows so far |
+| [Noice](https://github.com/Noiraverse/Noice) | A library for windows and everything you see in them. It works on Windows, Linux and Macs |
 | noirengine | A game framework, for games written in Noira. It's still being built |
 | [NoirEngine](https://github.com/Noiraverse/NoirEngine) | The game engine |
 
