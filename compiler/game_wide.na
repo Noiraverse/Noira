@@ -303,6 +303,9 @@ fn wide_stmt(w: GameWriter, l: WideLoop, s: Stmt, mask: text, ifs: int) -> bool
   if kind == "continue" and mask != ""
     line(w, "go = wide_not_but(" + mask + ", go)")
     return true
+  # shortcut: whole numbers stay out of the fast loops, until SSE2 and ARM can add them with their limits here.
+  if s.type
+    return false
   if kind == "let"
     let target = wide_target(w, l, s.args[0])
     if target
@@ -452,6 +455,8 @@ fn wide_value(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
   if target
     # Only a condition can use a thing as a value.
     return WideValue(code="here_" + text(target.number), bool=true)
+  if kind != "name" and kind != "field" and is_whole_math(w, e.args)
+    return WideValue()
   if kind == "number"
     return WideValue(code=once(l, constant_code(e)))
   if kind == "bool"
@@ -466,7 +471,7 @@ fn wide_value(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
     let local = find_name(w, e.name)
     if local and e.name != l.own and (type.kind == "number" or type.kind == "whole")
       push(l.outside, e.name)
-      return WideValue(code=once(l, local.called))
+      return WideValue(code=once(l, number_of(w, e, local.called)))
     return WideValue()
   if kind == "field"
     return wide_read(w, l, e)
@@ -514,7 +519,7 @@ fn wide_value(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
 fn wide_read(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
   let of = thing_of(w, e)
   let at = field_at(w, e)
-  let number = is_kind(at.type, "number") or is_kind(at.type, "whole")
+  let number = is_kind(at.type, "number")
   let target = wide_target(w, l, of)
   if target
     if not number
@@ -538,7 +543,8 @@ fn wide_read(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
       let field = wide_field(l, at)
       return WideValue(code=field.now, bool=field.bool)
     return WideValue()
-  if not number or wide_name(l, of.name)
+  let whole = is_kind(at.type, "whole")
+  if not number and not whole or wide_name(l, of.name)
     return WideValue()
   # Something from outside of the loop. An earlier round could have changed it if the loop sets such a field.
   push(l.read, field_code(at))
@@ -551,7 +557,7 @@ fn wide_read(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
     push(l.ready, here)
   if not is_in(l.ready, has)
     push(l.ready, has)
-  return WideValue(code=once(l, "g.c" + text(at.index) + "_" + at.name + "[" + slot_code(w, thing) + "]"))
+  return WideValue(code=once(l, number_of(w, e, read_code("g.c" + text(at.index) + "_" + at.name, slot_code(w, thing), at.type))))
 
 # The field of the loop's thing that this other thing comes from, if it is one.
 fn wide_target(w: GameWriter, l: WideLoop, e: Expr) -> WideTarget?

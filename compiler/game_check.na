@@ -15,6 +15,7 @@ use parse
 use check
 use game_parse
 use game_scene
+use game_whole
 
 # `gives` and `types` can still be a `var`. `moves` has the things whose position the function changes, itself or
 # through others. `unsettles` says that it can destroy things or set targets, which undoes what a rule has checked.
@@ -54,9 +55,18 @@ fn engine_source() -> text
 fn engine_components() -> [Component]
   let nothing: [Component] = []
   let parsed = game_parse(engine_source())
-  if parsed.game
-    return parsed.game.components
+  let game = parsed.game
+  if game
+    mark_engine(game.components)
+    return game.components
   return nothing
+
+# The engine keeps its own `whole` fields as numbers.
+fn mark_engine(components: [Component])
+  for c in components
+    for field in c.fields
+      if is_kind(field.type, "whole")
+        field.type = Type(kind="whole", name="engine")
 
 # `n` number, `b` true or false, `t` text, `e` thing, `l` list of things, `i` an item of the first value, `-` nothing.
 fn game_builtins() -> [Builtin]
@@ -138,7 +148,13 @@ fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Enti
   sorted(c.mistakes)
   if length(c.mistakes) == 0
     settle(c)
+    add_all_mistakes(c.mistakes, find_wholes(game))
   return c.mistakes
+
+fn add_all_mistakes(out: [Mistake], more: [Mistake])
+  for m in more
+    push(out, m)
+  sorted(out)
 
 # Writes down the types that are known now. What nothing tells can be anything, since no value ever gets there.
 fn settle(c: GameChecker)

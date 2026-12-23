@@ -6,7 +6,7 @@ An open-source, AI-first programming language for games, made for [NoirEngine](h
 
 Noira's compiler is written in Noira and builds itself.
 
-**Status:** early design, not usable yet. Noira can check a game file, run its rules without a window and build them into a program for Windows, Linux, macOS or a browser. It can't draw or play sound yet. The syntax will change.
+**Status:** early development, and the syntax can still change. Version 0.1.0 checks, runs and builds games on Windows, Linux and Mac, and also builds them for browsers. Noira has no window, picture or sound of its own.
 
 ## What it looks like
 
@@ -166,7 +166,7 @@ NoirEngine still uses the last Noira that was written in Rust, and will switch t
 ## The language so far
 
 - The first line is `noira 1`. Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
-- `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true/false, text or color. `every:whole=90` holds a whole number, and `target:Enemy` refers to another thing that has an `Enemy`. Component names start with a capital letter and all other names with a small one.
+- `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true/false, text or color. `every:whole=90` holds a whole number from -2,147,483,648 to 2,147,483,647, which counts exactly and stops at those limits. `target:Enemy` refers to another thing that has an `Enemy`. Component names start with a capital letter and all other names with a small one.
 - `on start` runs once. `on tick` runs every frame before physics, and `on late` runs after it.
 - `thing.speed` reads a field. `x y`, `vx vy` and `w h` are short for the fields of `Position`, `Velocity` and `Sprite`. If two components of a thing share a field name, write `thing.Enemy.hp`.
 - Entities in the scene can be used by their id, like `player` above.

@@ -147,10 +147,15 @@ record Starts starts:[Start] mistakes:[Mistake]
 fn default_of(field: Field) -> Expr
   let value = field.default
   if value
-    if value.kind == "whole"
+    if value.kind == "whole" and is_engine_whole(field.type)
       return Expr(kind="number", value=bits_of_text(text(value.value)))
     return value
   return Expr(kind="thing")
+
+fn is_engine_whole(type: Type?) -> bool
+  if type
+    return type.kind == "whole" and type.name == "engine"
+  return false
 
 # `engine` is how many of the components are NoirEngine's.
 fn read_starts(components: [Component], engine: int, entities: [Entity]) -> Starts
@@ -227,8 +232,10 @@ fn expected_value(type: Type?) -> text
     return "a value"
   if type.kind == "number"
     return "a number"
-  if type.kind == "whole"
+  if type.kind == "whole" and type.name == "engine"
     return "a whole number from 0 to 16777216"
+  if type.kind == "whole"
+    return "a whole number from -2147483648 to 2147483647"
   if type.kind == "bool"
     return "true or false"
   if type.kind == "color"
@@ -253,6 +260,11 @@ fn scene_value(what: text, type: Type?, entities: [Entity]) -> Expr?
     for i in 0..length(entities)
       if entities[i].id == what and find_part(entities[i], type.name)
         return Expr(kind="thing", value=i + 1)
+    return none
+  if type.kind == "whole" and type.name != "engine"
+    let whole = whole_of_text(what)
+    if fits_whole_field(whole)
+      return Expr(kind="whole", value=whole)
     return none
   let bits = bits_of_text(what)
   if bits < 0

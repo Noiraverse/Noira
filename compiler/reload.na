@@ -13,11 +13,12 @@ noira 1
 #   thing 1                   every row in order. A free one has the thing 0, plus how often it was used times 2^32
 #   has Enemy                 a component of that thing, and under it a line for each field
 #   = 1077936128
-# Numbers are written as their 32 bits, true as 1, colors as 0xrrggbbaa, and texts with \n and \\ for what a line can't hold.
+# Numbers are written as their 32 bits, an int with its digits, true as 1, colors as 0xrrggbbaa, and texts with \n and \\ for what a line can't hold.
+use game_lex
 
 record State frame=0 random=0 kinds:[Kind] free:[int] names:[Named] things:[Thing]
 record Kind name="" fields:[StateField]
-# `type` is number, whole, bool, text, color, or the component that a target needs.
+# `type` is number, whole for one of the engine's, int for a `whole` field of the game, bool, text, color, or the component that a target needs.
 record StateField name="" type="" start=""
 record Named name="" thing=0
 record Thing id=0 parts:[StatePart]
@@ -91,8 +92,22 @@ fn merged_values(kind: Kind, start: [text], old_kind: Kind, was: [text], now: [t
       let old = old_kind.fields[j]
       if old.name == field.name and old.type == field.type and not is_same(field, was[j], now[j])
         value = now[j]
+      else if old.name == field.name and old.type != field.type
+        value = other_type(old, field, was[j], now[j], value)
     push(out, value)
   return out
+
+# A field that was a number and is a `whole` one now, or the other way around. `start` is for what doesn't fit.
+fn other_type(old: StateField, new: StateField, was: text, now: text, start: text) -> text
+  if is_same(old, was, now)
+    return start
+  if old.type == "number" and new.type == "int"
+    let n = number_of_bits(state_int(now))
+    if n >= -2147483648.0 and n < 2147483648.0 and number(int(n)) == n
+      return text(int(n))
+  if old.type == "int" and new.type == "number"
+    return text(bits_of_text(now))
+  return start
 
 # Two values of a field. As numbers, 0 is the same as -0.
 fn is_same(field: StateField, a: text, b: text) -> bool
@@ -137,7 +152,7 @@ fn placed_values(start: State, names: [Named], kind: Kind, part: StatePart) -> [
   return out
 
 fn is_target(field: StateField) -> bool
-  for other in ["number", "whole", "bool", "text", "color"]
+  for other in ["number", "whole", "int", "bool", "text", "color"]
     if field.type == other
       return false
   return true

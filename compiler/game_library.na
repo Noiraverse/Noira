@@ -122,15 +122,21 @@ fn uses_in(w: GameWriter, rules: [text]) -> [ColumnUse]
           for name in new
             if stands_at(l, end, "[trusted(" + name + ")] = ")
               new_one = true
-          if i == at and new_one
+            if stands_at(l, end, ", trusted(" + name + "), ") and is_small_set(l, i)
+              new_one = true
+          if (i == at or is_small_set(l, i)) and new_one
             u.makes = true
-          else if i == at and where_is(l, "] = ") >= 0 or i > 11 and slice(l, i - 11, i) == "wide_store("
+          else if i == at and where_is(l, "] = ") >= 0 or i > 11 and slice(l, i - 11, i) == "wide_store(" or is_small_set(l, i)
             u.writes = true
             # Only one row may change, so the engine has to give the others too.
             u.reads = true
           else
             u.reads = true
   return uses
+
+# Whether `set_small` changes the column that is named here.
+fn is_small_set(l: text, at: int) -> bool
+  return at > 9 and slice(l, at - 10, at) == "set_small("
 
 fn mark_uses(uses: [ColumnUse], names: [text], only_reads: bool)
   for name in names

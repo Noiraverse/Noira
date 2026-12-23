@@ -11,7 +11,7 @@ import struct
 import sys
 
 WORD = (1 << 64) - 1
-ONE = {"number": "f", "whole": "f", "bool": "B", "color": "q", "text": "q", "exact": "q"}
+ONE = {"number": "f", "whole": "f", "int": "i", "bool": "B", "color": "q", "text": "q", "exact": "q"}
 
 
 def text_at(address):
@@ -46,7 +46,7 @@ class List:
 
     def __init__(self, address, kind):
         self.words = (ctypes.c_int64 * 3).from_address(address)
-        self.kind = {"f": ctypes.c_float, "B": ctypes.c_uint8, "q": ctypes.c_int64}[kind]
+        self.kind = {"f": ctypes.c_float, "i": ctypes.c_int32, "B": ctypes.c_uint8, "q": ctypes.c_int64}[kind]
 
     def give(self, items):
         # More room than needed, and never none. Something else stands behind it, which the rules must not touch.
@@ -212,6 +212,8 @@ def packed(kind, item):
         return struct.pack("<I", item)
     if kind == "color":
         return struct.pack(">I", item)
+    if kind == "int" and abs(item) > 1 << 24:
+        return struct.pack("<i", item)
     return struct.pack("<I", 2143289344) if item != item else struct.pack("<f", item)
 
 

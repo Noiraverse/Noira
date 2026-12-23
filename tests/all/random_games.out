@@ -3599,6 +3599,135 @@ exit 0
 $ noira run boxes/main.na --replay boxes/exam.replay --frames 300 --hashes
 lines 300 hash 9e9a9db19a898537
 exit 0
+@ wide/base.na
+|noira 1
+|component Purse coins:whole=2147483600 debt:whole=-2147483600 share=0.5 n:whole=1
+|component Coin worth:whole=16777215 old:whole=0 near:Coin
+|fn twice(n)
+|  return n + n
+|fn worth_of(coin, more)
+|  if more > 3
+|    return coin.worth - more
+|  return max(coin.worth * more, -2147483648)
+|on tick
+|  let total = 0
+|  let list = [2147483647, purse.coins]
+|  let crowd = 0
+|  for coin in all Coin
+|    coin.old += 1
+|    crowd += 1
+|    total += coin.worth
+|    if coin.old > 20
+|      coin.worth = -coin.worth
+|      coin.old = -3
+|    if coin.worth % 3 == 0
+|      coin.worth += coin.old * 7
+|    coin.x += coin.old * 0.125
+|    if coin.near
+|      coin.near.worth -= 1
+|  if every(3)
+|    let coin = spawn
+|      Position x=random(0, 90) y=crowd
+|      Velocity x=-9 y=3
+|      Coin worth=floor(random(-9, 9)) * 16777217
+|    coin.worth += 16777217
+|    coin.near = pick(all Coin)
+|    if count(all Coin) > 30
+|      destroy(pick(all Coin))
+|  for coin in all Coin near purse within 40
+|    purse.n += 1
+|    if coin.worth > purse.debt
+|      purse.debt += abs(coin.worth) * purse.n
+|  purse.coins = clamp(purse.coins + total, -2147483000, list[1] + 100)
+|  purse.debt = min(purse.debt, twice(purse.coins)) - 3
+|  purse.share = purse.coins / 7 + purse.debt * 0.5
+|  if purse.n > 20
+|    purse.n = purse.n % 7 - sign(purse.debt)
+|    purse.coins = -2147483648 + purse.n
+|  for coin in all Coin
+|    if coin.worth > 2147483640 or worth_of(coin, purse.n) == 5
+|      coin.worth = round(purse.share / 1000)
+|  if list == [2147483647, 2147483647]
+|    purse.coins -= 5
+|  if every(5)
+|    set(score, purse.debt)
+|    add(score, purse.coins)
+@ wide/main.scene
+|noir-scene 1
+|[purse]
+|Position x=50 y=50
+|Purse
+|[a]
+|Position x=30 y=40
+|Velocity x=10 y=5
+|Coin
+|[b]
+|Position x=70 y=20
+|Coin worth=-2147483640 near=a
+|[score]
+|Position
+|Text
+|Counter
+@ wide/exam.replay
+|noir-replay 1
+|seed 11
+|frames 90
+@ wide/main.na
+|noira 1
+|component Purse coins:whole=2147483600 debt:whole=-2147483600 share=0.5 n:whole=1
+|component Coin worth:whole=16777215 old:whole=0 near:Coin
+|fn twice(n)
+|  return n + n
+|fn worth_of(coin, more)
+|  if more > 3
+|    return coin.worth - more
+|  return max(coin.worth * more, -2147483648)
+|on tick
+|  let total = 0
+|  let list = [2147483647, purse.coins]
+|  let crowd = 0
+|  for coin in all Coin
+|    coin.old += 1
+|    crowd += 1
+|    total += coin.worth
+|    if coin.old > 20
+|      coin.worth = -coin.worth
+|      coin.old = -3
+|    if coin.worth % 3 == 0
+|      coin.worth += coin.old * 7
+|    coin.x += coin.old * 0.125
+|    if coin.near
+|      coin.near.worth -= 1
+|  if every(3)
+|    let coin = spawn
+|      Position x=random(0, 90) y=crowd
+|      Velocity x=-9 y=3
+|      Coin worth=floor(random(-9, 9)) * 16777217
+|    coin.worth += 16777217
+|    coin.near = pick(all Coin)
+|    if count(all Coin) > 30
+|      destroy(pick(all Coin))
+|  for coin in all Coin near purse within 40
+|    purse.n += 1
+|    if coin.worth > purse.debt
+|      purse.debt += abs(coin.worth) * purse.n
+|  purse.coins = clamp(purse.coins + total, -2147483000, list[1] + 100)
+|  purse.debt = min(purse.debt, twice(purse.coins)) - 3
+|  purse.share = purse.coins / 7 + purse.debt * 0.5
+|  if purse.n > 20
+|    purse.n = purse.n % 7 - sign(purse.debt)
+|    purse.coins = -2147483648 + purse.n
+|  for coin in all Coin
+|    if coin.worth > 2147483640 or worth_of(coin, purse.n) == 5
+|      coin.worth = round(purse.share / 1000)
+|  if list == [2147483647, 2147483647]
+|    purse.coins -= 5
+|  if every(5)
+|    set(score, purse.debt)
+|    add(score, purse.coins)
+$ noira run wide/main.na --replay wide/exam.replay --frames 300 --hashes
+lines 301 hash 8bfba81dc20a838b
+exit 0
 @ 1/main.na 1/base.na
 |-12
 $ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes
@@ -4149,8 +4278,8 @@ exit 0
 |+126   let speed = random(15, 7) * 16 / size
 |-126
 $ noira run 0/main.na --replay 0/exam.replay --frames 19 --hashes
-lines 20 hash 4340b19272992744
-exit 1
+lines 23 hash ff3534d779e877d6
+exit 0
 @ 9/main.na 9/base.na
 |+102       b.x += 0.5
 $ noira run 9/main.na --replay 9/exam.replay --frames 34 --hashes

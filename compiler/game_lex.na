@@ -118,8 +118,55 @@ fn read_game_number(r: Reader, token: Token)
   let what = slice(r.text, start, r.at)
   token.kind = "number"
   token.value = bits_of_text(what)
+  # A whole number needs all of its digits, and the bits only have room for about 7.
+  token.text = whole_digits(what)
   if token.value < 0
     wrong(r, start, "`" + what + "` is not a number Noira can hold.")
+
+# The digits of `5`, `005` and `5.0`, or nothing when there is a part after the dot.
+fn whole_digits(what: text) -> text
+  let start = 0
+  let end = 0
+  while end < length(what) and is_digit(what[end])
+    end += 1
+  for i in end..length(what)
+    if what[i] != 48 and (i > end or what[i] != 46)
+      return ""
+  while start < end - 1 and what[start] == 48
+    start += 1
+  return slice(what, start, end)
+
+# As an int. What is far too large for a `whole` field becomes something that is too large as well.
+fn int_of_digits(digits: text) -> int
+  if length(digits) > 10
+    return 9999999999
+  let out = 0
+  for i in 0..length(digits)
+    out = out * 10 + digits[i] - 48
+  return out
+
+fn fits_whole_field(n: int) -> bool
+  return n >= -2147483648 and n <= 2147483647
+
+# The whole number that a scene says, or one that is too large when it isn't one.
+fn whole_of_text(what: text) -> int
+  let minus = length(what) > 0 and what[0] == 45
+  let start = 0
+  if length(what) > 1 and (what[0] == 43 or minus)
+    start = 1
+  let bits = bits_of_text(what)
+  if bits < 0
+    return 9999999999
+  let digits = whole_digits(slice(what, start, length(what)))
+  if digits != ""
+    if minus
+      return 0 - int_of_digits(digits)
+    return int_of_digits(digits)
+  # Such as `2e3`.
+  let n = number_of_bits(bits)
+  if n >= -2147483648.0 and n < 2147483648.0 and number(int(n)) == n
+    return int(n)
+  return 9999999999
 
 # A dot belongs to the number only before a digit, so `0..4` is a range.
 fn is_in_number(line: text, at: int) -> bool

@@ -11,7 +11,8 @@ use game_lex
 # `calls` has every call, to built-in functions too, in the order they are written.
 record Game components:[Component] events:[Rule] functions:[Rule] calls:[Token]
 
-# A field's type is number, whole, bool, text or color. A `target` has the name of a component, and starts out empty.
+# A field's type is number, whole, bool, text or color. A `whole` field of the engine has `engine` as its name, and still
+# is a number from 0 to 16777216. A `target` has the name of a component, and starts out empty.
 record Component line=0 col=0 name="" fields:[Field]
 
 # An event is called `start`, `tick` or `late`. A function's calls are those from `first` up to `last`. The checker
@@ -221,17 +222,19 @@ fn read_start(p: Parser, field: Field, whole: bool)
   let token = peek(p)
   let out = Expr(line=start.line, col=start.col, kind=token.kind, name=token.text, value=token.value)
   if token.kind == "number" and whole
-    # Above 2^24 a 32-bit number skips whole ones, so the value could silently change.
-    let n = number_of_bits(token.value)
-    if minus or n > 16777216.0 or number(int(n)) != n
-      fail(p, start, "a `whole` field holds 0, 1, 2 and so on, up to 16777216.")
+    out.value = int_of_digits(token.text)
+    if minus
+      out.value = 0 - out.value
+    if token.text == "" or not fits_whole_field(out.value)
+      fail(p, start, "a `whole` field holds a whole number from -2147483648 to 2147483647.")
       return
     out.kind = "whole"
-    out.value = int(n)
+    out.name = ""
   else if whole
     fail(p, start, "expected a whole number" + game_found(p) + ".")
     return
   else if token.kind == "number"
+    out.name = ""
     if minus
       out.value += 2147483648
   else if minus or token.kind != "text" and token.kind != "color"
@@ -471,6 +474,7 @@ fn game_atom(p: Parser) -> Expr
   let out = new_expr(p, start, start.kind)
   if start.kind == "number" or start.kind == "color"
     out.value = start.value
+    out.name = start.text
   else if start.kind == "text"
     out.name = start.text
   else if is(p, "true") or is(p, "false")

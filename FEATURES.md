@@ -10,7 +10,7 @@ A test fails when a word or function is missing here.
 |---|---|
 | Files | `noira 1` on the first line, one `.na`, `.noi` or `.noira` file and one `.scene` |
 | Data | `component` with starting values, and the engine's `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp` |
-| Types | 32-bit number, `true` and `false`, text, color, thing, list. Fields can also be `whole` or refer to a thing. Types are worked out, never written |
+| Types | 32-bit number, `true` and `false`, text, color, thing, list. Fields can also be `whole` (32 bits, and it stops at its limits) or refer to a thing. Types are worked out, never written |
 | Events | `on start`, `on tick`, `on late` |
 | Lines | `let`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `for` ... `in`, `all`, `near` ... `within`, `touching`, `break`, `continue`, `return`, `fn`, `spawn`, `let rocket = spawn` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]` |
@@ -44,6 +44,13 @@ A test fails when a word or function is missing here.
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.19
+
+- **Changed:** a `whole` field is a real whole number from -2,147,483,648 to 2,147,483,647. It counts exactly, so 20,000,000 + 1 is 20,000,001, and it can go below 0. `+`, `-` and `*` stop at the two limits. Before, a `whole` field stopped the game below 0 and above 16,777,216. Use `max(coins, 0)` if yours must not go below 0.
+- **Changed:** names, parameters, results and lists that only get whole numbers are whole too. `coins / 2` is always a number, so `coins /= 2` works for 8 and stops the game for 7, with a message about `floor` and `round`.
+- **Changed:** `coins = 0.5` is a mistake that `noira check` finds, and `coins % 0` stops the game.
+- **Changed:** in a library, the column of such a field has the type `int`, with 32-bit whole numbers in it. An engine has to know that type.
 
 ### 0.1.12
 

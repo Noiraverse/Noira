@@ -3171,10 +3171,10 @@ exit 0
 $ merging.exe 6-4.start 6-4.now 6-5.start
 exit 0
 $ 6-5.exe --load 6-4.start.merged --frames 10 --hashes --save 6-5.now
-0 0ee8a2e2ddd8fd28
-1 755866977d0840a7
-2 5f86e2fbb632e9e6
-3 4fb35897bd27262a
+0 be224656fb347f73
+1 da84ec7083121414
+2 b7df427d1f6db833
+3 0fff1bcb1a557213
 4 7f9aabf5e4ddf7f8
 5 896f3dcc3a27d478
 6 f09bc9ec95587f9d
@@ -4544,4 +4544,99 @@ $ 9-5.exe --load 9-4.start.merged --frames 4 --hashes --save 9-5.now
 1 3c380b9c44a35bed
 2 bdd8d327c4402777
 3 2aab4ae1dbb89d35
+exit 0
+@ turn-0/main.na
+|noira 1
+|component Bag a=1 b=1 c=1 d:whole=1 e=1
+|on start
+|  bag.a = -7
+|  bag.b = 2.5
+|  bag.c = 5000000000
+|  bag.d = 16777217
+@ turn-0/main.scene
+|noir-scene 1
+|[bag]
+|Bag
+|[s1]
+|Text
+|Counter
+|[s2]
+|Text
+|Counter
+|[s3]
+|Text
+|Counter
+|[s4]
+|Text
+|Counter
+|[s5]
+|Text
+|Counter
+$ noira build turn-0/main.na --out turn-0.exe
+turn-0.exe
+exit 0
+$ turn-0.exe --frames 0 --save turn-0.start
+0 frames, hash cbdd8cfa270b66aa
+s1: 
+s2: 
+s3: 
+s4: 
+s5: 
+exit 0
+@ turn-1/main.na
+|noira 1
+|component Bag a:whole=2 b:whole=3 c:whole=4 d=9 e:whole=5
+|on tick
+|  set(s1, bag.a)
+|  set(s2, bag.b)
+|  set(s3, bag.c)
+|  set(s4, bag.d)
+|  set(s5, bag.e)
+@ turn-1/main.scene
+|noir-scene 1
+|[bag]
+|Bag
+|[s1]
+|Text
+|Counter
+|[s2]
+|Text
+|Counter
+|[s3]
+|Text
+|Counter
+|[s4]
+|Text
+|Counter
+|[s5]
+|Text
+|Counter
+$ noira build turn-1/main.na --out turn-1.exe
+turn-1.exe
+exit 0
+$ turn-1.exe --frames 0 --save turn-1.start
+0 frames, hash 109c7a7c8d7c9104
+s1: 
+s2: 
+s3: 
+s4: 
+s5: 
+exit 0
+$ turn-0.exe --frames 2 --save turn-0.now
+2 frames, hash e59286c798ed7a15
+s1: 
+s2: 
+s3: 
+s4: 
+s5: 
+exit 0
+$ merging.exe turn-0.start turn-0.now turn-1.start
+exit 0
+$ turn-1.exe --load turn-0.start.merged --frames 4
+4 frames, hash a32092ad95901515
+s1: -7
+s2: 3
+s3: 4
+s4: 16777216
+s5: 5
 exit 0

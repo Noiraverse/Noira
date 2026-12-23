@@ -2,7 +2,7 @@ noira 1
 # Rules that use a bit of everything, for `library.py`. It has no scene, so they make everything themselves.
 component Ball mass=1 hot=false tint=#ff8000 name="ball"
 component Wall
-component Score points:whole=0 best=0
+component Score points:whole=0 best=0 large:whole=16777210 low:whole=-2147483640
 
 fn far(a, b)
   return hypot(a.x - b.x, a.y - b.y)
@@ -39,6 +39,8 @@ on tick
     if ball.mass <= 0
       for score in all Score
         score.points += 1
+        score.large += score.points
+        score.low -= 1
         add(score, 1)
       play("pop", 0.5)
       destroy(ball)

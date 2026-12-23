@@ -51,6 +51,11 @@ fn smaller_int(a: int, b: int) -> int
     return a
   return b
 
+fn larger_int(a: int, b: int) -> int
+  if a > b
+    return a
+  return b
+
 fn larger_of(a: number, b: number) -> number
   if a > b
     return a
@@ -62,6 +67,30 @@ fn sign_of(n: number) -> number
   if n < 0.0
     return -1.0
   return 0.0
+
+# Whole numbers of a game, which are ints between these limits.
+fn limited(n: int) -> int
+  if n > 2147483647
+    return 2147483647
+  if n < -2147483648
+    return -2147483648
+  return n
+
+fn size_of(n: int) -> int
+  if n < 0
+    return -n
+  return n
+
+fn whole_sign(n: int) -> int
+  if n > 0
+    return 1
+  if n < 0
+    return -1
+  return 0
+
+# For a new item in a list that `small` reads.
+fn whole_bits(n: int) -> number
+  return number_at(bit_and(n, 4294967295))
 
 fn positive(n: number) -> number
   return number_at(bit_and(bits(n), 2147483647))
@@ -450,6 +479,12 @@ fn hash_number(hash: int, n: number) -> int
     return hash_int4(hash, 2143289344)
   return hash_int4(hash, bits(n))
 
+# As far as numbers have every whole one, this is the same as for the number. So a game keeps its hash.
+fn hash_whole(hash: int, n: int) -> int
+  if n >= -16777216 and n <= 16777216
+    return hash_number(hash, number(n))
+  return hash_int4(hash, n)
+
 fn hash_bool(hash: int, yes: bool) -> int
   if yes
     return hash_int4(hash, 1)
@@ -511,6 +546,27 @@ fn fits_whole(n: number) -> bool
 fn check_whole(w: World, line: int, col: int, field: text, n: number)
   if not fits_whole(n)
     stop_game(w, line, col, "`" + field + "` holds a whole number from 0 to 16777216, and this is " + text(n) + ".")
+
+# A number that goes into a `whole` field of the game.
+fn whole_of(w: World, line: int, col: int, field: text, n: number) -> int
+  if is_whole(n) and n >= -2147483648.0 and n < 2147483648.0
+    return int(n)
+  let message = "`" + field + "` holds a whole number from -2147483648 to 2147483647, and this is "
+  if not is_whole(n)
+    stop_game(w, line, col, message + text(n) + ". `floor` and `round` drop the part after the dot.")
+  # `text(n)` can leave out digits, and then a number that is too large looks as if it fits.
+  if positive(n) < 100000000000000.0
+    message += text(int(n)) + "."
+  else
+    message += text(n) + "."
+  stop_game(w, line, col, message)
+  return 0
+
+fn rest_of(w: World, line: int, col: int, a: int, b: int) -> int
+  if b == 0
+    stop_game(w, line, col, "`%` between whole numbers can't have 0 on its right side.")
+    return 0
+  return a % b
 
 fn check_range(w: World, line: int, col: int, from: number, to: number)
   check_end(w, line, col, from)
@@ -1216,6 +1272,12 @@ fn count_on(w: World, now: int, n: number)
     w.count = f64_add(now, f64_of_number(n))
   else
     count_from(w, f64_to_number(now) + n)
+
+fn count_whole(w: World, now: int, n: int)
+  if is_whole_count(now)
+    w.count = f64_add(now, f64_of_int(n))
+  else
+    count_from(w, f64_to_number(now) + number(n))
 
 fn count_from(w: World, to: number)
   w.count = f64_of_number(to)

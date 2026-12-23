@@ -44,10 +44,11 @@ const fields = all("column").map((line) => line.split(" "));
 all("exact").forEach((line) => fields.push([...line.split(" ").slice(0, 2), "exact", line.split(" ")[2]]));
 
 const float = { size: 4, get: (at) => view.getFloat32(at, true), set: (at, n) => view.setFloat32(at, n, true), junk: 7e7 };
+const int = { size: 4, get: (at) => view.getInt32(at, true), set: (at, n) => view.setInt32(at, n, true), junk: -7 };
 const bool = { size: 1, get: (at) => bytes[at], set: (at, n) => (bytes[at] = n), junk: 1 };
 const long = { size: 8, get, set, junk: 12345 };
 const id = { size: 8, get: (at) => view.getBigInt64(at, true), set, junk: 0n };
-const kinds = { number: float, whole: float, bool, color: long, text: long, exact: id };
+const kinds = { number: float, whole: float, int, bool, color: long, text: long, exact: id };
 const items = [id, long, id, long, long, long, float, ...names.map(() => bool), ...fields.map((f) => kinds[f[2]])];
 const places = items.map((_, i) => get(get(table + 48) + i * 8));
 
@@ -141,6 +142,8 @@ function hash(frame) {
         } else if (kind === "color") {
           [24, 16, 8, 0].forEach((by) => byte((item >>> by) & 255));
         } else if (kind === "bool") {
+          four(item);
+        } else if (kind === "int" && Math.abs(item) > 1 << 24) {
           four(item);
         } else {
           word.setFloat32(0, item);

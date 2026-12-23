@@ -96,8 +96,10 @@ fn read_game_for(path: text, engine: text, scenes: text) -> ReadGame
     add_mistakes(out, engine, more.mistakes)
     if length(out.mistakes) > 0
       return out
-    if more.game
-      for part in more.game.components
+    let theirs = more.game
+    if theirs
+      mark_engine(theirs.components)
+      for part in theirs.components
         if index_of_component(out.components, part.name) < 0
           push(out.components, part)
   let source = read_file(path)

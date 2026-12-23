@@ -67,8 +67,7 @@ exit 0
 |on tick
 |  orc.n = 1.5
 $ noira run main.na --frames 1
-the game stopped in frame 0:
-main.na:4:7: `n` holds a whole number from 0 to 16777216, and this is 1.5.
+main.na:4:11: `n` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it.
 exit 1
 @ main.na
 |noira 1
@@ -86,9 +85,9 @@ exit 0
 |on tick
 |  orc.n -= 2
 $ noira run main.na --frames 1
-the game stopped in frame 0:
-main.na:4:7: `n` holds a whole number from 0 to 16777216, and this is -1.
-exit 1
+1 frame, hash 8438228401e30663
+score: 
+exit 0
 @ main.na
 |noira 1
 |component Enemy hp=3 n:whole=1 target:Position
@@ -1783,4 +1782,396 @@ exit 1
 $ noira run main.na --frames 90
 the game stopped in frame 0:
 main.na:7:23: `player` was destroyed, so it can't be used here. Check it first with `if`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag top=2147483647 low=-2147483648 n=5
+|[other]
+|Bag n=20000001
+|[score]
+|Position
+|Text
+|Counter
+|[again]
+|Again
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn same(a, b)
+|  if a != b
+|    let bad = [0][7]
+|on start
+|  same(bag.top + 1, bag.top)
+|  same(bag.top + bag.top, 2147483647)
+|  same(bag.low - 1, bag.low)
+|  same(bag.low + bag.low, -2147483648)
+|  same(-bag.low, 2147483647)
+|  same(-bag.top, -2147483647)
+|  same(abs(bag.low), 2147483647)
+|  same(abs(-bag.n), 5)
+|  same(bag.top * 2, 2147483647)
+|  same(bag.top * bag.low, -2147483648)
+|  same(bag.low * bag.low, 2147483647)
+|  same(bag.low * -1, 2147483647)
+|  same(bag.top + 1 - 1, 2147483646)
+|  same(bag.top - 2 + 1, 2147483646)
+|  same(other.n + 1, 20000002)
+|  same(other.n * 3, 60000003)
+|  same(min(bag.top, other.n), 20000001)
+|  same(max(bag.low, -7), -7)
+|  same(clamp(other.n, 0, 16777217), 16777217)
+|  same(clamp(bag.low, bag.n, bag.top), 5)
+|  same(sign(bag.low) + sign(bag.top) + sign(bag.n - 5), 0)
+$ noira run main.na --frames 5
+5 frames, hash c9de6dc6b88743fd
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn same(a, b)
+|  if a != b
+|    let bad = [0][7]
+|on start
+|  same(-7 % (bag.n - 2), -1)
+|  same(7 % -(bag.n - 2), 1)
+|  same(bag.low % -1, 0)
+|  same(bag.top % 10, 7)
+|  same(other.n % 2, 1)
+|  bag.n = bag.n % 3
+|  same(bag.n, 2)
+|  bag.n = bag.n % (bag.n - 2)
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:14:11: `%` between whole numbers can't have 0 on its right side.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn same(a, b)
+|  if a != b
+|    let bad = [0][7]
+|fn is(a, b)
+|  if a != b
+|    let bad = [0][8]
+|fn twice(n)
+|  return n + n
+|fn half(n)
+|  return n / 2
+|on start
+|  let total = 0
+|  for b in all Bag
+|    total += b.n
+|  same(total, 20000006)
+|  let list = [1, other.n]
+|  same(list[1], 20000001)
+|  let copy = list
+|  same(copy[1] + copy[0], 20000002)
+|  if copy == [1, 20000001]
+|    total -= 6
+|  same(total, 20000000)
+|  same(twice(other.n), 40000002)
+|  is(half(other.n), 10000000)
+|  is(bag.n / 2, 2.5)
+|  let crowd = 0
+|  crowd += 1
+|  is(crowd / 2, 0.5)
+|  let mixed = 0
+|  mixed = bag.n
+|  mixed += 0.25
+|  is(mixed, 5.25)
+|  let from = total
+|  for i in 0..3
+|    from = from * 2 + i
+|  same(from, 160000004)
+|  is(count(all Bag) * bag.n, 10)
+$ noira run main.na --frames 5
+5 frames, hash c9de6dc6b88743fd
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn is(a, b)
+|  if a != b
+|    let bad = [0][8]
+|on start
+|  bag.n = 16777217
+|  is(bag.n + bag.part, 16777216)
+|  if bag.n == bag.part * 33554432
+|    is(1, 1)
+|  else
+|    is(1, 2)
+|  if bag.n == 16777216
+|    is(1, 2)
+|  bag.part = bag.n
+|  is(bag.part, 16777216)
+|  bag.part += bag.n
+|  is(bag.part, 33554432)
+|  is(lerp(bag.top, bag.low, 0.5), 0)
+|  is(sqrt(other.n - 20000001 + 16), 4)
+|  is(floor(bag.n / 2), 8388608)
+$ noira run main.na --frames 5
+5 frames, hash 4378ac42dd81ce44
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn same(a, b)
+|  if a != b
+|    let bad = [0][7]
+|on start
+|  bag.n = 8
+|  bag.n /= 2
+|  same(bag.n, 4)
+|  bag.n = floor(bag.n / 3)
+|  same(bag.n, 1)
+|  bag.n += round(1.6)
+|  same(bag.n, 3)
+|  bag.n = 0 * -bag.part
+|  same(1 * bag.n, 0)
+|  bag.n = -16777216 * bag.part * 256
+|  same(bag.n, bag.low)
+|  let new = spawn
+|    Bag n=bag.part * 6 top=-3
+|  same(new.n + new.top, 0)
+|  bag.n = 7
+|  bag.n /= 2
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:22:7: `n` holds a whole number from -2147483648 to 2147483647, and this is 3.5. `floor` and `round` drop the part after the dot.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  bag.n = bag.part * 4294967296
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:4:7: `n` holds a whole number from -2147483648 to 2147483647, and this is 2147483648.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  bag.n = bag.part * 0 / 0
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:4:7: `n` holds a whole number from -2147483648 to 2147483647, and this is NaN. `floor` and `round` drop the part after the dot.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  spawn
+|    Bag top=1 n=bag.part
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:5:15: `n` holds a whole number from -2147483648 to 2147483647, and this is 0.5. `floor` and `round` drop the part after the dot.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  bag.n = -5
+|  set(score, bag.n)
+|  set(score, other.n)
+|  add(score, other.n)
+|on tick
+|  if frame() == 3
+|    set(score, bag.top)
+|    add(score, bag.top)
+$ noira run main.na --frames 5
+5 frames, hash 176ab40620bd40f1
+score: 4294967295
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  again.wait = bag.n
+|  again.wait = 0 - bag.n
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:5:9: `wait` holds a whole number from 0 to 16777216, and this is -5.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on tick
+|  if every(bag.n - 3) and every(bag.n - 5)
+|    bag.n = 1
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:4:27: `every` takes a whole number of frames from 1 up, and this is 0.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  for i in 0 - bag.n..bag.n
+|    set(score, i)
+|  for i in 0..other.n
+|    set(score, i)
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:6:12: a range goes between whole numbers up to 16777216, and one of these is 20000000. `floor` drops the part after the dot.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  let list = [bag.n]
+|  set(score, list[bag.n - 5])
+|  set(score, list[bag.n])
+$ noira run main.na --frames 5
+the game stopped in frame 0:
+main.na:6:23: this list has 1 item, counted from 0, and none at 5.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  bag.n = 0.5
+|  bag.n = -0.5
+|  spawn
+|    Bag n=1.5
+$ noira run main.na --frames 5
+main.na:4:11: `n` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it.
+main.na:5:11: `n` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it.
+main.na:7:11: `n` holds whole numbers, and this has a part after the dot. `floor` and `round` drop it.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn f(n)
+|  return n
+|on start
+|  bag.n = 2147483648
+|  bag.n += -2147483649
+|  bag.n = min(bag.top, 3000000000)
+|  let total = 9999999999
+|  total += bag.n
+|  let x = f(bag.n) + f(4000000000)
+|  if bag.n > 5000000000 or bag.n < -2147483648
+|    bag.part = 5000000000
+$ noira run main.na --frames 5
+main.na:6:11: a whole number goes from -2147483648 to 2147483647.
+main.na:7:12: a whole number goes from -2147483648 to 2147483647.
+main.na:8:24: a whole number goes from -2147483648 to 2147483647.
+main.na:9:15: a whole number goes from -2147483648 to 2147483647.
+main.na:11:24: a whole number goes from -2147483648 to 2147483647.
+main.na:12:14: a whole number goes from -2147483648 to 2147483647.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=2147483648
+|component Box n:whole=-2147483649
+|component Can n:whole=2.5
+$ noira run main.na --frames 5
+main.na:2:23: a `whole` field holds a whole number from -2147483648 to 2147483647.
+main.na:3:23: a `whole` field holds a whole number from -2147483648 to 2147483647.
+main.na:4:23: a `whole` field holds a whole number from -2147483648 to 2147483647.
+exit 1
+@ main.na
+|noira 1
+|component Bag n:whole=-0 top:whole=5.0 low:whole=0007 part=0
+|on start
+|  bag.n = 3.0
+|  bag.part = bag.n + bag.top + bag.low
+|  set(score, bag.part)
+$ noira run main.na --frames 5
+5 frames, hash 1ba80b92aa4970b9
+score: -1
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|fn same(a, b)
+|  if a != b
+|    let bad = [0][7]
+|on start
+|  for i in 0..40
+|    spawn
+|      Position x=i y=0
+|      Bag n=i top=i low=0 - i
+|  let total = 0
+|  for b in all Bag
+|    if b.n > 3 and b.n < 40
+|      b.top = b.n * 100000000 + b.low
+|      b.part += b.n
+|      b.low -= 3
+|      total += b.top
+|  same(total, 2147483647)
+|  for b in all Bag
+|    if b.top == 399999996
+|      same(b.low, -7)
+$ noira run main.na --frames 5
+5 frames, hash 7e9110f1405d1ebe
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Bag n:whole=0 top:whole=2147483647 low:whole=-2147483648 part=0.5
+|on start
+|  set(score, bag.n)
+|  add(score, bag.low)
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag n=-20000001 top=2147483647 low=-2147483648
+|[score]
+|Position
+|Text
+|Counter
+$ noira run main.na --frames 5
+5 frames, hash a4be80992f6fd2e5
+score: -2167483648
+exit 0
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag n=2e3 top=+7 low=-0
+|[score]
+|Position
+|Text
+|Counter
+$ noira run main.na --frames 5
+5 frames, hash 15951b6c07d23a9d
+score: 2000
+exit 0
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag n=1.5
+|[score]
+|Position
+|Text
+|Counter
+$ noira run main.na --frames 5
+main.scene:3:1: expected a whole number from -2147483648 to 2147483647, not `1.5`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag n=2147483648
+|[score]
+|Position
+|Text
+|Counter
+$ noira run main.na --frames 5
+main.scene:3:1: expected a whole number from -2147483648 to 2147483647, not `2147483648`.
+exit 1
+@ main.scene
+|noir-scene 1
+|[bag]
+|Bag n=many
+|[score]
+|Position
+|Text
+|Counter
+$ noira run main.na --frames 5
+main.scene:3:1: expected a whole number from -2147483648 to 2147483647, not `many`.
 exit 1

@@ -27,11 +27,11 @@ fn main()
     print_error(folder + " has files from an earlier run. Delete it or name another one.")
     exit(2)
   let plain = plain_compiler(words[0], folder)
-  # The last three came after the last compiler in Rust.
-  let known = 15
+  # The last four came after the last compiler in Rust.
+  let known = 16
   if length(words) == 5
     known = 12
-  let games = recorded_games(known)
+  let games = recorded_games(known, length(words) == 5)
   let dice = Dice(state=number_of(words[3]) % 2147483646 + 1)
   let hash = first_hash()
   let count = 0
@@ -114,7 +114,7 @@ fn plain_compiler(compiler: text, folder: text) -> text
   return program
 
 # The games that `tests/all/random_games.out` starts with, before the ones that were changed.
-fn recorded_games(count: int) -> [Game]
+fn recorded_games(count: int, without_whole: bool) -> [Game]
   let out: [Game] = []
   let game = Game()
   let lines = lines_of(read_file("tests/all/random_games.out"))
@@ -131,6 +131,9 @@ fn recorded_games(count: int) -> [Game]
       let name = split_at(words[1], "/")[1]
       if name == "base.na"
         game = Game(source=join(content, ""))
+        # For the last compiler in Rust, a `whole` field went from 0 to 16777216. A number field is the same for both.
+        if without_whole
+          game.source = join(split_at(game.source, ":whole"), "")
       if name == "main.scene"
         game.scene = join(content, "")
       if name == "exam.replay"
