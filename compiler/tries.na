@@ -23,13 +23,14 @@ use check
 # in a line with `else`: a mistake then goes to the end of a loop around it, which only runs once.
 record Tries gives:Type stops=false leaves=false count=0
 
-# What a program sees of a mistake. A record of its own can't have this name, because those start with a capital letter.
+# What a program sees of a mistake. `choices.na` has its kinds. A record of its own can't have this name, because those start with a capital letter.
 fn mistake_record() -> Record
   let message = Field(name="message", type=plain("text"), default=Expr(kind="text", type=plain("text")))
   let line = Field(name="line", type=plain("int"), default=Expr(kind="int", type=plain("int")))
   # The file, the line and the column in one number, for `fail problem`. No program can write this name.
   let place = Field(name="the place", type=plain("int"), default=Expr(kind="int", type=plain("int")))
-  return Record(name="mistake", fields=[message, line, place])
+  let kind = Field(name="kind", type=Type(kind="enum", name="Mistake"), default=Expr(kind="choice", name="Mistake.failed"))
+  return Record(name="mistake", fields=[message, line, place, kind])
 
 fn mistake_type() -> Type
   return Type(kind="record", name="mistake")
@@ -169,7 +170,8 @@ fn pull_out(t: Tries, e: Expr, out: [Stmt])
   let first = e.value == 1
   if first
     # A built-in function. Its twin doesn't stop the program.
-    e.name = "@try_" + without_mark(e.name)
+    if not starts_with(e.name, "@try_")
+      e.name = "@try_" + without_mark(e.name)
   let at = copy_place(e)
   if is_kind(e.type, "nothing")
     let line = stmt_at(at, "call")
@@ -306,6 +308,7 @@ fn add_failure(t: Tries, s: Stmt, out: [Stmt])
       give_name(t, why, out)
     push(out, call_line(at, call_at(at, "@note_mistake", [part_of_mistake(why, "message", "text")], "nothing")))
     push(out, call_line(at, call_at(at, "@keep_place", [part_of_mistake(why, "the place", "int")], "nothing")))
+    push(out, call_line(at, call_at(at, "@keep_kind", [part_of_mistake(why, "kind", "int")], "nothing")))
   for line in way_out(t, at)
     push(out, line)
 
@@ -355,6 +358,7 @@ fn add_with_other(t: Tries, s: Stmt, out: [Stmt])
     push(made.given, Given(file=s.file, line=s.line, col=s.col, name="message", value=call_at(at, "@the_mistake", [], "text")))
     push(made.given, Given(file=s.file, line=s.line, col=s.col, name="line", value=call_at(at, "@line_of_mistake", [], "int")))
     push(made.given, Given(file=s.file, line=s.line, col=s.col, name="the place", value=call_at(at, "@place_of_mistake", [], "int")))
+    push(made.given, Given(file=s.file, line=s.line, col=s.col, name="kind", value=call_at(at, "@kind_of_mistake", [], "int")))
     push(why.args, made)
     push(other, why)
   else

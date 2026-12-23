@@ -1,0 +1,72 @@
+# Choices.
+enum Page list new import
+enum Kind runner flyer
+
+record Manager page=Page.list kinds:[Kind] name=""
+
+fn title(page: Page) -> text
+  match page
+    Page.list
+      return "Projects"
+    Page.new, Page.import
+      return "New project"
+
+fn points(kind: Kind) -> int
+  let out = 1
+  match kind
+    Kind.flyer
+      out += 5
+    else
+      out += 2
+  return out
+
+fn load(word: text) -> Page or mistake
+  return try Page(word)
+
+fn next(m: Manager) -> Page
+  if m.page == Page.list
+    return Page.new
+  return Page.list
+
+fn main()
+  let m = Manager()
+  print(title(m.page) + title(Page.import) + text(points(Kind.runner)) + text(points(Kind.flyer)))
+  m.page = Page.new
+  push(m.kinds, Kind.flyer)
+  push(m.kinds, Kind.runner)
+  for kind in m.kinds
+    print(text(kind) + " " + text(points(kind)))
+  let p = Page("import") else Page.list
+  print(text(p) + text(p == Page.import) + text(p != m.page))
+  load("nwe") else problem
+    print(problem.message)
+  match next(m)
+    Page.new
+      print("next is new")
+    Page.list
+      for i in 0..3
+        match m.kinds[i // 2]
+          Kind.runner
+            break
+          Kind.flyer
+            print("fly " + text(i))
+            continue
+    Page.import
+      print("no")
+  print(text(find(m.kinds, Kind.runner)) + text(contains(m.kinds, Kind.flyer)) + text(m.kinds == [Kind.flyer, Kind.runner]))
+  sort(m.kinds)
+  let sorted = ""
+  for kind in m.kinds
+    sorted += text(kind) + " "
+  let all = [Manager(page=Page.import, name="c"), Manager(page=Page.new, name="b"), copy(m)]
+  sort(all, by=page)
+  for one in all
+    sorted += text(one.page) + " "
+  print(sorted + text(length(filled(3, Kind.flyer))))
+  let l: [Page] = [p]
+  let page: Page = l[0]
+  print(text(page) + text(copy(m) == m))
+fn test_a()
+  let a = Page.new
+  expect(a != Page.list)
+  expect(a == Page.import)

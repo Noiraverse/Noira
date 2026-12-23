@@ -1,0 +1,29 @@
+noira 1
+# The names of choices, for `text(page)` and `Page(word)`. `names` has all of them with spaces between them.
+
+fn choice_name(which: int, names: text) -> text
+  let from = 0
+  for i in 0..length(names)
+    if names[i] == 32
+      if which == 0
+        return slice(names, from, i)
+      which -= 1
+      from = i + 1
+  return slice(names, from, length(names))
+
+fn try_choice(word: text, names: text, home: text) -> int
+  let which = 0
+  let from = 0
+  let shown = ""
+  for i in 0..length(names) + 1
+    if i == length(names) or names[i] == 32
+      if slice(names, from, i) == word
+        return which
+      if which > 0
+        shown += ", "
+      shown += slice(names, from, i)
+      which += 1
+      from = i + 1
+  note_mistake("`" + word + "` isn't a " + home + ": " + shown + ".")
+  keep_kind(3)
+  return 0

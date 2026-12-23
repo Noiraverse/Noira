@@ -286,7 +286,7 @@ exit 1
 |fn main()
 |  enum
 $ noira check main.na
-main.na:5:3: `enum` is a word Noira uses itself; pick another name.
+main.na:5:3: an `enum` is one line with all its choices, such as `enum Page list new`.
 exit 1
 @ main.na
 |record Node value=0 next:Node items:[int]
@@ -1411,7 +1411,7 @@ store.na:11 fn unused()
   nothing uses it
 exit 0
 $ noira outline saev
-this program has no function or record `saev`. Did you mean `save`?
+this program has no function, record or enum `saev`. Did you mean `save`?
 exit 1
 $ noira outline push
 `push` belongs to Noira itself. `noira guide` has it.
@@ -1731,3 +1731,230 @@ exit 0
 $ noira run old.na
 3.5 0 3
 exit 0
+@ main.na
+|enum Page list new import
+|enum page a a
+|record Manager page=Page.lst kind:Page? name=Pag.list
+|record Other page:Page
+|fn title(page: Page) -> text
+|  match page
+|    Page.list
+|      return "Projects"
+|  match page
+|    Page.list
+|      return "a"
+|    Page.list
+|      return "b"
+|    "new"
+|      return "c"
+|    Page.imort
+|      return "c"
+|fn go(n: int, page: Page)
+|  match n
+|    1
+|      print("a")
+|  match page
+|    else
+|      print("a")
+|  match page
+|    Page.list, Page.new, Page.import
+|      print("a")
+|    else
+|      print("b")
+|  if page == "list"
+|    print("a")
+|  if page < Page.new
+|    print("a")
+|  let a: Page = "list"
+|  print("a" + page)
+|  let b = Page("list")
+|  let d = int(page)
+|  match page
+|    list
+|      print("a")
+|fn main()
+|  go(1, Page.list)
+|  print("a")
+$ noira check main.na
+main.na:2:1: in Noira this line is `enum page a a`.
+main.na:3:21: `Page` has no `lst`. Did you mean `list`? It has `Page.list`, `Page.new` and `Page.import`.
+main.na:3:30: a `Page` is never missing. Leave out the `?`, and give the `enum` a choice for it, such as `unknown`.
+main.na:3:46: there is no enum `Pag`. Did you mean `Page`?
+main.na:4:14: a `Page` is never missing. Leave out the `?`, and give the `enum` a choice for it, such as `unknown`.
+main.na:6:3: this `match` leaves out `Page.new` and `Page.import`. Give each its lines, or end with `else`.
+main.na:9:3: this line is never reached, because the line before it never goes on.
+main.na:12:5: `Page.list` already has its lines further up.
+main.na:14:5: expected a choice of `Page` here, such as `Page.list`.
+main.na:16:5: `Page` has no `imort`. Did you mean `import`? It has `Page.list`, `Page.new` and `Page.import`.
+main.na:19:9: `match` goes through the choices of an `enum`, and this is an int. Use `if` and `else if` here.
+main.na:25:3: every choice has its lines here already, so leave out the `else`.
+main.na:30:14: can't compare a `Page` with text.
+main.na:32:6: `<` doesn't work on a `Page`.
+main.na:34:17: expected a `Page`, but this is text. `Page(...)` finds the choice with this name.
+main.na:35:15: expected text, but this is a `Page`. `text(...)` turns it into text.
+main.na:36:11: `Page` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
+main.na:38:3: this `match` leaves out `Page.list`, `Page.new` and `Page.import`. Give each its lines, or end with `else`.
+main.na:39:5: expected a choice of `Page` here, such as `Page.list`.
+`noira fix main.na` can put 1 of these right. With Noi it's `noi fix`.
+exit 1
+@ main.na
+|enum Page list new
+|fn a(page: Page) -> int
+|  match page
+|    case Page.list:
+|      return 1
+|    Page.new
+|      return 2
+|fn b(page: Page) -> int
+|  match page
+|    Page.list
+|    Page.new
+|      return 2
+|fn c(page: Page) -> int
+|  match page
+|    Page.list => 1
+|    _
+|      return 1
+|fn d(page: Page) -> int
+|  switch page
+|    Page.list
+|      return 1
+|fn e(page: Page) -> int
+|  match page:
+|    Page.list
+|      return 1
+|    default
+|      return 2
+|fn main()
+|  print("a")
+$ noira check main.na
+main.na:4:5: in Noira this line is `Page.list`.
+main.na:10:5: this line needs an indented block under it.
+main.na:15:5: write `Page.list` on a line of its own here, and what to do under it, two spaces further in.
+main.na:19:3: in Noira this line is `match page`.
+main.na:23:3: in Noira this line is `match page`.
+exit 1
+@ main.na
+|enum Page list new
+|fn main()
+|  let p = Page.new
+|  match p
+|    Page.list => print("a"),
+|    Page::new => {
+|      print("b")
+|    }
+|    _ => {}
+|  switch (p) {
+|    case Page.list:
+|      print("a")
+|      break;
+|    case 3:
+|      print("b")
+|    default:
+|      print("c")
+|  }
+$ noira check main.na
+main.na:5:5: write `Page.list` on a line of its own here, and what to do under it, two spaces further in.
+main.na:6:5: write `Page.new` on a line of its own here, and what to do under it, two spaces further in.
+main.na:8:5: leave this line out. Noira has no `{` and `}`: a block is what is indented under a line.
+main.na:9:5: write `else` on a line of its own here, and what to do under it, two spaces further in.
+main.na:13:7: in Noira this line is `break`.
+main.na:18:3: leave this line out. Noira has no `{` and `}`: a block is what is indented under a line.
+exit 1
+@ libraries/box.na
+|enum Side left right
+|record Box side=Side.right
+|fn other(side: Side) -> Side
+|  match side
+|    Side.left
+|      return Side.right
+|    Side.right
+|      return Side.left
+@ main.na
+|use box
+|enum Side up down
+|fn main()
+|  let b = box.Box()
+|  let side: box.Side = box.other(b.side)
+|  match side
+|    box.Side.left
+|      print("left " + text(side) + text(Side.up))
+|    box.Side.right
+|      print("right")
+|  let word = box.Side("up") else problem
+|    print(problem.message)
+|    exit(3)
+|  print(text(word))
+$ noira run main.na
+left leftup
+`up` isn't a Side: left, right.
+exit 3
+$ noira outline main.na
+2 enum Side up down
+3 fn main()
+exit 0
+$ noira outline Side
+main.na:2 enum Side up down
+  used in
+    main.na:8 main: print("left " + text(side) + text(Side.up))
+libraries/box.na:1 enum Side left right
+  used in
+    libraries/box.na:2 record Box side=Side.right
+    main.na:5 main: let side: box.Side = box.other(b.side)
+    main.na:7 main: box.Side.left
+    main.na:9 main: box.Side.right
+    main.na:11 main: let word = box.Side("up") else problem
+    libraries/box.na:3 fn other(side: Side) -> Side
+    libraries/box.na:5 box.other: Side.left
+    libraries/box.na:6 box.other: return Side.right
+    libraries/box.na:7 box.other: Side.right
+    libraries/box.na:8 box.other: return Side.left
+exit 0
+@ main.na
+|use box
+|enum Side up down
+|fn main()
+|  let b = box.Box()
+|  b.side = Side.up
+|  let c = box.Side.top
+|  print(text(b.side == Side.up))
+|  match b.side
+|    Side.up
+|      print("a")
+|    box.Side.right
+|      print("b")
+|  let d = box.Sid.left
+|  let e = box.Box
+$ noira check main.na
+main.na:13:15: `box` has no record or enum `Sid`. Did you mean `Side`?
+exit 1
+@ main.na
+|use box
+|enum Side up down
+|enum Box a b
+|fn main()
+|  let b = box.Box()
+|  b.side = Side.up
+|  let c = box.Side.top
+|  print(text(b.side == Side.up))
+|  match b.side
+|    Side.up
+|      print("a")
+|    box.Side.right
+|      print("b")
+|  let e = box.Box
+|  let f = Box(a=1)
+|  let g = Box
+|export fn h(s: Side) -> Side
+|  return s
+$ noira check main.na
+main.na:6:12: expected a `box.Side`, but this is a `Side`.
+main.na:7:15: `box.Side` has no `top`. It has `box.Side.left` and `box.Side.right`.
+main.na:9:3: this `match` leaves out `box.Side.left`. Give each its lines, or end with `else`.
+main.na:10:5: this is a `Side`, but `match` goes through a `box.Side`.
+main.na:14:11: there is no `box` here.
+main.na:15:11: `Box` is an enum, so write one of its choices, such as `Box.a`.
+main.na:16:11: `Box` is an enum, so write one of its choices, such as `Box.a`.
+main.na:17:1: a function with `export` can give back int, int32, number and bool, and not Side. For more, let it take `bytes` and write into them.
+main.na:17:13: a function with `export` can take int, int32, number, bool and bytes, and not Side.
+exit 1

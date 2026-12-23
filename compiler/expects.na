@@ -21,6 +21,10 @@ fn expected_text(a: text, b: text, how: int, at: int)
   if not fits(how, a == b, false, false)
     stop_expected(in_quotes(a), in_quotes(b), how, at)
 
+fn expected_choice(a: text, b: text, how: int, at: int)
+  if not fits(how, a == b, false, false)
+    stop_expected(a, b, how, at)
+
 fn fits(how: int, same: bool, less: bool, more: bool) -> bool
   if how == 0
     return same

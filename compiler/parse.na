@@ -10,7 +10,7 @@ use lex
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
 # after `noira`, and `extras` are the files of the runtime that only some programs need, such as `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
-record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function] exports:[text] broken=false warnings:[Mistake]
+record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] functions:[Function] exports:[text] broken=false warnings:[Mistake]
 
 # A file with functions that somebody else made, and what they are called in there. `name` is what the file is called on
 # Windows, `linux` on Linux and `mac` on Macs. The ones that the program doesn't say are empty.
@@ -21,7 +21,8 @@ record Use file=0 line=0 col=0 name="" library=false
 
 record Record file=0 line=0 col=0 name="" fields:[Field]
 
-# Without a starting value a record starts empty, and a list without items.
+# Without a starting value a record starts empty, and a list without items. The choices of an `enum` are fields without a
+# type.
 record Field file=0 line=0 col=0 name="" type:Type default:Expr
 
 # A function of a library has no body. `outside` is what it is called there, and `slot` its place in the list that
@@ -39,6 +40,7 @@ record Type kind="" name="" item:Type what="" var=0
 
 # let       name, type (nothing when none is written) and args: the value
 # set       op, such as `=` or `+=`, and args: the target and the value
+# match     args: the value, and arms. The condition of each has the kind `cases`, with all its choices in args
 # if        arms. The last one has no condition when it is an `else`
 # while     args: the condition, and body
 # each      name, args: the list, and body. The op is `take` when it hands over each item
@@ -56,6 +58,8 @@ record Arm condition:Expr body:[Stmt] name=""
 # int, number, bool    value: the number, its bits, or 1 and 0
 # text, name           name
 # color                value: its 4 bytes
+# choice               name, such as `Page.list`. The checker puts its number into `value`
+# convert              name of an `enum`, and args: the text with the name of a choice
 # none
 # list                 args
 # new                  name and given
@@ -114,7 +118,7 @@ fn parse_all(lines: [Line], file: int, program: Program) -> [Mistake]
   while p.line < length(lines)
     p.at = 0
     let start = p.line
-    let known = is(p, "use") or is(p, "record") or is(p, "fn") or is(p, "export") or is(p, "library") or is_other_start(p)
+    let known = is(p, "use") or is(p, "record") or is(p, "enum") or is(p, "fn") or is(p, "export") or is(p, "library") or is_other_start(p)
     p.broken = false
     read_top(p, program)
     let mistake = p.mistake
@@ -189,6 +193,8 @@ fn read_top(p: Parser, program: Program)
     next_line(p)
   else if eat(p, "record")
     push(program.records, read_record(p, start))
+  else if eat(p, "enum")
+    push(program.enums, read_enum(p, start))
   else if eat(p, "fn")
     let f = read_function(p, start, false, false)
     f.broken = p.broken
@@ -204,7 +210,7 @@ fn read_top(p: Parser, program: Program)
   else if is(p, "on") or is(p, "component")
     fail(p, start, "only games have this, and a file with `fn main()` or `export fn` is a program.")
   else
-    fail(p, start, "a line here starts with `use`, `record` or `fn`" + found(p) + ".")
+    fail(p, start, "a line here starts with `use`, `record`, `enum` or `fn`" + found(p) + ".")
 
 # Keeps a mistake. When the line couldn't be split up, `lex` has already said what is wrong there.
 fn keep_wrong(p: Parser, mistake: Mistake)
@@ -406,8 +412,21 @@ fn read_record(p: Parser, start: Token) -> Record
       need(p, "=")
       let default = read_unary(p)
       field.default = default
-      field.type = Type(kind=type_of_default(p, default))
+      if default.kind == "choice"
+        field.type = Type(kind="record", name=slice(default.name, 0, length(default.name) - last_part(default.name)))
+      else
+        field.type = Type(kind=type_of_default(p, default))
     push(out.fields, field)
+  next_line(p)
+  return out
+
+fn read_enum(p: Parser, start: Token) -> Record
+  let out = Record(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
+  if peek(p).kind != "word"
+    fail(p, peek(p), "an `enum` needs its choices on the same line, as in `enum Page list new`.")
+  while peek(p).kind != "end"
+    let name = read_name(p)
+    push(out.fields, Field(file=p.file, line=name.line, col=name.col, name=name.text))
   next_line(p)
   return out
 
@@ -418,7 +437,7 @@ fn type_of_default(p: Parser, default: Expr) -> text
     value = default.args[0]
   let kind = value.kind
   if kind != "int" and kind != "number" and kind != "bool" and kind != "text"
-    fail(p, place, "a field starts as a number, true, false or text.")
+    fail(p, place, "a field starts as a number, true, false, text or a choice such as `Page.list`.")
   else if default.kind == "neg" and kind != "int" and kind != "number"
     fail(p, place, "only a number can have a `-`.")
   return kind
@@ -602,6 +621,9 @@ fn read_stmt(p: Parser, level: int) -> Stmt
         push(out.arms, Arm(body=read_block(p, level + 1)))
         more = false
     return out
+  if eat(p, "match")
+    read_match(p, level, out)
+    return out
   if eat(p, "while")
     out.kind = "while"
     push(out.args, read_expr(p))
@@ -625,6 +647,40 @@ fn read_stmt(p: Parser, level: int) -> Stmt
   else
     next_line(p)
   return out
+
+# Each choice has its lines under it, and those are one step further in.
+fn read_match(p: Parser, level: int, out: Stmt)
+  let start = peek(p)
+  out.kind = "match"
+  push(out.args, read_expr(p))
+  next_line(p)
+  if indent(p) != level + 1
+    fail(p, start, "a `match` needs its choices under it, each one two spaces further in and with its own block, such as `Page.list`.")
+  while indent(p) == level + 1
+    let line = p.line
+    let depth = p.depth
+    if length(out.arms) > 0 and not out.arms[length(out.arms) - 1].condition
+      fail(p, peek(p), "nothing can come after the `else` of a `match`.")
+    else if eat(p, "else")
+      push(out.arms, Arm(body=read_block(p, level + 2)))
+    else
+      let cases = new_expr(p, peek(p), "cases")
+      push(cases.args, read_expr(p))
+      while eat(p, ",")
+        push(cases.args, read_expr(p))
+      push(out.arms, Arm(condition=cases, body=read_block(p, level + 2)))
+    let wrong = p.mistake
+    if wrong
+      # The other choices can still be read.
+      keep_wrong(p, wrong)
+      p.mistake = none
+      p.depth = depth
+      if p.line == line
+        p.line += 1
+        look_below(p, level + 2)
+      go_past_deeper(p, level + 1)
+  if indent(p) > level + 1
+    fail(p, peek(p), "this line is indented further than the block it is in.")
 
 # What comes after `else` at the end of a line: another value, or a block that can start with a name for the mistake.
 fn read_other(p: Parser, level: int) -> Arm
@@ -798,6 +854,18 @@ fn read_unary(p: Parser) -> Expr
     return out
   return read_after(p, start, read_atom(p))
 
+# How long the last part of a name like `noice.Page.list` is, with its dot.
+fn last_part(name: text) -> int
+  let at = length(name)
+  while at > 0
+    at -= 1
+    if name[at] == 46
+      return length(name) - at
+  return 0
+
+fn is_big(name: text) -> bool
+  return name[0] >= 65 and name[0] <= 90
+
 # The fields and items after a value.
 fn read_after(p: Parser, start: Token, value: Expr) -> Expr
   for i in 0..longest(p)
@@ -808,6 +876,16 @@ fn read_after(p: Parser, start: Token, value: Expr) -> Expr
         # Records have no functions, so this one is in a library.
         value.name += "." + name.text
         return read_after(p, start, read_given(p, value, name.text))
+      if p.rules == newest_rules() and value.kind == "name" and is_big(value.name)
+        # Only records and enums begin like this, and a record without brackets has no fields.
+        value.kind = "choice"
+        value.name += "." + name.text
+        return value
+      if p.rules == newest_rules() and value.kind == "field" and is_big(value.name) and value.args[0].kind == "name"
+        value.kind = "choice"
+        value.name = value.args[0].name + "." + value.name + "." + name.text
+        value.args = []
+        return value
       let field = new_expr(p, name, "field")
       field.name = name.text
       push(field.args, value)
@@ -879,6 +957,11 @@ fn read_given(p: Parser, out: Expr, own: text) -> Expr
       push(out.args, read_expr(p))
     return out
   out.kind = "new"
+  if p.rules == newest_rules() and not is(p, ")") and not is_next(p, "=")
+    out.kind = "convert"
+    push(out.args, read_expr(p))
+    need(p, ")")
+    return out
   while another(p, ")", length(out.given))
     let name = read_name(p)
     need(p, "=")

@@ -13,9 +13,10 @@ A test fails when a word or function is missing here.
 | Libraries in C | `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use |
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)` |
+| Choices | `enum Page list new import`, used as `Page.list`, and `match`. "Choices" below says how |
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
 | Mistakes | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
-| Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `if`, `else`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
+| Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `if`, `else`, `match`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
 | Operators | `+ - * / // %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\t`, `\"` and `\\` work inside quotes |
 | Lists | `push`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
@@ -26,7 +27,7 @@ A test fails when a word or function is missing here.
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
-| Can't be names | `const`, `enum`, `match`, and the words in this table that begin a line or stand between values |
+| Can't be names | `const`, and the words in this table that begin a line or stand between values |
 
 `embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. `7 / 2` is the number 3.5, and `7 // 2` is the int 3. `//` and `%` round down, also below 0: `-7 // 2` is -4, and `-7 % 3` is 2. So `i % n` is never below 0 when `n` is above it. `hypot` works with 32 bits like everything else, so its last digit can differ from what another language gets with 64. A bad index, a division by 0 and the like stop the program with the file, line and column.
 
@@ -70,6 +71,35 @@ These give something back:
 
 In `sort`, capital letters come before small ones, and letters with accents come after `z`. To sort names as people expect, give each record another field for it, such as `key=lower(without_accents(name))`, and sort by that one.
 
+### Choices
+
+An `enum` is a type that can only be one of a few things. All of them stand on its line:
+
+```
+enum Page list new import
+
+record Manager page=Page.list
+
+fn title(page: Page) -> text
+  match page
+    Page.list
+      return "Projects"
+    Page.new, Page.import
+      return "New project"
+
+fn main()
+  let manager = Manager()
+  if manager.page == Page.list
+    print(title(Page.new))
+```
+
+- `match` runs the lines under the choice that fits. `noira check` names every choice that has none, so after adding one to an `enum`, it lists each `match` that has to know it. An `else` at the end stands for all the others.
+- A misspelled choice is a mistake, which a misspelled text isn't.
+- `==` and `!=` compare two. `sort` puts them in the order of their line.
+- `text(page)` is the name of the choice, such as `new`. `Page(word)` finds the one with this name, and needs a `try` or `else` like `int(word)`.
+- Fields can start with a choice, and functions and lists can have the type: `[Page]`. There is no `Page?`, so add a choice such as `unknown` instead. Functions with `export` can't take or give one.
+- From a library, it's `noice.Page.list`.
+
 ### Files
 
 | Example | What it does |
@@ -95,7 +125,7 @@ Programs for browsers can't rename files or list folders yet.
 
 ### When something goes wrong
 
-Some calls can go wrong: `int` and `number` of a text, `read_file`, `write_file`, `write_bytes`, `rename_file`, `list_folder`, `run`, and every function of your own that says `or mistake`. Each line with such a call has to say what happens then.
+Some calls can go wrong: `int` and `number` of a text, `read_file`, `write_file`, `write_bytes`, `rename_file`, `list_folder`, `run`, the choice of an `enum` with a name, and every function of your own that says `or mistake`. Each line with such a call has to say what happens then.
 
 ```
 fn load_size(path: text) -> int or mistake
@@ -120,7 +150,7 @@ fn main()
 | `save(path) else problem` and a block | The same with a name for the mistake. A line that needs no value goes on after the block |
 | `fail "no name"` | Ends the function with a mistake of your own |
 
-- `problem.message` is what went wrong, and `problem.line` is the line where it started. `fail problem` hands on the same mistake, and it keeps that line. The type is called `mistake`, so a function can take one: `fn log(problem: mistake)`.
+- `problem.message` is what went wrong, and `problem.line` is the line where it started. `problem.kind` is one of four choices: `Mistake.missing` when a file, folder or program isn't there, `Mistake.refused` when the system doesn't allow it or something else uses it, `Mistake.invalid` when a text isn't an int, a number or a choice, and `Mistake.failed` for `fail`. `fail problem` hands on the same mistake, and it keeps that line. The type is called `mistake`, so a function can take one: `fn log(problem: mistake)`.
 - `else` with a value works in a line that is no `if` or loop. For those, give the value a name first: `let list = names() else empty`, then `for name in list`.
 - `or mistake` stands at the end of the first line of a function, also of one that gives nothing back.
 - In `main` and in tests, `try` stops the program with the message, the file and the line, and exit code 1.
@@ -303,12 +333,17 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.4
+
+- **`enum` and `match`** are new. A `match` that forgets a choice is a mistake, and the message names the choice.
+- **Mistakes have a kind**, so a program can tell a missing file from one that it may not read: `problem.kind == Mistake.missing`.
+
 ### 0.2.3
 
 - **There is one kind of program now, and its files need no first line any more.** Every program gives memory back. Files that begin with `noira 1` or `noira 2` aren't read, and `noira fix` brings them up to date.
 - **`7 / 2` is 3.5, and `7 // 2` is 3.** `//` and `%` round down, also below 0, as they do in Python. Before, `/` between two ints gave an int, and both rounded towards 0. When an int is needed, the message says to write `//`.
 - **`==` compares what is in two records**, as it already did for lists. Before, two records were only equal when they were the same one. It works for bytes too.
-- `all`, `component`, `on`, `spawn`, `test`, `wait` and `within` can be names. `const` and `enum` can't any more, because they become part of the language soon.
+- `all`, `component`, `on`, `spawn`, `test`, `wait` and `within` can be names. `const` and `enum` can't any more, because the next version uses them.
 - Only files whose names end in `.na` are read. `.noi` and `.noira` worked before too.
 - `noira fix` can also bring a library up to date when you name its file.
 

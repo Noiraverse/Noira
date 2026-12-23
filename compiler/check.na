@@ -5,6 +5,7 @@ noira 1
 use lex
 use parse
 use tries
+use choices
 use load
 use names
 
@@ -136,6 +137,9 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
     push(c.builtins, builtin(f))
   if (program.rules >= 2 or has_newer(program)) and not find_record(program, "mistake")
     push(program.records, mistake_record())
+    if not find_enum(program, "Mistake")
+      push(program.enums, kinds_of_mistakes())
+  check_enums(c, program)
   check_records(c, program)
   check_signatures(c, program, length(more) == 0)
   for f in program.functions
@@ -159,6 +163,7 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
   warn_of_unused(c, program)
   sorted(program.warnings)
   if length(c.mistakes) == 0
+    take_choices_out(program)
     take_tries_out(program)
   return sorted(c.mistakes)
 
@@ -178,9 +183,15 @@ fn check_records(c: Checker, program: Program)
     push(names, r.name)
   for r in program.records
     for f in r.fields
-      check_type(c, f.file, f.line, f.col, f.type)
-      if f.default
-        value_of(c, f.default, none)
+      let default = f.default
+      if default and default.kind == "choice"
+        let got = value_of(c, default, none)
+        if got
+          f.type = got
+      else
+        check_type(c, f.file, f.line, f.col, f.type)
+        if default
+          value_of(c, default, none)
 
 # `noira test` runs these.
 fn is_test(f: Function) -> bool
@@ -374,8 +385,14 @@ fn check_type(c: Checker, file: int, line: int, col: int, type: Type?)
     return
   if type.kind == "list"
     check_type(c, file, line, col, type.item)
+  else if (type.kind == "record" or type.kind == "maybe") and find_enum(c.program, type.name)
+    if type.kind == "maybe"
+      mistake(c, file, line, col, "a `" + type.name + "` is never missing. Leave out the `?`, and give the `enum` a choice for it, such as `unknown`.")
+    type.kind = "enum"
   else if (type.kind == "record" or type.kind == "maybe") and not find_record(c.program, type.name)
     let options = record_names(c.program)
+    for name in enum_names(c.program)
+      push(options, name)
     for name in ["int", "number", "bool", "text", "bytes"]
       push(options, name)
     mistake(c, file, line, col, "there is no type `" + type.name + "`." + did_you_mean(type.name, options))
@@ -388,7 +405,7 @@ fn written(type: Type?) -> text
     return "[" + written(type.item) + "]"
   if type.kind == "maybe"
     return type.name + "?"
-  if type.kind == "record"
+  if type.kind == "record" or type.kind == "enum"
     return type.name
   if type.kind == "nothing" or type.kind == "empty"
     return "none"
@@ -403,7 +420,7 @@ fn described(type: Type) -> text
     return "true or false"
   if type.kind == "list"
     return "a list `" + written(type) + "`"
-  if type.kind == "record"
+  if type.kind == "record" or type.kind == "enum"
     return "a `" + type.name + "`"
   if type.kind == "maybe"
     return "a `" + type.name + "` that may be empty"
@@ -426,7 +443,9 @@ fn must_fit(c: Checker, e: Expr, want: Type, got: Type) -> bool
     hint = " `number(...)` turns it into one, and `1.0` is a number."
   else if want.kind == "int" and got.kind == "number"
     hint = " `int(...)` drops the part after the dot."
-  else if want.kind == "text" and (got.kind == "int" or got.kind == "number" or got.kind == "bool")
+  else if want.kind == "enum" and got.kind == "text"
+    hint = " `" + want.name + "(...)` finds the choice with this name."
+  else if want.kind == "text" and (got.kind == "int" or got.kind == "number" or got.kind == "bool" or got.kind == "enum")
     hint = " `text(...)` turns it into text."
   else if want.kind == "record" and got.kind == "maybe"
     hint = " Check it first with `if`."
@@ -564,7 +583,14 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
     if local
       local.used = true
       return local.type
+    let choices = find_enum(c.program, e.name)
+    if choices
+      return wrong_value(c, e, only_choices(choices))
     return wrong_value(c, e, "there is no `" + e.name + "` here." + did_you_mean(e.name, local_names(c)))
+  if kind == "choice"
+    return type_of_choice(c, e)
+  if kind == "convert"
+    return type_of_named_choice(c, e)
   if kind == "list"
     return type_of_list(c, e, want)
   if kind == "new"
@@ -648,6 +674,9 @@ fn type_of_list(c: Checker, e: Expr, want: Type?) -> Type?
 fn type_of_new(c: Checker, e: Expr) -> Type?
   let r = find_record(c.program, e.name)
   if not r
+    let choices = find_enum(c.program, e.name)
+    if choices
+      return wrong_value(c, e, only_choices(choices))
     let hint = did_you_mean(e.name, record_names(c.program))
     return wrong_value(c, e, "there is no record `" + e.name + "`." + hint)
   let seen: [text] = []
@@ -750,6 +779,8 @@ fn list_layout(type: Type) -> int
     out += 8
     item = item.item
   let kinds = ["int", "number", "text", "bool", "record", "maybe"]
+  if is_kind(item, "enum")
+    return out
   for i in 0..length(kinds)
     if is_kind(item, kinds[i])
       return out + i
@@ -1038,6 +1069,11 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
       let got = value_of(c, arg, none)
       if not got
         return none
+      if got.kind == "enum" and b.name == "text"
+        let named = name_of_choice(c, arg, got)
+        e.name = named.name
+        e.args = named.args
+        return plain("text")
       first = got
       if letter == "V" and has_owner(got)
         return wrong_value(c, arg, "`filled` would put the same one in every place, and this is " + described(got) + ". Make each one in a loop with `push`.")
@@ -1074,7 +1110,12 @@ fn type_of_expect(c: Checker, e: Expr) -> Type?
   e.name = "@expect_that"
   let signs = ["==", "!=", "<", "<=", ">", ">="]
   for i in 0..length(signs)
-    if what.kind == signs[i]
+    if what.kind == signs[i] and is_kind(what.args[0].type, "enum") and is_kind(what.args[1].type, "enum")
+      let type = what.args[0].type
+      if type
+        e.name = "@expect_choice"
+        e.args = [name_of_choice(c, what.args[0], type), name_of_choice(c, what.args[1], type), fixed_int(e, i)]
+    else if what.kind == signs[i]
       let type = what.args[0].type
       if type and (is_one_of("V", type.kind) or type.kind == "list" and not (is_newest(c, e.file) and holds_more(type)))
         e.name = "@expect_" + type.kind
@@ -1136,13 +1177,13 @@ fn many_types(letter: text) -> text
 
 fn is_one_of(letter: text, kind: text) -> bool
   if letter == "C"
-    return kind == "int" or kind == "number" or kind == "text"
+    return kind == "int" or kind == "number" or kind == "text" or kind == "enum"
   if letter == "S"
     return kind == "list" or kind == "text"
   if letter == "O"
     return kind == "list"
   if letter == "V"
-    return kind == "int" or kind == "number" or kind == "bool" or kind == "text"
+    return kind == "int" or kind == "number" or kind == "bool" or kind == "text" or kind == "enum"
   if letter == "o"
     return kind == "list" or kind == "record" or kind == "maybe" or kind == "bytes" or kind == "text"
   if kind == "list"
@@ -1437,6 +1478,9 @@ fn check_stmt(c: Checker, s: Stmt)
     check_set(c, s)
   else if kind == "if"
     check_if(c, s)
+  else if kind == "match"
+    c.covered = false
+    check_match(c, s)
   else if kind == "while"
     enter_loop(c, s.body)
     let there = branch(c, s.args[0])

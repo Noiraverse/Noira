@@ -54,6 +54,14 @@ fn test_find_task()
 - `int` (64 bits), `number` (32 bits, `1.0`), `bool`, `text`, `bytes`, `[int]`, a record, and `Task?`, which may be `none`. There is no `int?` or `text?`.
 - `int` and `number` don't mix: `number(i)`, `int(x)`, `text(i)`. `7 / 2` is `3.5`, `7 // 2` is `3`, and `//` and `%` round down.
 - Every field has a default. `next:Task` starts as `none`, and `items:[int]` as an empty list.
+- `enum Page list new` has the choices `Page.list` and `Page.new`. `text(page)` is `"list"`, and `Page(word)` finds one, or goes wrong. `match page` needs a line for every choice, with its block under it, or `else`:
+```
+  match page
+    Page.list
+      print("all")
+    Page.new
+      print("one more")
+```
 - `let a = 1`, `a += 1`, `if`, `else if`, `else`, `while`, `for x in list`, `for i in 0..10` (without 10), `break`, `continue`, `return`, `and`, `or`, `not`.
 - `<` only works on numbers. `==` compares texts, lists and records by what is in them.
 - `word[i]` is a byte. A letter is `slice(word, i, i + 1)`. Reading outside of a list or text stops the program.
@@ -74,4 +82,4 @@ fn test_find_task()
 
 `noira outline` lists the files of a program, `noira outline FILE` what is in one, and `noira outline NAME` each line that uses a name. Start there in a program you don't know.
 
-Noira has no dictionary (use a list of records), `enum`, `const`, functions as values, classes, network or threads.
+Noira has no dictionary (use a list of records), `const`, functions as values, classes, network or threads.

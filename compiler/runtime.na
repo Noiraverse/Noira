@@ -494,6 +494,31 @@ fn read_text(path: text, at: int) -> text
 fn note_mistake(what: text)
   share_text(address(what), 1)
   store(globals() + 96, address(what))
+  keep_kind(0)
+
+# The number of a choice of `Mistake`, which `choices.na` makes.
+fn keep_kind(kind: int)
+  store(globals() + 112, kind)
+
+fn kind_of_mistake() -> int
+  return load(globals() + 112)
+
+# Something is wrong with a file or a program. It counts as missing when it isn't there, or when its folder isn't, for one
+# that would be new.
+fn cannot_use(what: text, path: text)
+  cannot(what, path)
+  let place = path
+  if what == "write"
+    let end = length(path)
+    while end > 0 and not ends_folder(path[end - 1])
+      end -= 1
+    place = slice(path, 0, end)
+  else if what == "run"
+    place = find_program(path)
+  if is_there(place) or what == "write" and place == ""
+    keep_kind(2)
+  else
+    keep_kind(1)
 
 fn went_wrong() -> bool
   return load(globals() + 96) != 0
@@ -522,26 +547,26 @@ fn line_of_mistake() -> int
 fn try_read_text(path: text) -> text
   let out = read_all(path)
   if out == 0
-    cannot("read", path)
+    cannot_use("read", path)
     return ""
   return text_at(out)
 
 fn try_write_text(path: text, what: text)
   if not write_whole(path, what)
-    cannot("write", path)
+    cannot_use("write", path)
 
 fn try_write_items(path: text, items: [int], at: int)
   try_write_text(path, text_of_bytes(items, at))
 
 fn try_rename(old: text, new: text)
   if not rename_file(old, new)
-    cannot("rename", old)
+    cannot_use("rename", old)
 
 fn try_run_program(program: text, given: [text]) -> int
   let started = alloc(24)
   store(started, launch(program, given, "", "", false, false))
   if load(started) == 0
-    cannot("run", program)
+    cannot_use("run", program)
     return 0
   look_for_end(started, true)
   return load(started + 16)

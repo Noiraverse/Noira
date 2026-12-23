@@ -1,0 +1,256 @@
+noira 1
+# Everything about `enum` and `match`. The checker turns a `match` into an `if`, and `take_choices_out` makes ints of all
+# choices once a program is checked, so that nothing after this has to know them. The first choice is 0.
+use parse
+use check
+
+# What `problem.kind` can be. The numbers are in `runtime.na` and next to it.
+fn kinds_of_mistakes() -> Record
+  let out = Record(name="Mistake")
+  for name in ["failed", "missing", "refused", "invalid"]
+    push(out.fields, Field(name=name))
+  return out
+
+fn find_enum(program: Program?, name: text) -> Record?
+  if program
+    for r in program.enums
+      if r.name == name
+        return r
+  return none
+
+fn enum_names(program: Program?) -> [text]
+  let out: [text] = []
+  if program
+    for r in program.enums
+      push(out, r.name)
+  return out
+
+fn check_enums(c: Checker, program: Program)
+  let names = record_names(program)
+  for r in program.records
+    if r.name == "Mistake" and rules_in(program, r.file) == newest_rules()
+      mistake(c, r.file, r.line, r.col, "`Mistake` is an enum of Noira itself, with the kinds of mistakes. Pick another name.")
+  for r in program.enums
+    if r.name == "Mistake" and r.line > 0
+      mistake(c, r.file, r.line, r.col, "`Mistake` is an enum of Noira itself, with the kinds of mistakes. Pick another name.")
+    if not is_capital(short_name(r.name))
+      mistake(c, r.file, r.line, r.col, "the name of an `enum` starts with a capital letter, and `" + short_name(r.name) + "` doesn't.")
+    if is_in(names, r.name)
+      mistake(c, r.file, r.line, r.col, "there is already something called `" + r.name + "`.")
+    push(names, r.name)
+    let choices: [text] = []
+    for f in r.fields
+      check_small(c, f.file, f.line, f.col, "choice", f.name)
+      if is_in(choices, f.name)
+        mistake(c, f.file, f.line, f.col, "`" + r.name + "` already has `" + f.name + "`.")
+      push(choices, f.name)
+
+# `Page.list, Page.new and Page.import`.
+fn listed(r: Record, names: [text]) -> text
+  let out = ""
+  for i in 0..length(names)
+    if i > 0 and i == length(names) - 1
+      out += " and "
+    else if i > 0
+      out += ", "
+    out += "`" + r.name + "." + names[i] + "`"
+  return out
+
+fn only_choices(r: Record) -> text
+  return "`" + r.name + "` is an enum, so write one of its choices, such as `" + r.name + "." + r.fields[0].name + "`."
+
+fn choices_of(r: Record) -> [text]
+  let out: [text] = []
+  for f in r.fields
+    push(out, f.name)
+  return out
+
+# `Page.list`, or `noice.Page.list` for one of a library.
+fn type_of_choice(c: Checker, e: Expr) -> Type?
+  let name = short_name(e.name)
+  let home = slice(e.name, 0, length(e.name) - length(name) - 1)
+  let r = find_enum(c.program, home)
+  if not r
+    if find_record(c.program, home)
+      return wrong_value(c, e, "`" + home + "` is a record, so it has no choices. Make one with `" + home + "(...)`.")
+    return wrong_value(c, e, "there is no enum `" + home + "`." + did_you_mean(home, enum_names(c.program)))
+  let names = choices_of(r)
+  for i in 0..length(names)
+    if names[i] == name
+      e.value = i
+      return Type(kind="enum", name=home)
+  return wrong_value(c, e, "`" + home + "` has no `" + name + "`." + did_you_mean(name, names) + " It has " + listed(r, names) + ".")
+
+# `Page(word)` finds the choice with this name, and can go wrong.
+fn type_of_named_choice(c: Checker, e: Expr) -> Type?
+  let r = find_enum(c.program, e.name)
+  if not r
+    if find_record(c.program, e.name)
+      return wrong_value(c, e, "a new record gets its fields by name, as in `" + e.name + "(name=\"tea\")`." )
+    return wrong_value(c, e, "there is no record or enum `" + e.name + "`." + did_you_mean(e.name, record_names(c.program)))
+  let covered = c.covered
+  if not wanted(c, e.args[0], plain("text"))
+    return none
+  note_risk(c, e, false, covered)
+  use_choices(c)
+  e.kind = "call"
+  e.name = "@try_choice"
+  push(e.args, all_choices(e, r))
+  push(e.args, fixed_text(e, short_name(r.name)))
+  return Type(kind="enum", name=r.name)
+
+# `text(page)` is the name of the choice.
+fn name_of_choice(c: Checker, e: Expr, type: Type) -> Expr
+  let r = find_enum(c.program, type.name)
+  use_choices(c)
+  let out = Expr(file=e.file, line=e.line, col=e.col, kind="call", name="@choice_name", type=plain("text"))
+  push(out.args, e)
+  if r
+    push(out.args, all_choices(e, r))
+  return out
+
+fn use_choices(c: Checker)
+  let program = c.program
+  if program and not is_in(program.extras, "choice_names.na")
+    push(program.extras, "choice_names.na")
+
+fn all_choices(at: Expr, r: Record) -> Expr
+  return fixed_text(at, join(choices_of(r), " "))
+
+fn fixed_text(at: Expr, what: text) -> Expr
+  return Expr(file=at.file, line=at.line, col=at.col, kind="text", name=what, type=plain("text"))
+
+# A `match` becomes
+#
+#   if
+#     (the last part of an `if` without the first one)
+#     let match 1 = page
+#     if match 1 == Page.list
+#       ...
+#     else
+#       ...
+#
+# where the last choice needs no condition, because one of them always fits.
+fn check_match(c: Checker, s: Stmt)
+  let type = value_of(c, s.args[0], none)
+  let r: Record? = none
+  if type
+    r = find_enum(c.program, type.name)
+    if type.kind != "enum"
+      r = none
+      wrong_value(c, s.args[0], "`match` goes through the choices of an `enum`, and this is " + described(type) + ". Use `if` and `else if` here.")
+  let name = "match " + text(s.line)
+  let line = Stmt(file=s.file, line=s.line, col=s.col, kind="let", name=name, args=[s.args[0]])
+  line.type = type
+  let inner = Stmt(file=s.file, line=s.line, col=s.col, kind="if")
+  let seen: [text] = []
+  let otherwise = false
+  for arm in s.arms
+    let cases = arm.condition
+    if cases
+      let condition: Expr? = none
+      for e in cases.args
+        let one = case_of(c, e, r, seen)
+        let same = Expr(file=e.file, line=e.line, col=e.col, kind="==", type=plain("bool"))
+        same.args = [Expr(file=e.file, line=e.line, col=e.col, kind="name", name=name), one]
+        if condition
+          same = Expr(file=e.file, line=e.line, col=e.col, kind="or", args=[condition, same])
+        condition = same
+      push(inner.arms, Arm(condition=condition, body=arm.body))
+    else
+      otherwise = true
+      push(inner.arms, arm)
+      if r and length(seen) == length(r.fields)
+        strict(c, s.file, s.line, s.col, "every choice has its lines here already, so leave out the `else`.")
+  if r and not otherwise
+    let missing: [text] = []
+    for f in r.fields
+      if not is_in(seen, f.name)
+        push(missing, f.name)
+    if length(missing) > 0
+      mistake(c, s.file, s.line, s.col, "this `match` leaves out " + listed(r, missing) + ". Give each its lines, or end with `else`.")
+  if not otherwise
+    inner.arms[length(inner.arms) - 1].condition = none
+  s.kind = "if"
+  s.args = []
+  s.arms = [Arm(body=[line, inner])]
+  let outer = length(c.locals)
+  if type and r
+    push(c.locals, Local(name=name, type=type, used=true))
+  else
+    # The mistake is known, but what is in the arms still gets looked at.
+    push(c.locals, Local(name=name, type=plain("bool"), used=true))
+  check_if(c, inner)
+  drop_locals(c, outer)
+
+# One of the choices in front of an arm. After a mistake it is something that fits.
+fn case_of(c: Checker, e: Expr, r: Record?, seen: [text]) -> Expr
+  let yes = Expr(file=e.file, line=e.line, col=e.col, kind="bool", value=1)
+  if not r
+    return yes
+  let any = Expr(file=e.file, line=e.line, col=e.col, kind="choice", name=r.name + "." + r.fields[0].name)
+  if e.kind != "choice"
+    wrong_value(c, e, "expected a choice of `" + r.name + "` here, such as `" + any.name + "`.")
+    return any
+  let type = type_of_choice(c, e)
+  if not type
+    # Whatever was meant isn't missing too.
+    for f in r.fields
+      if not is_in(seen, f.name)
+        push(seen, f.name)
+    return any
+  if type.name != r.name
+    wrong_value(c, e, "this is a `" + type.name + "`, but `match` goes through a `" + r.name + "`.")
+    return any
+  let name = short_name(e.name)
+  if is_in(seen, name)
+    wrong_value(c, e, "`" + e.name + "` already has its lines further up.")
+  push(seen, name)
+  return e
+
+# After this, a choice is an int.
+fn take_choices_out(program: Program)
+  if length(program.enums) == 0
+    return
+  for r in program.records
+    for f in r.fields
+      make_int(f.type)
+      let default = f.default
+      if default
+        make_ints_in(default)
+  for f in program.functions
+    make_int(f.gives)
+    for p in f.params
+      make_int(p.type)
+    make_ints(f.body)
+
+fn make_int(type: Type?)
+  if type
+    if type.kind == "enum"
+      type.kind = "int"
+      type.name = ""
+    make_int(type.item)
+
+fn make_ints(body: [Stmt])
+  for s in body
+    make_int(s.type)
+    for e in s.args
+      make_ints_in(e)
+    for arm in s.arms
+      let condition = arm.condition
+      if condition
+        make_ints_in(condition)
+      make_ints(arm.body)
+    make_ints(s.body)
+
+fn make_ints_in(e: Expr)
+  make_int(e.type)
+  if e.kind == "choice"
+    e.kind = "int"
+    e.name = ""
+  for arg in e.args
+    make_ints_in(arg)
+  for g in e.given
+    let value = g.value
+    if value
+      make_ints_in(value)

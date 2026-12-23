@@ -68,6 +68,9 @@ fn outline_file(o: Outline, program: Program, file: int)
   for r in program.records
     if r.file == file
       push(places, r.line)
+  for r in program.enums
+    if r.file == file
+      push(places, r.line)
   for f in program.functions
     if f.file == file and not has_number(places, f.line)
       push(places, f.line)
@@ -87,7 +90,7 @@ fn comment_of_file(source: [text]) -> text
     let line = trim(source[i])
     if starts_with(line, "#")
       push(out, trim(slice(line, 1, length(line))))
-    else if starts_with(line, "fn ") or starts_with(line, "record ") or starts_with(line, "export ")
+    else if starts_with(line, "fn ") or starts_with(line, "record ") or starts_with(line, "enum ") or starts_with(line, "export ")
       return ""
     else if line != "" or length(out) > 0
       return join(out, " ")
@@ -120,6 +123,12 @@ fn outline_name(o: Outline, program: Program, name: text) -> int
       count += 1
       print_whole(o, r.file, r.line)
       print_uses(o, program, r.name)
+  for r in program.enums
+    push(names, short_name(r.name))
+    if r.name == name or short_name(r.name) == name
+      count += 1
+      print_whole(o, r.file, r.line)
+      print_uses(o, program, r.name)
   for f in program.functions
     push(names, short_name(f.name))
     if f.name == name or short_name(f.name) == name
@@ -132,7 +141,7 @@ fn outline_name(o: Outline, program: Program, name: text) -> int
       print_uses(o, program, f.name)
   if count > 0
     return 0
-  let message = "this program has no function or record `" + name + "`." + did_you_mean(name, names)
+  let message = "this program has no function, record or enum `" + name + "`." + did_you_mean(name, names)
   for b in builtins()
     if b.name == name
       message = "`" + name + "` belongs to Noira itself. `noira guide` has it."
@@ -196,7 +205,8 @@ fn print_uses_in(o: Outline, body: [Stmt])
     print_uses_in(o, s.body)
 
 fn print_uses_in_value(o: Outline, e: Expr)
-  if (e.kind == "call" or e.kind == "new") and e.name == o.name
+  let is_it = (e.kind == "call" or e.kind == "new" or e.kind == "convert") and e.name == o.name
+  if is_it or e.kind == "choice" and starts_with(e.name, o.name + ".")
     print_use(o, e.file, e.line)
   for arg in e.args
     print_uses_in_value(o, arg)

@@ -16,8 +16,13 @@ fn settle_names(program: Program) -> [Mistake]
     r.name = full_name(program, r.file, r.name)
   for f in program.functions
     f.name = full_name(program, f.file, f.name)
+  for r in program.enums
+    r.name = full_name(program, r.file, r.name)
   for r in program.records
     for f in r.fields
+      let default = f.default
+      if default
+        settle_expr(n, default)
       settle_type(n, f.file, f.line, f.col, f.type)
   for f in program.functions
     for p in f.params
@@ -52,7 +57,10 @@ fn settle_body(n: Names, body: [Stmt])
     settle_body(n, s.body)
 
 fn settle_expr(n: Names, e: Expr)
-  if e.kind == "call" and length(e.given) == 0 or e.kind == "new"
+  if e.kind == "choice"
+    let name = short_name(e.name)
+    e.name = settled_name(n, e.file, e.line, e.col, slice(e.name, 0, length(e.name) - length(name) - 1), false) + "." + name
+  else if e.kind == "call" and length(e.given) == 0 or e.kind == "new" or e.kind == "convert"
     e.name = settled_name(n, e.file, e.line, e.col, e.name, e.kind == "call")
   for arg in e.args
     settle_expr(n, arg)
@@ -73,11 +81,12 @@ fn settle_type(n: Names, file: int, line: int, col: int, type: Type?)
 # The full name of what a line calls `name`. The checker looks for those of the program itself.
 fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool) -> text
   let program = n.program
-  if not program
+  if not program or name == "Mistake"
+    # Noira has this one itself.
     return name
   let home = program.homes[file]
   let short = short_name(name)
-  let what = "record"
+  let what = "record or enum"
   if call
     what = "function"
   if short == name
@@ -123,6 +132,9 @@ fn names_in(program: Program, library: text, call: bool, open: bool) -> [text]
         push(out, short_name(f.name))
   else
     for r in program.records
+      if program.homes[r.file] == library and (not open or program.fronts[r.file] == 1)
+        push(out, short_name(r.name))
+    for r in program.enums
       if program.homes[r.file] == library and (not open or program.fronts[r.file] == 1)
         push(out, short_name(r.name))
   return out

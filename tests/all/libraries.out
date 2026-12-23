@@ -84,7 +84,7 @@ exit 1
 $ noira check bad.na
 bad.na:3:3: `physics` has no function `lod`. Did you mean `load`?
 bad.na:4:9: there is no library `phys` here. Libraries need a `use` line.
-bad.na:5:3: `physics` has no record `Bod`. Did you mean `Body`?
+bad.na:5:3: `physics` has no record or enum `Bod`. Did you mean `Body`?
 exit 1
 @ bad.na
 |use draw
@@ -97,7 +97,7 @@ exit 1
 $ noira check bad.na
 bad.na:4:3: `drop` is in another file of `draw`, and only that library can use it.
 bad.na:5:3: `level` is a file of your own, so leave out the `level.` here.
-bad.na:6:3: `draw` has no record `Thing`.
+bad.na:6:3: `draw` has no record or enum `Thing`.
 exit 1
 @ bad.na
 |use draw
@@ -136,7 +136,7 @@ exit 1
 |fn main()
 |  help()
 $ noira check bad.na
-libraries/wrong.na:1:8: there is no record `Thing` in this library.
+libraries/wrong.na:1:8: there is no record or enum `Thing` in this library.
 libraries/wrong.na:2:3: there is no function `help` in this library.
 libraries/wrong.na:3:3: there is no function `mian` in this library.
 exit 1

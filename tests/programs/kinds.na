@@ -1,0 +1,67 @@
+# What kind of mistake it was.
+enum Color red green
+
+fn say(what: text, problem: mistake)
+  print(what + ": " + text(problem.kind) + ", " + problem.message)
+
+fn load(path: text) -> int or mistake
+  let size = try int(read_file(path))
+  if size > 5
+    fail "too large"
+  return size
+
+fn again(path: text) -> int or mistake
+  let size = load(path) else problem
+    if problem.kind == Mistake.missing
+      return 0
+    fail problem
+  return size
+
+fn answer(problem: mistake) -> int
+  match problem.kind
+    Mistake.missing
+      return 404
+    Mistake.refused
+      return 403
+    Mistake.invalid
+      return 400
+    Mistake.failed
+      return 500
+
+fn words(a: text, b: text)
+  let n = number(a) else problem
+    say("number", problem)
+    return
+  let color = Color(b) else problem
+    say("Color", problem)
+    return
+  print(text(n) + text(color))
+
+fn main()
+  let path = "kinds-made.txt"
+  load("no/such.txt") else problem
+    say("read", problem)
+    print(text(answer(problem)))
+  list_folder("no/such") else problem
+    say("list", problem)
+  run("no-such-program", []) else problem
+    say("run", problem)
+  write_file("no/such/file.txt", "a") else problem
+    say("write", problem)
+  write_file(".", "a") else problem
+    say("write", problem)
+  rename_file("no/such.txt", "b") else problem
+    say("rename", problem)
+  words("x", "red")
+  words("1", "blue")
+  try write_file(path, "9")
+  again(path) else problem
+    say("again", problem)
+    print(text(answer(problem)) + " " + text(problem.line))
+  try write_file(path, "nine")
+  again(path) else problem
+    say("again", problem)
+    print(text(answer(problem)) + " " + text(problem.line))
+  delete_file(path)
+  let last = again(path) else 7
+  print(text(last))

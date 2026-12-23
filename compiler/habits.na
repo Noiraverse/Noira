@@ -110,6 +110,13 @@ fn habit_answer(line: text, own: [text], libraries: [text]) -> text
     return "a record is one line with a start value for each field: `record Task name=\"\" minutes=0`. Its functions stand on their own."
   if first == "try" and (length(h.pieces) == 1 or second == ":" or second == "{") or first == "except" or first == "catch" or first == "finally" or first == "}" and (second == "catch" or second == "finally")
     return "Noira has no block for mistakes. End the line that can go wrong with `else problem`, and write what to do then under it, such as `print_error(problem.message)`."
+  if has_piece(h, "=>") and (first == "_" or is_capital(first))
+    let choice = "else"
+    if first != "_"
+      choice = first + "." + at_piece(h.pieces, 2)
+    return "write `" + choice + "` on a line of its own here, and what to do under it, two spaces further in."
+  if first == "case" and second != "" and second != "=" and second != "(" and not is_capital(second)
+    return "`match` only goes through the choices of an `enum`. For anything else, use `if` and `else if`."
   if has_piece(h, "lambda") or has_piece(h, "=>")
     return "Noira has no functions as values. Write a `for` loop."
   if has_choice(h)
@@ -129,6 +136,8 @@ fn habit_answer(line: text, own: [text], libraries: [text]) -> text
       # One more look for what the last step made.
       if not plain_call(h)
         let right = line_of(h.pieces)
+        if at_piece(h.pieces, 0) == "enum" and length(h.pieces) < 3
+          return "an `enum` is one line with all its choices, such as `enum Page list new`."
         if not h.changed or right == "" or not is_line(right)
           return ""
         return "in Noira this line is `" + right + "`." + h.hint
@@ -159,6 +168,12 @@ fn is_line(line: text) -> bool
     source += "fn main()\n  if true\n    return\n  " + line + "\n    return\n"
   else if starts_with(line, "if ") or starts_with(line, "for ") or starts_with(line, "while ")
     source += "fn main()\n  " + line + "\n    return\n"
+  else if starts_with(line, "match ")
+    source += "fn main()\n  " + line + "\n    A.a\n      return\n"
+  else if starts_with(line, "enum ")
+    source += line + "\n"
+  else if is_capital(line)
+    source += "fn main()\n  match a\n    " + line + "\n      return\n"
   else if starts_with(line, "#")
     return true
   else
@@ -507,6 +522,21 @@ fn plain_start(h: Habit)
   let second = at_piece(h.pieces, 1)
   if first == "elif" or first == "elsif" or first == "elseif"
     put_pieces(h, 0, 1, [word_piece("else", false), word_piece("if", true)])
+  else if first == "switch" and second != "=" and second != ""
+    h.pieces[0].text = "match"
+    h.pieces[1].gap = true
+    h.changed = true
+  else if first == "case" and is_capital(second)
+    put_pieces(h, 0, 1, [])
+    h.pieces[0].gap = false
+  else if (first == "default" or first == "_" or first == "case" and second == "_") and length(h.pieces) <= 2
+    put_pieces(h, 0, length(h.pieces), [word_piece("else", false)])
+  else if first == "enum"
+    let words: [Scrap] = []
+    for p in h.pieces
+      if p.kind == "word"
+        push(words, word_piece(p.text, length(words) > 0))
+    put_pieces(h, 0, length(h.pieces), words)
   else if first == "loop" and length(h.pieces) == 1
     put_pieces(h, 0, 1, [word_piece("while", false), word_piece("true", true)])
   else if has(["def", "func", "function", "fun"], first)

@@ -293,12 +293,14 @@ fn try_int_of_text(what: text) -> int
   if is_int_text(what)
     return int_of_text(what, 0)
   note_mistake("`" + what + "` isn't an int.")
+  keep_kind(3)
   return 0
 
 fn try_number_of_text(what: text) -> number
   if is_number_text(what)
     return number_of_text(what, 0)
   note_mistake("`" + what + "` isn't a number.")
+  keep_kind(3)
   return 0.0
 
 fn int_of_text(what: text, at: int) -> int

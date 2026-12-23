@@ -6,7 +6,7 @@ use check
 
 # How many bytes `globals` has room for.
 fn globals_size() -> int
-  return 112
+  return 120
 
 # How many calls can be inside each other.
 fn max_calls() -> int
@@ -102,6 +102,8 @@ fn add_extras(program: Program, runtime: Program)
     add_runtime(program, runtime, "lists.na", embed("lists.na"))
   if is_in(program.extras, "input.na")
     add_runtime(program, runtime, "input.na", embed("input.na"))
+  if is_in(program.extras, "choice_names.na")
+    add_runtime(program, runtime, "choice_names.na", embed("choice_names.na"))
   if is_in(program.extras, "expects.na")
     add_runtime(program, runtime, "expects.na", embed("expects.na"))
   if is_in(program.extras, "expect_lists.na")
@@ -159,6 +161,8 @@ fn text_in_runtime(name: text, kind: text) -> text
 
 # The functions that keep the mistake instead of stopping the program.
 fn tried_in_runtime(name: text) -> text
+  if name == "choice"
+    return "try_choice"
   if name == "int" or name == "number"
     return "try_" + name + "_of_text"
   if name == "list_folder"
@@ -180,6 +184,10 @@ fn in_runtime(name: text, kind: text) -> text
     return twin
   if starts_with(name, "@try_")
     return tried_in_runtime(slice(name, 5, length(name)))
+  if name == "@keep_kind" or name == "@kind_of_mistake"
+    return slice(name, 1, length(name))
+  if name == "@choice_name"
+    return "choice_name"
   if name == "@mistake_here"
     return "@keep_place"
   if starts_with(name, "@expect_")
