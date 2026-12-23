@@ -37,15 +37,15 @@ Download one file. Noira needs nothing else, no other compiler and no linker.
 
 | System | File |
 |---|---|
-| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.24/noira.exe) |
-| Linux | [noira](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.24/noira) |
-| Linux on ARM | [noira-linux-arm](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.24/noira-linux-arm) |
-| Mac with an Apple processor | [noira-mac](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.24/noira-mac) |
-| Mac with an Intel processor | [noira-mac-intel](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.24/noira-mac-intel) |
+| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.36/noira.exe) |
+| Linux | [noira](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.36/noira) |
+| Linux on ARM | [noira-linux-arm](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.36/noira-linux-arm) |
+| Mac with an Apple processor | [noira-mac](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.36/noira-mac) |
+| Mac with an Intel processor | [noira-mac-intel](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.36/noira-mac-intel) |
 
-Rename it to `noira` and put it into a folder on your `PATH`. On Linux and Macs, run `chmod +x noira` first. `noira version` then prints `noira 0.1.24`.
+Rename it to `noira` and put it into a folder on your `PATH`. On Linux and Macs, run `chmod +x noira` first. `noira version` then prints `noira 0.1.36`.
 
-Windows may warn about the file and macOS may block it, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.24) says how to open it on a Mac and has the SHA-256 of each file.
+Windows may warn about the file and macOS may block it, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.36) says how to open it on a Mac and has the SHA-256 of each file.
 
 The commands below use the examples in [the repository](https://github.com/Noiraverse/Noira), so clone it to try them. To build the newest version yourself on Windows, run `bootstrap.bat` there. It takes a few seconds, starts from an earlier release and puts the compiler at `build\bootstrap\stage2.exe`.
 
