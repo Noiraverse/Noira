@@ -1090,7 +1090,8 @@ fn write_spawn(w: GameWriter, s: Stmt)
 # Whether an engine has this component and Noira doesn't know it. Only the engine can say which values it takes, so it
 # gets every change with the place in the game, in order.
 fn is_noted(w: GameWriter, index: int) -> bool
-  return index >= w.usual and index < w.noted
+  # NoirEngine only takes some names for the actions of a `Move`, which is the seventh of those that Noira knows.
+  return index >= w.usual and index < w.noted or w.exact and index == 6
 
 fn note_set(w: GameWriter, index: int, name: text, type: Type?, row: text, value: text, place: text)
   let bits = value

@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.105
+
+- **Fixed:** a library tells its engine about every change to a `Move`, with its line and column. NoirEngine only takes some names for actions, and had no way to refuse the others.
+
 ### 0.0.102
 
 - Rules that follow other things, such as in `examples/follow`, are about 14% faster on ARM processors with Linux, in games built without Rust.
