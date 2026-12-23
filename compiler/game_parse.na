@@ -18,8 +18,9 @@ record Game components:[Component] events:[Rule] functions:[Rule] calls:[Token] 
 record Component line=0 col=0 name="" fields:[Field]
 
 # An event is called `start`, `tick` or `late`. A function's calls are those from `first` up to `last`. The checker
-# fills in `types`, one for each parameter, and `gives`.
-record Rule line=0 col=0 name="" params:[Token] body:[Stmt] first=0 last=0 types:[Type] gives:Type
+# fills in `types`, one for each parameter, and `gives`. `said` has the types that are written there, and one without a
+# kind where none is.
+record Rule line=0 col=0 name="" params:[Token] body:[Stmt] first=0 last=0 types:[Type] gives:Type said:[Type] said_gives:Type
 
 record ParsedGame game:Game mistakes:[Mistake]
 
@@ -38,7 +39,7 @@ fn game_parse_from(source: text, file: int) -> ParsedGame
       wrong = lexed.mistakes[0]
     push(out.mistakes, wrong)
     return out
-  let p = Parser(lines=lexed.lines, file=file)
+  let p = Parser(lines=lexed.lines, file=file, rules=number_of_header(lexed.lines))
   let lost = false
   while p.line < length(p.lines)
     p.at = 0
@@ -61,6 +62,12 @@ fn game_parse_from(source: text, file: int) -> ParsedGame
   sorted(out.mistakes)
   return out
 
+# The number after `noira`, once `check_header` found nothing wrong.
+fn number_of_header(lines: [Line]) -> int
+  if lines[0].tokens[1].value == 1073741824
+    return 2
+  return 1
+
 fn check_header(lines: [Line], before: int) -> Mistake?
   if length(lines) == 0
     return Mistake(line=before + 1, col=1, message="this file is empty. Its first line must be `noira 1`.")
@@ -71,13 +78,11 @@ fn check_header(lines: [Line], before: int) -> Mistake?
     out.col = words[0].col
   if length(words) != 2 or words[0].kind != "word" or words[0].text != "noira" or words[1].kind != "number"
     return out
-  if words[1].value == 1065353216
+  # The second line is for programs that give memory back. Games do that anyway, but can use the same libraries.
+  if words[1].value == 1065353216 or words[1].value == 1073741824
     return none
-  if words[1].value == 1073741824
-    out.message = "games begin with `noira 1`. Only programs can begin with `noira 2`."
-    return out
   let version = text(number_of_bits(words[1].value))
-  out.message = "this file is for Noira " + version + ", but this version only reads `noira 1`."
+  out.message = "this file is for Noira " + version + ", but this version only reads `noira 1` and `noira 2`."
   return out
 
 # Reads a component, an event or a function.
@@ -105,10 +110,22 @@ fn read_item(p: Parser, game: Game)
     if not p.mistake
       push(game.events, event)
   else if eat(p, "fn")
-    let rule = Rule(line=start.line, col=start.col, name=game_name(p).text)
+    let name = game_name(p)
+    if p.rules == 2 and name.text == "copy"
+      fail(p, name, "`copy` is a built-in function; pick another name.")
+    let rule = Rule(line=start.line, col=start.col, name=name.text)
     game_need(p, "(")
     while another_item(p, ")", length(rule.params))
+      # It says who frees a list. Games do that themselves.
+      eat_take(p, "")
       push(rule.params, game_name(p))
+      let type = Type()
+      if eat(p, ":")
+        type = game_read_type(p)
+      push(rule.said, type)
+    if eat(p, "-")
+      game_need(p, ">")
+      rule.said_gives = game_read_type(p)
     rule.first = length(p.calls)
     rule.body = game_block(p, 1)
     rule.last = length(p.calls)
@@ -213,6 +230,22 @@ fn another_item(p: Parser, close: text, count: int) -> bool
     fail(p, peek(p), "expected `,` or `" + close + "`" + game_found(p) + ".")
     return false
   return true
+
+# The type of what a function takes or gives, written as in a program.
+fn game_read_type(p: Parser) -> Type
+  if eat(p, "[")
+    let type = Type(kind="list")
+    if deeper(p)
+      type.item = game_read_type(p)
+      p.depth -= 1
+    game_need(p, "]")
+    return type
+  let name = field_name(p)
+  if name.text == "int"
+    fail(p, name, "games have no `int`. All their numbers are of the type `number`.")
+  else if name.text != "number" and name.text != "bool" and name.text != "text"
+    fail(p, name, "a type here is `number`, `bool`, `text` or a list such as `[number]`. Leave it out for a thing.")
+  return Type(kind=name.text)
 
 fn read_component(p: Parser, start: Token) -> Component
   let out = Component(line=start.line, col=start.col, name=game_name(p).text)
@@ -322,6 +355,9 @@ fn game_stmt(p: Parser, level: int) -> Stmt
     return out
   if eat(p, "for")
     out.kind = "each"
+    let taking = peek(p)
+    if eat_take(p, "")
+      fail(p, taking, "`for take` empties the list, and lists never change in a game. Leave out `take`.")
     out.name = game_name(p).text
     game_need(p, "in")
     push(out.args, game_expr(p))
@@ -454,6 +490,11 @@ fn game_unary(p: Parser) -> Expr
       push(out.args, game_unary(p))
       p.depth -= 1
     return out
+  if eat_take(p, "")
+    let from = game_unary(p)
+    if from.kind != "name"
+      fail(p, start, "a game can only `take` a name. A field or an item would be empty after that, so leave out `take`.")
+    return from
   let value = game_atom(p)
   for i in 0..max_chain()
     if eat(p, ".")
@@ -520,7 +561,15 @@ fn game_atom(p: Parser) -> Expr
 # What stands between the brackets of a call.
 fn game_call(p: Parser, start: Token, out: Expr) -> Expr
   out.kind = "call"
-  push(p.calls, Token(line=start.line, col=start.col, text=out.name))
+  let copies = p.rules == 2 and out.name == "copy"
+  if not copies
+    push(p.calls, Token(line=start.line, col=start.col, text=out.name))
   while another_item(p, ")", length(out.args))
     push(out.args, game_expr(p))
+  if copies and not p.mistake
+    if length(out.args) != 1
+      fail(p, start, "`copy` takes 1 value, but this gives it " + text(length(out.args)) + ".")
+      return out
+    # Texts and lists never change in a game, so nobody can tell a copy from the first one.
+    return out.args[0]
   return out

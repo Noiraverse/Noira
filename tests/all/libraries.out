@@ -424,3 +424,164 @@ exit 1
 $ noira check game/bad.na
 game/libraries/one.na:5:3: `one.a` ends up calling itself here. Noira has no recursion; use a `for` loop.
 exit 1
+@ game/libraries/typed.na
+|noira 2
+|fn abs(x: number) -> number
+|  if x < 0.0
+|    return -x
+|  return x
+|fn total(list: [number], twice: bool) -> number
+|  let sum = 0.0
+|  for x in list
+|    sum += abs(x)
+|  if twice
+|    return sum * 2.0
+|  return sum
+|fn name_of(a: text) -> text
+|  return a
+@ game/program.na
+|noira 2
+|use typed
+|fn main()
+|  print(text(typed.total([1.0, -2.0], true)))
+$ noira build game/program.na --out typed.exe
+typed.exe
+exit 0
+$ typed.exe
+6
+exit 0
+@ game/both.na
+|noira 1
+|use typed
+|on tick
+|  set(score, typed.total([1, -2], true))
+|  show(score, typed.name_of("n"))
+$ noira check game/both.na
+game/both.na: ok
+exit 0
+$ noira run game/both.na --frames 2
+2 frames, hash 54227a0f87b5367b
+score: n
+exit 0
+@ game/both.na
+|noira 2
+|use typed
+|on tick
+|  set(score, typed.total([1, -2], true))
+|  show(score, typed.name_of("n"))
+$ noira check game/both.na
+game/both.na: ok
+exit 0
+$ noira run game/both.na --frames 2
+2 frames, hash 54227a0f87b5367b
+score: n
+exit 0
+@ game/bad.na
+|noira 2
+|fn f(a: int)
+|  return a
+|fn g(a: [bool) -> bool
+|  return a
+|fn h(a) -> Guard
+|  return a
+|fn k(a) -
+|  return a
+|on tick
+|  h(1)
+$ noira check game/bad.na
+game/bad.na:2:9: games have no `int`. All their numbers are of the type `number`.
+game/bad.na:4:14: expected `]`, not `)`.
+game/bad.na:6:12: a type here is `number`, `bool`, `text` or a list such as `[number]`. Leave it out for a thing.
+game/bad.na:8:10: expected `>`, but the line ends here.
+exit 1
+@ game/bad.na
+|noira 2
+|use typed
+|fn g(a: [bool]) -> bool
+|  return a
+|fn h(a) -> number
+|  a.x = 1
+|fn i(a: text)
+|  return a.x
+|on tick
+|  typed.abs(true)
+|  g([1])
+$ noira check game/bad.na
+game/bad.na:4:10: expected true or false, but this is a list of true and false.
+game/bad.na:5:1: `h` returns a value on some paths but can also end without one.
+game/bad.na:8:10: expected a thing, but this is text.
+game/bad.na:10:13: expected a number, but this is true or false.
+game/bad.na:11:5: expected a list of true and false, but this is a list of numbers.
+exit 1
+@ game/libraries/typed.na
+|noira 2
+|fn second(take list: [number]) -> [number]
+|  let mine = copy(list)
+|  let all_of_it = take mine
+|  return all_of_it
+|fn sum(list: [number]) -> number
+|  let sum = 0.0
+|  for x in list
+|    sum += x
+|  return sum
+@ game/program.na
+|noira 1
+|use typed
+|fn main()
+|  print(text(typed.sum(typed.second([1.0, 2.0]))))
+$ noira build game/program.na --out typed.exe
+typed.exe
+exit 0
+$ typed.exe
+3
+exit 0
+@ game/program.na
+|noira 2
+|use typed
+|fn main()
+|  print(text(typed.sum(typed.second([1.0, 2.0]))))
+$ noira build game/program.na --out typed.exe
+typed.exe
+exit 0
+$ typed.exe
+3
+exit 0
+@ game/both.na
+|noira 1
+|use typed
+|on tick
+|  let take = 1
+|  let copy = take
+|  set(score, typed.sum(typed.second([1, 2])) + copy)
+$ noira run game/both.na --frames 2
+2 frames, hash 97938ff8239e41bb
+score: P 4
+exit 0
+@ game/bad.na
+|noira 2
+|fn copy(a)
+|  return a
+|on tick
+|  let list = [[1]]
+|  for take a in list
+|    let b = 1
+|  let c = take list[0]
+|  let d = copy(1, 2)
+|  let e = take score.x
+|  let take = 2
+|  let f = take + copy(take)
+$ noira check game/bad.na
+game/bad.na:2:4: `copy` is a built-in function; pick another name.
+game/bad.na:6:7: `for take` empties the list, and lists never change in a game. Leave out `take`.
+game/bad.na:8:11: a game can only `take` a name. A field or an item would be empty after that, so leave out `take`.
+game/bad.na:9:11: `copy` takes 1 value, but this gives it 2.
+game/bad.na:10:11: a game can only `take` a name. A field or an item would be empty after that, so leave out `take`.
+exit 1
+@ game/bad.na
+|noira 1
+|on tick
+|  let a = copy([1])
+|  let b = take a
+$ noira check game/bad.na
+game/bad.na:4:16: expected the end of the line, not `a`.
+exit 1

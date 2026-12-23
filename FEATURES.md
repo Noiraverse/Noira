@@ -8,10 +8,9 @@ A test fails when a word or function is missing here.
 
 | Area | What there is |
 |---|---|
-| Files | `noira 1` on the first line, one `.na`, `.noi` or `.noira` file and one `.scene` |
 | Data | `component` with starting values, and the engine's `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp` |
-| Types | 32-bit number, `true` and `false`, text, color, thing, list. Fields can also be `whole` (32 bits, and it stops at its limits) or refer to a thing. Types are worked out, never written |
-| Files | `noira 1` on the first line. `use hud` adds the file `hud` from the same folder. `use patrol` also finds `libraries/patrol.na`, and then its functions are `patrol.turn(guard)` |
+| Types | 32-bit number, `true` and `false`, text, color, thing, list. Fields can also be `whole` (32 bits, and it stops at its limits) or refer to a thing. Types are worked out. Functions can also say them, as in a program: `fn half(x: number) -> number` |
+| Files | `noira 1` or `noira 2` on the first line, which are the same for a game. The rules are in a `.na`, `.noi` or `.noira` file, and the things in `main.scene` next to it. `use hud` adds the file `hud` from the same folder. `use patrol` also finds `libraries/patrol.na`, and then its functions are `patrol.turn(guard)` |
 | Events | `on start`, `on tick`, `on late` |
 | Lines | `let`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `for` ... `in`, `all`, `near` ... `within`, `touching`, `break`, `continue`, `return`, `fn`, `spawn`, `let rocket = spawn` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]` |
@@ -61,6 +60,7 @@ libraries/noice/pixel.na
 - Nothing in a library can see the names of the program. Inside of it, its own names have nothing in front.
 - A library can `use` others from `libraries`. The program doesn't see those unless it uses them too. Two libraries can't use each other.
 - Games can use libraries too. A library for games has functions and components, and can't have `on start`, `on tick` or `on late`. The game calls what it wants. Its components have nothing in front, because scenes use them too: `Patrol speed=2`. Two with the same name are a mistake.
+- One library can be for games and programs. It says the types of its functions and only uses what both have: numbers with a dot such as `2.0`, `+ - * /`, `if`, and `for x in list`. Programs have no `abs`, `min` and the like yet, but a library can have its own. Begin it with `noira 2`, because that works everywhere.
 - When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
 
 ### Libraries of Windows
@@ -76,7 +76,7 @@ Such a library is a `.dll` file made in C or the like. Windows looks for it next
 
 ### Memory with `noira 2`
 
-A program that begins with `noira 1` keeps everything it ever made until it ends. That is fine for a program that runs for a moment. One that stays open for hours can begin with `noira 2`. Then everything is freed as soon as nobody owns it. All files of a program need the same first line. Games stay on `noira 1`.
+A program that begins with `noira 1` keeps everything it ever made until it ends. That is fine for a program that runs for a moment. One that stays open for hours can begin with `noira 2`. Then everything is freed as soon as nobody owns it. All files of a program need the same first line. For a game, both are the same.
 
 A library with `noira 2` works in both kinds of programs. In one with `noira 1`, `take` and `copy` do the same, and nothing is freed. A library with `noira 1` only works in programs with `noira 1`. So begin a new library with `noira 2`.
 
@@ -107,6 +107,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.36
+
+- **New in games:** a game and its libraries can begin with `noira 2` too. That changes nothing in a game, but one library can now be for games and programs. `take` and `copy` do nothing there, because lists never change in a game. `for take`, and `take` in front of a field or an item, are only for programs.
+- **New in games:** functions can say their types, such as `fn half(x: number) -> number`. Programs need those, so a library for both has them. In a game you can still leave them out.
 
 ### 0.1.35
 

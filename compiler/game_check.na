@@ -123,9 +123,15 @@ fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Enti
     else
       push(rules, f)
       let signature = Signature(name=f.name, gives=plain("nothing"))
-      for p in f.params
-        push(signature.types, new_var(c))
-      if returns_value(f.body)
+      for type in f.said
+        if type.kind == ""
+          push(signature.types, new_var(c))
+        else
+          push(signature.types, type)
+      let gives = f.said_gives
+      if gives
+        signature.gives = gives
+      else if returns_value(f.body)
         signature.gives = new_var(c)
       push(c.functions, signature)
   # A function is checked after the ones it calls, so that their types and moves are known.
@@ -501,6 +507,10 @@ fn description(c: GameChecker, type: Type) -> text
       return "a list of targets that may be empty"
     if item.kind == "number"
       return "a list of numbers"
+    if item.kind == "bool"
+      return "a list of true and false"
+    if item.kind == "text"
+      return "a list of texts"
     return "a list"
   return t.kind
 
