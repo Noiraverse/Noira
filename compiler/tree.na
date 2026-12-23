@@ -16,7 +16,10 @@ fn tree(program: Program) -> text
   for f in program.functions
     push(out, "fn " + place(f.line, f.col) + " " + f.name + " " + written(f.gives))
     for p in f.params
-      push(out, "  param " + place(p.line, p.col) + " " + p.name + " " + written(p.type))
+      let taken = ""
+      if p.taken
+        taken = " take"
+      push(out, "  param " + place(p.line, p.col) + " " + p.name + " " + written(p.type) + taken)
     add_block(out, "  ", f.body)
   return join(out, "\n")
 

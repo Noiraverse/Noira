@@ -11,6 +11,7 @@ use check
 use middle
 use registers
 use builtins
+use owner
 use lower
 use code
 use lanes
@@ -54,7 +55,7 @@ fn compile(program: Program, system: text) -> Code
   let runtime = Program()
   add_runtime(program, runtime, "runtime.na", embed("runtime.na"))
   let more = machine()
-  let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm", mac=starts_with(system, "mac"))
+  let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm", mac=starts_with(system, "mac"), counted=program.rules == 2)
   let inside = starts_with(system, "library")
   if inside
     add_runtime(program, runtime, "inside.na", embed("inside.na"))
@@ -76,8 +77,14 @@ fn compile(program: Program, system: text) -> Code
     add_runtime(program, runtime, "windows.na", embed("windows.na"))
     for f in windows()
       push(more, f)
+  if program.rules == 2
+    add_runtime(program, runtime, "memory.na", embed("memory.na"))
+    use_new_memory(program, runtime)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
+  if program.rules == 2
+    for m in add_owner_functions(program, runtime, more)
+      runtime_mistake(program, m)
   let whole = new_whole(program, runtime)
   for f in whole.functions
     new_label(a)

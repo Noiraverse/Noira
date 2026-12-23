@@ -26,7 +26,7 @@ A test fails when a word or function is missing here.
 
 | Area | What there is |
 |---|---|
-| Files | `noira 1` on the first line. `use lex` adds the file `lex` from the same folder, with the same ending |
+| Files | `noira 1` on the first line, or `noira 2` to give memory back. `use lex` adds the file `lex` from the same folder, with the same ending |
 | Libraries of Noira | `use physics` also finds `libraries/physics.na`, and then its names are `physics.load()` and `physics.Body` |
 | Libraries of Windows | `library "SDL3.dll"`, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use. Only in programs for Windows on x64 so far |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)` |
@@ -38,6 +38,7 @@ A test fails when a word or function is missing here.
 | Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `environment`, `print`, `print_error`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
+| Memory, with `noira 2` | `take`, `copy` |
 | Can't be names | `all`, `component`, `expect`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
 
 `embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. A bad index, a division by 0 and the like stop the program with the file, line and column.
@@ -71,11 +72,41 @@ Such a library is a `.dll` file made in C or the like. Windows looks for it next
 - Noira can't check what a library does. A wrong type or an old address can crash the program.
 - `noira build main.na --window` makes a program that opens no console next to its window.
 
+### Memory with `noira 2`
+
+A program that begins with `noira 1` keeps everything it ever made until it ends. That is fine for a program that runs for a moment. One that stays open for hours can begin with `noira 2`. Then everything is freed as soon as nobody owns it. All files of a program, and the libraries it uses, need the same first line. Games stay on `noira 1`.
+
+```
+noira 2
+record Job name=""
+record Manager jobs:[Job] last:Job
+
+fn add_job(m: Manager, take job: Job)
+  push(m.jobs, job)
+
+fn finish_all(m: Manager)
+  for take job in m.jobs
+    print(job.name)
+    m.last = job
+```
+
+- A name, a field or a list owns the record or list that is in it. When it gets something else or ends, the old one is freed.
+- A function only borrows what it gets. It can read and change it, but not keep it. With `take` in front of the name, it owns it, and the caller can't use it any more.
+- `take ui.last` takes something out of a field. The field is empty after that: `none`, or a list with nothing in it.
+- `for take job in m.jobs` hands over one item after the other. The list is empty after that.
+- `copy(job)` makes a second one, with everything that is inside.
+- Text needs none of this, because it never changes. Numbers don't either.
+- `noira check` says where something is kept that was only borrowed, or used after it may be gone, and what to write instead. A program that passes can't use memory that was freed.
+
 ## Versions
 
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.30
+
+- **New in programs:** a program that begins with `noira 2` gives memory back while it runs, so it can stay open for hours. "Memory with `noira 2`" above describes `take` and `copy`. Programs with `noira 1` and games work as before.
 
 ### 0.1.29
 

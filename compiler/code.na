@@ -6,7 +6,8 @@ use check
 
 # `labels` has places in the code, or -1 before they are known. `fixes` are the places that need one. `fixed` has what
 # never changes, such as `texts`. `arm` says that it is for ARM processors and not for x64, and `mac` that it is for Macs.
-record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false mac=false leave=-1 exports:[int]
+# With `counted`, a text has a 0 in front, because it is never freed.
+record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false mac=false leave=-1 exports:[int] counted=false
 
 # The 4 bytes at `at` become the distance to a label, or to a place in `fixed`, among the addresses of the functions of
 # Windows, or among the globals.
@@ -113,6 +114,8 @@ fn constant(a: Code, what: text) -> int
       return t.at
   while length(a.fixed) % 8 != 0
     push(a.fixed, 0)
+  if a.counted
+    add(a.fixed, 0, 8)
   let at = length(a.fixed)
   add(a.fixed, length(what), 8)
   for i in 0..length(what)

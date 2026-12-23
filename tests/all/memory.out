@@ -1,0 +1,351 @@
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn add(s: Shop, j: Job)
+|  push(s.jobs, j)
+|fn main()
+|  add(Shop(), Job())
+$ noira check main.na
+main.na:5:16: `j` is only borrowed, so it can't be kept in a list. Use `copy(j)`, or write `take j` where the function says what it gets.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn main()
+|  let s = Shop()
+|  let j = Job()
+|  s.best = j
+|  print(j.name)
+$ noira check main.na
+main.na:8:9: `j` can't be used here, because line 7 gave it away.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn main()
+|  let s = Shop()
+|  s.best = s.jobs[0]
+$ noira check main.na
+main.na:6:12: `s.jobs[...]` belongs to something else, so it can't be kept in `s.best` too. Use `copy(s.jobs[...])`, or `pop` or `for take` take it out.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn main()
+|  let s = Shop()
+|  let t = Shop()
+|  s.jobs = t.jobs
+$ noira check main.na
+main.na:7:14: `t.jobs` belongs to something else, so it can't be kept in `s.jobs` too. Use `copy(t.jobs)`, or `take t.jobs` takes it out.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn main()
+|  let s = Shop(jobs=[Job()])
+|  let first = s.jobs[0]
+|  s.jobs = []
+|  print(first.name)
+$ noira check main.na
+main.na:8:9: `first` can't be used here, because line 7 can free it.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn main()
+|  let s = Shop(jobs=[Job()])
+|  for j in s.jobs
+|    pop(s.jobs)
+$ noira check main.na
+main.na: ok
+exit 0
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn first(s: Shop) -> Job
+|  return s.jobs[0]
+|fn main()
+|  print(first(Shop(jobs=[Job()])).name)
+$ noira check main.na
+main.na:5:10: `s.jobs[...]` belongs to something else, so it can't be kept in what the function gives back too. Use `copy(s.jobs[...])`, or `pop` or `for take` take it out.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn best(s: Shop) -> Job?
+|  let b = s.best
+|  return b
+|fn main()
+|  best(Shop())
+$ noira check main.na
+main.na:6:10: `b` is only borrowed, so it can't be given back. Use `copy(b)`, or `take` where it comes from.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn use_up(take j: Job)
+|  print(j.name)
+|fn main()
+|  let j = Job()
+|  for i in 0..2
+|    use_up(j)
+$ noira check main.na
+main.na:9:12: `j` can't be used here, because line 9 gave it away.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn clear(s: Shop)
+|  s.best = none
+|fn main()
+|  let s = Shop(best=Job())
+|  let b = s.best
+|  clear(s)
+|  if b
+|    print(b.name)
+$ noira check main.na
+main.na:10:6: `b` can't be used here, because line 9 can free it.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn f(take name: text)
+|  print(name)
+|fn main()
+|  f("a")
+$ noira check main.na
+main.na:4:11: `name` needs no `take`. Text never changes, so anybody can keep it.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn main()
+|  let words = ["a"]
+|  for take w in words
+|    print(w)
+$ noira check main.na
+main.na:6:3: `w` needs no `take`. Text never changes, so anybody can keep it.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn main()
+|  let s = Shop()
+|  let t = take s.title
+|  print(t)
+$ noira check main.na
+main.na:6:11: this needs no `take`. Text never changes, so anybody can keep it.
+main.na:7:9: expected text, but this is `none`.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn main()
+|  let s = Shop(jobs=[Job()])
+|  let j = take s.jobs[0]
+|  print(j.name)
+$ noira check main.na
+main.na:6:11: `take` leaves nothing behind, and an item can't be missing. Use `pop`, or `for take item in list` for all of them.
+main.na:7:11: only a record has fields, and this is `none`.
+exit 1
+@ main.na
+|noira 2
+|record Job name="" next:Job parts:[Job]
+|record Shop jobs:[Job] best:Job title=""
+|fn main()
+|  let j = Job()
+|  if length(args()) > 5
+|    let k = [take j]
+|  print(j.name)
+$ noira check main.na
+main.na:8:9: `j` can't be used here, because line 7 gave it away.
+exit 1
+@ main.na
+|noira 3
+|fn main()
+|  print("a")
+$ noira check main.na
+main.na:1:1: the first line must be `noira 1`, or `noira 2` to give memory back.
+exit 1
+@ main.na
+|noira 1
+|fn keep(take a: [int])
+|  print("a")
+|fn main()
+|  keep([1])
+$ noira check main.na
+main.na:2:14: expected `:`, not `a`.
+exit 1
+@ game.na
+|noira 2
+|on tick
+|  let a = 1
+$ noira check game.na
+note: no main.scene here, so no scene ids are known.
+game.na:1:1: games begin with `noira 1`. Only programs can begin with `noira 2`.
+exit 1
+@ main.na
+|noira 2
+|use other
+|fn main()
+|  print(name())
+@ other.na
+|noira 1
+|fn name() -> text
+|  return "a"
+$ noira check main.na
+other.na:1:1: all files of a program need the same first line, and the first file has `noira 2`.
+exit 1
+@ main.na
+|noira 2
+|use shapes
+|fn main()
+|  let list: [shapes.Shape] = []
+|  for i in 0..5
+|    shapes.keep(list, shapes.make(i))
+|  let again = copy(list)
+|  pop(list)
+|  print(text(shapes.sides(list)) + " " + text(shapes.sides(again)))
+|  let take = 4
+|  print(text(take))
+@ libraries/shapes.na
+|noira 2
+|record Shape name="" sides=0 inside:[Shape]
+|fn make(n: int) -> Shape
+|  if n == 0
+|    return Shape(name="dot")
+|  return Shape(name="s" + text(n), sides=n, inside=[make(n - 1), copy(make(0))])
+|fn keep(list: [Shape], take s: Shape)
+|  push(list, s)
+|fn sides(list: [Shape]) -> int
+|  let out = 0
+|  for s in list
+|    out += s.sides + sides(s.inside)
+|  return out
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+10 20
+4
+exit 0
+@ main.na
+|noira 2
+|record Buf data:bytes name=""
+|record Link next:Link n=0
+|fn make(n: int) -> bytes
+|  let b = bytes(n)
+|  put_byte(b, 0, 65)
+|  return b
+|fn read(b: bytes) -> int
+|  return get_byte(b, 0)
+|fn chain(n: int) -> Link
+|  let head = Link()
+|  for i in 0..n
+|    let next = Link(n=i)
+|    next.next = head
+|    head = next
+|  return head
+|fn main()
+|  let b = Buf(data=make(10))
+|  b.data = make(20)
+|  let c = copy(b)
+|  put_byte(c.data, 0, 66)
+|  print(text(read(b.data)) + text(read(c.data)) + text(length(b.data)) + text(read(make(3))))
+|  let long = chain(300000)
+|  let n = 0
+|  let at: Link? = long
+|  while at
+|    n += 1
+|    at = at.next
+|  print(text(n))
+|  write_file("some.txt", "hello")
+|  for i in 0..3
+|    let t = read_file("some.txt")
+|    print(t)
+|  let grid: [[int]] = [[1, 2], [3]]
+|  for take row in grid
+|    push(row, 9)
+|    print(text(length(row)))
+|  print("grid")
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+65662065
+300001
+hello
+hello
+hello
+3
+2
+grid
+exit 0
+@ main.na
+|noira 2
+|record Job name="" n=0
+|record Node value=0 left:Node right:Node
+|record Man jobs:[Job] title="none" root:Node words:[text]
+|
+|fn add_job(m: Man, take job: Job)
+|  push(m.jobs, job)
+|
+|fn insert(take tree: Node?, value: int) -> Node
+|  if not tree
+|    return Node(value=value)
+|  if value < tree.value
+|    tree.left = insert(take tree.left, value)
+|  else
+|    tree.right = insert(take tree.right, value)
+|  return tree
+|
+|fn total(tree: Node?) -> int
+|  if not tree
+|    return 0
+|  return tree.value + total(tree.left) + total(tree.right)
+|
+|fn longest(words: [text]) -> text
+|  let out = ""
+|  for w in words
+|    if length(w) > length(out)
+|      out = w
+|  return out
+|
+|fn main()
+|  let m = Man()
+|  for i in 0..20
+|    add_job(m, Job(name="job " + text(i), n=i))
+|    m.root = insert(take m.root, i * 7 % 20)
+|    push(m.words, text(i * i * i))
+|  let left: [Job] = []
+|  for take j in m.jobs
+|    if j.n % 2 == 0
+|      push(left, j)
+|  m.jobs = left
+|  m.title = m.jobs[3].name + "!"
+|  let long = longest(m.words)
+|  print(m.title + " " + long + " " + text(total(m.root)) + " " + text(length(m.jobs)))
+|  let again = copy(m)
+|  m.root = none
+|  m.title = "x"
+|  print(again.title + text(total(again.root)) + join(slice(again.words, 1, 4), "-"))
+|  print(text(1.25) + text(-3) + from_bytes([65, 66]))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+job 6! 1000 190 10
+job 6!1901-8-27
+1.25-3AB
+exit 0

@@ -1,0 +1,1124 @@
+noira 1
+# Works out who owns what in a program that begins with `noira 2`, and writes into the program where to free it.
+#
+# The rules:
+#   1. A name, a field or a list owns what is in it. When the owner goes or gets something else, that is freed.
+#   2. A function only borrows what it gets, unless it says `take`.
+#   3. What is borrowed can't be kept: not in a field or a list, and not given back. `copy` makes a second one.
+#   4. What is borrowed can't be used any more after its owner may have gone.
+# Texts are counted, so none of this is about them. Where somebody could free a text that is still in use, one more user
+# is counted.
+#
+# A function is looked at from top to bottom, with what each name holds at that line. Where ways come together, a name is
+# gone if it is gone on one of them. The body of a loop is looked at until nothing changes any more. All of that is only
+# to find out: `sure` is false then, and nothing is written into the program and no mistake is reported. What is found
+# to need one more user is marked in the program and stays marked, and then the function is looked at again.
+use lex
+use parse
+use check
+
+# What a name holds. `how` is `own`, `lend` for something borrowed, or `plain` when nobody has to free it. A borrowed one
+# comes from the names in `roots`, and `edges` are all fields and lists on the way from there, such as `Ui.last` or `[Job]`.
+# `path` has them in order when `exact` is true. `gone` says why it can't be used now. `fresh` is for what this function
+# made itself, so nothing else can be inside it. `at` is the line that can mark a text as `dup`.
+record Held name="" how="" type:Type roots:[int] edges:[text] path:[text] exact=true gone="" fresh=false at:Stmt number=0
+
+# Something that is only borrowed. `via` are the names that it was reached through.
+record Lent roots:[int] edges:[text] path:[text] exact=true via:[int]
+
+# How things are at one place: a copy of each name in reach. `reached` is false when nothing gets there.
+record Moment held:[Held] reached=true
+
+# A loop: how many names there were around it, and how things are at each `break` and `continue`.
+record Round outer=0 ends:[Moment] nexts:[Moment]
+
+# `drops` has for each function which edges it can free, also through others.
+record Owner program:Program names:[text] drops:[[text]] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Mistake] kinds:[Type] gives:Type fresh_names=0
+
+# Everything that breaks the rules. `kinds` are the types that something frees, and more of them are added.
+fn check_owners(program: Program, kinds: [Type]) -> [Mistake]
+  let o = Owner(program=program, kinds=kinds)
+  find_drops(o, program)
+  for f in program.functions
+    if f.outside == ""
+      check_function_owned(o, f)
+  return sorted(o.mistakes)
+
+fn check_function_owned(o: Owner, f: Function)
+  let sets: [text] = []
+  add_set_names(f.body, sets)
+  o.gives = f.gives
+  o.again = true
+  while o.again
+    o.again = false
+    o.sure = false
+    begin_function(o, f, sets)
+    walk(o, f.body)
+  o.sure = true
+  begin_function(o, f, sets)
+  let body = walk(o, f.body)
+  if o.reached
+    add_drops(o, body, 0, f.file, f.line)
+  for p in reversed(f.params)
+    # A text that this function puts something else into needs an owner.
+    if is_kind(p.type, "text") and is_in(sets, p.name)
+      let mine = name_of(p.name, p.type, p.file, p.line)
+      mine.own = "dup"
+      body = with_first(Stmt(file=p.file, line=p.line, col=p.col, kind="set", op="=", args=[name_of(p.name, p.type, p.file, p.line), mine]), body)
+  f.body = body
+
+fn begin_function(o: Owner, f: Function, sets: [text])
+  o.held = []
+  o.count = 0
+  o.rounds = []
+  o.reached = true
+  for p in f.params
+    let how = "lend"
+    if p.taken
+      how = "own"
+    if not p.type or not needs_care(p.type)
+      how = "plain"
+    if is_kind(p.type, "text") and is_in(sets, p.name)
+      how = "own"
+    let h = add_held(o, p.name, how, p.type)
+    push(h.roots, h.number)
+    h.fresh = how == "own"
+
+fn reversed(params: [Param]) -> [Param]
+  let out: [Param] = []
+  for i in 0..length(params)
+    push(out, params[length(params) - 1 - i])
+  return out
+
+fn with_first(first: Stmt, body: [Stmt]) -> [Stmt]
+  let out = [first]
+  for s in body
+    push(out, s)
+  return out
+
+fn name_of(name: text, type: Type?, file: int, line: int) -> Expr
+  let out = Expr(file=file, line=line, col=1, kind="name", name=name)
+  out.type = type
+  return out
+
+# Types.
+
+fn needs_care(type: Type?) -> bool
+  return has_owner(type) or is_kind(type, "text")
+
+fn is_text(type: Type?) -> bool
+  return is_kind(type, "text")
+
+# The number of a type in `kinds`. One that may be missing is freed like one that can't.
+fn kind_number(kinds: [Type], type: Type) -> int
+  for i in 0..length(kinds)
+    if same_kind(kinds[i], type)
+      return i
+  push(kinds, type)
+  return length(kinds) - 1
+
+fn same_kind(a: Type, b: Type) -> bool
+  if (a.kind == "record" or a.kind == "maybe") and (b.kind == "record" or b.kind == "maybe")
+    return a.name == b.name
+  return same_type(a, b)
+
+# The function that frees something of this type.
+fn freeing(o: Owner, type: Type?) -> text
+  if not type or type.kind == "text" or type.kind == "bytes"
+    return "@drop_text"
+  return "@drop_" + text(kind_number(o.kinds, type))
+
+# What the functions free.
+
+fn find_drops(o: Owner, program: Program)
+  let calls: [[text]] = []
+  for f in program.functions
+    let out: [text] = []
+    let called: [text] = []
+    add_body_drops(f.body, out, called)
+    push(o.names, f.name)
+    push(o.drops, out)
+    push(calls, called)
+  let more = true
+  while more
+    more = false
+    for i in 0..length(calls)
+      for name in calls[i]
+        for edge in drops_of(o, name)
+          if add_once(o.drops[i], edge)
+            more = true
+
+fn drops_of(o: Owner, name: text) -> [text]
+  for i in 0..length(o.names)
+    if o.names[i] == name
+      return o.drops[i]
+  return []
+
+# True when it wasn't there.
+fn add_once(items: [text], item: text) -> bool
+  if is_in(items, item)
+    return false
+  push(items, item)
+  return true
+
+fn add_body_drops(body: [Stmt], out: [text], calls: [text])
+  for s in body
+    for e in s.args
+      add_value_drops(e, out, calls)
+    if s.kind == "set" and s.args[0].kind != "name" and needs_care(s.args[0].type)
+      add_once(out, edge_of(s.args[0]))
+    if s.kind == "each" and s.op == "take" and s.args[0].kind != "name" and is_kind(s.args[0].type, "list")
+      if s.args[0].kind == "field" or s.args[0].kind == "index"
+        add_once(out, edge_of(s.args[0]))
+      add_once(out, "[" + item_name(s.args[0].type) + "]")
+    for arm in s.arms
+      if arm.condition
+        add_value_drops(arm.condition, out, calls)
+      add_body_drops(arm.body, out, calls)
+    add_body_drops(s.body, out, calls)
+
+fn add_value_drops(e: Expr, out: [text], calls: [text])
+  for arg in e.args
+    add_value_drops(arg, out, calls)
+  for g in e.given
+    if g.value
+      add_value_drops(g.value, out, calls)
+  if e.kind == "take" and e.args[0].kind != "name"
+    add_once(out, edge_of(e.args[0]))
+  if e.kind == "call"
+    add_once(calls, e.name)
+    if e.name == "pop"
+      add_once(out, "[" + item_name(e.args[0].type) + "]")
+
+fn item_name(type: Type?) -> text
+  if type and type.item
+    if type.item.kind == "maybe"
+      return type.item.name
+    return written(type.item)
+  return ""
+
+# The last step to a field or an item.
+fn edge_of(e: Expr) -> text
+  let type = e.args[0].type
+  if e.kind == "field" and type
+    return type.name + "." + e.name
+  return "[" + item_name(type) + "]"
+
+# Names.
+
+fn add_held(o: Owner, name: text, how: text, type: Type?) -> Held
+  let h = Held(name=name, how=how, number=o.count)
+  h.type = type
+  o.count += 1
+  push(o.held, h)
+  return h
+
+fn find_held(o: Owner, name: text) -> Held?
+  let i = length(o.held)
+  while i > 0
+    i -= 1
+    if o.held[i].name == name
+      return o.held[i]
+  return none
+
+fn copy_held(h: Held) -> Held
+  let out = Held(name=h.name, how=h.how, roots=slice(h.roots, 0, length(h.roots)), edges=copy(h.edges), path=copy(h.path), exact=h.exact, gone=h.gone, fresh=h.fresh, number=h.number)
+  out.type = h.type
+  out.at = h.at
+  return out
+
+fn moment(o: Owner) -> Moment
+  let out = Moment(reached=o.reached)
+  for h in o.held
+    push(out.held, copy_held(h))
+  return out
+
+fn go_to(o: Owner, m: Moment)
+  o.held = []
+  for h in m.held
+    push(o.held, copy_held(h))
+  o.reached = m.reached
+
+# Adds another way to the names that both have. True when that changed something.
+fn join_moment(o: Owner, m: Moment) -> bool
+  if not m.reached
+    return false
+  if not o.reached
+    let count = length(o.held)
+    go_to(o, m)
+    while length(o.held) > count
+      pop(o.held)
+    return true
+  let more = false
+  for i in 0..length(o.held)
+    let a = o.held[i]
+    let b = m.held[i]
+    if a.gone == "" and b.gone != ""
+      a.gone = b.gone
+      more = true
+    if a.exact and (not b.exact or not same_texts(a.path, b.path) or not same_numbers(a.roots, b.roots))
+      a.exact = false
+      more = true
+    for edge in b.edges
+      if add_once(a.edges, edge)
+        more = true
+    for root in b.roots
+      if not has_number(a.roots, root)
+        push(a.roots, root)
+        more = true
+  return more
+
+fn same_texts(a: [text], b: [text]) -> bool
+  if length(a) != length(b)
+    return false
+  for i in 0..length(a)
+    if a[i] != b[i]
+      return false
+  return true
+
+fn same_numbers(a: [int], b: [int]) -> bool
+  if length(a) != length(b)
+    return false
+  for i in 0..length(a)
+    if a[i] != b[i]
+      return false
+  return true
+
+fn has_number(items: [int], item: int) -> bool
+  for other in items
+    if other == item
+      return true
+  return false
+
+fn by_number(o: Owner, number: int) -> Held?
+  for h in o.held
+    if h.number == number
+      return h
+  return none
+
+fn lent_by(h: Held) -> Lent
+  let out = Lent(roots=slice(h.roots, 0, length(h.roots)), edges=copy(h.edges), path=copy(h.path), exact=h.exact, via=[h.number])
+  if h.how == "own"
+    out.roots = [h.number]
+  return out
+
+fn borrow(h: Held, from: Lent)
+  h.roots = slice(from.roots, 0, length(from.roots))
+  h.edges = copy(from.edges)
+  h.path = copy(from.path)
+  h.exact = from.exact
+  h.gone = ""
+
+fn further(from: Lent, edge: text) -> Lent
+  let out = Lent(roots=slice(from.roots, 0, length(from.roots)), edges=copy(from.edges), path=copy(from.path), exact=from.exact, via=slice(from.via, 0, length(from.via)))
+  add_once(out.edges, edge)
+  push(out.path, edge)
+  return out
+
+# Freeing.
+
+# Whether something that is borrowed can be freed when what is inside `from` loses some of the edges in `drops`.
+fn can_go(o: Owner, h: Held, from: Lent, drops: [text]) -> bool
+  let meets = false
+  for edge in h.edges
+    meets = meets or is_in(drops, edge)
+  if not meets or has_number(from.via, h.number)
+    return false
+  # What this function made itself has nothing of anybody else inside, and is inside nobody else.
+  let same = false
+  let fresh = true
+  for root in h.roots
+    same = same or has_number(from.roots, root)
+    fresh = fresh and is_fresh_root(o, root)
+  if not same
+    let other = true
+    for root in from.roots
+      other = other and is_fresh_root(o, root)
+    if fresh or other
+      return false
+  if not same or not h.exact or not from.exact or length(h.roots) != 1 or length(from.roots) != 1
+    return true
+  # Both are known exactly. Only what lies deeper than `from` can go.
+  let i = 0
+  while i < length(h.path) and i < length(from.path)
+    if h.path[i] != from.path[i]
+      return false
+    i += 1
+  while i < length(h.path)
+    if is_in(drops, h.path[i])
+      return true
+    i += 1
+  return false
+
+fn is_fresh_root(o: Owner, root: int) -> bool
+  let h = by_number(o, root)
+  return h and h.fresh
+
+fn free_inside(o: Owner, from: Lent, drops: [text], line: int)
+  if length(drops) == 0
+    return
+  for h in o.held
+    if h.how == "lend" and h.gone == "" and can_go(o, h, from, drops)
+      h.gone = "line " + text(line) + " can free it"
+
+# The name gets something else, hands over what it has, or is gone.
+fn free_root(o: Owner, number: int, line: int)
+  for h in o.held
+    if h.how == "lend" and h.number != number and h.gone == "" and has_number(h.roots, number)
+      h.gone = "line " + text(line) + " can free it"
+
+# Mistakes.
+
+fn wrong_use(o: Owner, e: Expr, message: text)
+  if o.sure
+    push(o.mistakes, Mistake(file=e.file, line=e.line, col=e.col, message=message))
+
+# The name in front of all fields and indexes, for messages.
+fn shown_place(e: Expr) -> text
+  if e.kind == "name"
+    return e.name
+  if e.kind == "field"
+    return shown_place(e.args[0]) + "." + e.name
+  if e.kind == "index"
+    return shown_place(e.args[0]) + "[...]"
+  return "this"
+
+# Expressions.
+
+# Whether an expression makes something that has no owner yet.
+fn is_new(e: Expr) -> bool
+  if not needs_care(e.type)
+    return false
+  if e.own == "dup"
+    return true
+  return e.kind == "call" or e.kind == "new" or e.kind == "list" or e.kind == "take" or e.kind == "+"
+
+# Looks at an expression whose value is only used for a moment. When it is new, it is freed after that. Gives back where
+# something borrowed comes from.
+fn use_value_owned(o: Owner, e: Expr) -> Lent?
+  let from = look(o, e)
+  e.after = ""
+  if is_new(e)
+    e.after = freeing(o, e.type)
+    return none
+  return from
+
+# Keeps something borrowed in mind while the values after it are worked out.
+fn keep_lent(o: Owner, from: Lent?, type: Type?) -> Held
+  let h = add_held(o, "", "plain", type)
+  if from
+    h.how = "lend"
+    borrow(h, from)
+  return h
+
+# Forgets the last ones again, and marks each text that needs one more user.
+fn release(o: Owner, kept: [Held], values: [Expr])
+  let i = length(kept)
+  while i > 0
+    i -= 1
+    let now = pop(o.held)
+    if now.gone != ""
+      if is_text(values[i].type)
+        # The same things happen again in the next round, with this mark.
+        values[i].own = "dup"
+        values[i].after = "@drop_text"
+      else
+        wrong_use(o, values[i], "`" + shown_place(values[i]) + "` may be gone before this is done, because " + now.gone + ".")
+
+# Looks at an expression. Gives back where it comes from when it is borrowed.
+fn look(o: Owner, e: Expr) -> Lent?
+  e.own = ""
+  let kind = e.kind
+  if kind == "name"
+    let h = find_held(o, e.name)
+    if not h
+      return none
+    if h.gone != ""
+      let s = h.at
+      if is_text(h.type) and h.how == "lend" and s
+        s.op = "dup"
+        o.again = true
+      wrong_use(o, e, "`" + e.name + "` can't be used here, because " + h.gone + ".")
+      h.gone = ""
+    if h.how == "plain"
+      return none
+    return lent_by(h)
+  if kind == "field" or kind == "index"
+    return look_place(o, e)
+  if kind == "take"
+    look_take(o, e)
+    return none
+  if kind == "list"
+    for arg in e.args
+      hand_over(o, arg, "a list")
+    return none
+  if kind == "new"
+    for g in e.given
+      if g.value
+        hand_over(o, g.value, "`" + g.name + "`")
+    return none
+  if kind == "call"
+    look_call(o, e)
+    return none
+  if kind == "and" or kind == "or"
+    use_value_owned(o, e.args[0])
+    let before = moment(o)
+    use_value_owned(o, e.args[1])
+    join_moment(o, before)
+    return none
+  let kept: [Held] = []
+  for arg in e.args
+    let from = use_value_owned(o, arg)
+    push(kept, keep_lent(o, from, arg.type))
+  release(o, kept, e.args)
+  return none
+
+fn look_place(o: Owner, e: Expr) -> Lent?
+  let base = e.args[0]
+  let from = use_value_owned(o, base)
+  if e.kind == "index"
+    let kept = keep_lent(o, from, base.type)
+    use_value_owned(o, e.args[1])
+    release(o, [kept], [base])
+  if not needs_care(e.type)
+    return none
+  if base.after != ""
+    if is_text(e.type)
+      e.own = "dup"
+    else
+      wrong_use(o, e, "this is part of something that is freed right away. Give that a name with `let` first.")
+    return none
+  if not from
+    return none
+  return further(from, edge_of(e))
+
+fn look_take(o: Owner, e: Expr)
+  let place = e.args[0]
+  if place.kind == "name"
+    let h = find_held(o, place.name)
+    look(o, place)
+    if h
+      if h.how != "own"
+        wrong_use(o, e, only_borrowed(o, h, "taken"))
+      hand_away(o, h, e.line)
+    return
+  let from = look_place(o, place)
+  if not from
+    # `look_place` has said what is wrong.
+    return
+  free_inside(o, before_last(o, place), [edge_of(place)], e.line)
+
+# Where the record or list around a place comes from.
+fn before_last(o: Owner, place: Expr) -> Lent
+  let sure = o.sure
+  o.sure = false
+  let from = look(o, place.args[0])
+  o.sure = sure
+  if from
+    return from
+  return Lent()
+
+fn hand_away(o: Owner, h: Held, line: int)
+  h.gone = "line " + text(line) + " gave it away"
+  free_root(o, h.number, line)
+
+fn only_borrowed(o: Owner, h: Held, what: text) -> text
+  let fix = "Use `copy(" + h.name + ")`"
+  if length(h.edges) == 0 and length(h.roots) == 1 and h.roots[0] == h.number
+    fix += ", or write `take " + h.name + "` where the function says what it gets"
+  else
+    fix += ", or `take` where it comes from"
+  return "`" + h.name + "` is only borrowed, so it can't be " + what + ". " + fix + "."
+
+# The value of an expression goes to a new owner. `where` says which one, for messages.
+fn hand_over(o: Owner, e: Expr, where: text)
+  let from = look(o, e)
+  e.after = ""
+  if not needs_care(e.type) or is_new(e) or e.kind == "none"
+    return
+  if is_text(e.type)
+    if e.kind != "text"
+      e.own = "dup"
+    return
+  if e.kind == "name"
+    let h = find_held(o, e.name)
+    if h
+      if h.how == "own"
+        e.own = "move"
+        hand_away(o, h, e.line)
+      else
+        wrong_use(o, e, only_borrowed(o, h, "kept in " + where))
+    return
+  if from
+    let place = shown_place(e)
+    let fix = "`take " + place + "` takes it out"
+    if e.kind == "index"
+      fix = "`pop` or `for take` take it out"
+    wrong_use(o, e, "`" + place + "` belongs to something else, so it can't be kept in " + where + " too. Use `copy(" + place + ")`, or " + fix + ".")
+
+fn look_call(o: Owner, e: Expr)
+  let f = find_function(o.program, e.name)
+  if not f
+    look_builtin(o, e)
+    return
+  let kept: [Held] = []
+  let places: [Lent] = []
+  for i in 0..length(e.args)
+    let arg = e.args[i]
+    if f.params[i].taken
+      hand_over(o, arg, "`" + e.name + "`")
+      push(kept, keep_lent(o, none, arg.type))
+    else
+      let from = use_value_owned(o, arg)
+      push(kept, keep_lent(o, from, arg.type))
+      if from and has_owner(arg.type)
+        # Whatever is freed is inside it, so it stays itself.
+        push(from.via, kept[length(kept) - 1].number)
+        push(places, from)
+  let drops = drops_of(o, e.name)
+  for from in places
+    free_inside(o, from, drops, e.line)
+  # A text can be anywhere.
+  for i in 0..length(kept)
+    if is_text(e.args[i].type) and kept[i].how == "lend"
+      for edge in kept[i].edges
+        if is_in(drops, edge)
+          kept[i].gone = "it changes"
+  release(o, kept, e.args)
+
+fn look_builtin(o: Owner, e: Expr)
+  let kept: [Held] = []
+  for i in 0..length(e.args)
+    let arg = e.args[i]
+    let from: Lent? = none
+    if e.name == "push" and i == 1
+      hand_over(o, arg, "a list")
+    else
+      from = use_value_owned(o, arg)
+    push(kept, keep_lent(o, from, arg.type))
+    if from and e.name == "pop" and needs_care(e.type)
+      push(from.via, kept[0].number)
+      free_inside(o, from, ["[" + item_name(arg.type) + "]"], e.line)
+  release(o, kept, e.args)
+  if not o.sure
+    return
+  let type = e.type
+  if e.name == "copy" and type and needs_care(type)
+    if type.kind == "text"
+      e.name = "@dup_text"
+    else if type.kind == "bytes"
+      e.name = "@copy_bytes"
+    else
+      e.name = "@copy_" + text(kind_number(o.kinds, type))
+  if e.name == "slice" and type and type.kind == "list" and needs_care(type.item)
+    e.name = "@slice_" + text(kind_number(o.kinds, type))
+    push(e.args, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=shift_left(e.file, 48) + shift_left(e.line, 24) + e.col))
+
+# Lines.
+
+# Looks at a block, and gives back its lines with those that free something.
+fn walk(o: Owner, body: [Stmt]) -> [Stmt]
+  let outer = length(o.held)
+  let out: [Stmt] = []
+  for i in 0..length(body)
+    if o.reached
+      walk_line(o, body[i], slice(body, i + 1, length(body)), out)
+    else
+      push(out, body[i])
+  leave_block(o, outer, out, body)
+  return out
+
+fn leave_block(o: Owner, outer: int, out: [Stmt], body: [Stmt])
+  let last = Stmt()
+  if length(body) > 0
+    last = body[length(body) - 1]
+  if o.reached
+    add_drops(o, out, outer, last.file, last.line)
+  while length(o.held) > outer
+    let h = pop(o.held)
+    if h.how == "own"
+      free_root(o, h.number, last.line)
+
+# Frees what the names from `outer` on own, the last one first.
+fn add_drops(o: Owner, out: [Stmt], outer: int, file: int, line: int)
+  let i = length(o.held)
+  while i > outer
+    i -= 1
+    let h = o.held[i]
+    if h.how == "own" and h.name != ""
+      let call = Expr(file=file, line=line, col=1, kind="call", name=freeing(o, h.type), args=[name_of(h.name, h.type, file, line)])
+      call.type = plain("nothing")
+      push(out, Stmt(file=file, line=line, col=1, kind="call", args=[call]))
+
+fn walk_line(o: Owner, s: Stmt, rest: [Stmt], out: [Stmt])
+  let kind = s.kind
+  if kind == "let"
+    walk_let(o, s, rest)
+  else if kind == "set"
+    walk_set(o, s)
+  else if kind == "call"
+    use_value_owned(o, s.args[0])
+  else if kind == "if"
+    walk_if(o, s)
+  else if kind == "while" or kind == "range"
+    walk_loop(o, s, none, "")
+  else if kind == "each"
+    walk_each(o, s, out)
+    return
+  else if kind == "return"
+    if length(s.args) > 0
+      give_back_value(o, s.args[0])
+    if o.sure
+      s.body = []
+      add_drops(o, s.body, 0, s.file, s.line)
+    o.reached = false
+  else
+    let round = o.rounds[length(o.rounds) - 1]
+    add_drops(o, out, round.outer, s.file, s.line)
+    if kind == "break"
+      push(round.ends, moment(o))
+    else
+      push(round.nexts, moment(o))
+    o.reached = false
+  push(out, s)
+
+fn give_back_value(o: Owner, e: Expr)
+  # A text that ends here anyway needs no other user.
+  if e.kind == "name" and is_text(e.type)
+    let h = find_held(o, e.name)
+    if h and h.how == "own"
+      look(o, e)
+      e.own = "move"
+      e.after = ""
+      return
+  if e.kind == "name" and has_owner(e.type)
+    let h = find_held(o, e.name)
+    if h and h.how == "lend"
+      look(o, e)
+      wrong_use(o, e, only_borrowed(o, h, "given back"))
+      return
+  hand_over(o, e, "what the function gives back")
+
+fn walk_let(o: Owner, s: Stmt, rest: [Stmt])
+  let value = s.args[0]
+  let type = s.type
+  if not needs_care(type)
+    use_value_owned(o, value)
+    add_held(o, s.name, "plain", type)
+    return
+  if is_text(type)
+    let sets: [text] = []
+    add_set_names(rest, sets)
+    let from = look(o, value)
+    value.after = ""
+    if value.kind == "text" and not is_in(sets, s.name)
+      # It is in the program itself, and stays.
+      add_held(o, s.name, "plain", type)
+      return
+    if s.op == "dup" or is_in(sets, s.name) or is_new(value) or not from
+      if not is_new(value) and value.kind != "text"
+        value.own = "dup"
+      let h = add_held(o, s.name, "own", type)
+      h.fresh = true
+      return
+    let h = add_held(o, s.name, "lend", type)
+    borrow(h, from)
+    h.at = s
+    return
+  if makes_new(value) or gets_new(rest, s.name)
+    hand_over(o, value, "`" + s.name + "`")
+    let h = add_held(o, s.name, "own", type)
+    h.fresh = true
+    return
+  let from = use_value_owned(o, value)
+  let h = add_held(o, s.name, "lend", type)
+  if from
+    borrow(h, from)
+
+# The same as `is_new`, before anything was looked at.
+fn makes_new(e: Expr) -> bool
+  return e.kind == "call" or e.kind == "new" or e.kind == "list" or e.kind == "take"
+
+# Whether one of these lines gives the name something new. A `let` with the same name further in is about another one.
+fn gets_new(body: [Stmt], name: text) -> bool
+  for s in body
+    if s.kind == "let" and s.name == name
+      return false
+    if s.kind == "set" and s.args[0].kind == "name" and s.args[0].name == name and makes_new(s.args[1])
+      return true
+    if gets_new(s.body, name)
+      return true
+    for arm in s.arms
+      if gets_new(arm.body, name)
+        return true
+  return false
+
+fn walk_set(o: Owner, s: Stmt)
+  let target = s.args[0]
+  let value = s.args[1]
+  s.name = ""
+  if target.kind == "name"
+    let h = find_held(o, target.name)
+    if not h or h.how == "plain"
+      use_value_owned(o, value)
+      return
+    if h.how == "lend"
+      if is_text(h.type)
+        # Only when a loop comes back to it. It is marked, so it has an owner in the next round.
+        let at = h.at
+        if at
+          at.op = "dup"
+          o.again = true
+        return
+      let from = look(o, value)
+      if is_new(value)
+        wrong_use(o, value, "`" + h.name + "` only borrows, so nothing would own this. Use another name for it.")
+      else if from
+        borrow(h, from)
+      else
+        h.gone = ""
+        h.roots = []
+        h.edges = []
+        h.path = []
+        h.exact = true
+      return
+    s.name = freeing(o, h.type)
+    if s.op != "="
+      if h.gone != ""
+        look(o, target)
+      use_value_owned(o, value)
+      free_root(o, h.number, s.line)
+      return
+    hand_over(o, value, "`" + h.name + "`")
+    free_root(o, h.number, s.line)
+    h.gone = ""
+    return
+  let base = target.args[0]
+  let from = use_value_owned(o, base)
+  let kept = [keep_lent(o, from, base.type)]
+  let values = [base]
+  if target.kind == "index"
+    use_value_owned(o, target.args[1])
+  if s.op != "=" or not needs_care(target.type)
+    use_value_owned(o, value)
+  else
+    hand_over(o, value, "`" + shown_place(target) + "`")
+  release(o, kept, values)
+  if needs_care(target.type)
+    s.name = freeing(o, target.type)
+    if from
+      free_inside(o, from, [edge_of(target)], s.line)
+
+fn walk_if(o: Owner, s: Stmt)
+  let ends: [Moment] = []
+  let otherwise = false
+  for arm in s.arms
+    if arm.condition
+      use_value_owned(o, arm.condition)
+      let before = moment(o)
+      put_body(o, arm, walk(o, arm.body))
+      push(ends, moment(o))
+      go_to(o, before)
+    else
+      otherwise = true
+      put_body(o, arm, walk(o, arm.body))
+      push(ends, moment(o))
+  if otherwise
+    o.reached = false
+  for end in ends
+    join_moment(o, end)
+
+fn put_body(o: Owner, arm: Arm, body: [Stmt])
+  if o.sure
+    arm.body = body
+
+fn walk_each(o: Owner, s: Stmt, out: [Stmt])
+  let list = s.args[0]
+  let type = list.type
+  let item: Type? = none
+  if type
+    item = type.item
+  let outer = length(o.held)
+  let from = look(o, list)
+  list.after = ""
+  let made = is_new(list) or s.op == "take"
+  if made
+    # The list gets a name that no program can have, and is freed after the loop.
+    if s.op == "take" and not is_new(list)
+      take_list(o, s, list, from)
+    let name = "@" + text(o.fresh_names)
+    o.fresh_names += 1
+    let h = add_held(o, name, "own", type)
+    h.fresh = true
+    if o.sure
+      let first = Stmt(file=s.file, line=s.line, col=s.col, kind="let", name=name, args=[s.args[0]])
+      first.type = type
+      push(out, first)
+      s.args = [name_of(name, type, s.file, s.line)]
+    from = lent_by(h)
+  else
+    keep_lent(o, from, type)
+  let around = o.held[length(o.held) - 1]
+  let how = "plain"
+  if needs_care(item)
+    how = "lend"
+  if s.op == "take" or s.op == "dup"
+    how = "own"
+  let first = Held(name=s.name, how=how, fresh=how == "own", type=item)
+  if how == "lend" and from
+    borrow(first, further(from, "[" + item_name(type) + "]"))
+    if is_text(item)
+      first.at = s
+  walk_loop(o, s, first, shown_place(list))
+  push(out, s)
+  if made and o.reached
+    add_drops(o, out, outer, s.file, s.line)
+  while length(o.held) > outer
+    pop(o.held)
+  if made
+    free_root(o, around.number, s.line)
+
+# `for take item in list` with a list that is somewhere already.
+fn take_list(o: Owner, s: Stmt, list: Expr, from: Lent?)
+  let taking = Expr(file=list.file, line=list.line, col=list.col, kind="take", args=[list])
+  taking.type = list.type
+  look_take(o, taking)
+  if o.sure
+    s.args = [taking]
+
+# Goes through a loop until nothing changes. `first` is the name of the loop, if it has one that is about things. The list
+# itself is the last one in `held` then, and `list` how it is written.
+fn walk_loop(o: Owner, s: Stmt, first: Held?, list: text)
+  let sure = o.sure
+  if s.kind == "range"
+    use_value_owned(o, s.args[0])
+    use_value_owned(o, s.args[1])
+  let count = o.count
+  let more = true
+  o.sure = false
+  while more
+    let before = moment(o)
+    let again = one_round(o, s, first, list)
+    go_to(o, before)
+    more = join_moment(o, again)
+    # Names from inside get the same numbers in every round.
+    o.count = count
+  o.sure = sure
+  one_round(o, s, first, list)
+
+# One time through the body. Gives back how things are when the next round starts, and leaves `o` at the end of the loop.
+fn one_round(o: Owner, s: Stmt, first: Held?, list: text) -> Moment
+  let round = Round(outer=length(o.held))
+  if s.kind == "while"
+    use_value_owned(o, s.args[0])
+  let end = moment(o)
+  push(o.rounds, round)
+  if first
+    let around = o.held[length(o.held) - 1]
+    if around.gone != ""
+      wrong_use(o, s.args[0], "`" + list + "` may be gone while this loop still goes through it, because " + around.gone + ".")
+      around.gone = ""
+    let h = copy_held(first)
+    h.number = o.count
+    o.count += 1
+    push(o.held, h)
+    if h.how == "own"
+      h.roots = []
+  else if s.kind == "range"
+    add_held(o, s.name, "plain", plain("int"))
+  let body = walk(o, s.body)
+  if first or s.kind == "range"
+    # The loop's own name ends with each round.
+    if o.reached
+      add_drops(o, body, round.outer, s.file, s.line)
+    while length(o.held) > round.outer
+      let h = pop(o.held)
+      if h.how == "own"
+        free_root(o, h.number, s.line)
+  if o.sure
+    s.body = body
+  pop(o.rounds)
+  for next in round.nexts
+    cut_owned(next, round.outer)
+    join_moment(o, next)
+  let again = moment(o)
+  # The loop ends where its condition isn't true any more, or at a `break`.
+  go_to(o, end)
+  if s.kind == "while" and s.args[0].kind == "bool" and s.args[0].value == 1
+    o.reached = false
+  for way in round.ends
+    cut_owned(way, round.outer)
+    join_moment(o, way)
+  return again
+
+fn cut_owned(m: Moment, count: int)
+  while length(m.held) > count
+    pop(m.held)
+
+# Functions for each type, as a file of the runtime.
+
+fn owner_source(program: Program, runtime: Program) -> text
+  let out = ["noira 1"]
+  let kinds = program.kinds
+  let circles: [bool] = []
+  # There can be more of them with each one that is written.
+  let i = 0
+  while i < length(kinds)
+    let type = kinds[i]
+    let circle = type.kind != "list" and reaches_itself(program, runtime, type)
+    push(circles, circle)
+    if type.kind == "list"
+      write_list_functions(out, kinds, i, type)
+    else
+      write_record_functions(out, program, runtime, i, type, circle)
+    i += 1
+  push(out, "fn drop_waiting()")
+  push(out, "  while true")
+  push(out, "    let next = next_to_drop()")
+  push(out, "    if next == 0")
+  push(out, "      return")
+  push(out, "    let at = load(next)")
+  push(out, "    let kind = load(next + 8)")
+  for k in 0..length(circles)
+    if circles[k]
+      push(out, "    if kind == " + text(k))
+      push(out, "      drop_inside_" + text(k) + "(at)")
+  return join(out, "\n") + "\n"
+
+fn write_list_functions(out: [text], kinds: [Type], i: int, type: Type)
+  let item = type.item
+  if not item
+    return
+  let size = 8
+  if item.kind == "number"
+    size = 4
+  else if item.kind == "bool"
+    size = 1
+  let care = needs_care(item)
+  let id = text(i)
+  push(out, "fn drop_" + id + "(list: int)")
+  push(out, "  if list == 0")
+  push(out, "    return")
+  if care
+    push(out, "  let items = load(list + 16)")
+    push(out, "  for i in 0..load(list)")
+    push(out, "    " + drop_call(kinds, item, "load(items + i * 8)"))
+  push(out, "  drop_items(list, " + text(size) + ")")
+  push(out, "fn copy_" + id + "(list: int) -> int")
+  push(out, "  let count = load(list)")
+  push(out, "  let out = new_list(count, " + text(size) + ")")
+  push(out, "  let items = load(out + 16)")
+  push(out, "  copy(load(list + 16), items, count * " + text(size) + ")")
+  if care
+    push(out, "  for i in 0..count")
+    push(out, "    store(items + i * 8, " + copy_call(kinds, item, "load(items + i * 8)") + ")")
+  push(out, "  return out")
+  if care
+    push(out, "fn slice_" + id + "(list: int, from: int, to: int, at: int) -> int")
+    push(out, "  let out = list_slice(list, from, to, 8, at)")
+    push(out, "  let items = load(out + 16)")
+    push(out, "  for i in 0..to - from")
+    push(out, "    store(items + i * 8, " + copy_call(kinds, item, "load(items + i * 8)") + ")")
+    push(out, "  return out")
+
+fn write_record_functions(out: [text], program: Program, runtime: Program, i: int, type: Type, circle: bool)
+  let id = text(i)
+  let r = record_named(program, runtime, type.name)
+  let size = text(length(r.fields) * 8)
+  push(out, "fn drop_" + id + "(at: int)")
+  push(out, "  if at == 0")
+  push(out, "    return")
+  if circle
+    push(out, "  if wait_to_drop(at, " + id + ")")
+    push(out, "    drop_waiting()")
+    push(out, "fn drop_inside_" + id + "(at: int)")
+  for k in 0..length(r.fields)
+    let field = r.fields[k].type
+    if field and needs_care(field)
+      push(out, "  " + drop_call(program.kinds, field, "load(at + " + text(k * 8) + ")"))
+  push(out, "  free(at, " + size + ")")
+  push(out, "fn copy_" + id + "(at: int) -> int")
+  push(out, "  if at == 0")
+  push(out, "    return 0")
+  push(out, "  let out = new_record(" + size + ")")
+  for k in 0..length(r.fields)
+    let place = text(k * 8)
+    let value = "load(at + " + place + ")"
+    let field = r.fields[k].type
+    if field and needs_care(field)
+      value = copy_call(program.kinds, field, value)
+    push(out, "  store(out + " + place + ", " + value + ")")
+  push(out, "  return out")
+
+fn drop_call(kinds: [Type], type: Type, value: text) -> text
+  if type.kind == "text" or type.kind == "bytes"
+    return "drop_text(" + value + ")"
+  return "drop_" + text(kind_number(kinds, type)) + "(" + value + ")"
+
+fn copy_call(kinds: [Type], type: Type, value: text) -> text
+  if type.kind == "text"
+    return "dup_text(" + value + ")"
+  if type.kind == "bytes"
+    return "copy_bytes(" + value + ")"
+  return "copy_" + text(kind_number(kinds, type)) + "(" + value + ")"
+
+fn record_named(program: Program, runtime: Program, name: text) -> Record
+  let r = find_record(program, name)
+  if r
+    return r
+  let own = find_record(runtime, name)
+  if own
+    return own
+  return Record()
+
+# Whether a record can have another one of its kind inside.
+fn reaches_itself(program: Program, runtime: Program, type: Type) -> bool
+  let names = [type.name]
+  let i = 0
+  while i < length(names)
+    let r = record_named(program, runtime, names[i])
+    for f in r.fields
+      let inner = f.type
+      while inner and inner.kind == "list"
+        inner = inner.item
+      if inner and inner.name == type.name
+        return true
+      if inner and inner.name != ""
+        add_once(names, inner.name)
+    i += 1
+  return false
+
+# Puts everything into the runtime that a program with `noira 2` needs. `runtime` was checked. Gives back what is wrong.
+fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Mistake]
+  let mistakes = check_owners(runtime, program.kinds)
+  if length(mistakes) > 0
+    return mistakes
+  let made = Program(made=true)
+  let lexed = lex(owner_source(program, runtime))
+  let mistake = lexed.mistake
+  if not mistake
+    mistake = parse(lexed.lines, 0, made)
+  if mistake
+    return [mistake]
+  # They call functions of the runtime, which work with addresses here.
+  let known = copy(more)
+  for name in ["next_to_drop::i", "drop_items:ii:-", "new_list:ii:i", "list_slice:iiiii:i", "free:ii:-", "new_record:i:i", "wait_to_drop:ii:b", "drop_text:i:-", "dup_text:i:i", "copy_bytes:i:i"]
+    push(known, name)
+  mistakes = check_with(made, known)
+  for f in made.functions
+    push(runtime.functions, f)
+  return mistakes
+
+# The functions of the runtime that `memory.na` has too are taken out, and only its own stay.
+fn use_new_memory(program: Program, runtime: Program)
+  let out: [Function] = []
+  for i in 0..length(runtime.functions)
+    let f = runtime.functions[i]
+    let later = false
+    for k in i + 1..length(runtime.functions)
+      later = later or runtime.functions[k].name == f.name
+    if not later
+      push(out, f)
+    if f.name == "is_careful" and program.careful
+      f.body[0].args[0].value = 1
+  runtime.functions = out

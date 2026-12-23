@@ -51,7 +51,10 @@ record Loop before=0 first=0 last=0 outer=-1 depth=1
 
 # A function that is being made. `at` is the part that ops go to now, or -1 when nothing gets here. `order` is how the
 # parts follow each other. `values` has what each variable in reach holds, and `names` how it is called.
-record Maker ops:[Op] parts:[Block] order:[int] loops:[Loop] loop=-1 at=-1 values:[int] names:[text] heads:[int] version=0
+# `used_up` has what has to be freed as soon as it was used, and what does that.
+record Maker ops:[Op] parts:[Block] order:[int] loops:[Loop] loop=-1 at=-1 values:[int] names:[text] heads:[int] version=0 used_up:[Used]
+
+record Used value=0 by=""
 
 # Several ways that come together. Each has where it comes from, what the variables hold there, and its own value.
 record Join size=0 from:[int] values:[[int]] own:[int]

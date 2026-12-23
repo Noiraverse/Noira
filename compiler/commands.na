@@ -19,6 +19,7 @@ use game_speed
 use elf
 use macho
 use wasm
+use owner
 
 fn do_command(words: [text])
   if length(words) == 3 and words[0] == "check" and words[1] == "--speed"
@@ -45,6 +46,12 @@ fn do_command(words: [text])
     return
   if length(words) == 6 and words[0] == "build" and words[2] == "--out" and (words[4] == "--for" or words[4] == "--window") and has(systems(), words[5])
     build(words[1], words[3], words[5], words[4] == "--window")
+    return
+  # For the tests of what `owner.na` frees: the program stops when it touches something that was freed, or forgets something.
+  if length(words) == 5 and words[0] == "build" and words[2] == "--out" and words[4] == "--careful"
+    let program = checked(words[1])
+    program.careful = true
+    write_program(words[3], program, this_system())
     return
   if length(words) >= 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])
     build_library(words[1], words[3], words[5], after(words, "--engine"), after(words, "--scenes"))
@@ -355,7 +362,10 @@ fn all_mistakes(loaded: Loaded) -> [Mistake]
   let wrong = settle_names(program)
   if length(wrong) > 0
     return wrong
-  return check(program)
+  wrong = check(program)
+  if length(wrong) == 0 and program.rules == 2
+    return check_owners(program, program.kinds)
+  return wrong
 
 # A program with its types, or everything that is wrong with it.
 fn typed(path: text) -> text

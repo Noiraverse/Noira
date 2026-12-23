@@ -13,7 +13,8 @@ use builtins
 # very many calls around them, and `sizes` how much is in each. `records` and `firsts` are
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false
+# `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false frees=false scratch:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -23,13 +24,14 @@ record Place function=0 base=0 counted=false out:Join yes:Join no:Join depth=0 e
 record Lower whole:Whole maker:Maker
 
 fn new_whole(program: Program, runtime: Program) -> Whole
-  let w = Whole(program=program, runtime=runtime, free=program.made)
+  let w = Whole(program=program, runtime=runtime, free=program.made, frees=program.rules == 2)
   for p in [program, runtime]
     for f in p.functions
       push(w.functions, f)
       push(w.owners, length(w.functions) > length(program.functions))
       push(w.flat, false)
       push(w.ends, false)
+      push(w.scratch, -1)
       push(w.callees, [])
     for r in p.records
       push(w.records, r)
@@ -120,6 +122,8 @@ fn function_named(w: Whole, owner: bool, name: text) -> int
 
 # The function that a call goes to, or -1. That is only looked up once.
 fn callee_of(w: Whole, owner: bool, e: Expr) -> int
+  if e.value == 0 and slice(e.name, 0, 1) == "@"
+    e.value = function_named(w, true, slice(e.name, 1, length(e.name))) + 2
   if e.value == 0
     e.value = function_named(w, owner, e.name) + 2
   return e.value - 2
@@ -177,6 +181,12 @@ fn look_at_body(w: Whole, index: int, body: [Stmt], writes: [bool], callees: [in
         writes[w.firsts[r] + place_in_record(w.records[r], target.name)] = true
       else if target.kind == "index"
         writes[tag_of_list(w, target.args[0].type) + 1] = true
+      if s.name != ""
+        push(callees, function_named(w, true, slice(s.name, 1, length(s.name))))
+    if s.kind == "each" and s.op == "take"
+      writes[tag_of_list(w, s.args[0].type) + 1] = true
+    if s.kind == "each" and s.op == "dup"
+      push(callees, function_named(w, true, "dup_text"))
     for arm in s.arms
       if arm.condition
         size += look_at(w, index, arm.condition, writes, callees)
@@ -194,6 +204,12 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     let v = g.value
     if v
       size += look_at(w, index, v, writes, callees)
+  if e.own == "dup"
+    push(callees, function_named(w, true, "dup_text"))
+  if e.after != ""
+    push(callees, function_named(w, true, slice(e.after, 1, length(e.after))))
+  if e.kind == "take"
+    look_at_take(w, e.args[0], writes)
   if e.kind == "new" or e.kind == "list"
     size += 10
   if e.kind != "call"
@@ -217,6 +233,13 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     if not is_in(["load", "load_byte", "load_small", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and"], e.name)
       writes[w.own] = true
   return size + 1
+
+fn look_at_take(w: Whole, from: Expr, writes: [bool])
+  if from.kind == "field"
+    let r = record_index(w, from.args[0].type)
+    writes[w.firsts[r] + place_in_record(w.records[r], from.name)] = true
+  else if from.kind == "index"
+    writes[tag_of_list(w, from.args[0].type) + 1] = true
 
 fn is_among(items: [int], item: int) -> bool
   for other in items
@@ -245,7 +268,13 @@ fn lower_start(w: Whole, files: [text], inside: bool, quits: bool) -> Maker
       push(names, words(w, m, name))
     let list = make_list(w, m, p, names, w.lists_at, 8)
     add_op(m, Op(kind="store", args=[both(m, "add", false, pure(m, Op(kind="globals")), whole_number(m, 16)), list]))
+  let program = w.program
+  let careful = program and program.careful
+  if careful
+    call_function(w, m, p, function_named(w, true, "count_pieces"), [], 0)
   call_function(w, m, p, function_named(w, false, "main"), [], 0)
+  if careful
+    call_function(w, m, p, function_named(w, true, "say_leftovers"), [], 0)
   if quits
     call_function(w, m, p, function_named(w, true, "quit"), [whole_number(m, 0)], 0)
   end_function(m, -1)
@@ -324,7 +353,9 @@ fn lower_stmt(w: Whole, m: Maker, p: Place, s: Stmt)
   else if kind == "while" or kind == "each" or kind == "range"
     lower_loop(w, m, p, s)
   else if kind == "call"
+    let outer = length(m.used_up)
     value(w, m, p, s.args[0])
+    free_used(w, m, p, outer)
   else if kind == "return"
     lower_return(w, m, p, s)
   else if kind == "break"
@@ -336,12 +367,22 @@ fn lower_return(w: Whole, m: Maker, p: Place, s: Stmt)
   let yes = p.yes
   let no = p.no
   let out = p.out
+  if yes and no and length(s.body) > 0
+    let truth = value(w, m, p, s.args[0])
+    lower_body(w, m, p, s.body)
+    if m.at >= 0
+      split(m, truth, yes, no)
+    return
   if yes and no
     truth_split(w, m, p, s.args[0], yes, no)
     return
   let v = -1
   if length(s.args) > 0
     v = value(w, m, p, s.args[0])
+  # What this function still owns is freed once the value is known.
+  lower_body(w, m, p, s.body)
+  if m.at < 0
+    return
   if out
     leave(m, out, v)
   else
@@ -416,7 +457,15 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
       let item = plain("int")
       if type and type.item
         item = type.item
-      add_variable(m, s.name, item_at(w, m, list, m.values[outer], tag_of_list(w, type), item))
+      let v = item_at(w, m, list, m.values[outer], tag_of_list(w, type), item)
+      if s.op == "take"
+        # The list still has as many items, but this one is somebody else's now.
+        let tag = tag_of_list(w, type)
+        add_op(m, Op(kind="set_item", args=[items_of(w, m, list, tag), m.values[outer], whole_number(m, 0)]))
+        wrote(w, m, p, tag + 1)
+      else if s.op == "dup"
+        v = call_named(w, m, p, "dup_text", [v], s.args[0])
+      add_variable(m, s.name, v)
     else if s.kind == "range"
       add_variable(m, s.name, m.values[outer])
     lower_body(w, m, p, s.body)
@@ -438,21 +487,33 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   let right = s.args[1]
   if target.kind == "name"
     let at = variable(m, p, target.name)
+    let outer = length(m.used_up)
     let v = value(w, m, p, right)
     if op != ""
       v = operation(w, m, p, op, target, right, m.values[at], v)
+    free_used(w, m, p, outer)
+    let old = m.values[at]
     m.values[at] = v
+    if s.name != ""
+      free_with(w, m, p, s.name, old)
     return
+  let outer = length(m.used_up)
   let holder = value(w, m, p, target.args[0])
   if target.kind == "field"
     let r = record_index(w, target.args[0].type)
     let place = place_in_record(w.records[r], target.name)
     let v = value(w, m, p, right)
+    let old = -1
+    if s.name != ""
+      old = read_field(w, m, holder, r, place)
     if op != ""
       v = operation(w, m, p, op, target, right, read_field(w, m, holder, r, place), v)
     let args = [holder, v]
     add_op(m, Op(kind="set_field", args=args, n=place * 8))
     wrote(w, m, p, w.firsts[r] + place)
+    if s.name != ""
+      free_with(w, m, p, s.name, old)
+    free_used(w, m, p, outer)
     return
   let index = value(w, m, p, target.args[1])
   let v = value(w, m, p, right)
@@ -466,9 +527,15 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
       item = list.item
     if op != ""
       v = operation(w, m, p, op, target, right, item_at(w, m, holder, index, tag, item), v)
+  let old = -1
+  if s.name != "" and target.type
+    old = item_at(w, m, holder, index, tag, target.type)
   let items = items_of(w, m, holder, tag)
   add_op(m, Op(kind="set_item", args=[items, index, v], size=size_of_item(target.args[0].type)))
   wrote(w, m, p, tag + 1)
+  if s.name != ""
+    free_with(w, m, p, s.name, old)
+  free_used(w, m, p, outer)
 
 # Memory of this kind changed. What runtimes do with addresses can be about any memory.
 fn wrote(w: Whole, m: Maker, p: Place, tag: int)
@@ -539,7 +606,69 @@ fn pure_check(m: Maker, o: Op)
 fn hash_check(o: Op) -> int
   return bit_and(o.args[0] * 31 + o.args[1] * 7 + 5, 1023)
 
+# The value of an expression. What it needed only for that is freed right after it, when `owner.na` says so.
 fn value(w: Whole, m: Maker, p: Place, e: Expr) -> int
+  if e.own == "" and e.after == "" and not w.frees
+    return value_inside(w, m, p, e)
+  let outer = length(m.used_up)
+  let out = value_inside(w, m, p, e)
+  if e.own == "dup"
+    out = call_named(w, m, p, "dup_text", [out], e)
+  free_used(w, m, p, outer)
+  if e.own == "move"
+    m.values[variable(m, p, e.name)] = whole_number(m, 0)
+  if e.after != ""
+    push(m.used_up, Used(value=out, by=e.after))
+  return out
+
+# Frees what was added to `used_up` since then.
+fn free_used(w: Whole, m: Maker, p: Place, outer: int)
+  while length(m.used_up) > outer
+    let last = pop(m.used_up)
+    free_with(w, m, p, last.by, last.value)
+
+# Calls the function `by`, such as `@drop_text`.
+fn free_with(w: Whole, m: Maker, p: Place, by: text, what: int)
+  if m.at >= 0
+    call_function(w, m, p, function_named(w, true, slice(by, 1, length(by))), [what], 0)
+
+# Reads a name, a field or an item, and leaves nothing there.
+fn lower_take(w: Whole, m: Maker, p: Place, from: Expr) -> int
+  let type = from.type
+  if from.kind == "name"
+    let at = variable(m, p, from.name)
+    let out = m.values[at]
+    m.values[at] = whole_number(m, 0)
+    return out
+  let holder = value(w, m, p, from.args[0])
+  if from.kind == "field"
+    let r = record_index(w, from.args[0].type)
+    let place = place_in_record(w.records[r], from.name)
+    let out = read_field(w, m, holder, r, place)
+    add_op(m, Op(kind="set_field", args=[holder, nothing_of(w, m, p, type, from)], n=place * 8))
+    wrote(w, m, p, w.firsts[r] + place)
+    return out
+  let index = value(w, m, p, from.args[1])
+  let tag = tag_of_list(w, from.args[0].type)
+  check_item(w, m, "check_index", index, length_of(w, m, holder, tag), from.args[1])
+  if not type
+    return holder
+  let out = item_at(w, m, holder, index, tag, type)
+  let nothing = nothing_of(w, m, p, type, from)
+  add_op(m, Op(kind="set_item", args=[items_of(w, m, holder, tag), index, nothing]))
+  wrote(w, m, p, tag + 1)
+  return out
+
+# What is left where something was taken: an empty list, no bytes or `none`.
+fn nothing_of(w: Whole, m: Maker, p: Place, type: Type?, e: Expr) -> int
+  if is_kind(type, "list")
+    let nothing: [int] = []
+    return make_list(w, m, p, nothing, tag_of_list(w, type), size_of_item(type))
+  if is_kind(type, "bytes")
+    return call_named(w, m, p, "new_bytes", [whole_number(m, 0), whole_number(m, 0)], e)
+  return whole_number(m, 0)
+
+fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let kind = e.kind
   if kind == "name"
     return m.values[variable(m, p, e.name)]
@@ -570,6 +699,8 @@ fn value(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if type and type.item
       return item_at(w, m, list, index, tag, type.item)
     return list
+  if kind == "take"
+    return lower_take(w, m, p, e.args[0])
   if kind == "list"
     let items: [int] = []
     for arg in e.args
@@ -683,7 +814,15 @@ fn truth_split(w: Whole, m: Maker, p: Place, e: Expr, yes: Join, no: Join)
     land(m, more)
     if m.at >= 0
       truth_split(w, m, p, e.args[1], yes, no)
-  else if e.kind == "call" and is_kind(e.type, "bool") and inlined_function(w, m, p, e) >= 0
+  else if e.after != ""
+    # Whether it is there. After that, nobody needs it.
+    let outer = length(m.used_up)
+    let v = value(w, m, p, e)
+    let there = one(m, "not", false, both(m, "eq", false, v, whole_number(m, 0)))
+    free_used(w, m, p, outer)
+    if m.at >= 0
+      split(m, there, yes, no)
+  else if not w.frees and e.kind == "call" and is_kind(e.type, "bool") and inlined_function(w, m, p, e) >= 0
     let args = values_of(w, m, p, e)
     inline_call(w, m, p, inlined_function(w, m, p, e), args, packed_place(e), yes, no)
   else
@@ -697,7 +836,10 @@ fn truth_split(w: Whole, m: Maker, p: Place, e: Expr, yes: Join, no: Join)
 fn make_record(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let index = record_index(w, e.type)
   let r = w.records[index]
-  let out = call_named(w, m, p, "alloc", [whole_number(m, length(r.fields) * 8)], e)
+  let maker = "alloc"
+  if w.frees
+    maker = "new_record"
+  let out = call_named(w, m, p, maker, [whole_number(m, length(r.fields) * 8)], e)
   for i in 0..length(r.fields)
     let f = r.fields[i]
     let default = f.default
@@ -831,8 +973,8 @@ fn lower_outside(w: Whole, m: Maker, p: Place, f: Function, args: [int], e: Expr
   let copies = false
   for param in f.params
     copies = copies or is_kind(param.type, "text")
-  # shortcut: when a text comes back too, the copies stay, because the new text comes after them.
-  copies = copies and not is_kind(f.gives, "text")
+  # shortcut: with `noira 1`, when a text comes back too, the copies stay, because the new text comes after them.
+  copies = copies and (w.frees or not is_kind(f.gives, "text"))
   let from = 0
   let end = 0
   if copies
@@ -924,10 +1066,27 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if slice(twin, 0, 1) == "@"
     push(args, whole_number(m, packed_place(e)))
     twin = slice(twin, 1, length(twin))
+  let scratch = w.frees and not owner and needs_scratch(w, function_named(w, true, twin))
+  let from = 0
+  let end = 0
+  if scratch
+    from = call_named(w, m, p, "free_from", [], e)
+    end = call_named(w, m, p, "free_end", [], e)
   let out = call_named(w, m, p, twin, args, e)
+  if scratch and m.at >= 0
+    call_named(w, m, p, "give_back", [from, end], e)
   if m.at >= 0 and is_number(e.type) and not m.ops[out].number
     return one(m, "number_at", true, out)
   return out
+
+# Whether a function of the runtime uses `alloc`, itself or through others. All of that can go when it is done.
+fn needs_scratch(w: Whole, index: int) -> bool
+  if w.scratch[index] < 0
+    w.scratch[index] = 0
+    for callee in w.callees[index]
+      if w.functions[callee].name == "alloc" or needs_scratch(w, callee)
+        w.scratch[index] = 1
+  return w.scratch[index] == 1
 
 # The processor gives the smallest int for every number that is too large, and then the runtime has another look.
 fn lower_int(w: Whole, m: Maker, p: Place, v: int, e: Expr) -> int

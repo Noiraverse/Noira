@@ -15,6 +15,7 @@ use middle
 use lower
 use registers
 use builtins
+use owner
 use code
 use x64
 use pe
@@ -133,10 +134,16 @@ fn wasm(program: Program, inside: bool) -> [int]
     push(more, "more_pages:i:i")
   for f in wants
     push(more, f)
+  if program.rules == 2
+    add_runtime(program, runtime, "memory.na", embed("memory.na"))
+    use_new_memory(program, runtime)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
+  if program.rules == 2
+    for m in add_owner_functions(program, runtime, more)
+      runtime_mistake(program, m)
   let whole = new_whole(program, runtime)
-  let a = Code()
+  let a = Code(counted=program.rules == 2)
   let types: [[int]] = []
   let asked: [int] = []
   if inside

@@ -102,6 +102,7 @@ fn read_text(path: text, at: int) -> text
     if done == room
       let larger = new_text(room * 2 + 65536)
       copy(out + 8, larger + 8, done)
+      forget_text(out)
       out = larger
       room = load(out)
     let got = ask(read_call(), file, out + 8 + done, room - done, 0)

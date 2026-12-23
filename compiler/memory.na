@@ -1,0 +1,227 @@
+noira 1
+# Memory for programs that begin with `noira 2`. These functions take the place of those with the same names in
+# `runtime.na`, and memory that is given back is used again. `owner.na` works out where that happens.
+#
+# Texts, lists and records are in pieces. There are only about 200 different sizes of them, and free pieces of the same
+# size are in a chain. A text has 8 more bytes in front of its length: how many use it, and in the highest 16 bits its
+# size, counted as `class_of` does. Texts that are written in the program have a 0 there, and always stay.
+#
+# `alloc` is for what the runtime needs only for a moment. It is somewhere else, so `give_back` never touches a piece.
+
+# What this keeps track of: where new pieces start (0) and end (8), records that still have to be freed (16), how many
+# those are (24), how many there is room for (32), whether they are being freed now (40), how many pieces are in use (48), how many were when
+# `main` began (56), and from 64 on the first free piece of each size.
+fn pieces() -> int
+  let at = load(globals() + 80)
+  if at == 0
+    at = more_memory(16777216)
+    store(globals() + 80, at)
+    store(at, at + 2048)
+    store(at + 8, at + 16777216 - 64)
+  return at
+
+# Up to 1024 bytes in steps of 16, and then in four steps until it is twice as much.
+fn class_of(size: int) -> int
+  if size <= 16
+    return 0
+  if size <= 1024
+    return shift_right(size - 1, 4)
+  let class = 64
+  let base = 1024
+  while size > base * 2
+    base *= 2
+    class += 4
+  return class + shift_right(size - base - 1, 8 + shift_right(class - 64, 2))
+
+fn size_of_class(class: int) -> int
+  if class < 64
+    return class * 16 + 16
+  let twice = shift_right(class - 64, 2)
+  return shift_left(1024, twice) + shift_left(256, twice) * (bit_and(class, 3) + 1)
+
+# A piece of memory. Anything can be in it.
+fn piece(size: int) -> int
+  let all_pieces = pieces()
+  let class = class_of(size)
+  let first = all_pieces + 64 + class * 8
+  let at = load(first)
+  store(all_pieces + 48, load(all_pieces + 48) + 1)
+  if at != 0
+    store(first, load(at))
+    return at
+  let need = size_of_class(class)
+  at = load(all_pieces)
+  if at + need > load(all_pieces + 8)
+    let room = need + 16777216
+    at = more_memory(room)
+    store(all_pieces + 8, at + room - 64)
+  store(all_pieces, at + need)
+  return at
+
+fn free_class(at: int, class: int)
+  let all_pieces = pieces()
+  store(all_pieces + 48, load(all_pieces + 48) - 1)
+  if is_careful()
+    # Nothing gets this piece again, and whoever still looks at it finds nonsense.
+    for i in 0..shift_right(size_of_class(class), 3)
+      store(at + i * 8, -240105308920645357)
+    return
+  let first = all_pieces + 64 + class * 8
+  store(at, load(first))
+  store(first, at)
+
+fn free(at: int, size: int)
+  free_class(at, class_of(size))
+
+# `owner.na` changes this for the tests.
+fn is_careful() -> bool
+  return false
+
+fn count_pieces()
+  store(pieces() + 56, load(pieces() + 48))
+
+# For the tests, at the end of `main`.
+fn say_leftovers()
+  let left = load(pieces() + 48) - load(pieces() + 56)
+  if left != 0
+    print_error(many(left, "piece") + " of memory left over")
+    exit(99)
+
+fn alloc(size: int) -> int
+  let need = bit_and(size + 15, -8)
+  let at = load(globals())
+  if at + need + 64 > load(globals() + 8)
+    let room = need + 1048576
+    at = more_memory(room)
+    store(globals() + 8, at + room)
+  store(globals(), at + need)
+  return at
+
+fn new_record(size: int) -> int
+  let at = piece(size)
+  let i = 0
+  while i < size
+    store(at + i, 0)
+    i += 8
+  return at
+
+fn new_text(size: int) -> int
+  let class = class_of(size + 16)
+  let at = piece(size + 16)
+  store(at, shift_left(class, 48) + 1)
+  store(at + 8, size)
+  return at + 8
+
+fn new_bytes(size: int, at: int) -> text
+  if size < 0 or size > 1099511627776
+    stop(at, "bytes can't have a size of " + text(size) + ".")
+  let out = new_text(size)
+  fill_with_0(out + 8, size)
+  return text_at(out)
+
+fn fill_with_0(at: int, size: int)
+  let done = 0
+  while done < size and done < 256
+    store_byte(at + done, 0)
+    done += 1
+  while done < size
+    let more = smaller(done, size - done)
+    copy(at, at + done, more)
+    done += more
+
+fn new_list(count: int, size: int) -> int
+  let list = piece(24)
+  store(list, count)
+  store(list + 8, count)
+  store(list + 16, piece(count * size))
+  return list
+
+fn make_room(list: int, size: int)
+  let count = load(list)
+  let room = count * 2 + 4
+  let items = piece(room * size)
+  copy(load(list + 16), items, count * size)
+  free(load(list + 16), load(list + 8) * size)
+  store(list + 8, room)
+  store(list + 16, items)
+
+# Texts never change, so a second one is only counted.
+fn dup_text(at: int) -> int
+  let used = load(at - 8)
+  if used != 0
+    store(at - 8, used + 1)
+  return at
+
+# Something that was handed over is 0 afterwards.
+fn drop_text(at: int)
+  if at == 0
+    return
+  let used = load(at - 8)
+  if used == 0
+    return
+  if bit_and(used, 281474976710655) == 1
+    free_class(at - 8, shift_right(used, 48))
+  else
+    store(at - 8, used - 1)
+
+fn forget_text(at: int)
+  drop_text(at)
+
+fn copy_bytes(at: int) -> int
+  let out = new_text(load(at))
+  copy(at + 8, out + 8, load(at))
+  return out
+
+fn drop_items(list: int, size: int)
+  free(load(list + 16), load(list + 8) * size)
+  free(list, 24)
+
+# Records that can have others of their own kind inside wait here, because a long chain of them would need too many calls
+# inside each other. True when nobody frees them yet, so that the caller does.
+fn wait_to_drop(at: int, kind: int) -> bool
+  let all_pieces = pieces()
+  let count = load(all_pieces + 24)
+  let room = load(all_pieces + 32)
+  if count == room
+    let more = room * 2 + 64
+    let items = piece(more * 16)
+    if room > 0
+      copy(load(all_pieces + 16), items, count * 16)
+      free(load(all_pieces + 16), room * 16)
+    else
+      # This one stays.
+      store(all_pieces + 56, load(all_pieces + 56) + 1)
+    store(all_pieces + 16, items)
+    store(all_pieces + 32, more)
+  let place = load(all_pieces + 16) + count * 16
+  store(place, at)
+  store(place + 8, kind)
+  store(all_pieces + 24, count + 1)
+  if load(all_pieces + 40) == 1
+    return false
+  store(all_pieces + 40, 1)
+  return true
+
+# The address of the next one and its kind, or 0 when none is left.
+fn next_to_drop() -> int
+  let all_pieces = pieces()
+  let count = load(all_pieces + 24)
+  if count == 0
+    store(all_pieces + 40, 0)
+    return 0
+  store(all_pieces + 24, count - 1)
+  return load(all_pieces + 16) + count * 16 - 16
+
+fn start_program(program: text, given: [text], folder: text, output: text, at: int) -> int
+  let place = globals() + 48
+  if load(place) == 0
+    store(place, new_list(0, 8))
+    store(pieces() + 56, load(pieces() + 56) + 2)
+  let id = launch(program, given, folder, output, true, false)
+  if id == 0
+    return 0
+  let started = new_record(24)
+  store(pieces() + 56, load(pieces() + 56) + 1)
+  store(started, id)
+  push_item(load(place), started)
+  return load(load(place))

@@ -1,0 +1,5991 @@
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: A?) -> int
+|  let v2 = short(slice("x y", 0, 0)) + join(["x y", "hello", "hello"], "")
+|  return length(slice(v2, 0, 0) + v2)
+|fn f1(p0: text) -> B
+|  say(join(["" + p0, text(2)], "/"))
+|  return B(a=A(n=(11 + 11), ts=["", p0, p0], b=B(s="", ns=[1])))
+|fn f2(p0: text, take p1: [A]) -> [text]
+|  return [text(19) + p0, short("x y")]
+|fn f3(take p0: [A]) -> [text]
+|  if (3 + 16) < ((10 + 1) + (15 * 13))
+|    if slice(text(3), 0, 0) == join(f2("a", p0), ",")
+|      tick()
+|    tick()
+|  else
+|    let v5 = sizeA(A(b=B(next=none, a=none, ns=[1])))
+|    tick()
+|  return ["r"]
+|fn main()
+|  let v6 = A(n=length([A()]))
+|  let v7 = B(ns=[(18 + 17), length([B()]), length(["q"])])
+|  let v8 = C(bs=[v7])
+|  let v10 = take v6.as
+|  let v11 = v6.t
+|  if length(v10) < 7
+|    push(v10, v6)
+|  let v12: [B] = v8.bs
+|  say(showC(v8, 0))
+|  f2(v11, v10)
+|  let v16 = v8.u
+|  say(showC(v8, 0))
+|  say(v11)
+|  say(text(length(v12)))
+|  say(v16)
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+C(;B(;--)-)
+C(;B(;--)-)
+
+1
+
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: B, take p1: [text], p2: A) -> A
+|  if p1[0] != mutB(p0.s, p0, p0.s) and mutB(p0.s, p0, p0.s) != p1[0]
+|    say(p1[0])
+|  p2.as = take p2.as
+|  say(p1[0] + mutL(p1, p1[1]) + p1[1])
+|  return A(t="r")
+|fn f1(p0: B, p1: A?) -> text
+|  let v1 = p0.s
+|  for v2 in 0..3
+|    say(v1)
+|    v1 = p0.s
+|    say(mutB(p0.s, p0, p0.s))
+|  say(v1)
+|  let v3 = v1
+|  for v4 in 0..3
+|    say(v3)
+|    v1 = v1
+|    say(mutB(p0.s, p0, p0.s))
+|  say(v3)
+|  return p0.s
+|fn main()
+|  let v5 = A(t=short(join(["q"], ",")), n=9)
+|  let v8 = take v5.ts
+|  let v9 = [copy(v5), copy(v5)]
+|  for v11 in 0..2
+|    tick()
+|  if length(v8) > 0
+|    let v15 = v8[length(v8) - 1]
+|    say(v15 + pop(v8))
+|    say(v15)
+|  let v17: [text] = v5.ts
+|  if true
+|    let v18 = 0
+|    while v18 < 2
+|      v18 += 1
+|      let v19 = text((9 + (12 - 7)))
+|      say(showA(A(n=(3 * 4)), 0))
+|      tick()
+|    tick()
+|  say(showA(v5, 0))
+|  say(join(v8, "/"))
+|  say(text(length(v9)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+A(;12;;-)
+A(;12;;-)
+A(q;9;;-)
+
+2
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: B?, p1: B?, take p2: A?) -> B
+|  return B()
+|fn f1(p0: int, take p1: [A], take p2: B) -> int
+|  f0(copy(p2), p2, A())
+|  let v1: [[text]] = [[p2.s, p2.s + p2.s, slice(p2.s, 0, 0)]]
+|  return (sizeA(p2.a) + p0)
+|fn f2(take p0: [B]) -> [text]
+|  let v2: [B] = p0
+|  say(join([join(["q"], ",")], "/"))
+|  return [join(["bc", "hello"], ",")]
+|fn main()
+|  let v3 = A(n=sizeB(B(s="bc")), ts=[text(5), "x y", "a"], as=[A(t="hello", n=19, as=[A()]), A(n=8, b=none), A(n=19, as=[A()])])
+|  let v6 = take v3.ts
+|  let v7 = take v3.as
+|  let v8 = slice(short(short("x y")), 0, 0)
+|  let v9 = v3.n
+|  if false
+|    tick()
+|  if length(v7) < 7
+|    push(v7, copy(v3))
+|  say("x y")
+|  say(showA(v3, 0))
+|  say(join(v6, "/"))
+|  say(text(length(v7)))
+|  say(v8)
+|  say(text(v9))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+x y
+A(;3;;-)
+5/x y/a
+4
+
+3
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: int) -> [A]
+|  let v1 = C(bs=[B(next=none, a=none, ns=[1]), B(s="x y", next=none)], ca=A(n=(p0 - p0)), ok=false)
+|  return [A(t=join(["q"], ""), b=B(next=none), as=[A(), A()]), A(t=v1.u + v1.u), A(b=B(a=none))]
+|fn f1(take p0: [text], p1: int) -> text
+|  let v5: [int] = [sizeB(B(s=p0[2], a=none))]
+|  let v6 = p0[2]
+|  f0(p1)
+|  if "hello" == "hello"
+|    tick()
+|  let v7 = short("hello")
+|  return ""
+|fn f2(take p0: B) -> B
+|  let v8 = p0
+|  let v10 = p0.s
+|  let v11 = v8.s
+|  say(mutB(p0.s, p0, p0.s))
+|  say(v11)
+|  p0.s = text(length([B()])) + v10
+|  let v12: [int] = v8.ns
+|  return B()
+|fn f3(p0: A, p1: B)
+|  let v13 = join([p0.ts[0], f1(["q"], 4)], ",")
+|  if v13 != mutA(p0, p0.ts[0]) and mutA(p0, p0.ts[0]) != v13
+|    say(v13)
+|  let v14 = p0.t
+|  say(join([mutB(v14, p1, p1.s)], v14))
+|  say(showC(C(u=p1.s, ok=false), 0))
+|  p1.next = take p0.b
+|  tick()
+|fn main()
+|  let v16 = A(b=B(next=B()), as=f0(length([B()])))
+|  let v17 = f2(f2(f2(B())))
+|  let v18 = C(bs=[B(s="", next=take v16.b, a=take v17.a, ns=[1]), B(a=take v17.a)], ok=(1 == 15 and 9 < 16))
+|  let v20 = take v16.as
+|  say(text(sizeB(v17.next)))
+|  let v23 = v18
+|  let v24: [B] = v23.bs
+|  f0(17)
+|  f0(((7 - 14) + (13 - 15)))
+|  let v26: A? = v17.a
+|  let v28: A? = v23.ca
+|  say(showA(v16, 0))
+|  say(showB(v17, 0))
+|  say(showC(v18, 0))
+|  say(text(length(v20)))
+|  say(showC(v23, 0))
+|  say(text(length(v24)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+
+
+
+
+
+
+0
+A(;0;;-)
+B(;--)
+C(;B(;B(;B(;--)-)-)B(;--)-)
+3
+C(;B(;B(;B(;--)-)-)B(;--)-)
+2
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: text, p1: [text]) -> [text]
+|  let v1 = C(u="a" + short(p1[1]), bs=[B(s=p1[2], ns=[1]), B(next=none)], ca=A(), ok=(12 + 8) == length(p1))
+|  if length(v1.g) < 7
+|    tick()
+|  say(showC(v1, 0))
+|  for v2 in p1
+|    say(mutC(v1, v1.g[0][0], v1.bs[0].s))
+|    say(v2)
+|  let v3: [text] = v1.g[2]
+|  for v4 in p1
+|    if length(v1.g) < 7
+|      push(v1.g, slice(p1, 0, smaller(length(p1), 2)))
+|    tick()
+|  return ["r"]
+|fn f1(p0: C, take p1: [B], p2: text) -> text
+|  let v5 = p0.u
+|  for v6 in 0..3
+|    say(v5)
+|    v5 = p0.g[0][0]
+|    say(mutC(p0, mutC(p0, p2, p0.bs[0].s), p2))
+|  say(v5)
+|  if "" == p0.u + p2
+|    if ("x y" == p0.u or 2 > 16)
+|      return p0.u
+|    tick()
+|  say(join([mutC(p0, p0.u, p0.g[0][0])], p0.bs[0].s))
+|  return p2
+|fn f2(p0: A) -> [A]
+|  p0.ts = [p0.ts[0], p0.ts[2] + text(3)]
+|  let v7 = sizeC(C(bs=[B()], ok=true))
+|  let v8 = p0.ts[0]
+|  say(mutA(p0, p0.t))
+|  say(v8)
+|  say(p0.ts[0] + mutA(p0, p0.t) + v8)
+|  f0(short(p0.t), [p0.t, v8, f1(C(), [B()], p0.t)])
+|  return take p0.as
+|fn main()
+|  let v9 = A(b=B(next=B(next=none)))
+|  let v13 = take v9.as
+|  for v16 in 0..3
+|    tick()
+|  say(showA(v9, 0))
+|  say(text(length(v13)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+A(;0;;B(;B(;--)-))
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: [A], take p1: A?) -> [text]
+|  say(showA(A(n=(16 + 12), b=B(s="a")), 0))
+|  return ["a", "bc"]
+|fn f1(take p0: [text], p1: A?, p2: text) -> A
+|  return A(t="r")
+|fn f2(p0: int, p1: B, p2: [B]) -> B?
+|  say(showB(p1, 0))
+|  say(short(p1.s + p1.s))
+|  let v5: [[text]] = [f0([A(), A()], A()), [p1.s, p1.s, text(0)], f0([A()], A(n=p0))]
+|  return take p1.next
+|fn f3(p0: text, take p1: B?, p2: B?) -> A
+|  return A(t="r")
+|fn main()
+|  let v6 = f3(short(join(["q"], ",")), B(next=f2(4, B(), [B()]), a=f1(["q"], none, "a")), B(s=slice("hello", 0, 0), next=B(next=none, a=none, ns=[1])))
+|  let v7 = B(next=take v6.b)
+|  let v8 = C(u=v7.s, bs=[copy(v7), B(a=take v7.a)])
+|  let v9 = f0([v6], A(b=B(s="", a=take v7.a)))
+|  let v10 = [A(n=sizeA(v7.a))]
+|  for v12 in v9
+|    tick()
+|  v7 = copy(v7)
+|  if length(v8.bs) < 7
+|    push(v8.bs, v7)
+|  say(showC(C(bs=take v8.bs), 0))
+|  let v14 = 0
+|  while v14 < 1
+|    v14 += 1
+|    tick()
+|  if length(v9[1]) < 60
+|    tick()
+|  let v18: [B] = v8.bs
+|  v10 = v10
+|  say(showC(v8, 0))
+|  say(join(v9, "/"))
+|  say(text(length(v10)))
+|  say(text(length(v18)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+B(;--)
+
+A(;28;;B(a;--))
+A(;28;;B(a;--))
+A(;28;;B(a;--))
+C(;B(;--)B(;--)B(;--)-)
+C(;-)
+a/bc
+1
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: B) -> [text]
+|  let v1: [B] = [copy(p0), copy(p0)]
+|  let v2 = p0.s
+|  say(mutB(p0.s, p0, p0.s))
+|  say(v2)
+|  return [slice(p0.s, 0, 0)]
+|fn f1(take p0: B) -> A
+|  f0(p0)
+|  say(showC(C(ca=A(ts=["q"], as=[A()]), g=[["q"], ["q"], ["q"]], ok=12 < 18), 0))
+|  return A(n=19, ts=f0(p0))
+|fn f2(p0: text, p1: [A], p2: int) -> [text]
+|  return [short(join(["q"], "")), "none", short(p0)]
+|fn f3(p0: C, p1: C) -> [text]
+|  let v3: [A] = [A(t=short(p0.u), ts=[p1.u], as=[A(), A(), A()]), A(ts=[""])]
+|  let v4: [[text]] = p1.g
+|  return ["r"]
+|fn f4(p0: int) -> B
+|  let v5 = 0
+|  while v5 < 2
+|    v5 += 1
+|    say(join(f3(C(g=[["z"]]), C(u="x y", g=[["z"]], ok="a" == "")), "/"))
+|    tick()
+|  return B(ns=[p0, p0, 0])
+|fn main()
+|  let v6 = A(ts=f0(f4(10)))
+|  let v7 = f4(sizeC(C(bs=[B()], ca=v6, g=[["z"]])))
+|  f1(v7)
+|  if false
+|    let v19 = 0
+|    while v19 < 3
+|      v19 += 1
+|      if (1 == 10 and false)
+|        if (8 < 7 and true)
+|          continue
+|        for v21 in 0..3
+|          tick()
+|        tick()
+|      tick()
+|    tick()
+|  else
+|    tick()
+|  for v27 in 0..1
+|    say(text(8))
+|    tick()
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+r
+r
+
+
+r
+r
+
+
+C(;A(;0;q;-A(;0;;-))q,q,q,)
+kk
+k
+8
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: int) -> [text]
+|  return [slice(text(p0), 0, 0), "bc" + "a" + slice("a", 0, 0)]
+|fn f1(p0: [A]) -> A
+|  p0 = p0
+|  return A(t=short("" + "hello"), ts=[text(8), short("bc")])
+|fn f2(p0: B?, p1: text) -> int
+|  say(showB(B(s=slice(p1, 0, 0), next=copy(p0)), 0))
+|  let v1: A? = A(n=14, b=copy(p0))
+|  let v2: [text] = f0((6 - 15))
+|  return length(v2)
+|fn f3(take p0: C, p1: B) -> int
+|  let v3 = p0.u
+|  for v4 in 0..3
+|    say(v3)
+|    v3 = p0.bs[0].s
+|    say(mutC(p0, mutC(p0, p0.u, p0.u), p0.bs[0].s))
+|  say(v3)
+|  say(text(p1.s == mutC(p0, p0.g[0][0], v3)))
+|  let v5 = p0.bs[1]
+|  say(text(p0.u == mutB(v3, p1, p1.s)))
+|  return (5 + length(f0(2)))
+|fn main()
+|  let v6 = f1([A(ts=["q"], b=none, as=[A()]), A(n=15), f1([A()])])
+|  let v7 = B(s=v6.t)
+|  let v9 = f0(14)
+|  let v10 = take v6.as
+|  let v13: [A] = slice(v10, 0, smaller(length(v10), 3))
+|  say(text(sizeA(A(n=7, b=v7))))
+|  let v15: [A] = take v6.as
+|  let v16 = 14
+|  let v19 = v9[1]
+|  if v19 != mutL(v9, v9[1]) and mutL(v9, v9[1]) != v19
+|    say(v19)
+|  say(showA(v6, 0))
+|  say(join(v9, "/"))
+|  say(text(length(v10)))
+|  say(text(length(v13)))
+|  say(text(length(v15)))
+|  say(text(v16))
+|  say(v19)
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+7
+A(hello;0;8|bc;-)
+bcaL/bca/bca
+0
+0
+0
+14
+bca
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: B, take p1: A?, p2: B) -> text
+|  say(p0.s + mutB(p0.s, p0, p0.s) + p0.s)
+|  let v1 = A(t=p2.s, ts=[text(6)])
+|  if length(v1.ts) > 0
+|    let v2 = v1.ts[length(v1.ts) - 1]
+|    say(v2 + pop(v1.ts))
+|    say(v2)
+|  return p2.s
+|fn f1(p0: A?, p1: text, take p2: A?) -> B
+|  let v3 = text((17 * sizeB(none)))
+|  return B(next=B(s=p1, next=B(next=none, ns=[1])))
+|fn f2(take p0: A?) -> B?
+|  let v4: A? = p0
+|  let v5 = C(ca=A(b=B(next=none)), g=[["x y", "", "bc"], ["hello"]], ok=join(["q"], ",") == short("a"))
+|  let v6: [[text]] = take v5.g
+|  return B(a=A(t=v5.u, ts=[v5.u]), ns=[4])
+|fn f3(take p0: B?, p1: text, take p2: A?) -> [text]
+|  return ["r"]
+|fn main()
+|  let v8 = A(n=(sizeC(none) * 13))
+|  if false
+|    tick()
+|  else
+|    tick()
+|  for v19 in 0..3
+|    tick()
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: [A])
+|  let v1: [int] = [sizeB(B(ns=[1])), sizeA(A(t="a", b=none, as=p0)), sizeB(B(a=none, ns=[1]))]
+|  let v2 = v1[0]
+|  tick()
+|fn f1(p0: B, p1: C) -> B?
+|  let v3 = A(ts=[p0.s])
+|  let v4: B? = p0.next
+|  return none
+|fn f2(take p0: A?, p1: B?) -> [text]
+|  if p0
+|    f0([A(ts=["q"])])
+|    tick()
+|  let v6: [[text]] = [[slice("bc", 0, 0), "a"], [text(10), short("x y"), join(["q"], "")]]
+|  return ["r"]
+|fn main()
+|  let v7 = A(t=slice("", 0, 0), ts=f2(A(ts=["q"], b=none, as=[A()]), f1(B(), C())), b=f1(B(s="x y", a=none), C(u="a", g=[["z"]])))
+|  let v8 = B(next=take v7.b, ns=[(3 - 15), 18])
+|  let v9 = C()
+|  let v10 = take v7.ts
+|  let v11 = take v7.as
+|  let v12 = join(v10, "")
+|  let v14: [[text]] = v9.g
+|  let v15: [B] = take v9.bs
+|  say(text((11 + (5 - 17))))
+|  let v16 = C(u=v12, bs=[copy(v8)], g=slice(v14, 0, smaller(length(v14), 0)), ok=true)
+|  for v17 in v10
+|    if length(v10) > 0
+|      let v18 = pop(v10)
+|      say(v18)
+|    say(text(length(copy(v15))))
+|    tick()
+|  if length(v9.g) < 7
+|    push(v9.g, slice(v10, 0, smaller(length(v10), 3)))
+|  let v20: B? = v8
+|  let v21 = v8.s
+|  v21 = v12
+|  say(showB(v8, 0))
+|  say(showC(v9, 0))
+|  say(join(v10, "/"))
+|  say(text(length(v11)))
+|  say(v12)
+|  say(text(length(v14)))
+|  say(text(length(v15)))
+|  say(showC(v16, 0))
+|  say(v21)
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+-1
+r
+0
+B(;--)
+C(;-,)
+
+0
+r
+1
+0
+C(r;B(;--)-)
+r
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: int, p1: C)
+|  if true
+|    tick()
+|  let v1 = p1.bs[0].s
+|  for v2 in 0..3
+|    say(v1)
+|    v1 = p1.bs[0].s
+|    say(mutC(p1, p1.u, p1.g[0][0]))
+|  say(v1)
+|  let v3: [A] = [A(n=length(v1), ts=[p1.u, v1], as=[A()])]
+|  if false
+|    say(showA(v3[0], 0))
+|    p1.ca = take p1.ca
+|    say(join([p1.u, mutC(p1, p1.g[0][0], p1.g[0][0]), p1.u], "~"))
+|    tick()
+|  if false
+|    if p1.bs[0].s != mutC(p1, p1.g[0][0], p1.u) and mutC(p1, p1.g[0][0], p1.u) != p1.bs[0].s
+|      say(p1.bs[0].s)
+|    tick()
+|  let v4: B? = B(ns=[(p0 + 17), 8, (5 * p0)])
+|  tick()
+|fn f1(p0: [B], take p1: A?) -> B?
+|  let v5: B? = B()
+|  return B(s=short(short("bc")), ns=[0, sizeA(p1), 7])
+|fn f2(p0: C) -> B
+|  let v6 = p0.g[0][0]
+|  for v7 in 0..3
+|    say(v6)
+|    p0.g[0][0] = p0.bs[0].s
+|    say(mutC(p0, p0.g[0][0], p0.g[0][0]))
+|  say(v6)
+|  if p0.g[0][0] != mutC(p0, p0.bs[0].s, p0.u) and mutC(p0, p0.bs[0].s, p0.u) != p0.g[0][0]
+|    say(p0.g[0][0])
+|  let v8: [[text]] = p0.g
+|  let v9: [text] = p0.g[0]
+|  let v10 = v9[1]
+|  say(mutC(p0, p0.bs[0].s, p0.bs[0].s))
+|  say(v10)
+|  return B(next=B(a=A(n=10)))
+|fn main()
+|  let v12 = A(t="hello", b=B(s=slice("a", 0, 0), a=A(t="bc", b=none)))
+|  let v13 = B(next=f1([B()], v12), ns=[sizeC(none), sizeC(none)])
+|  let v23 = 12
+|  say(showB(v13, 0))
+|  say(text(v23))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+B(;B(bc;--)-)
+12
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: [B], p1: B?) -> A
+|  let v1: [int] = [(sizeC(none) * sizeB(p1)), (15 - sizeA(none))]
+|  return A(t="r")
+|fn f1(p0: [text]) -> text
+|  return "r"
+|fn f2(p0: [text], take p1: A, take p2: A) -> B
+|  if 14 == length([B()])
+|    tick()
+|  say(showA(p2.as[0], 0))
+|  return B(s=f1(p0), ns=[sizeC(none), length(p1.ts), 1])
+|fn main()
+|  let v4 = A(t=short(join(["q"], "")))
+|  let v7 = take v4.ts
+|  let v8 = take v4.as
+|  let v12: B? = v4.b
+|  let v14: [A] = v4.as
+|  if length(v14) < 7
+|    push(v14, A(ts=take v4.ts))
+|  if v12
+|    let v15 = 0
+|    while v15 < 2
+|      v15 += 1
+|      tick()
+|    tick()
+|  else
+|    tick()
+|  f1(v7)
+|  v4.b = take v4.b
+|  f1(v4.ts)
+|  for v17 in v4.ts
+|    say(v17)
+|  if length(v8) < 7
+|    push(v8, copy(v4))
+|  say(showA(v4, 0))
+|  say(join(v7, "/"))
+|  say(text(length(v8)))
+|  say(text(length(v14)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+A(q;0;;-A(;0;;-))
+
+1
+1
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: [B], take p1: B)
+|  let v1 = A(b=B(s=short(p1.s), next=take p1.next, ns=take p1.ns), as=[A(n=6), A(n=8, ts=["q"], b=take p1.next)])
+|  if length(v1.ts) < (sizeB(p1) + 19)
+|    let v2 = length(v1.ts)
+|    say(join(v1.ts, "/"))
+|    tick()
+|  say(p1.s + mutB(p1.s, p1, p1.s) + p1.s)
+|  if length(v1.ts) > 0
+|    let v3 = v1.ts[length(v1.ts) - 1]
+|    say(v3 + pop(v1.ts))
+|    say(v3)
+|  say(v1.t + mutA(v1, mutB(p1.s, p1, p1.s)) + v1.t)
+|  tick()
+|fn f1(take p0: [B]) -> B?
+|  say(showB(B(), 0))
+|  let v4 = ((length("") * length(p0)) - sizeA(A(t="", as=[A()])))
+|  return B()
+|fn f2(take p0: C, p1: text) -> A
+|  let v5 = A(n=length([A(), A()]), ts=[join(["q"], ""), "hello"], b=B(s=join(["q"], ""), next=B(s=p0.u, next=none, ns=[1])), as=[A(n=10, b=none), A(ts=["q"], as=[A()]), A()])
+|  return A(t=p1, ts=take v5.ts, b=take v5.b)
+|fn f3(p0: int, p1: B) -> int
+|  if p1.s != mutB(mutB(p1.s, p1, p1.s), p1, p1.s) and mutB(mutB(p1.s, p1, p1.s), p1, p1.s) != p1.s
+|    say(p1.s)
+|  let v6: [text] = [p1.s]
+|  p1.ns = take p1.ns
+|  let v7: [text] = v6
+|  return (sizeA(p1.a) - (length(v6) + 7))
+|fn main()
+|  let v8 = A(t=join(["x y", "hello"], ""), n=sizeA(A(ts=["q"], b=none, as=[A()])), as=[f2(C(), "a")])
+|  let v9 = B(a=v8)
+|  let v14: B? = v9
+|  let v15 = v9
+|  if v14
+|    tick()
+|  for v21 in 0..3
+|    tick()
+|  let v22: [int] = v9.ns
+|  say(showB(v9, 0))
+|  say(showB(v15, 0))
+|  say(text(length(v22)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+B(;-A(x yhello;2;;-A(a;0;q|hello;B(q;--))))
+B(;-A(x yhello;2;;-A(a;0;q|hello;B(q;--))))
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: [text]) -> B
+|  if true
+|    say(join(copy(p0), "/"))
+|    say(join(slice(p0, 0, smaller(length(p0), 3)), "/"))
+|    tick()
+|  let v1 = p0[0]
+|  let v2 = p0[0]
+|  say(mutL(p0, p0[0]))
+|  say(v2)
+|  return B()
+|fn f1(take p0: [A], take p1: [A]) -> text
+|  say(showB(B(a=A(t="bc", ts=["q"]), ns=[14]), 0))
+|  let v4 = A(t=slice(slice("a", 0, 0), 0, 0), ts=[join(["q"], ""), short("x y"), "a" + "bc"], b=f0(["bc"]))
+|  let v5: [B] = [B(s=v4.t + v4.t)]
+|  let v6 = B(s=slice(v4.t, 0, 0), next=take v4.b)
+|  return v6.s
+|fn f2(p0: A, take p1: B, p2: A?) -> int
+|  return length(p0.ts)
+|fn main()
+|  let v7 = A(t=short(f1([A()], [A()])), n=length([A(), A()]), ts=[f1([A()], [A()]), text(2)], as=[A(n=4, b=none, as=[A()]), A(as=[A()])])
+|  let v11 = take v7.as
+|  let v12 = mutA(v7, v7.t)
+|  let v14 = 0
+|  while v14 < 1
+|    v14 += 1
+|    let v17 = v7.n
+|    tick()
+|  let v18 = v12
+|  for v19 in 0..3
+|    say(v18)
+|  say(v18)
+|  if false
+|    let v21 = v7.as[2]
+|    for v22 in 0..1
+|      tick()
+|    tick()
+|  else
+|    tick()
+|  say(mutA(v7, v7.ts[0]))
+|  say(showA(v7, 0))
+|  say(text(length(v11)))
+|  say(v12)
+|  say(v18)
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+B(;-A(bc;0;q;-))
+bc
+bc
+bc
+bc
+B(;-A(bc;0;q;-))
+bc
+bc
+bc
+bc
+m
+m
+m
+m
+mmm
+A(mm;2;mm|m;-)
+2
+m
+m
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: [A], p1: int, take p2: A?) -> int
+|  let v1: [B] = [B(ns=[p1, p1])]
+|  let v2 = p0[2]
+|  say(join([v2.t, mutA(v2, v2.t), v2.t], "~"))
+|  return sizeC(C(bs=v1, ca=p2))
+|fn f1(p0: int, p1: [A], take p2: [A]) -> [A]
+|  let v3: [int] = [p0]
+|  let v4: A? = A(t=text((p0 + p0)), n=9)
+|  return [A(as=[A()])]
+|fn main()
+|  let v5 = A(n=(4 * 9))
+|  let v6 = B(s=v5.t, next=B(ns=[9, 12]))
+|  let v7 = C(bs=[v6, B()])
+|  let v8 = take v5.ts
+|  let v10 = "hello"
+|  if length(v7.g) < 7
+|    tick()
+|  for v13 in 0..3
+|    say(mutC(v7, v7.bs[0].s, v7.u))
+|  if length(v7.bs) < 7
+|    push(v7.bs, B(next=take v5.b))
+|  if short("x y") == "bc"
+|    v8 = v8
+|    tick()
+|  say(showA(v5, 0))
+|  say(showC(v7, 0))
+|  say(join(v8, "/"))
+|  say(v10)
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+
+0u
+0u0u
+A(;36;;-)
+C(2u;B(0u;--)B(;--)-0u,)
+
+hello
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: B?, p1: [B]) -> int
+|  if p0
+|    p0.s = mutB(p0.s, p0, p0.s)
+|    let v1: [[text]] = [[p0.s, text(3), p0.s], [text(17), p0.s]]
+|    tick()
+|  if p0
+|    if length(p0.s) < 60
+|      p0.s += mutB(mutB(p0.s, p0, p0.s), p0, p0.s)
+|    tick()
+|  else
+|    tick()
+|  if length(p1) < 7
+|    push(p1, B())
+|  let v2: B? = p0
+|  say(showB(B(s="bc" + "a", ns=[1, 11, 13]), 0))
+|  return 3
+|fn f1(p0: int) -> int
+|  f0(B(s=short(""), next=B(s="bc"), a=A(t="", ts=["q"], as=[A()]), ns=[p0, p0, 9]), [B(next=none), B(s="hello", next=none), B(next=none, ns=[1])])
+|  let v3 = slice(slice(short("x y"), 0, 0), 0, 0)
+|  let v4 = v3 + v3
+|  let v5: A? = A(b=B(s=v4, ns=[2]), as=[A(t=v4, n=p0, ts=["q"]), A(), A(ts=["q"], b=none)])
+|  return length([text(p0), text(p0), short(v4)])
+|fn f2(p0: [B], take p1: [B], p2: text) -> text
+|  let v6 = p0[0]
+|  let v7 = 0
+|  while v7 < 4
+|    v7 += 1
+|    tick()
+|  say(join([p2, v6.s, v6.s], "/"))
+|  return short(join(["a", p2], ""))
+|fn main()
+|  let v8 = A()
+|  if false
+|    let v22 = 0
+|    tick()
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: int) -> B?
+|  return B(a=A())
+|fn f1(take p0: [B], p1: A?) -> int
+|  let v1: A? = copy(p1)
+|  let v2: B? = f0(sizeB(B(next=none)))
+|  return 16
+|fn main()
+|  let v3 = A(b=f0(14), as=[A(n=18, b=none), A(as=[A()]), A(t="bc")])
+|  let v4 = B(next=f0(length([B()])), a=copy(v3))
+|  let v5 = C(u=v3.t, ca=v3, ok=6 > length(["q"]))
+|  let v8 = "a"
+|  for v10 in 0..1
+|    let v11: [[text]] = v5.g
+|    tick()
+|  if false
+|    let v12: [B] = v5.bs
+|    let v13: [B] = v12
+|    let v14 = v4
+|    tick()
+|  for v16 in 0..3
+|    f0(length(v8))
+|    tick()
+|  let v18: B? = copy(v4)
+|  let v20 = 0
+|  while v20 < 2
+|    v20 += 1
+|    let v21 = v5
+|    tick()
+|  f0(length(v5.bs))
+|  for v23 in 0..3
+|    tick()
+|  let v25: [[text]] = v5.g
+|  say(showB(v4, 0))
+|  say(showC(v5, 0))
+|  say(v8)
+|  say(text(length(v25)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+B(;B(;-A(;0;;-))A(;0;;B(;-A(;0;;-))A(;18;;-)A(;0;;-A(;0;;-))A(bc;0;;-)))
+C(;A(;0;;B(;-A(;0;;-))A(;18;;-)A(;0;;-A(;0;;-))A(bc;0;;-)))
+a
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: C, take p1: C) -> B?
+|  let v1: [A] = [A(ts=[p0.u, p0.u, p1.u], b=B(next=none)), A(), A(t=text(8))]
+|  if length(p1.bs) == 11
+|    let v2 = p1.u
+|    tick()
+|  else
+|    say(text(sizeC(p1)))
+|    tick()
+|  say(showC(p0, 0))
+|  say(join([p0.bs[0].s, mutC(p0, p0.bs[0].s, p0.bs[0].s), p0.bs[0].s], "~"))
+|  if text(length(p1.u)) == slice(p1.u + p1.u, 0, 0)
+|    tick()
+|  else
+|    tick()
+|  let v3 = p1.bs[0].s
+|  for v4 in 0..3
+|    say(v3)
+|    p1.bs[0].s = p1.bs[0].s
+|    say(mutC(p0, mutC(p1, mutC(p0, p0.g[0][0], p0.bs[0].s), p1.g[0][0]), p0.g[0][0]))
+|  say(v3)
+|  return B(s=v3, a=take p0.ca, ns=[(8 + 2), 1, length([B()])])
+|fn f1(p0: [text], p1: text, p2: [text]) -> [text]
+|  say(text((sizeC(none) * (10 * 6))))
+|  if length(p1) < 60
+|    tick()
+|  return ["r"]
+|fn f2(p0: int) -> [A]
+|  let v6 = C(u="none")
+|  let v7: A? = v6.ca
+|  return [A()]
+|fn main()
+|  let v8 = A(t=join(f1(["q"], "bc", ["q"]), ","), ts=[text(19)], b=B(next=B(next=none, a=none, ns=[1]), ns=[18, 6]))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: [B]) -> int
+|  let v1: B? = B(s=short(short("hello")), next=B(next=B(), ns=[6, 16]), ns=[6])
+|  return 10
+|fn f1(p0: text, p1: [A], p2: int) -> int
+|  if p2 == (p2 * length("a"))
+|    let v2: A? = A(n=(sizeB(none) - (16 + p2)), ts=[slice(p0, 0, 0)])
+|    tick()
+|  return sizeB(B(s=text(p2), a=A(n=13, b=none), ns=[4, p2, p2]))
+|fn main()
+|  let v3 = A(b=B(s="a" + "bc"), as=[A(t="bc", ts=["q"], as=[A()]), A(n=14, b=none, as=[A()])])
+|  let v4 = B()
+|  let v8 = v4.s
+|  let v14 = 0
+|  while v14 < 3
+|    v14 += 1
+|    tick()
+|  say("a")
+|  for v22 in 0..3
+|    if length(v3.ts) > 0
+|      let v23 = v3.ts[length(v3.ts) - 1]
+|      pop(v3.ts)
+|      say(v23)
+|    tick()
+|  say(showA(v3, 0))
+|  say(showB(v4, 0))
+|  say(v8)
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+a
+A(;0;;B(abc;--)A(bc;0;q;-A(;0;;-))A(;14;;-A(;0;;-)))
+B(;--)
+
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: [B], take p1: A?, p2: [B]) -> [text]
+|  let v1: A? = copy(p1)
+|  return [slice(join(["q"], ","), 0, 0), "hello"]
+|fn f1(p0: [A], p1: C, p2: [A]) -> [text]
+|  let v2: [B] = take p1.bs
+|  let v3: [A] = [A(n=(0 + 17), ts=f0(v2, none, p1.bs), b=B(s=p1.u, a=none, ns=[1]))]
+|  let v4: [int] = [sizeC(p1), sizeB(B(next=none, a=none))]
+|  f0(p1.bs, take p1.ca, p1.bs)
+|  let v5 = v2[0]
+|  let v6 = p2[1]
+|  return take v6.ts
+|fn main()
+|  let v7 = A(t="bc")
+|  let v11 = take v7.as
+|  for v13 in v7.ts
+|    tick()
+|  let v16 = 0
+|  while v16 < 3
+|    v16 += 1
+|    let v18 = v7.n
+|    tick()
+|  let v19 = 0
+|  while v19 < 1
+|    v19 += 1
+|    for v20 in v11
+|      if false
+|        break
+|      tick()
+|    tick()
+|  v7.as = slice(v11, 0, smaller(length(v11), 2))
+|  say(mutA(v7, v7.t))
+|  for take v28 in v7.as
+|    for v29 in v28.ts
+|      say(v29)
+|    tick()
+|  for v30 in v7.ts
+|    say(v30)
+|  if length(v7.ts) > 0
+|    let v31 = v7.ts[length(v7.ts) - 1]
+|    say(v31)
+|  say(showA(v7, 0))
+|  say(text(length(v11)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+mbcbc
+bc!
+bc!
+A(mbc;0;bc!;-)
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: [B]) -> B?
+|  let v1: [int] = [length("" + "x y"), sizeA(A(n=9, as=[A()]))]
+|  if (("" == "x y" or 3 > 5) or false)
+|    if length(p0) < 7
+|      push(p0, B())
+|    let v2: [A] = [A(as=[A(), A()]), A(), A(t=short("x y"))]
+|    tick()
+|  if text(sizeB(none)) == ""
+|    let v3 = v1[2]
+|    tick()
+|  let v4: [int] = v1
+|  let v6 = short("")
+|  return none
+|fn f1(p0: C, p1: text) -> [A]
+|  if false
+|    say(text(p0.bs[0].s == mutC(p0, mutC(p0, p1, p0.u), p0.u)))
+|    tick()
+|  else
+|    f0([B(next=none), B(s=p0.u, a=none), B(s=p0.u, a=none)])
+|    tick()
+|  if p0.bs[0].s != mutC(p0, p1, p0.bs[0].s) and mutC(p0, p1, p0.bs[0].s) != p0.bs[0].s
+|    say(p0.bs[0].s)
+|  say(join([p0.u, mutC(p0, mutC(p0, p0.u, p1), p0.g[0][0]), p0.u], "~"))
+|  p0.ca = take p0.ca
+|  let v7: [text] = p0.g[1]
+|  return [A(n=(12 + 16), b=f0([B()]), as=[A(), A(), A()]), A(n=length([A()]), b=f0([B()]), as=[A()])]
+|fn main()
+|  let v8 = A(n=1, b=B(next=f0([B()]), ns=[3, 1, 4]))
+|  let v9 = B(next=take v8.b, a=v8)
+|  if true
+|    if (text(0) == text(11) and true)
+|      let v15 = v9.s
+|      tick()
+|    tick()
+|  v9 = v9
+|  if false
+|    tick()
+|  else
+|    tick()
+|  say(showB(v9, 0))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+B(;B(;--)A(;1;;-))
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: int, p1: A?, take p2: [B]) -> text
+|  let v1 = join([text(6), text(p0)], "")
+|  if ((2 == 0 and true) or (true and 16 == 18))
+|    say(join([v1, short(v1), join(["q"], "")], "/"))
+|    tick()
+|  return join([v1, slice("x y", 0, 0), v1 + v1], "")
+|fn f1(p0: text, p1: int) -> [text]
+|  let v2 = C(ca=A(t=text(17), b=B(ns=[1]), as=[A(), A()]))
+|  let v9: [[text]] = [[v2.u], [f0(p1, none, [B()])]]
+|  return [v2.u, v2.u, p0]
+|fn f2(p0: A?) -> text
+|  let v10: [[text]] = [[short(""), text(15), slice("x y", 0, 0)], f1("x y" + "bc", (2 * 4))]
+|  return "bc"
+|fn main()
+|  let v11 = A(ts=[join(["q"], ""), text(5), short("a")], as=[A(t="hello", ts=["q"])])
+|  let v12 = B(next=take v11.b, a=v11)
+|  if ((3 + 13) - (1 - 11)) < 15
+|    for v18 in 0..3
+|      tick()
+|    tick()
+|  v12.ns = take v12.ns
+|  let v24 = v12
+|  let v25 = 0
+|  while v25 < 4
+|    v25 += 1
+|    tick()
+|  f2(v12.a)
+|  say(showB(v12, 0))
+|  say(showB(v24, 0))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+B(;-A(;0;q|5|a;-A(hello;0;q;-)))
+B(;-A(;0;q|5|a;-A(hello;0;q;-)))
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: [text], p1: A, take p2: B) -> B?
+|  if (17 < sizeA(p1) or (true or "bc" == p0[2]))
+|    if length(p1.ts) > 0
+|      let v1 = p1.ts[length(p1.ts) - 1]
+|      p1.ts[0] = pop(p1.ts) + "p"
+|      say(v1)
+|    p2.s = mutL(p0, mutL(p0, p0[0]))
+|    tick()
+|  if length(p1.ts) < 7
+|    push(p1.ts, "a")
+|  p1.ts = take p1.ts
+|  let v2 = C(g=[copy(p0), slice(p0, 0, smaller(length(p0), 1)), [p2.s, p2.s, p1.t]], ok=false)
+|  return copy(p2)
+|fn f1(p0: [text], p1: B?, p2: A?) -> B
+|  let v3: [int] = [(length([B()]) - sizeA(p2))]
+|  say(p0[0] + mutL(p0, p0[0]) + p0[0])
+|  return B()
+|fn main()
+|  let v4 = A(n=5, b=B(s=join(["q"], ""), a=A(t="", b=none)))
+|  let v5 = B(next=B(a=A(n=2, ts=["q"], b=none, as=[A()])), a=copy(v4))
+|  let v7 = take v4.ts
+|  let v12 = C()
+|  let v13: [A] = v4.as
+|  let v14: [B] = v12.bs
+|  let v15 = 0
+|  while v15 < 2
+|    v15 += 1
+|    if false
+|      for v16 in v13
+|        tick()
+|      tick()
+|    else
+|      for v17 in 0..2
+|        if true
+|          break
+|        tick()
+|      tick()
+|    tick()
+|  say(showA(v4, 0))
+|  say(showB(v5, 0))
+|  say(showC(v12, 0))
+|  say(text(length(v13)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+A(;5;;B(q;-A(;0;;-)))
+B(;B(;-A(;2;q;-A(;0;;-)))A(;5;;B(q;-A(;0;;-))))
+C(;-)
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: B?, p1: B, p2: B)
+|  let v1 = (sizeA(p1.a) + 9)
+|  say(text(p1.s == mutB(p1.s, p1, p1.s)))
+|  say(showA(A(n=length([A()]), ts=[p2.s, p2.s, p1.s], as=[A()]), 0))
+|  tick()
+|fn f1(p0: B, take p1: [A], p2: A?) -> B?
+|  return none
+|fn f2(take p0: [B], take p1: B, p2: A) -> [text]
+|  if length(p2.ts) > 0
+|    let v5 = p2.ts[length(p2.ts) - 1]
+|    say(v5)
+|  say(join([mutB(mutA(p2, p2.t), p1, p1.s)], p2.t))
+|  return take p2.ts
+|fn f3(p0: C) -> B?
+|  let v6 = mutC(p0, p0.u, p0.g[0][0]) + p0.u
+|  f2(take p0.bs, B(a=A(n=13, as=[A()])), A(n=11, ts=[p0.u], b=B(next=none, a=none, ns=[1]), as=[A(), A()]))
+|  say(join([mutC(p0, p0.bs[0].s, p0.u)], v6))
+|  return B(next=B(a=A(t=v6, n=5, as=[A()])), a=take p0.ca, ns=[(14 * 2), sizeC(p0), (5 - 0)])
+|fn main()
+|  let v7 = A(n=length(join(["q"], "")), ts=f2([B()], B(s="x y", next=none, ns=[1]), A(ts=["q"], b=none)), b=B(s="bc" + ""))
+|  let v8 = B(next=B(s=v7.t, a=v7, ns=[4, 17, 17]))
+|  let v12 = short(slice(short(v8.s), 0, 0))
+|  let v14: B? = B(s=v12)
+|  let v17 = v8.s
+|  say(v17)
+|  v8.next = B(next=take v8.next, ns=take v8.ns)
+|  let v20 = copy(v8)
+|  let v23 = v8.s
+|  say(showB(v8, 0))
+|  say(v12)
+|  say(v17)
+|  say(showB(v20, 0))
+|  say(v23)
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+q
+mx y
+
+B(;B(;B(;-A(;1;q|!;-))-)-)
+
+
+B(;B(;B(;-A(;1;q|!;-))-)-)
+
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: A?, p1: A) -> int
+|  if p1.t == text((9 * 15))
+|    let v1: [A] = [A(), A(t=p1.ts[1] + p1.t, n=8, b=take p1.b, as=take p1.as), copy(p1)]
+|    tick()
+|  return sizeC(C(ok=false))
+|fn f1(take p0: [B], p1: C, p2: [A]) -> [text]
+|  for v3 in [p1.u, p1.u, p1.u]
+|    tick()
+|  let v4: A? = p1.ca
+|  p0 = copy(p0)
+|  f0(copy(v4), p2[1])
+|  say(join([p1.u, mutC(p1, p1.bs[0].s, p1.u), p1.u], "~"))
+|  let v5: B? = B(next=B(), a=take p1.ca, ns=[(4 - 19), sizeB(none)])
+|  return [text(14) + slice(p1.u, 0, 0), p1.u]
+|fn main()
+|  let v6 = A(t=join(["bc", "a", "bc"], ""), b=B(s=slice("", 0, 0), next=B(s="", ns=[1])), as=[A(n=19, ts=["q"]), A(t="hello")])
+|  let v7 = B()
+|  let v10 = take v6.as
+|  for v12 in 0..2
+|    let v13 = v6.t
+|    for v14 in 0..3
+|      say(v13)
+|      v13 = v6.t
+|      say(mutA(v6, v6.t))
+|    say(v13)
+|    tick()
+|  v7.a = take v7.a
+|  f0(A(n=5, b=v7), v10[0])
+|  if length(v6.ts) > 0
+|    let v15 = v6.ts[length(v6.ts) - 1]
+|    v6.ts[0] = pop(v6.ts) + "p"
+|    say(v15)
+|  say(showA(v6, 0))
+|  say(text(length(v10)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+bcabc
+mbcabcbcabc
+bcabc
+mmbcabcmbcabc
+mbcabc
+mmmbcabcmmbcabc
+mmbcabc
+mmmbcabc
+mmmmbcabcmmmbcabc
+mmmbcabc
+mmmmmbcabcmmmmbcabc
+mmmmbcabc
+mmmmmbcammmmmbcabc
+mmmmmbcabc
+mmmmmbcabc
+A(mmmmmbca;0;mmmmmbcabcp;B(;B(;--)-))
+2
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: B, p1: int, p2: int) -> B
+|  let v1 = p0
+|  for v2 in 0..3
+|    tick()
+|  let v4 = A(n=(sizeA(none) - (8 - p1)), ts=[p0.s, v1.s, p0.s], as=[A(t=p0.s, b=take p0.next)])
+|  for v5 in 0..3
+|    say(join([p0.s, "bc"], "/"))
+|    tick()
+|  let v6: [int] = p0.ns
+|  return B()
+|fn f1(take p0: C, take p1: A?) -> B?
+|  say(p0.u)
+|  p0 = C(u=p0.u, ca=A(), g=take p0.g, ok=length([B()]) == (11 * 3))
+|  return f0(B(next=f0(B(), 9, 0)), sizeA(p0.ca), sizeB(B(s=p0.u, next=none, a=take p0.ca, ns=[1])))
+|fn f2(p0: int, p1: B?, take p2: C)
+|  p2.u = p2.u
+|  say(showC(C(u=text(p0), bs=[B(), B()], ca=take p2.ca, g=[["q"]]), 0))
+|  tick()
+|fn main()
+|  let v7 = A(n=sizeC(C(g=[["z"]])), ts=[text(3), "hello", "bc" + ""], as=[A(ts=["q"], as=[A()]), A(t="bc"), A(t="hello", n=19, ts=["q"], b=none, as=[A()])])
+|  let v8 = B(ns=[(14 - 3), length(["q"])])
+|  let v9 = C(g=[take v7.ts])
+|  let v10 = take v7.ts
+|  let v11 = take v7.as
+|  let v16: B? = v7.b
+|  v7 = v7
+|  for v22 in v11
+|    let v23: [int] = take v8.ns
+|    tick()
+|  if length(v9.bs) < 7
+|    tick()
+|  for v24 in 0..3
+|    let v25: [A] = v7.as
+|    tick()
+|  for v26 in 0..1
+|    say(join([mutC(v9, v9.g[0][0], v9.u)], v8.s))
+|    tick()
+|  say(showA(v7, 0))
+|  say(showB(v8, 0))
+|  say(showC(v9, 0))
+|  say(join(v10, "/"))
+|  say(text(length(v11)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+3
+A(;1;;-)
+B(;--)
+C(1u;B(;--)-3,)
+
+3
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: int, take p1: A) -> [text]
+|  if true
+|    if false
+|      return take p1.ts
+|    tick()
+|  let v2: B? = p1.b
+|  let v3 = p1
+|  let v4: [text] = v3.ts
+|  say(join([v3.t, mutL(v4, v4[1]), v3.t], "~"))
+|  return take p1.ts
+|fn f1(p0: [B], take p1: [A], take p2: B) -> int
+|  p2.ns[2] = sizeC(C(ca=take p2.a, ok=p2.s == p2.s))
+|  let v5 = 0
+|  while v5 < 3
+|    v5 += 1
+|    tick()
+|  if (sizeA(none) - length(["q"])) < ((5 * 10) * 3)
+|    p2.s = mutB(p2.s, p2, p2.s)
+|    for v6 in 0..2
+|      tick()
+|    tick()
+|  if mutB(mutB(p2.s, p2, p2.s), p2, p2.s) == slice(text(11), 0, 0)
+|    let v7: [text] = [text(sizeC(none)), slice(short(p2.s), 0, 0), text(length(p0))]
+|    tick()
+|  return (7 - sizeC(C(u=p2.s, ca=none)))
+|fn main()
+|  let v8 = A(t=join(["bc", "x y", "bc"], ""), ts=["a"])
+|  let v9 = B(s=v8.t, ns=[sizeA(v8)])
+|  let v11 = [v8.ts[0]]
+|  let v12 = take v8.as
+|  for v15 in 0..3
+|    tick()
+|  for v17 in v12
+|    let v20 = v9.ns[2]
+|    tick()
+|  v12 = take v8.as
+|  v9.ns[0] = sizeA(v9.a)
+|  let v22 = v8.n
+|  say(showB(B(s=v9.s, next=take v8.b, a=copy(v8)), 0))
+|  v9.next = B(s=text(v22), next=B(s=text(v22), next=take v8.b))
+|  for v23 in 0..2
+|    tick()
+|  say(showA(v8, 0))
+|  say(showB(v9, 0))
+|  say(join(v11, "/"))
+|  say(text(length(v12)))
+|  say(text(v22))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+B(bcx ybc;-A(bcx ybc;0;a;-))
+A(bcx ybc;0;a;-)
+B(bcx ybc;B(0;B(0;--)-)-)
+a
+0
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: text, take p1: C, p2: [B]) -> B?
+|  say(join([mutC(p1, p1.g[0][0], p1.bs[0].s)], p1.u))
+|  let v1 = A(t=p0, n=5, b=B(s=short(p0), next=B(s=p1.u, next=none, a=none, ns=[1]), a=A(n=1, ts=["q"]), ns=[17, 14]))
+|  if length(v1.ts) > 0
+|    let v2 = v1.ts[length(v1.ts) - 1]
+|    say(join([v2, pop(v1.ts), v2], "^"))
+|    say(v2)
+|  for v3 in 0..3
+|    let v4 = 0
+|    while v4 < 3
+|      v4 += 1
+|      let v5 = p1.u
+|      tick()
+|    let v6 = p1
+|    tick()
+|  say(showC(p1, 0))
+|  return take v1.b
+|fn f1(p0: int, p1: B, p2: C) -> [A]
+|  say(join([p2.g[0][0], mutB(p1.s, p1, p1.s), p2.g[0][0]], "~"))
+|  let v7: [text] = p2.g[2]
+|  p1.next = take p1.next
+|  return [A()]
+|fn main()
+|  let v8 = A()
+|  let v9 = B(next=take v8.b)
+|  let v11 = [v9.s]
+|  let v12 = take v8.as
+|  if length(v8.as) < 7
+|    push(v8.as, copy(v8))
+|  let v15: A? = copy(v8)
+|  let v17: B? = take v8.b
+|  let v18: A? = v9.a
+|  for v22 in 0..3
+|    tick()
+|  let v23: B? = v8.b
+|  say(showA(v8, 0))
+|  say(showB(v9, 0))
+|  say(join(v11, "/"))
+|  say(text(length(v12)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+A(;0;;-A(;0;;-))
+B(;--)
+
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: text) -> B
+|  let v1: A? = A(t="a" + p0 + slice(p0, 0, 0), n=(8 - (0 * 2)), as=[A(t=p0, ts=["q"]), A(t="x y", n=15, b=none), A(n=11, ts=["q"])])
+|  let v2: B? = B(s="x y")
+|  return B(s=p0, next=B(next=B(s=p0, next=v2, a=v1, ns=[1]), a=A(t=p0)))
+|fn f1(p0: text) -> text
+|  for v3 in 0..2
+|    tick()
+|  let v4: A? = A(n=sizeC(C(ok=false)), b=B(s=p0 + p0))
+|  return p0
+|fn f2(p0: A)
+|  let v5 = p0.n
+|  let v6: [[text]] = [take p0.ts]
+|  let v7: [A] = p0.as
+|  let v8 = C(u=text(v5))
+|  let v9 = p0.ts[0]
+|  tick()
+|fn main()
+|  let v10 = A(n=length(["", "bc"]), ts=[short("hello")])
+|  let v12 = C()
+|  let v13 = take v10.ts
+|  let v14 = take v10.as
+|  let v15 = "x y"
+|  if 13 == length(copy(v13))
+|    tick()
+|  if (length([B()]) == 11 or true)
+|    tick()
+|  else
+|    if length(v13) > 0
+|      let v16 = v13[length(v13) - 1]
+|      v13[0] = pop(v13) + "p"
+|      say(v16)
+|    tick()
+|  f1(v15)
+|  for v18 in 0..3
+|    tick()
+|  say(text(((12 + 15) - (12 + 2))))
+|  let v24 = 0
+|  while v24 < 1
+|    v24 += 1
+|    tick()
+|  say(showA(v10, 0))
+|  say(showC(v12, 0))
+|  say(join(v13, "/"))
+|  say(text(length(v14)))
+|  say(v15)
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+13
+A(;2;;-)
+C(;-)
+hello
+0
+x y
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: [text], p1: int) -> A
+|  if false
+|    let v1 = p0[1]
+|    say(p0[0] + mutL(p0, v1) + p0[0])
+|    tick()
+|  say(p0[1] + mutL(p0, p0[0]) + p0[1])
+|  return A(t=p0[0], n=p1, ts=slice(p0, 0, smaller(length(p0), 0)), as=[A()])
+|fn f1(p0: int, take p1: B?) -> B?
+|  let v2 = C(u=text((p0 + p0)))
+|  let v3 = B(s=text(p0) + "a")
+|  return copy(p1)
+|fn f2(p0: text, p1: int) -> B?
+|  let v4 = 0
+|  while v4 < 1
+|    v4 += 1
+|    let v5: A? = f0(["x y" + p0, p0, p0 + p0], sizeC(C(u=p0, bs=[B()], ca=none)))
+|    p1 = length(p0)
+|    tick()
+|  if (p0 == p0 + p0 or true)
+|    say(showB(B(), 0))
+|    let v6 = C(bs=[B(a=none)])
+|    tick()
+|  return B(a=A(t="hello", n=(p1 * 16), ts=[p0, p0], b=f1(p1, none), as=[A()]), ns=[10, p1, p1])
+|fn main()
+|  let v7 = A(n=sizeC(C(u="hello", bs=[B()], ca=none, ok="hello" == "hello")), b=f1(length([B()]), f2("bc", 11)), as=[A(b=none)])
+|  let v8 = B(next=take v7.b)
+|  let v10 = take v7.ts
+|  let v11 = take v7.as
+|  if length(v11) > 0
+|    pop(v11)
+|  let v15: A? = v7
+|  let v16 = join(copy(v10), "")
+|  say(showA(v7, 0))
+|  say(join(v10, "/"))
+|  say(text(length(v11)))
+|  say(v16)
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+bcx ybcbc
+B(;--)
+A(;7;;-)
+
+0
+
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: B?, p1: int, take p2: [A]) -> [text]
+|  let v1: [int] = [p1, (6 - (p1 - p1)), p1]
+|  let v2: A? = A(t=short(short("bc")))
+|  let v3 = "none"
+|  return [short(text(p1)), "bc"]
+|fn f1(take p0: [B]) -> B?
+|  return B(s=short(text(2)), a=A(t=text(17), ts=["bc"]), ns=[11, 2])
+|fn f2(take p0: [B], p1: [A], p2: B) -> text
+|  if p2.s == p2.s
+|    say(join([mutB(p2.s, p2, p2.s)], p2.s))
+|    tick()
+|  else
+|    if p2.s != mutB(p2.s, p2, p2.s) and mutB(p2.s, p2, p2.s) != p2.s
+|      say(p2.s)
+|    tick()
+|  say("bc")
+|  if true
+|    let v7 = length(f0(take p2.next, 18, slice(p1, 0, smaller(length(p1), 3))))
+|    tick()
+|  else
+|    p2 = p2
+|    tick()
+|  return text(length(p1)) + slice(text(7), 0, 0)
+|fn main()
+|  let v8 = A(b=B(), as=[A(ts=["q"])])
+|  let v9 = B(s=v8.t, ns=[(8 + 19), sizeB(none)])
+|  let v11 = f0(take v8.b, sizeA(A(n=9, as=[A()])), take v8.as)
+|  let v12 = take v8.as
+|  let v16: B? = v9.next
+|  if v16
+|    let v17 = v9.s
+|    tick()
+|  say(text(19))
+|  for v22 in 0..3
+|    say(mutL(v11, v11[1]))
+|  say(showB(v9, 0))
+|  say(join(v11, "/"))
+|  say(text(length(v12)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+19
+bc
+bc
+bc
+B(;--)
+bcL/bc/bc
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: int, p1: A, p2: B) -> text
+|  for v1 in 0..3
+|    let v2 = 0
+|    while v2 < 2
+|      v2 += 1
+|      tick()
+|    tick()
+|  return mutB(mutA(p1, mutB(p2.s, p2, p2.s)), p2, p2.s)
+|fn f1(take p0: B?) -> int
+|  let v3: [[text]] = [["x y", slice("bc", 0, 0), slice("a", 0, 0)], [text(9)]]
+|  return 12
+|fn f2(p0: [text]) -> int
+|  if length(p0) > 0
+|    let v4 = p0[length(p0) - 1]
+|    pop(p0)
+|    say(v4)
+|  let v5 = slice(p0[0] + text(19), 0, 0)
+|  let v6: B? = B(a=A(n=sizeC(none)), ns=[sizeA(none), (12 - 2), sizeB(none)])
+|  return 10
+|fn main()
+|  let v7 = A(b=B(a=A(t="x y", b=none)))
+|  let v11 = take v7.as
+|  for v16 in 0..3
+|    tick()
+|  let v18: [A] = v7.as
+|  say(showA(v7, 0))
+|  say(text(length(v11)))
+|  say(text(length(v18)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+A(;0;;B(;-A(x y;0;;-)))
+0
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: A?, p1: [A]) -> [A]
+|  return slice(p1, 0, smaller(length(p1), 2))
+|fn f1(take p0: A, p1: A, p2: int) -> [A]
+|  let v1 = p0.t
+|  for v2 in 0..3
+|    say(v1)
+|    p0.t = p0.t
+|    say(mutA(p0, p0.t))
+|  say(v1)
+|  let v3 = p0
+|  v3.n = ((length(["q"]) - sizeA(p1)) * (0 - p2))
+|  if (length([A()]) == p2 and (4 * 7) == length([A()]))
+|    let v4 = p0.as[2]
+|    tick()
+|  return take p0.as
+|fn main()
+|  let v6 = A(t=slice(text(0), 0, 0), n=length([A(), A(), A()]), b=B(next=B(s="x y")))
+|  let v10 = take v6.as
+|  say("x y")
+|  say(text((length(v6.ts) * (14 + 5))))
+|  for v14 in v10
+|    tick()
+|  if length(v6.ts) > 0
+|    let v19 = v6.ts[length(v6.ts) - 1]
+|    say(v19 + pop(v6.ts))
+|    say(v19)
+|  say(showA(v6, 0))
+|  say(text(length(v10)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+x y
+0
+A(;3;;B(;B(x y;--)-))
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: text, take p1: [text], p2: text) -> int
+|  say(join(p1, "/"))
+|  return 3
+|fn f1(p0: A?, take p1: [B], take p2: B?)
+|  let v3: [B] = slice(p1, 0, smaller(length(p1), 1))
+|  tick()
+|fn main()
+|  let v4 = A(t=slice(slice("", 0, 0), 0, 0), ts=[join(["q"], ",")], b=B(ns=[17]), as=[A(t="hello", ts=["q"])])
+|  let v5 = B(a=v4, ns=[6])
+|  for v13 in 0..3
+|    tick()
+|  let v14: B? = v5.next
+|  for v20 in 0..3
+|    tick()
+|  say(showB(v5, 0))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+B(;-A(;0;q;B(;--)A(hello;0;q;-)))
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: [text], take p1: B, take p2: A?)
+|  for v1 in p0
+|    say(mutB(mutL(p0, mutB(p1.s, p1, p1.s)), p1, p1.s))
+|    say(v1)
+|  if mutB(p1.s, p1, p1.s) == short("x y")
+|    say(join([mutB(p1.s, p1, p1.s)], p1.s))
+|    tick()
+|  tick()
+|fn f1(p0: B, take p1: A?, p2: B) -> [A]
+|  let v2 = p2.s
+|  for v3 in 0..3
+|    say(v2)
+|    v2 = p2.s
+|    say(mutB(p2.s, p2, p2.s))
+|  say(v2)
+|  if length(v2) < 60
+|    v2 += p0.s
+|  return [A(n=(19 + 1))]
+|fn f2(p0: B?) -> text
+|  return text(length(""))
+|fn f3(take p0: [A]) -> A
+|  let v4 = C(u=text(sizeA(none)), g=[["a", "x y", "x y"]], ok=(7 < 6 and false))
+|  let v5 = 0
+|  while v5 < 3
+|    v5 += 1
+|    if (7 == length([B()]) or ("" == v4.u and true))
+|      tick()
+|    tick()
+|  f2(B())
+|  let v6 = 0
+|  while v6 < 1
+|    v6 += 1
+|    tick()
+|  return A(n=length(p0), ts=[v4.u], as=p0)
+|fn main()
+|  let v7 = A(n=length([B()]), as=f1(B(s="x y", next=none, a=none), A(ts=["q"], b=none), B(s="x y", next=none, a=none, ns=[1])))
+|  let v9 = C(ca=f3(take v7.as), g=[take v7.ts, take v7.ts], ok=length(["q"]) < 12)
+|  let v11 = take v7.as
+|  let v13: B? = v7.b
+|  if length(v7.ts) < 7
+|    tick()
+|  say(showC(v9, 0))
+|  if length(v9.bs) < 7
+|    tick()
+|  say(showC(v9, 0))
+|  say(text(length(v11)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+x y
+x yx y
+x y
+kx ykx y
+kx y
+kkx ykkx y
+kkx y
+C(;A(;1;0;-A(;20;;-)),,)
+C(;A(;1;0;-A(;20;;-)),,)
+0
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: [B]) -> text
+|  return "none"
+|fn f1(p0: [B], p1: [text])
+|  f0([B(s="", a=none), B(), B(ns=[1])])
+|  say(text(p1[1] == mutL(p1, p1[1])))
+|  let v1 = text(sizeA(A(b=none)))
+|  if true
+|    tick()
+|  let v2 = p0[2]
+|  tick()
+|fn f2(take p0: B, p1: B, p2: text) -> B?
+|  let v4 = p1.s
+|  return B(next=B(s=join(["q"], ""), next=p0, a=A(t=v4, n=3), ns=[8, 6]), ns=take p1.ns)
+|fn main()
+|  let v5 = A(b=B(s=text(5)))
+|  let v6 = B(s=f0([B()]), next=B(a=v5, ns=[9, 3, 9]))
+|  let v8 = [mutB(v6.s, v6, v6.s)]
+|  if length(v8) < 7
+|    tick()
+|  say(mutB(v6.s, v6, v6.s))
+|  for v16 in 0..2
+|    let v17: [int] = v6.ns
+|    if true
+|      continue
+|    tick()
+|  let v19: [B] = [v6, B()]
+|  for v21 in 0..3
+|    tick()
+|  say(join(v8, "/"))
+|  say(text(length(v19)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+knoneknone
+nonenone
+2
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: text) -> B?
+|  if p0 + p0 == "none"
+|    tick()
+|  if join([p0], "") == slice(p0, 0, 0)
+|    if p0 == p0
+|      if 1 < length(p0 + p0)
+|        tick()
+|      tick()
+|    if 12 > ((4 - 0) + sizeA(none))
+|      say(join([p0 + "bc", p0], "/"))
+|      tick()
+|    else
+|      tick()
+|    tick()
+|  return B(next=B(s=text(11), next=B(), ns=[1, 4]))
+|fn f1(take p0: B?) -> text
+|  if p0
+|    let v1: A? = p0.a
+|    tick()
+|  let v2: B? = B(a=A(n=(15 - 12), ts=[""], as=[A(), A(), A()]), ns=[11, 13, length([B()])])
+|  return slice(join(["hello"], ","), 0, 0)
+|fn f2(p0: [A], p1: [text], p2: int) -> text
+|  say(p1[0])
+|  f0(f1(f0("x y")))
+|  return "hello"
+|fn f3(take p0: A?, p1: int) -> B
+|  if (("" == "a" and false) or short("") == f1(none))
+|    f2([A(t="a", ts=["q"], b=none)], ["a", "bc" + ""], 15)
+|    tick()
+|  let v3: [A] = [A(t=join(["q"], ","), ts=["a", "", "a"]), A(t=short("bc"), n=(p1 * 9), as=[A(), A(), A()]), A(ts=["bc"], b=f0(""), as=[A(), A()])]
+|  say(join(["bc"], "/"))
+|  return B()
+|fn main()
+|  let v4 = A(n=sizeC(C(bs=[B()], ca=none, g=[["z"]], ok=17 > 18)), ts=[join(["q"], ""), slice("", 0, 0)])
+|  let v5 = f3(v4, length(f1(none)))
+|  let v9 = v5.s
+|  let v13 = A(t=v5.s, n=((17 * 12) * length(v9)), b=take v5.next)
+|  if length(v13.as) < 7
+|    tick()
+|  let v14 = B(next=v5)
+|  say(v9)
+|  say(showA(v13, 0))
+|  say(showB(v14, 0))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+a
+bc/
+bc/
+bc
+
+A(;0;;-)
+B(;B(;--)-)
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: B, take p1: A)
+|  if length(p1.ts) > 0
+|    let v1 = p1.ts[length(p1.ts) - 1]
+|    say(join([v1, pop(p1.ts), v1], "^"))
+|    say(v1)
+|  let v2: [text] = p1.ts
+|  p1.as = take p1.as
+|  if length(p1.ts) > 0
+|    let v4 = p1.ts[length(p1.ts) - 1]
+|    pop(p1.ts)
+|    say(v4)
+|  tick()
+|fn f1(p0: text) -> text
+|  let v5: [[text]] = [[p0, "x y"], [p0 + "", p0], [p0, short(p0), short(p0)]]
+|  let v6: [int] = [sizeA(A(as=[A()]))]
+|  for take v7 in v5
+|    let v12 = v6[0]
+|    if text(v12) == v7[2] + v7[1]
+|      say(v7[0] + mutL(v7, mutL(v7, v7[0])) + v7[0])
+|      let v13 = v6[2]
+|      let v14: [A] = [A(t=p0, n=length([B()]), ts=copy(v7), as=[A(), A(), A()]), A(ts=slice(v7, 0, smaller(length(v7), 1)), as=[A()])]
+|      tick()
+|    tick()
+|  v6[2] = (16 + 11)
+|  let v15 = p0
+|  return short(v15)
+|fn f2(take p0: B) -> int
+|  return 5
+|fn main()
+|  let v16 = A()
+|  let v17 = B(ns=[10])
+|  let v19 = take v16.ts
+|  let v20 = take v16.as
+|  let v21 = v17.s + slice(v16.t, 0, 0)
+|  let v22: A? = v17.a
+|  say(mutL(v19, v21))
+|  for v25 in v19
+|    if v22
+|      f1(v21)
+|      tick()
+|    tick()
+|  let v26: B? = take v17.next
+|  say(showA(A(t=v19[0], n=sizeA(v17.a), ts=v19, b=v17, as=v20), 0))
+|  say(showA(v16, 0))
+|  say(v21)
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+
+A(;0;;B(;--))
+A(;0;;-)
+
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(p0: C)
+|  let v1 = p0.bs[1]
+|  let v2 = v1.s
+|  tick()
+|fn f1(p0: int, p1: int, p2: [text])
+|  say(showA(A(t=p2[1], n=p0, b=B(next=none, a=none, ns=[1])), 0))
+|  tick()
+|fn f2(take p0: A?) -> [text]
+|  for v4 in 0..1
+|    f1(length(["hello", "", "hello"]), sizeA(copy(p0)), [short("x y"), "a" + "a"])
+|    tick()
+|  return [short(join(["q"], ""))]
+|fn f3(take p0: [text], p1: [text], take p2: [A]) -> B?
+|  return B(a=A(n=length(p1[2]), ts=copy(p0), b=B(s="bc", next=none, a=none), as=slice(p2, 0, smaller(length(p2), 2))))
+|fn main()
+|  let v5 = A(n=2, ts=f2(A(n=19, as=[A()])), b=B(a=A(t="bc", n=17, b=none), ns=[16, 8, 4]), as=[A(b=none)])
+|  let v6 = B(s=text(sizeC(none)), a=v5, ns=[sizeB(none)])
+|  let v7 = C(u=slice(join(["q"], ","), 0, 0), ca=take v6.a)
+|  let v10 = text(13)
+|  for v12 in v7.g
+|    for v13 in 0..3
+|      tick()
+|    tick()
+|  let v17: [int] = [11]
+|  say(text(length(v6.s)))
+|  say(showC(v7, 0))
+|  say(showB(v6, 0))
+|  say(showC(v7, 0))
+|  say(v10)
+|  say(text(length(v17)))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+A(aa;3;;B(;--))
+1
+C(;A(;2;q;B(;-A(bc;17;;-))A(;0;;-)))
+B(0;--)
+C(;A(;2;q;B(;-A(bc;17;;-))A(;0;;-)))
+13
+1
+exit 0
+@ main.na
+|noira 2
+|
+|record A t="" n=0 ts:[text] b:B as:[A]
+|record B s="" next:B a:A ns:[int]
+|record C u="" bs:[B] ca:A g:[[text]] ok=false
+|record Count n=0 lines=0
+|fn tick()
+|  return
+|fn smaller(a: int, b: int) -> int
+|  if a < b
+|    return a
+|  return b
+|fn short(t: text) -> text
+|  if length(t) > 9
+|    return slice(t, 1, 8)
+|  return t
+|fn say(t: text)
+|  if length(t) > 200
+|    print(slice(t, 0, 200) + text(length(t)))
+|  else
+|    print(t)
+|fn sizeA(x: A?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.t)
+|  n += sizeB(x.b)
+|  for y in x.as
+|    n += sizeA(y)
+|  return n
+|fn showA(x: A?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "A("
+|  o += x.t + ";"
+|  o += text(x.n) + ";"
+|  o += join(x.ts, "|") + ";"
+|  o += showB(x.b, d + 1)
+|  for y in x.as
+|    o += showA(y, d + 1)
+|  return o + ")"
+|fn sizeB(x: B?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.s)
+|  n += sizeB(x.next)
+|  n += sizeA(x.a)
+|  n += length(x.ns)
+|  return n
+|fn showB(x: B?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "B("
+|  o += x.s + ";"
+|  o += showB(x.next, d + 1)
+|  o += showA(x.a, d + 1)
+|  return o + ")"
+|fn sizeC(x: C?) -> int
+|  if not x
+|    return 0
+|  let n = 1
+|  n += length(x.u)
+|  for y in x.bs
+|    n += sizeB(y)
+|  n += sizeA(x.ca)
+|  return n
+|fn showC(x: C?, d: int) -> text
+|  if not x or d > 3
+|    return "-"
+|  let o = "C("
+|  o += x.u + ";"
+|  for y in x.bs
+|    o += showB(y, d + 1)
+|  o += showA(x.ca, d + 1)
+|  for y in x.g
+|    o += join(y, "+") + ","
+|  return o + ")"
+|fn mutA(x: A, w: text) -> text
+|  x.t = "m" + short(w)
+|  if length(x.ts) > 1
+|    x.ts = [x.t, w]
+|  else
+|    push(x.ts, w + "!")
+|  return x.t + w
+|fn mutB(w: text, x: B, z: text) -> text
+|  x.s = "k" + short(z)
+|  x.next = none
+|  return w + z
+|fn mutC(x: C, w: text, z: text) -> text
+|  x.u = text(length(w)) + "u"
+|  x.g = [[w]]
+|  x.bs = [B(s=z)]
+|  return short(w) + short(z)
+|fn mutL(x: [text], w: text) -> text
+|  if length(x) > 0
+|    x[0] = short(w) + "L"
+|  if length(x) > 3
+|    pop(x)
+|  else
+|    push(x, w)
+|  return short(w)
+|fn f0(take p0: [B], p1: B?, take p2: B?) -> A
+|  if short(short("hello")) == text(length("x y"))
+|    tick()
+|  if p1
+|    tick()
+|  say(join([text(6)], "/"))
+|  say(showC(C(bs=copy(p0), g=[["q"]], ok="hello" == "x y"), 0))
+|  let v2 = 0
+|  return A(t="r")
+|fn f1(take p0: B) -> [text]
+|  let v3 = p0.s
+|  say(mutB(mutB(p0.s, p0, p0.s), p0, p0.s))
+|  say(v3)
+|  let v4 = join([short("bc"), text(6), p0.s], ",")
+|  let v5: A? = p0.a
+|  let v6: B? = p0.next
+|  return [short(v3), join([p0.s, v4, v4], "")]
+|fn main()
+|  let v7 = A(ts=[short("bc"), "x y" + "bc"])
+|  let v8 = B(s=v7.t)
+|  let v10 = take v7.ts
+|  let v11 = take v7.as
+|  let v12 = text((length([B()]) - sizeA(v8.a)))
+|  say(v12 + mutA(v7, v7.t) + v8.s)
+|  let v17: A? = v7
+|  v11 = take v7.as
+|  say(join(slice(v10, 0, smaller(length(v10), 3)), "/"))
+|  if length(v11) < 7
+|    tick()
+|  if 15 > (9 + 7)
+|    tick()
+|  let v19: B? = v7.b
+|  say(text(((0 + 5) * (14 + 13))))
+|  let v20: [text] = v10
+|  say(showA(v7, 0))
+|  say(join(v10, "/"))
+|  say(text(length(v11)))
+|  say(v12)
+|  say(join(v20, "/"))
+$ noira build main.na --out main.exe --careful
+exit 0
+$ main.exe
+1m
+bc/x ybc
+135
+A(m;0;!;-)
+bc/x ybc
+0
+1
+bc/x ybc
+exit 0

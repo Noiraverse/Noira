@@ -54,12 +54,18 @@ fn check(program: Program) -> [Mistake]
 # `more` has built-in functions that only this program can use, and then it needs no `main`.
 fn check_with(program: Program, more: [text]) -> [Mistake]
   let c = Checker(program=program, builtins=builtins())
+  if program.rules == 2
+    push(c.builtins, builtin("copy:o:="))
   for f in more
     push(c.builtins, builtin(f))
   check_records(c, program)
   check_signatures(c, program, length(more) == 0)
   for f in program.functions
     c.gives = f.gives
+    for p in f.params
+      let type = p.type
+      if p.taken and type and not has_owner(type)
+        mistake(c, p.file, p.line, p.col, "`" + p.name + "` needs no `take`. " + needs_none(type))
     for p in f.params
       if p.type
         add_local(c, p.file, p.line, p.col, p.name, p.type)
@@ -477,6 +483,8 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
     if got and got.kind != "int" and not must_fit(c, inner, plain("number"), got)
       return none
     return got
+  if kind == "take"
+    return type_of_take(c, e, want)
   if kind == "not"
     if check_condition(c, e.args[0])
       return plain("bool")
@@ -486,6 +494,33 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
   if kind == "and" or kind == "or"
     return type_of_logic(c, e)
   return type_of_operation(c, e)
+
+# Whether something of this type belongs to a name, a field or a list, which then has to free it. Texts are counted
+# instead, so nobody has to think about them.
+fn has_owner(type: Type?) -> bool
+  return is_kind(type, "list") or is_kind(type, "record") or is_kind(type, "maybe") or is_kind(type, "bytes")
+
+fn needs_none(type: Type) -> text
+  if type.kind == "text"
+    return "Text never changes, so anybody can keep it."
+  return "This is " + described(type) + ", and everybody gets their own."
+
+fn type_of_take(c: Checker, e: Expr, want: Type?) -> Type?
+  let from = e.args[0]
+  if from.kind != "name" and from.kind != "field" and from.kind != "index"
+    return wrong_value(c, e, "`take` needs a name, a field or an item of a list. This is new already, so leave out `take`.")
+  let type = value_of(c, from, want)
+  if not type
+    return none
+  if not has_owner(type)
+    return wrong_value(c, e, "this needs no `take`. " + needs_none(type))
+  if from.kind == "index" and type.kind == "record"
+    return wrong_value(c, e, "`take` leaves nothing behind, and an item can't be missing. Use `pop`, or `for take item in list` for all of them.")
+  if from.kind == "name"
+    forget_name(c, from.name)
+  else if from.kind == "field"
+    forget_field(c, from.name)
+  return type
 
 fn type_of_list(c: Checker, e: Expr, want: Type?) -> Type?
   let item: Type? = none
@@ -676,9 +711,13 @@ fn many_types(letter: text) -> text
     return "an int, a number, true or false"
   if letter == "c"
     return "an int or a number"
+  if letter == "o"
+    return "a list, a record or bytes"
   return ""
 
 fn is_one_of(letter: text, kind: text) -> bool
+  if letter == "o"
+    return kind == "list" or kind == "record" or kind == "maybe" or kind == "bytes" or kind == "text"
   if kind == "list"
     return letter == "l" or letter == "s"
   if kind == "text" or kind == "bytes"
@@ -774,6 +813,10 @@ fn check_stmt(c: Checker, s: Stmt)
   else if kind == "each"
     let list = s.args[0]
     let got = value_of(c, list, none)
+    if s.op == "take" and got and got.item
+      let each = got.item
+      if each and not has_owner(each)
+        mistake(c, s.file, s.line, s.col, "`" + s.name + "` needs no `take`. " + needs_none(each))
     if got and got.kind != "list"
       wrong_value(c, list, "expected a list, but this is " + described(got) + ".")
     else if got

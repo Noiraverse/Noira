@@ -67,6 +67,9 @@ fn check_header(lines: [Line]) -> Mistake?
     return out
   if words[1].value == 1065353216
     return none
+  if words[1].value == 1073741824
+    out.message = "games begin with `noira 1`. Only programs can begin with `noira 2`."
+    return out
   let version = text(number_of_bits(words[1].value))
   out.message = "this file is for Noira " + version + ", but this version only reads `noira 1`."
   return out

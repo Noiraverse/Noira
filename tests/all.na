@@ -50,7 +50,7 @@ fn main()
   for name in ["chase", "follow", "game", "hits", "spray"]
     push(games, built(t, "benchmarks/rules/" + name + "/main.na", "rules-" + name))
   compare(t, "tests/all/examples.out", games, "")
-  for name in ["command", "mistakes", "scenes", "playing", "replays", "programs", "libraries", "random_games", "random_reloads"]
+  for name in ["command", "mistakes", "scenes", "playing", "replays", "programs", "libraries", "memory", "random_programs", "random_games", "random_reloads"]
     let folder = t.folder + "/" + name
     make_folder(folder)
     if name == "random_reloads"
@@ -311,7 +311,7 @@ fn test_runtime(t: Tests)
   make_folder(folder)
   let names: [text] = []
   copy_with_uses("compiler", "first.na", folder, names)
-  let right = replaced(folder + "/commands.na", "return check(program)", "return check_with(program, machine())")
+  let right = replaced(folder + "/commands.na", "wrong = check(program)", "wrong = check_with(program, machine())")
   right = replaced(folder + "/lower.na", "if owner or w.free", "if true") and right
   check_that(t, "the lines that make an open compiler", right, "they changed, so change them in tests/all.na too")
   let given = t.compiler

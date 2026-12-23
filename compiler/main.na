@@ -25,6 +25,9 @@ fn main()
     do_command(["check", named_file(slice(words, 1, length(words)))])
   else if what == "components" and length(words) == 2
     say_components(words[1])
+  else if what == "build" and length(words) == 5 and words[4] == "--careful"
+    # Only for the tests.
+    do_command(words)
   else if what == "build"
     build_file(slice(words, 1, length(words)))
   else if length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source"], what)

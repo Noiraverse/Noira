@@ -3,9 +3,11 @@ noira 1
 use lex
 
 # `files` has the names of the files, from `folder` on. Everything says which of them it is in. `homes` has the library
-# that each file belongs to, or an empty text, and `fronts` a 1 for the file of a library whose names others can use. `made` is for a game that became a program, which can also use what only runtimes have.
-# `window` is for a program that opens windows of its own, so Windows gives it no console.
-record Program made=false window=false folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function]
+# that each file belongs to, or an empty text, and `fronts` a 1 for the file of a library whose names others can use.
+# `made` is for a game that became a program, which can also use what only runtimes have.
+# `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
+# after `noira`: with 2, things are freed when nobody owns them any more. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
+record Program made=false window=false rules=0 careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function]
 
 # A file with functions that somebody else made, and what they are called in there.
 record Library file=0 line=0 col=0 name="" functions:[text]
@@ -22,7 +24,8 @@ record Field file=0 line=0 col=0 name="" type:Type default:Expr
 # `pe.na` makes of all libraries, where a 0 follows each one.
 record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt] outside="" slot=0
 
-record Param file=0 line=0 col=0 name="" type:Type
+# `taken` is whether the function becomes the owner.
+record Param file=0 line=0 col=0 name="" type:Type taken=false
 
 # The kind is int, number, bool, text, list, record, maybe or nothing. A record has a name, and a list an item.
 # A program also has bytes. `what` is `int32` for an int that a library keeps in 32 bits.
@@ -33,7 +36,7 @@ record Type kind="" name="" item:Type what="" var=0
 # set       op, such as `=` or `+=`, and args: the target and the value
 # if        arms. The last one has no condition when it is an `else`
 # while     args: the condition, and body
-# each      name, args: the list, and body
+# each      name, args: the list, and body. The op is `take` when it hands over each item
 # range     name, args: from and to, and body
 # near      only in games: name, args: the list, a thing and how far, and body
 # spawn     only in games: args, one `new` for each component
@@ -54,9 +57,12 @@ record Arm condition:Expr body:[Stmt]
 # field                name and args: the record
 # index                args: the list and the index
 # neg, not             args: one
+# take                 args: a name, a field or an item, which is empty after that
 # Everything else is an operator, such as `+` or `and`, with two args.
 # The checker fills in the type. In games it also says what `thing.name` means, such as `Velocity.x`.
-record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given] meaning=""
+# `own` and `after` are what `owner.na` finds out: `own` is `dup` for one more user of a text and `move` for a name that
+# hands over what it has, and `after` is the function that frees this once it was used.
+record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given] meaning="" own="" after=""
 
 record Given file=0 line=0 col=0 name="" value:Expr
 
@@ -64,7 +70,7 @@ record Given file=0 line=0 col=0 name="" value:Expr
 # still being read ends by itself. Only the first mistake counts. The parser for games puts it with the others in
 # `mistakes` and goes on. `calls` has every call that it read. Noira itself can nest as deeply as it wants to.
 # `signs` is how many operators the line `signs_line` has so far.
-record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake mistakes:[Mistake] calls:[Token] made=false signs=0 signs_line=0
+record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake mistakes:[Mistake] calls:[Token] made=false signs=0 signs_line=0 rules=1
 
 # How deeply a file can nest, and how long `1 + 1 + 1` can get.
 fn max_depth() -> int
@@ -84,9 +90,13 @@ fn parse(lines: [Line], file: int, program: Program) -> Mistake?
     return Mistake(file=file, line=1, col=1, message="this file is empty. Its first line must be `noira 1`.")
   let first = lines[0]
   let words = first.tokens
-  if length(words) != 2 or words[0].kind != "word" or words[0].text != "noira" or words[1].kind != "int" or words[1].value != 1
-    return Mistake(file=file, line=first.line, col=1, message="the first line must be `noira 1`.")
-  let p = Parser(lines=lines, file=file, made=program.made)
+  if length(words) != 2 or words[0].kind != "word" or words[0].text != "noira" or words[1].kind != "int" or words[1].value < 1 or words[1].value > 2
+    return Mistake(file=file, line=first.line, col=1, message="the first line must be `noira 1`, or `noira 2` to give memory back.")
+  let rules = words[1].value
+  if program.rules != 0 and program.rules != rules
+    return Mistake(file=file, line=first.line, col=1, message="all files of a program need the same first line, and the first file has `noira " + text(program.rules) + "`.")
+  program.rules = rules
+  let p = Parser(lines=lines, file=file, made=program.made, rules=rules)
   while p.line < length(lines) and not p.mistake
     p.at = 0
     let start = peek(p)
@@ -144,6 +154,20 @@ fn eat(p: Parser, what: text) -> bool
   if yes
     p.at += 1
   return yes
+
+# `take` in front of something. It is only a word of its own there, and only with `noira 2`.
+fn eat_take(p: Parser, last: text) -> bool
+  if p.rules < 2 or not is(p, "take")
+    return false
+  p.at += 1
+  let next = peek(p)
+  if next.kind == "word" and next.text != last and not is_operator_word(next.text)
+    return true
+  p.at -= 1
+  return false
+
+fn is_operator_word(word: text) -> bool
+  return word == "and" or word == "or" or word == "in"
 
 fn need(p: Parser, what: text)
   if not eat(p, what)
@@ -294,9 +318,10 @@ fn read_function(p: Parser, start: Token, outside: bool) -> Function
   let out = Function(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
   need(p, "(")
   while another(p, ")", length(out.params))
+    let taken = not outside and eat_take(p, "")
     let name = read_name(p)
     need(p, ":")
-    let param = Param(file=p.file, line=name.line, col=name.col, name=name.text)
+    let param = Param(file=p.file, line=name.line, col=name.col, name=name.text, taken=taken)
     if outside
       param.type = read_outside_type(p, false)
     else
@@ -363,10 +388,12 @@ fn read_stmt(p: Parser, level: int) -> Stmt
     return out
   if eat(p, "for")
     out.kind = "each"
+    if eat_take(p, "")
+      out.op = "take"
     out.name = read_name(p).text
     need(p, "in")
     push(out.args, read_expr(p))
-    if eat(p, "..")
+    if out.op == "" and eat(p, "..")
       out.kind = "range"
       push(out.args, read_expr(p))
     out.body = read_block(p, level + 1)
@@ -478,6 +505,10 @@ fn read_unary(p: Parser) -> Expr
       p.depth -= 1
     else
       push(out.args, Expr())
+    return out
+  if eat_take(p, "")
+    let out = new_expr(p, start, "take")
+    push(out.args, read_after(p, start, read_atom(p)))
     return out
   return read_after(p, start, read_atom(p))
 
