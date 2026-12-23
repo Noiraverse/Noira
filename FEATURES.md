@@ -1,6 +1,6 @@
 # What Noira can do, version by version
 
-Noira has two kinds of files. A **game** has `on tick` and runs frame by frame. A **program** has `fn main()` and runs once, like a program in any other language. Programs exist so that Noira's compiler can be written in Noira.
+Noira has two kinds of files. A **game** has `on tick` and runs frame by frame. A **program** has `fn main()` and runs once, like a program in any other language. Command-line tools are programs, and so is Noira's compiler.
 
 A test fails when a word or function is missing here.
 

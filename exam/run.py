@@ -368,7 +368,7 @@ def game_size():
 def docs_work():
     # Every other piece between the fences is code.
     pieces = [piece.lstrip() for piece in (ROOT / "README.md").read_text(encoding="utf-8").split("```")[1::2]]
-    programs = [piece for piece in pieces if piece.startswith("noira 1")]
+    programs = [piece for piece in pieces if piece.startswith(("noira 1", "noira 2"))]
     for program in programs:
         good(NOIRA, "check", write(folder("readme"), program))
     return passes(programs, f"{len(programs)} programs")

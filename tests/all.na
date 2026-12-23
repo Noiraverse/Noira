@@ -553,14 +553,14 @@ fn replaced(file: text, old: text, new: text) -> bool
   write_file(file, join(parts, new))
   return true
 
-# Everything in the README that starts with `noira 1` has to be right.
+# Everything in the README that starts with `noira 1` or `noira 2` has to be right.
 fn test_readme(t: Tests)
   let folder = t.folder + "/readme"
   make_folder(folder)
   write_file(folder + "/main.scene", "[player]\nPosition\n")
   let count = 0
   for part in split_at(read_file("README.md"), "```\n")
-    if begins(part, "noira 1\n")
+    if begins(part, "noira 1\n") or begins(part, "noira 2\n")
       count += 1
       let file = folder + "/" + text(count) + ".na"
       write_file(file, part)

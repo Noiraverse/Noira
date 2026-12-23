@@ -2,15 +2,44 @@
 
 # Noira
 
-An open-source, AI-first programming language for games, made for [NoirEngine](https://github.com/Noiraverse/NoirEngine) and inspired by Rust and Rattle. Designed for less code, instant reloads and fast native builds.
+An open-source, general-purpose programming language, made for AI first and inspired by Rust and Rattle. An AI should need few tokens to learn it, to write it and to start working in code it has never seen. So Noira has familiar words, one short line for each mistake, and a compiler that is a single file.
 
 Noira's compiler is written in Noira and builds itself.
 
-**Status:** early development, and the syntax can still change. Version 0.1.24 checks, runs and builds games on Windows, Linux and Mac, and also builds them for browsers. Noira has no window, picture or sound of its own.
+**Status:** early development, and the syntax can still change. You can write command-line tools and games for Windows, Linux and Mac, and build them for browsers too. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
 
 ## What it looks like
 
-Every enemy walks toward the player and stops when it gets close:
+This tool finds everything you still have to do in the files you name:
+
+```
+noira 2
+
+# Prints each line with TODO in the files you name, and how many there are.
+fn main()
+  let found = 0
+  for path in args()
+    if not exists(path)
+      print_error("There is no file " + path)
+      continue
+    let rows = lines(read_file(path))
+    for i in 0..length(rows)
+      if contains(rows[i], "TODO")
+        found += 1
+        print(path + ":" + text(i + 1) + ": " + trim(rows[i]))
+  print(text(found) + " left to do")
+```
+
+`noira build todo.na` makes a program of it in the folder `build`:
+
+```
+$ build/todo notes.txt
+notes.txt:2: TODO: water the plants
+notes.txt:4: TODO: call Mai
+2 left to do
+```
+
+Games are another use. They have rules that run in every frame. Here every enemy walks toward the player and stops when it gets close:
 
 ```
 noira 1
@@ -29,7 +58,17 @@ on tick
       enemy.vy = 0
 ```
 
-[examples/](https://github.com/Noiraverse/Noira/tree/main/examples) has this file, three small games ([Asteroids](https://github.com/Noiraverse/Noira/blob/main/examples/asteroids/main.na), [Flappy](https://github.com/Noiraverse/Noira/blob/main/examples/flappy/main.na) and [Swarm](https://github.com/Noiraverse/Noira/blob/main/examples/swarm/main.na)) and two more short rules.
+[examples/](https://github.com/Noiraverse/Noira/tree/main/examples) has this file, three small games ([Asteroids](https://github.com/Noiraverse/Noira/blob/main/examples/asteroids/main.na), [Flappy](https://github.com/Noiraverse/Noira/blob/main/examples/flappy/main.na) and [Swarm](https://github.com/Noiraverse/Noira/blob/main/examples/swarm/main.na)) and two more short rules. The largest program in Noira is its own compiler, in [compiler/](https://github.com/Noiraverse/Noira/tree/main/compiler).
+
+## What belongs to Noira
+
+| Name | What it is |
+|---|---|
+| Noira | The language and its compiler, in this repository |
+| [Noi](https://github.com/Noiraverse/Noi) | The package manager. Its first release isn't out yet |
+| [Noice](https://github.com/Noiraverse/Noice) | A library for windows and everything you see in them. It only runs on Windows so far |
+| noirengine | A game framework, for games written in Noira. It's still being built |
+| [NoirEngine](https://github.com/Noiraverse/NoirEngine) | The game engine |
 
 ## Install
 
@@ -37,15 +76,15 @@ Download one file. Noira needs nothing else, no other compiler and no linker.
 
 | System | File |
 |---|---|
-| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.36/noira.exe) |
-| Linux | [noira](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.36/noira) |
-| Linux on ARM | [noira-linux-arm](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.36/noira-linux-arm) |
-| Mac with an Apple processor | [noira-mac](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.36/noira-mac) |
-| Mac with an Intel processor | [noira-mac-intel](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.36/noira-mac-intel) |
+| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira.exe) |
+| Linux | [noira](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira) |
+| Linux on ARM | [noira-linux-arm](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira-linux-arm) |
+| Mac with an Apple processor | [noira-mac](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira-mac) |
+| Mac with an Intel processor | [noira-mac-intel](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira-mac-intel) |
 
-Rename it to `noira` and put it into a folder on your `PATH`. On Linux and Macs, run `chmod +x noira` first. `noira version` then prints `noira 0.1.36`.
+Rename it to `noira` and put it into a folder on your `PATH`. On Linux and Macs, run `chmod +x noira` first. `noira version` then prints `noira 0.1.53`.
 
-Windows may warn about the file and macOS may block it, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.36) says how to open it on a Mac and has the SHA-256 of each file.
+Windows may warn about the file and macOS may block it, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.53) says how to open it on a Mac and has the SHA-256 of each file.
 
 The commands below use the examples in [the repository](https://github.com/Noiraverse/Noira), so clone it to try them. To build the newest version yourself on Windows, run `bootstrap.bat` there. It takes a few seconds, starts from an earlier release and puts the compiler at `build\bootstrap\stage2.exe`.
 
@@ -59,7 +98,7 @@ noira check examples/flappy/main.na
 
 The name of a Noira file can end in `.na`, `.noi` or `.noira`, and they all mean the same. If you don't name a file, `noira` looks for `main` in the current folder with each of those endings, in that order.
 
-Noira also reads the `main.scene` next to the file, so it knows which entities exist and what they have. It lists every mistake with its line and column, and suggests a fix when it can:
+For a game, Noira also reads the `main.scene` next to the file, so it knows which entities exist and what they have. It lists every mistake with its line and column, and suggests a fix when it can:
 
 ```
 main.na:10:35: a thing with `Enemy` has no field `sped`. Did you mean `speed`? Its fields are speed, vx, vy, x, y.
@@ -78,7 +117,32 @@ benchmarks/rules/spray/main.na: ok
 
 A loop that runs for eight things at a time is much faster with thousands of them. When it can't, this names the first line in the way. With a few dozen things you won't notice a difference. Intel and AMD processors without AVX2 take one at a time.
 
-## Run a file
+## Write a program
+
+A file with `fn main()` is a program. It runs once, and has `while`, recursion, records, lists, whole numbers, text and files:
+
+```
+noira 2
+fn main()
+  for name in args()
+    print("Hello " + name)
+```
+
+With `noira 2` on the first line, a program gives memory back as soon as nobody needs it, so it can stay open for hours. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) shows how. With `noira 1`, it keeps everything until it ends.
+
+`noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system.
+
+Two more commands came in 0.1.55, so the download above doesn't have them yet. `noira run hello.na An Mai` builds the program and runs it with two names. `noira test` runs its functions whose names begin with `test_`, where `expect(add(1, 2) == 3)` says what it got when that is wrong.
+
+Noira's own compiler is such a program, in [compiler/](https://github.com/Noiraverse/Noira/tree/main/compiler). It writes the machine code itself, for x64, ARM and WebAssembly. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
+
+A compiler that builds itself could have a hidden backdoor that it copies into every new one. So `bootstrap.bat verify` also starts from a second compiler, the last one that was written in Rust, and only accepts the result when both ways give the same bytes. GitHub does that for every change.
+
+## Make a game
+
+A file without `fn main()` is a game. Its rules run in every frame, and the same input always gives the same result. NoirEngine shows the game, plays its sounds and reads the keys. For now, `noira` itself also runs and builds games, as described here. That part will move to NoirEngine.
+
+### Run a game
 
 ```
 noira run examples/chase/main.na
@@ -105,7 +169,7 @@ The same file and input always give the same hashes on the same version of Noira
 
 A mistake that only shows while the game runs, such as an index past the end of a list, stops it with the line and column.
 
-## Build a program
+### Build a game
 
 ```
 noira build examples/swarm/main.na
@@ -117,28 +181,34 @@ This puts a program of the game into a `build` folder next to it, and prints whe
 
 For every change to Noira, GitHub plays 200 random games on Windows, Linux and macOS and compares their hashes.
 
-## Write a program
+### Use it in an engine
 
-A file with `fn main()` is a program instead of a game. It runs once, and has `while`, recursion, records, whole numbers, text functions and files, which games leave out:
+`noira build main.na --library` turns the rules of a game into a library: a `.dll`, `.so`, `.dylib` or `.wasm`. The engine keeps all things in its own memory and calls the library for each event. The library never talks to the system. With `--engine FILE`, rules can also use components that only the engine has. [tests/library.py](https://github.com/Noiraverse/Noira/blob/main/tests/library.py) is a small engine that does all of this.
 
-```
-noira 1
-fn main()
-  for name in args()
-    print("Hello " + name)
-```
+Programs that aren't games can be libraries too: write `export fn` instead of `fn`, and other languages can call that function. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) says how.
 
-A program that stays open for hours can begin with `noira 2`. It then gives memory back as soon as nobody needs it, and [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) shows how.
+On desktop, NoirEngine builds these libraries with this compiler. For the web and Android it still uses the last Noira that was written in Rust.
 
-`noira run hello.na An Mai` runs it with two names, and `noira build hello.na` makes a program to give away. `noira test` runs its functions whose names begin with `test_`, where `expect(add(1, 2) == 3)` says what it got when that is wrong.
+[The comparison](https://github.com/Noiraverse/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/Noiraverse/Noira/tree/main/exam) scores each version of Noira on 42 checks.
 
-Noira's own compiler is such a program, in [compiler/](https://github.com/Noiraverse/Noira/tree/main/compiler). It writes the machine code itself, for x64, ARM and WebAssembly. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
+### The language so far
 
-A compiler that builds itself could have a hidden backdoor that it copies into every new one. So `bootstrap.bat verify` also starts from a second compiler, the last one that was written in Rust, and only accepts the result when both ways give the same bytes. GitHub does that for every change.
+- The first line is `noira 1`. Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
+- `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true/false, text or color. `every:whole=90` holds a whole number from -2,147,483,648 to 2,147,483,647, which counts exactly and stops at those limits. `target:Enemy` refers to another thing that has an `Enemy`. Component names start with a capital letter and all other names with a small one.
+- `use patrol` adds the file `patrol.na` next to this one, or a library from the folder `libraries`. A library's functions have its name in front: `patrol.turn(guard)`. Only the first file can have `on start`, `on tick` and `on late`.
+- `on start` runs once. `on tick` runs every frame before physics, and `on late` runs after it.
+- `thing.speed` reads a field. `x y`, `vx vy` and `w h` are short for the fields of `Position`, `Velocity` and `Sprite`. If two components of a thing share a field name, write `thing.Enemy.hp`.
+- Entities in the scene can be used by their id, like `player` above.
+- `let` makes a name and `=` changes it. There are also `if`, `else if`, `else`, `and`, `or`, `not`, `break`, `continue`, `return` and `fn`. Your own functions win over built-in ones with the same name.
+- `for enemy in all Enemy` visits every enemy. Add `near shot within 8` to visit only the close ones, or `touching shot` for those whose box touches the shot's. The box is the engine's `Collider`, or without one the `Sprite`, and it doesn't turn with the thing. `for i in 0..4` counts from 0 to 3.
+- `spawn` makes a new entity from the component lines under it, and `destroy(enemy)` removes one. A loop that is already running doesn't visit what is spawned inside it. To do something with the new entity, write `let rocket = spawn` and use `rocket` below the block. To keep it for later frames, store it in a target: `player.pet = rocket`.
+- A target starts out empty, and what it refers to can be destroyed. So check it with `if enemy.target` before you use `enemy.target.x`. Noira reports the lines where you didn't.
+
+Noira has no `while` loop and no recursion, so every tick finishes. It has no global variables either: all game state lives in components, where saves and replays can find it.
 
 ## How it compares
 
-One small game with 10,000 enemies, written in six languages and timed on one PC. Noira is the orange bar and the best result is on top with a gold band.
+So far we have only compared games, so these numbers say little about other programs. This is one small game with 10,000 enemies, written in six languages and timed on one PC. Noira is the orange bar and the best result is on top with a gold band.
 
 ![Whole game, plain code: Noira is first with 0.129 ms](https://raw.githubusercontent.com/Noiraverse/Noira/main/benchmarks/charts/game_plain.svg)
 
@@ -170,31 +240,6 @@ Noira has the same number in both rows, because its compiler does the tuning. Th
 All of this was measured with Noira 0.1.24, which is as fast as 0.1.15 here. [The benchmarks](https://github.com/Noiraverse/Noira/tree/main/benchmarks) have ten charts, all the languages and how everything was measured.
 
 On processors without AVX2, games play the same but large ones are slower.
-
-## Use it in an engine
-
-`noira build main.na --library` turns the rules of a game into a library: a `.dll`, `.so`, `.dylib` or `.wasm`. The engine keeps all things in its own memory and calls the library for each event. The library never talks to the system. With `--engine FILE`, rules can also use components that only the engine has. [tests/library.py](https://github.com/Noiraverse/Noira/blob/main/tests/library.py) is a small engine that does all of this.
-
-Programs can be libraries too: write `export fn` instead of `fn`, and other languages can call that function. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) says how.
-
-On desktop, NoirEngine builds these libraries with this compiler. For the web and Android it still uses the last Noira that was written in Rust.
-
-[The comparison](https://github.com/Noiraverse/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/Noiraverse/Noira/tree/main/exam) scores each version of Noira on 42 checks.
-
-## The language so far
-
-- The first line is `noira 1`. Blocks are indented by two spaces. `# ` starts a comment, and `#4cb05a` is a color.
-- `component Enemy speed=30 target:Enemy` declares data. A field's starting value gives its type: number, true/false, text or color. `every:whole=90` holds a whole number from -2,147,483,648 to 2,147,483,647, which counts exactly and stops at those limits. `target:Enemy` refers to another thing that has an `Enemy`. Component names start with a capital letter and all other names with a small one.
-- `use patrol` adds the file `patrol.na` next to this one, or a library from the folder `libraries`. A library's functions have its name in front: `patrol.turn(guard)`. Only the first file can have `on start`, `on tick` and `on late`.
-- `on start` runs once. `on tick` runs every frame before physics, and `on late` runs after it.
-- `thing.speed` reads a field. `x y`, `vx vy` and `w h` are short for the fields of `Position`, `Velocity` and `Sprite`. If two components of a thing share a field name, write `thing.Enemy.hp`.
-- Entities in the scene can be used by their id, like `player` above.
-- `let` makes a name and `=` changes it. There are also `if`, `else if`, `else`, `and`, `or`, `not`, `break`, `continue`, `return` and `fn`. Your own functions win over built-in ones with the same name.
-- `for enemy in all Enemy` visits every enemy. Add `near shot within 8` to visit only the close ones, or `touching shot` for those whose box touches the shot's. The box is the engine's `Collider`, or without one the `Sprite`, and it doesn't turn with the thing. `for i in 0..4` counts from 0 to 3.
-- `spawn` makes a new entity from the component lines under it, and `destroy(enemy)` removes one. A loop that is already running doesn't visit what is spawned inside it. To do something with the new entity, write `let rocket = spawn` and use `rocket` below the block. To keep it for later frames, store it in a target: `player.pet = rocket`.
-- A target starts out empty, and what it refers to can be destroyed. So check it with `if enemy.target` before you use `enemy.target.x`. Noira reports the lines where you didn't.
-
-Noira has no `while` loop and no recursion, so every tick finishes. It has no global variables either: all game state lives in components, where saves and replays can find it.
 
 ## What's next
 
