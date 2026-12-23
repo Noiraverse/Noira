@@ -393,6 +393,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.9
+
+- `noira help` and the README said that Noira files can also end in `.noi` or `.noira`. Since 0.2.3 only `.na` works, and both say so now. Without a name, `noira` only looks for `main.na`.
+
 ### 0.2.8
 
 - `noira guide` is about a sixth shorter, although it now has dictionaries too. Its example shows more of the language.

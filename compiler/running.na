@@ -236,13 +236,7 @@ fn split_lines_of(what: text) -> [text]
 
 # The `main` file in this folder, or "" when there is none.
 fn main_file() -> text
-  let out = ""
-  for name in ["main.na", "main.noi", "main.noira"]
-    if exists(name)
-      if out == ""
-        out = name
-      else
-        print_error("warning: " + name + " is ignored, because " + out + " is here too.")
-  if out == ""
-    print_error("There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.")
-  return out
+  if exists("main.na")
+    return "main.na"
+  print_error("There is no main.na in this folder. Say which file to use.")
+  return ""

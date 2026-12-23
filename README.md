@@ -48,7 +48,7 @@ The largest program in Noira is its own compiler, in [compiler/](https://github.
 |---|---|
 | Noira | The language and its compiler, in this repository |
 | [Noi](https://github.com/Noiraverse/Noi) | The package manager. [Its latest release](https://github.com/Noiraverse/Noi/releases/latest) is for Windows |
-| [Noice](https://github.com/Noiraverse/Noice) | A library for windows and everything you see in them. It works on Windows, Linux and Macs |
+| [Noice](https://github.com/Noiraverse/Noice) | A library for windows and everything you see in them. It works on Windows |
 | [NoirEngine](https://github.com/Noiraverse/NoirEngine) | The game engine. It runs games written in Noira |
 
 ## Install
@@ -57,11 +57,11 @@ Download one file. Noira needs nothing else, no other compiler and no linker.
 
 | System | File |
 |---|---|
-| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.2.0/noira.exe) |
+| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.2.5/noira.exe) |
 
-Put it into a folder on your `PATH`. `noira version` then prints `noira 0.2.0`.
+Put it into a folder on your `PATH`. `noira version` then prints `noira 0.2.5`.
 
-Windows may warn about the file, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.2.0) has its SHA-256. The last files for Linux and Macs are in [0.1.53](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.53).
+Windows may warn about the file, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.2.5) has its SHA-256. The last files for Linux and Macs are in [0.1.53](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.53).
 
 To build the newest version yourself on Windows, clone [the repository](https://github.com/Noiraverse/Noira) and run `bootstrap.bat` there. It takes a few seconds, starts from an earlier release and puts the compiler at `build\bootstrap\stage2.exe`.
 
@@ -82,7 +82,7 @@ greet.na:7:28: expected text, but this is an int. `text(...)` turns it into text
 
 The exit code is 0 when the file is fine, 1 when it has mistakes and 2 when a file can't be read.
 
-The name of a Noira file can end in `.na`, `.noi` or `.noira`, and they all mean the same. If you don't name a file, `noira` looks for `main` in the current folder with each of those endings, in that order.
+The name of a Noira file ends in `.na`. If you don't name a file, `noira` uses the `main.na` in the current folder.
 
 ## Write a program
 
@@ -96,9 +96,9 @@ fn main()
 
 A program gives memory back as soon as nobody needs it, so it can stay open for hours. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) shows how. If a program was written for an older Noira, `noira fix` brings it up to date.
 
-`noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system.
+`noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system, but only Windows is tested at the moment.
 
-Two more commands came in 0.1.55, so the download above doesn't have them yet. `noira run hello.na An Mai` builds the program and runs it with two names. `noira test` runs its functions whose names begin with `test_`, where `expect(add(1, 2) == 3)` says what it got when that is wrong.
+`noira run hello.na An Mai` builds the program and runs it with two names. `noira test` runs its functions whose names begin with `test_`, where `expect(add(1, 2) == 3)` says what it got when that is wrong.
 
 Noira's own compiler is such a program, in [compiler/](https://github.com/Noiraverse/Noira/tree/main/compiler). It writes the machine code itself, for x64, ARM and WebAssembly. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) lists what programs can do, and what each version added.
 
