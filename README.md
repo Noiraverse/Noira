@@ -2,7 +2,9 @@
 
 # Noira
 
-An open-source, AI-first programming language for games, made for [NoirEngine](https://github.com/kynthesis/NoirEngine). Designed for less code, instant reloads and fast native builds. Its compiler is written in Noira and builds itself.
+An open-source, AI-first programming language for games, made for [NoirEngine](https://github.com/kynthesis/NoirEngine) and inspired by Rust and Rattle. Designed for less code, instant reloads and fast native builds.
+
+Noira's compiler is written in Noira and builds itself.
 
 **Status:** early design, not usable yet. Noira can check a game file, run its rules without a window and build them into a program for Windows, Linux, macOS or a browser. It can't draw or play sound yet. The syntax will change.
 
@@ -31,24 +33,21 @@ on tick
 
 ## Install
 
-Noira needs nothing else to be installed, no other compiler and no linker. On Windows, clone [the repository](https://github.com/kynthesis/Noira) and build it, which takes a few seconds:
+Download one file. Noira needs nothing else, no other compiler and no linker.
 
-```
-git clone https://github.com/kynthesis/Noira
-cd Noira
-bootstrap.bat
-copy build\bootstrap\stage2.exe noira.exe
-```
+| System | File |
+|---|---|
+| Windows | [noira.exe](https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.0/noira.exe) |
+| Linux | [noira](https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.0/noira) |
+| Linux on ARM | [noira-linux-arm](https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.0/noira-linux-arm) |
+| Mac with an Apple processor | [noira-mac](https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.0/noira-mac) |
+| Mac with an Intel processor | [noira-mac-intel](https://github.com/kynthesis/Noira/releases/download/compiler-v0.1.0/noira-mac-intel) |
 
-`bootstrap.bat` gets [an earlier release of the compiler](https://github.com/kynthesis/Noira/releases/tag/compiler-v0.0.32), checks its SHA-256 and lets it build this version. Put `noira.exe` into a folder on your `PATH` to use it anywhere. The commands below work from the main folder of the repository, where the examples are.
+Rename it to `noira` and put it into a folder on your `PATH`. On Linux and Macs, run `chmod +x noira` first. `noira version` then prints `noira 0.1.0`.
 
-That `noira.exe` also makes the one for another system. For Linux on x64:
+Windows may warn about the file and macOS may block it, because no registered developer signed it. [The release](https://github.com/kynthesis/Noira/releases/tag/compiler-v0.1.0) says how to open it on a Mac and has the SHA-256 of each file.
 
-```
-noira build compiler/main.noira --out noira --for linux
-```
-
-`linux-arm` is for Linux on ARM, `mac` for Macs with an Apple processor and `mac-intel` for older ones. Copy the file there and run `chmod +x noira`. Windows and macOS may warn about these programs or refuse to open them, because no registered developer signed them.
+The commands below use the examples in [the repository](https://github.com/kynthesis/Noira), so clone it to try them. To build the newest version yourself on Windows, run `bootstrap.bat` there. It takes a few seconds, starts from an earlier release and puts the compiler at `build\bootstrap\stage2.exe`.
 
 `cargo install noira` still gives you version 0.0, whose compiler was written in Rust. It gets no new versions.
 
