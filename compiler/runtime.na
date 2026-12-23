@@ -503,11 +503,13 @@ fn write_items(path: text, items: [int], at: int)
   write_text(path, text_of_bytes(items, at), at)
 
 # Programs that this one started. Each has 24 bytes: what the system calls it, 1 once it has ended, and its exit code.
-# The files of each system have `launch`, `look_for_end`, which can also wait for it, and `end_now`.
+# The files of each system have `launch`, which gives 0 when that doesn't work, `look_for_end`, which can also wait for it, and `end_now`.
 
 fn run_program(program: text, given: [text], at: int) -> int
   let started = alloc(24)
-  store(started, launch(program, given, "", "", false, at))
+  store(started, launch(program, given, "", "", false, false))
+  if load(started) == 0
+    stop(at, "can't run `" + program + "`.")
   look_for_end(started, true)
   return load(started + 16)
 
@@ -516,11 +518,19 @@ fn start_program(program: text, given: [text], folder: text, output: text, at: i
   if load(place) == 0
     store(place, new_list(0, 8))
   let started = alloc(24)
-  store(started, launch(program, given, folder, output, true, at))
+  store(started, launch(program, given, folder, output, true, false))
+  if load(started) == 0
+    return 0
   push_item(load(place), started)
   return load(load(place))
 
+# Nobody keeps track of this one, so it goes on when this program ends.
+fn start_program_alone(program: text, given: [text], folder: text) -> bool
+  return launch(program, given, folder, "", false, true) != 0
+
 fn started_program(which: int, at: int) -> int
+  if which == 0
+    stop(at, "`start` gave 0, because it couldn't start this program.")
   let all_started = load(globals() + 48)
   if all_started == 0 or which < 1 or which > load(all_started)
     stop(at, "no started program has the number " + text(which) + ".")

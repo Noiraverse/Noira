@@ -274,8 +274,8 @@ fn full_path(path: text) -> text
     return ""
   return text_of_wide(out)
 
-# With `tied`, the program ends when this one does.
-fn launch(program: text, given: [text], folder: text, output: text, tied: bool, at: int) -> int
+# With `tied`, the program ends when this one does. With `alone`, it gets nothing from this one, not even its console.
+fn launch(program: text, given: [text], folder: text, output: text, tied: bool, alone: bool) -> int
   # The group stays, so it is made before the rest.
   if tied
     group()
@@ -305,7 +305,8 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
     if not has_zero(output)
       file = win_CreateFileW(wide(output), 1073741824, 7, shared, 2, 128, 0)
     if file == -1
-      stop(at, "can't write `" + output + "`.")
+      give_back(from, end)
+      return 0
     # 256 in the second half of these 8 bytes: it gets this input, and the file for its output and mistakes.
     store(how + 56, shift_left(256, 32))
     store(how + 80, win_GetStdHandle(-10))
@@ -325,12 +326,21 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
     win_UpdateProcThreadAttribute(more, 0, 131085, groups, 8, 0, 0)
     store(how + 104, more)
   let made = alloc(24)
-  if bad or not win_CreateProcessW(0, wide(from_bytes(line)), 0, 0, 1, 524288, 0, where, how, made)
-    stop(at, "can't run `" + program + "`.")
+  let flags = 524288
+  # When this program has no console, Windows would open one for each program that wants one.
+  if alone or half(win_GetConsoleCP()) == 0
+    flags += 134217728
+  let shares = 1
+  if alone
+    shares = 0
+  let out = 0
+  if not bad and win_CreateProcessW(0, wide(from_bytes(line)), 0, 0, shares, flags, 0, where, how, made)
+    win_CloseHandle(load(made + 8))
+    out = load(made)
+    if alone
+      win_CloseHandle(out)
   if file != 0
     win_CloseHandle(file)
-  win_CloseHandle(load(made + 8))
-  let out = load(made)
   give_back(from, end)
   return out
 

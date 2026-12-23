@@ -173,7 +173,7 @@ fn can_run(path: text) -> bool
   return bit_and(load(about + place_of_mode()), 61440) == 32768
 
 # With `tied`, the program ends when this one does.
-fn launch(program: text, given: [text], folder: text, output: text, tied: bool, at: int) -> int
+fn launch(program: text, given: [text], folder: text, output: text, tied: bool, alone: bool) -> int
   let from = load(globals())
   let end = load(globals() + 8)
   let bad = program == "" or has_zero(program) or has_zero(folder)
@@ -186,27 +186,31 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
   if not bad
     path = find_program(program)
   if path == ""
-    stop(at, "can't run `" + program + "`.")
+    give_back(from, end)
+    return 0
   if folder != "" and path[0] != 47
     # It is meant from here, not from its new folder.
     let folder_now = alloc(4096)
     ask(getcwd_call(), folder_now, 4096, 0, 0)
     path = text_of_ended(folder_now) + "/" + path
   let into = -1
-  if output != ""
+  if alone
+    into = open("/dev/null", 577)
+  else if output != ""
     into = open(output, 577)
     if into < 0
-      stop(at, "can't write `" + output + "`.")
+      give_back(from, end)
+      return 0
   let file = ended(path)
   let where = 0
   if folder != ""
     where = ended(folder)
-  let child = begin(file, list, environment_place(), where, into, tied)
+  let child = begin(file, list, environment_place(), where, into, tied, alone)
   if into >= 0
     system(close_call(), into, 0, 0, 0, 0, 0)
-  if child < 0
-    stop(at, "can't run `" + program + "`.")
   give_back(from, end)
+  if child < 0
+    return 0
   return child
 
 fn look_for_end(started: int, wait_for_it: bool)

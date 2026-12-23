@@ -36,7 +36,7 @@ A test fails when a word or function is missing here.
 | Conversion | `int`, `number`, `text` |
 | Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `environment`, `print`, `print_error`, `run`, `exit`, `start`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
+| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `environment`, `print`, `print_error`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Can't be names | `all`, `component`, `expect`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
 
 `embed("level.txt")` is the text of a file next to the program's first file, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. A bad index, a division by 0 and the like stop the program with the file, line and column.
@@ -57,6 +57,12 @@ A library is a `.dll` file made in C or the like. Windows looks for it next to t
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.24
+
+- **Changed in programs:** `start` gives 0 when it can't start the program or can't write its output file. Before, that stopped your program. The number of a started program is 1 or more. `finished(0)` and the like stop with a message, and so does `run` when it can't run something.
+- **New in programs:** `start_alone("game.exe", [], "")` starts a program that goes on when yours ends, and is true when that worked. You can't ask how it is doing, and what it prints goes nowhere.
+- **Fixed:** a program built with `--window` opened a console window for each console program that it started.
 
 ### 0.1.23
 

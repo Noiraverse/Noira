@@ -15,7 +15,7 @@ fn max_calls() -> int
 # The functions of Windows that the runtime uses, as `check.na` writes built-in functions.
 fn windows() -> [text]
   let out = ["win_CloseHandle:i:b", "win_CreateDirectoryW:ii:b", "win_DeleteFileW:i:b", "win_CreateFileW:iiiiiii:i", "win_CreateProcessW:iiiiiiiiii:b", "win_ExitProcess:i:-"]
-  for f in ["win_GetCommandLineW::i", "win_GetConsoleMode:ii:b", "win_GetEnvironmentVariableW:iii:i"]
+  for f in ["win_GetCommandLineW::i", "win_GetConsoleCP::i", "win_GetConsoleMode:ii:b", "win_GetEnvironmentVariableW:iii:i"]
     push(out, f)
   for f in ["win_GetExitCodeProcess:ii:b", "win_GetFileAttributesW:i:i", "win_GetFileSizeEx:ii:b", "win_GetStdHandle:i:i"]
     push(out, f)
@@ -44,7 +44,7 @@ fn mac() -> [text]
     push(out, f)
   for f in ["mac_nanosleep:ii:i", "mac_getpid::i", "mac_getppid::i", "mac_pipe:i:i", "mac_fcntl:iii:i", "mac_fork::i"]
     push(out, f)
-  for f in ["mac_dup2:ii:i", "mac_chdir:i:i", "mac_execve:iii:i", "mac_kqueue::i", "mac_kevent:iiiiii:i", "mac_mkdir:ii:i", "mac_unlink:i:i"]
+  for f in ["mac_dup2:ii:i", "mac_chdir:i:i", "mac_execve:iii:i", "mac_kqueue::i", "mac_kevent:iiiiii:i", "mac_mkdir:ii:i", "mac_unlink:i:i", "mac_setsid::i"]
     push(out, f)
   return out
 
@@ -148,6 +148,8 @@ fn in_runtime(name: text, kind: text) -> text
     return "@list_slice"
   if name == "start"
     return "@start_program"
+  if name == "start_alone"
+    return "start_program_alone"
   if name == "text"
     return "text_of_" + kind
   if name == "write_bytes"
