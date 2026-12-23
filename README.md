@@ -163,7 +163,7 @@ Written the way most people would, the game is fastest in Noira, about 4.5 times
 
 C++ tuned by hand is still ahead when it uses AVX2: it plays the whole game 1.6 times as fast as Noira. The tuned C, Rust, Zig and Odin take slightly longer than Noira there, but they do without AVX2, which Noira uses. In all four rules, at least one tuned version is faster than Noira. The lead is 3% when enemies walk to the player and 46% with new shots, where Zig is first.
 
-Noira has the same number in both rows, because its compiler does the tuning. The game keeps the enemies' health as a plain number. As a `whole` field, it makes the game 14% slower for now.
+Noira has the same number in both rows, because its compiler does the tuning. The game keeps the enemies' health as a plain number. As a `whole` field, it makes the game 14% slower in 0.1.24. Since 0.1.31 it costs the whole game nothing, but the rule where 1,000 shots look for enemies still takes 31% longer with it.
 
 All of this was measured with Noira 0.1.24, which is as fast as 0.1.15 here. [The benchmarks](https://github.com/kynthesis/Noira/tree/main/benchmarks) have ten charts, all the languages and how everything was measured.
 
