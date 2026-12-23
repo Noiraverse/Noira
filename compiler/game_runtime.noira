@@ -15,7 +15,7 @@ noira 1
 # things at once, and `both_bits` gives a bit for each place in a list where something is true. `lowest_bit` says which place comes first.
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 
-record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text] births=0 born:[int]
+record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text] births=0 born:[int] boxes:[Boxes]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -466,11 +466,15 @@ fn row_with(w: World, line: int, col: int, row: int, kind: int) -> int
     no_row(w, line, col, w.ids[row], kind)
   return row
 
-fn no_row(w: World, line: int, col: int, thing: int, kind: int)
+fn name_of(w: World, thing: int) -> text
   let who = "this thing"
   for i in 0..length(w.named)
     if w.named[i] == thing
       who = "`" + w.scene[i] + "`"
+  return who
+
+fn no_row(w: World, line: int, col: int, thing: int, kind: int)
+  let who = name_of(w, thing)
   if is_here(w, thing)
     stop_game(w, line, col, who + " has no `" + w.names[kind] + "`.")
   stop_game(w, line, col, who + " was destroyed, so it can't be used here. Check it first with `if`.")
@@ -811,10 +815,12 @@ fn near_things(w: World, kind: int, x: number, y: number, far: number) -> [int]
 # or in an engine, things can have components together that it never saw. The first `at` of `list` had their turn. After
 # them come those that are near now, without the ones that came after `births`.
 fn look_again(w: World, list: [int], at: int, kind: int, x: number, y: number, far: number, births: int)
+  keep_later(w, list, at, near_rows(w, kind, x, y, far), births)
+
+fn keep_later(w: World, list: [int], at: int, rows: [int], births: int)
   let last = row_in(list[at - 1])
   while length(list) > at
     pop(list)
-  let rows = near_rows(w, kind, x, y, far)
   for row in rows
     if row > last and born_at(w, row) <= births
       push(list, w.ids[row])
@@ -865,6 +871,75 @@ fn find_side(w: World, kind: int, far: number)
 # A little further than asked, because distances are rounded.
 fn reach_for(far: number) -> number
   return positive(far) * 1.0001 + 0.00000000000000001
+
+# How large the boxes of the things with one component are, for `touching`. `half` is half of the longest side of all but
+# those in `large`, which are above `limit`. `small` says that there are any others. `sizes` counts boxes by their power
+# of two. When boxes change, `half` and `large` only grow, until everything is measured again at the frame `until`.
+record Boxes ready=false until=0 small=false half=0.0 limit=0.0 large:[int] sizes:[int]
+
+# Say this when boxes may have changed without `resized`.
+fn forget_boxes(w: World)
+  for b in w.boxes
+    b.ready = false
+
+fn boxes_of(w: World, kind: int) -> Boxes
+  while length(w.boxes) <= kind
+    push(w.boxes, Boxes())
+  return w.boxes[kind]
+
+# Half of the longer side. A size that is not a number touches nothing, so it doesn't count.
+fn larger_half(wide: number, high: number) -> number
+  let out = 0.0
+  if wide > out
+    out = wide
+  if high > out
+    out = high
+  return out / 2.0
+
+fn count_box(b: Boxes, half: number)
+  while length(b.sizes) < 256
+    push(b.sizes, 0)
+  b.sizes[shift_right(bits(half), 23)] += 1
+
+# Leaves out up to 16 of the largest boxes.
+fn limit_boxes(b: Boxes, frame: int)
+  b.limit = 0.0
+  let sum = 0
+  for i in 0..length(b.sizes)
+    let size = length(b.sizes) - 1 - i
+    sum += b.sizes[size]
+    b.sizes[size] = 0
+    if sum > 16 and b.limit == 0.0
+      # Everything in here is below the next power of two. The last one is infinite.
+      b.limit = number_at(shift_left(smaller_int(size + 1, 255), 23))
+  while length(b.large) > 0
+    pop(b.large)
+  b.small = false
+  b.half = 0.0
+  b.ready = true
+  b.until = frame + 60
+
+fn add_box(b: Boxes, row: int, half: number)
+  if half > b.limit
+    for other in b.large
+      if other == row
+        return
+    push(b.large, row)
+    return
+  b.small = true
+  if half > b.half
+    b.half = half
+
+# How far from a box of this size the middle of another one can be when they touch, or 0 when squares can't tell.
+fn touching_reach(b: Boxes, wide: number, high: number) -> number
+  let far = hypotenuse(positive(wide) / 2.0 + b.half, positive(high) / 2.0 + b.half) * 1.001
+  # The square of the distance has to be a usual number.
+  if far > 0.000000000000001 and far < 1000000000000000.0
+    return far
+  return 0.0
+
+fn no_box(w: World, line: int, col: int, thing: int, fix: text)
+  stop_game(w, line, col, name_of(w, thing) + " has no box, so nothing can touch it. " + fix)
 
 # For each thing with this component, how many of them are nearer to it than `far`. It counts itself. The numbers go by
 # row. `which` is the place in `tallies` for them, so that a loop can have several of these.

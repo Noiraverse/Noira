@@ -447,11 +447,7 @@ fn see_call(p: Planner, f: Facts, e: Expr)
     destroy_one(p, f, first)
   else if name == "overlap"
     for arg in e.args
-      let thing = describe(p, arg)
-      for field in ["x", "y"]
-        use_field(p, f, thing, "Position", field, false, "")
-      for field in ["w", "h"]
-        use_field(p, f, thing, "Sprite", field, false, "")
+      use_box(p, f, describe(p, arg))
   else if name == "add" or name == "set"
     for field in ["value", "label", "end_at", "end_text"]
       use_field(p, f, first, "Counter", field, false, "")
@@ -462,6 +458,22 @@ fn see_call(p: Planner, f: Facts, e: Expr)
     if name == "stop"
       for field in ["Velocity.x", "Velocity.y"]
         note_use(f, Which(what="has", name="Velocity"), field, true, "=0")
+
+# What the box of a thing is made of.
+fn box_fields(w: GameWriter) -> [text]
+  let out = ["Position.x", "Position.y", "Sprite.w", "Sprite.h"]
+  if index_of_component(w.components, "Collider") >= 0
+    add_all(out, ["Collider.shape", "Collider.w", "Collider.h", "Collider.r"])
+  return out
+
+fn use_box(p: Planner, f: Facts, thing: Which)
+  for field in ["x", "y"]
+    use_field(p, f, thing, "Position", field, false, "")
+  # A thing with only a Collider counts as one that can stop the game here.
+  for field in ["w", "h"]
+    use_field(p, f, thing, "Sprite", field, false, "")
+  for field in box_fields(writer(p))
+    note_use(f, thing, field, false, "")
 
 fn see_again(f: Facts)
   let again = Which(what="has", name="Again")
@@ -532,7 +544,7 @@ fn plan_stmt(p: Planner, s: Stmt) -> Facts
     plan_set(p, f, s)
   else if kind == "if"
     plan_if(p, f, s)
-  else if kind == "each" or kind == "near"
+  else if kind == "each" or kind == "near" or kind == "touching"
     p.last = plan_loop(p, f, s)
   else if kind == "range"
     see_all(p, f, s.args)
@@ -637,7 +649,7 @@ fn leave_loop(p: Planner, f: Facts, s: Stmt, turn: Facts)
   p.there = without(p.there, [s.name])
 
 fn plan_loop(p: Planner, f: Facts, s: Stmt) -> LoopPlan
-  let out = LoopPlan(line=s.line, col=s.col, name=s.name, near=s.kind == "near")
+  let out = LoopPlan(line=s.line, col=s.col, name=s.name, near=s.kind != "each")
   push(p.loops, out)
   let list = s.args[0]
   let type = item_type(game_kind(writer(p), list))
@@ -653,6 +665,10 @@ fn plan_loop(p: Planner, f: Facts, s: Stmt) -> LoopPlan
     for field in ["x", "y"]
       use_field(p, f, describe(p, s.args[1]), "Position", field, false, "")
       note_use(f, found, "Position." + field, false, "")
+  if s.kind == "touching"
+    use_box(p, f, describe(p, s.args[1]))
+    for field in box_fields(writer(p))
+      note_use(f, found, field, false, "")
   new_variable(p, f, s.name, type, thing)
   let turn = Facts()
   if type.kind == "thing"

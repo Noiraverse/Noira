@@ -12,7 +12,7 @@ A test fails when a word or function is missing here.
 | Data | `component` with starting values, and the engine's `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp` |
 | Types | 32-bit number, `true` and `false`, text, color, thing, list. Fields can also be `whole` or refer to a thing. Types are worked out, never written |
 | Events | `on start`, `on tick`, `on late` |
-| Lines | `let`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `for` ... `in`, `all`, `near` ... `within`, `break`, `continue`, `return`, `fn`, `spawn`, `let rocket = spawn` |
+| Lines | `let`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `for` ... `in`, `all`, `near` ... `within`, `touching`, `break`, `continue`, `return`, `fn`, `spawn`, `let rocket = spawn` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]` |
 | Math | `abs`, `cos`, `floor`, `hypot`, `max`, `min`, `sign`, `sin`, `sqrt` |
 | Chance and time | `pick`, `random`, `every`, `frame` |
@@ -44,6 +44,11 @@ A test fails when a word or function is missing here.
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.6
+
+- **New:** `for alien in all Alien touching shot` visits every alien whose box touches the shot's. With 1,000 shots and 10,000 enemies it takes 0.2 ms a frame, and comparing the boxes in a rule takes about 5 ms.
+- **Changed:** `overlap(a, b)` uses the engine's `Collider` when a thing has one, and its `Sprite` otherwise. It used to look only at the `Sprite`.
 
 ### 0.1.4
 

@@ -3177,7 +3177,7 @@ exit 0
 |  let shot = spawn
 |    Position x=from.x y=from.y
 |    Velocity x=speed y=sign(speed)
-|    Sprite w=2 h=2
+|    Sprite w=random(1, 30) h=30
 |    Shot life=30
 |  for enemy in all Enemy near from within 40
 |    shot.target = enemy
@@ -3207,17 +3207,24 @@ exit 0
 |    shot.life -= 1
 |    if shot.target
 |      shot.x += sign(shot.target.x - shot.x) * 0.1
-|    for enemy in all Enemy near shot within 15
+|    for enemy in all Enemy touching shot
 |      enemy.hp -= 1
 |      if enemy.hp <= 0
 |        let part = spawn
 |          Position x=enemy.x y=enemy.y
+|          Sprite w=30 h=1
 |          Shot life=3
 |        part.life += 1
 |        destroy(enemy)
 |        add(score, 1)
 |    if shot.life < 0
 |      destroy(shot)
+|  for enemy in all Enemy touching player
+|    player.w += 0.5
+|    if overlap(enemy, player)
+|      enemy.hp += 0.25
+|  if player.w > 40
+|    player.w = 2
 |  if player.pet
 |    player.x = player.pet.x * 0.5
 |  player.n = sign(player.n)
@@ -3258,7 +3265,7 @@ exit 0
 |  let shot = spawn
 |    Position x=from.x y=from.y
 |    Velocity x=speed y=sign(speed)
-|    Sprite w=2 h=2
+|    Sprite w=random(1, 30) h=30
 |    Shot life=30
 |  for enemy in all Enemy near from within 40
 |    shot.target = enemy
@@ -3288,22 +3295,29 @@ exit 0
 |    shot.life -= 1
 |    if shot.target
 |      shot.x += sign(shot.target.x - shot.x) * 0.1
-|    for enemy in all Enemy near shot within 15
+|    for enemy in all Enemy touching shot
 |      enemy.hp -= 1
 |      if enemy.hp <= 0
 |        let part = spawn
 |          Position x=enemy.x y=enemy.y
+|          Sprite w=30 h=1
 |          Shot life=3
 |        part.life += 1
 |        destroy(enemy)
 |        add(score, 1)
 |    if shot.life < 0
 |      destroy(shot)
+|  for enemy in all Enemy touching player
+|    player.w += 0.5
+|    if overlap(enemy, player)
+|      enemy.hp += 0.25
+|  if player.w > 40
+|    player.w = 2
 |  if player.pet
 |    player.x = player.pet.x * 0.5
 |  player.n = sign(player.n)
 $ noira run new/main.na --replay new/exam.replay --frames 300 --hashes
-lines 301 hash 8055f0b4f88ef02f
+lines 301 hash 1c802ae62200d073
 exit 0
 @ 1/main.na 1/base.na
 |-12

@@ -11,6 +11,7 @@ use parse
 use check
 use game_parse
 use game_write
+use game_touch
 
 # `own` is the name of the thing that the loop is at, which has `kind`. `before` are values that are the same for all of
 # them, as code, and `ready` is what has to be true for those. `names` are the ones made in the loop. `loads` are the
@@ -196,7 +197,7 @@ fn wide_stmt(w: GameWriter, l: WideLoop, s: Stmt, mask: text, ifs: int) -> bool
   if kind == "set"
     let at = field_at(w, s.args[0])
     let of = thing_of(w, s.args[0])
-    if not is_at(l, of) or at.index == 0 or is_noted(w, at.index) or is_exact(w, at.index, at.name) or at.whole or not is_kind(at.type, "number")
+    if not is_at(l, of) or at.index == 0 or is_noted(w, at.index) or is_exact(w, at.index, at.name) or w.sized and is_size(w, at) or at.whole or not is_kind(at.type, "number")
       return false
     let v = wide_value(w, l, s.args[1])
     if v.code == ""

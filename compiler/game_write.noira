@@ -13,13 +13,14 @@ use game_parse
 use game_scene
 use game_check
 use game_wide
+use game_touch
 
 # `lines` is the program so far, and `indent` how far in the next line is. `count` is for new names. `locals` are the
 # names in reach. `loops` has the list that each loop around the line at hand has to give back, or an empty text.
 # `known` are things whose rows have been looked up already. `tallies` are the loops that `count_all` did already, and
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sized=false boxed=false
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -40,7 +41,7 @@ record Piece code="" level=6
 
 # `file` is what to call the game in messages.
 fn write_game(game: Game, components: [Component], starts: [Start], file: text) -> text
-  let w = GameWriter(game=game, components=components)
+  let w = GameWriter(game=game, components=components, sized=has_touching(game))
   for start in starts
     if start.entity
       push(w.entities, start.entity)
@@ -59,6 +60,8 @@ fn write_game(game: Game, components: [Component], starts: [Start], file: text) 
   for i in 0..length(game.functions)
     if i < length(w.wanted)
       write_function(w, w.wanted[i])
+  if w.boxed
+    write_boxes(w)
   write_add_row(w)
   write_helpers(w)
   return join(w.lines, "\n") + "\n"
@@ -353,13 +356,6 @@ fn write_hash(w: GameWriter)
 
 # The built-in functions that change or read fields. `l` and `c` are the line and column that calls them.
 fn write_known(w: GameWriter)
-  open_function(w, "overlapping(w: World, g: Game, l: int, c: int, a: int, b: int) -> bool")
-  line(w, "let i = row_of(w, l, c, a, 0)")
-  line(w, "i = row_of(w, l, c, a, 2)")
-  line(w, "let j = row_of(w, l, c, b, 0)")
-  line(w, "j = row_of(w, l, c, b, 2)")
-  let first = "g.c0_x[i], g.c0_y[i], g.c2_w[i], g.c2_h[i]"
-  line(w, "return boxes_touch(" + first + ", g.c0_x[j], g.c0_y[j], g.c2_w[j], g.c2_h[j])")
   open_function(w, "show_text(w: World, g: Game, l: int, c: int, thing: int, what: text)")
   line(w, "g.c3_text[row_of(w, l, c, thing, 3)] = what")
   open_function(w, "stop_all(w: World, g: Game, l: int, c: int, thing: int, what: text)")
@@ -501,6 +497,9 @@ fn write_stmt(w: GameWriter, s: Stmt)
     write_each(w, s, none, none)
   else if kind == "near"
     write_each(w, s, s.args[1], s.args[2])
+  else if kind == "touching"
+    w.boxed = true
+    write_touching(w, s)
   else if kind == "range"
     let from = kept_value(w, "from", s.args[0])
     let to = kept_value(w, "to", s.args[1])
@@ -590,6 +589,8 @@ fn write_set(w: GameWriter, s: Stmt)
     note_set(w, at.index, at.name, at.type, row, value, place)
   if is_exact(w, at.index, at.name)
     exact_set(w, at.name, row, value)
+  if is_size(w, at)
+    note_size(w, row)
   if at.index == 0
     line(w, "moved(w, " + row + ")")
 
@@ -896,7 +897,7 @@ fn names_set(w: GameWriter, body: [Stmt], sets: [text])
     for arm in s.arms
       names_set(w, arm.body, sets)
 
-# Whether these lines can `spawn`, `destroy` or `move` something, also through the game's own functions. Destroying `own`
+# Whether these lines can `spawn`, `destroy`, `move` or `resize` something, also through the game's own functions. Destroying `own`
 # doesn't count.
 fn can_do(w: GameWriter, body: [Stmt], what: text, own: text) -> bool
   let seen: [text] = []
@@ -922,6 +923,9 @@ fn body_can(w: GameWriter, body: [Stmt], what: text, own: text, seen: [text]) ->
         return true
       if what == "move" and s.kind == "set" and s.args[0].kind == "field"
         if field_at(w, s.args[0]).index == 0
+          return true
+      if what == "resize" and s.kind == "set" and s.args[0].kind == "field"
+        if is_size(w, field_at(w, s.args[0]))
           return true
       for e in s.args
         if value_can(w, e, what, own, seen)
@@ -1110,6 +1114,7 @@ fn write_spawn(w: GameWriter, s: Stmt)
         note_set(w, index, field.name, field.type, row, value, place)
     next += length(part.given)
   if placed
+    note_size(w, row)
     line(w, "moved(w, " + row + ")")
   if s.name != ""
     let called = add_name(w, s.name, plain("thing"))
@@ -1354,6 +1359,7 @@ fn call_code(w: GameWriter, e: Expr) -> text
   if name == "cos"
     return "cosine(w" + rest
   if name == "overlap"
+    w.boxed = true
     return "overlapping" + wide + rest
   if name == "add" or name == "set"
     return name + "_to" + wide + rest

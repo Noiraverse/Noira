@@ -167,7 +167,7 @@ NoirEngine still uses the last Noira that was written in Rust, and will switch t
 - `thing.speed` reads a field. `x y`, `vx vy` and `w h` are short for the fields of `Position`, `Velocity` and `Sprite`. If two components of a thing share a field name, write `thing.Enemy.hp`.
 - Entities in the scene can be used by their id, like `player` above.
 - `let` makes a name and `=` changes it. There are also `if`, `else if`, `else`, `and`, `or`, `not`, `break`, `continue`, `return` and `fn`. Your own functions win over built-in ones with the same name.
-- `for enemy in all Enemy` visits every enemy. Add `near shot within 8` to visit only the close ones. `for i in 0..4` counts from 0 to 3.
+- `for enemy in all Enemy` visits every enemy. Add `near shot within 8` to visit only the close ones, or `touching shot` for those whose box touches the shot's. The box is the engine's `Collider`, or without one the `Sprite`, and it doesn't turn with the thing. `for i in 0..4` counts from 0 to 3.
 - `spawn` makes a new entity from the component lines under it, and `destroy(enemy)` removes one. A loop that is already running doesn't visit what is spawned inside it. To do something with the new entity, write `let rocket = spawn` and use `rocket` below the block. To keep it for later frames, store it in a target: `player.pet = rocket`.
 - A target starts out empty, and what it refers to can be destroyed. So check it with `if enemy.target` before you use `enemy.target.x`. Noira reports the lines where you didn't.
 

@@ -7,12 +7,13 @@ use game_parse
 use game_scene
 use game_check
 use game_write
+use game_touch
 
 # How the rules use a column. `reads` and `writes` leave out what they give to new things, which is `makes`.
 record ColumnUse name="" reads=false writes=false makes=false
 
 fn write_library(game: Game, components: [Component], starts: [Start], file: text) -> text
-  let w = GameWriter(game=game, components=components)
+  let w = GameWriter(game=game, components=components, sized=has_touching(game))
   w.usual = length(engine_components())
   w.noted = length(components) - length(game.components)
   w.exact = true
@@ -38,6 +39,8 @@ fn write_library(game: Game, components: [Component], starts: [Start], file: tex
   for i in 0..length(game.functions)
     if i < length(w.wanted)
       write_function(w, w.wanted[i])
+  if w.boxed
+    write_boxes(w)
   write_add_row(w)
   write_helpers(w)
   let rules = w.lines
@@ -107,8 +110,6 @@ fn uses_in(w: GameWriter, rules: [text]) -> [ColumnUse]
     if where_is(l, "ask_again(w, g") >= 0
       mark_uses(uses, ["c3_text", "c5_ticks"], false)
       mark_uses(uses, ["c5_action", "c5_text", "c5_wait"], true)
-    if where_is(l, "overlapping(w, g") >= 0
-      mark_uses(uses, ["c0_x", "c0_y", "c2_w", "c2_h"], true)
     for i in at..length(l)
       if l[i] == 103 and i + 2 < length(l) and l[i + 1] == 46 and l[i + 2] == 99
         let end = i + 2
@@ -238,6 +239,7 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
   line(w, "store(address(w.volumes), 0)")
   line(w, "store(address(w.changes), 0)")
   line(w, "all_moved(w)")
+  line(w, "forget_boxes(w)")
   # Nothing needs those two lists anymore. New memory is always 0. When they were in new memory, this little bit is lost.
   line(w, "let at = load(globals())")
   open_block(w, "if at > from and at - from < 256")

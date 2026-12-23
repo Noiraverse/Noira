@@ -316,6 +316,9 @@ fn game_stmt(p: Parser, level: int) -> Stmt
       push(out.args, game_expr(p))
       game_need(p, "within")
       push(out.args, game_expr(p))
+    else if eat(p, "touching")
+      out.kind = "touching"
+      push(out.args, game_expr(p))
     out.body = game_block(p, level + 1)
     return out
   if eat(p, "spawn")

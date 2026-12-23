@@ -1193,3 +1193,404 @@ exit 0
 $ noira run main.na --frames 2
 2 frames, hash 34c8b2295b1bba91
 exit 0
+@ main.scene
+|noir-scene 1
+|[player]
+|Position x=50 y=50
+|Sprite w=6 h=6
+|Player
+|[orc]
+|Position x=52 y=50
+|Sprite w=4 h=4
+|Alien
+|[wall]
+|Position x=1 y=1
+|Wall
+|[score]
+|Position
+|Text
+|Counter
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|fn size(kind)
+|  if kind == 0
+|    return 0
+|  if kind == 1
+|    return 1 / 0
+|  if kind == 2
+|    return 0 / 0
+|  if kind == 3
+|    return random(20, 400)
+|  if kind == 4
+|    return 100000000000000000000
+|  if kind == 5
+|    return 0.00000000000000000001
+|  if kind == 6
+|    return -3
+|  return random(1, 5)
+|fn place(kind)
+|  if kind == 0
+|    return floor(random(0, 40))
+|  if kind == 1
+|    return 1 / 0
+|  if kind == 2
+|    return random(-100000000000000000000, 100000000000000000000)
+|  return random(0, 200)
+|fn check(shot, tick)
+|  let sum = 0
+|  let last = 0
+|  let place = 0
+|  for alien in all Alien
+|    place += 1
+|    if abs(alien.x - shot.x) < (alien.w + shot.w) / 2 and abs(alien.y - shot.y) < (alien.h + shot.h) / 2
+|      sum = (sum * 31 + place) % 65521
+|      if not overlap(alien, shot)
+|        let bad = [0][5]
+|    alien.sum = place
+|  let found = 0
+|  for alien in all Alien touching shot
+|    found = (found * 31 + alien.sum) % 65521
+|    if alien.sum <= last
+|      let bad = [0][6]
+|    last = alien.sum
+|  if found != sum
+|    let bad = [0][7]
+|  found = 0
+|  for alien in [orc, player] touching shot
+|    found += 1
+|  if found > 0
+|    player.n += 1
+|  return sum
+|on start
+|  for i in 0..60
+|    spawn
+|      Position x=place(floor(random(3, 9))) y=random(0, 200)
+|      Sprite w=random(1, 5) h=random(1, 5)
+|      Alien
+|on tick
+|  let seen = 0
+|  for i in 0..20
+|    let shot = spawn
+|      Position x=place(floor(random(0, 12))) y=place(floor(random(3, 12)))
+|      Sprite w=size(floor(random(0, 16))) h=size(floor(random(3, 16)))
+|      Shot
+|    seen += check(shot, i)
+|    if i % 3 == 0
+|      let alien = spawn
+|        Position x=place(floor(random(0, 40))) y=place(floor(random(0, 40)))
+|        Sprite w=size(floor(random(0, 60))) h=size(floor(random(0, 60)))
+|        Alien
+|      seen += check(alien, i)
+|    if i % 5 == 0
+|      let alien = pick(all Alien)
+|      alien.w = size(floor(random(0, 40)))
+|      if i == 10
+|        alien.x = place(floor(random(0, 40)))
+|      if i == 15 and count(all Alien) > 300
+|        destroy(alien)
+|    destroy(shot)
+|  add(score, seen % 1000)
+|  if frame() % 40 == 39
+|    for alien in all Alien
+|      if random(0, 1) < 0.5
+|        destroy(alien)
+$ noira run main.na --frames 600
+600 frames, hash 85b5db4fffddaf9e
+score: 297289
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on start
+|  # Next to each other, and then a little closer.
+|  orc.x = 55
+|  let n = 0
+|  for a in all Alien touching player
+|    n += 1
+|  orc.x = 54.99
+|  for a in all Alien touching player
+|    n += 10
+|  for p in all Player touching player
+|    n += 100
+|  # Two of size 0 never touch, but one in another box does.
+|  orc.w = 0
+|  orc.h = 0
+|  orc.x = 50
+|  for a in all Alien touching player
+|    n += 1000
+|  for a in all Alien touching orc
+|    n += 10000
+|  set(score, n)
+$ noira run main.na --frames 3
+3 frames, hash dedb8168a880f667
+score: 1110
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|fn touching(a, b)
+|  return a.x < b.x
+|on tick
+|  let touching = touching(player, orc)
+|  if touching
+|    for a in all Alien touching player
+|      a.hp -= 1
+|      if a.hp <= 0
+|        destroy(a)
+|        break
+$ noira run main.na --frames 3
+3 frames, hash fa154f3101b9147c
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  let n = 0
+|  for a in all Alien touching player
+|    n += 1
+|    continue
+|  set(score, n)
+$ noira run main.na --frames 3
+3 frames, hash 57782a833294ad57
+score: 1
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|fn new()
+|  let a = spawn
+|    Position x=50 y=50
+|    Sprite w=5 h=5
+|    Alien
+|  return a
+|on start
+|  let n = 0
+|  for a in all Alien touching new()
+|    n += 1
+|    spawn
+|      Position x=50 y=50
+|      Sprite w=5 h=5
+|      Alien
+|  set(score, n)
+$ noira run main.na --frames 3
+3 frames, hash 4b6fca0034879c9f
+score: 1
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in all Alien touching wall
+|    a.hp = 1
+$ noira run main.na --frames 3
+main.na:7:31: `touching` needs the size of a thing, and `wall` in the scene has none. Add a `Sprite`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in all Wall touching player
+|    a.n = 1
+$ noira run main.na --frames 3
+main.na:7:12: `touching` needs the size of a thing, and `wall` in the scene (line 10) has none. Add a `Sprite`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on start
+|  spawn
+|    Position
+|    Alien
+|on tick
+|  for alien in all Alien touching player
+|    alien.hp = 1
+$ noira run main.na --frames 3
+main.na:11:16: `touching` needs the size of a thing, and the `spawn` on line 7 has none. Add a `Sprite`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on start
+|  spawn
+|    Sprite w=1 h=1
+|    Alien
+|on tick
+|  for alien in all Alien touching player
+|    alien.hp = 1
+$ noira run main.na --frames 3
+main.na:11:16: `touching` needs a `Position`, and the `spawn` on line 7 has none.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|fn f(a)
+|  let n = 0
+|  for b in all Alien touching a
+|    n += 1
+|  return n
+|on tick
+|  set(score, f(player))
+|  set(score, f(wall))
+$ noira run main.na --frames 3
+the game stopped in frame 0:
+main.na:8:31: `wall` has no box, so nothing can touch it. Give it a `Sprite`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  let n = 0
+|  for b in [player, wall, orc] touching player
+|    n += 1
+|  set(score, n)
+$ noira run main.na --frames 3
+3 frames, hash ee33da0db4bb63fb
+score: 2
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  if overlap(player, wall)
+|    set(score, 1)
+$ noira run main.na --frames 3
+the game stopped in frame 0:
+main.na:7:6: `wall` has no box, so nothing can touch it. Give it a `Sprite`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for alien in all Alien touching player
+|    alien.x += 1
+$ noira run main.na --frames 3
+main.na:8:5: this could move a thing the `touching` loop is searching. Move it in a loop of its own.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for alien in all Alien touching player
+|    alien.w += 1
+$ noira run main.na --frames 3
+main.na:8:5: this could change the size of a thing the `touching` loop is searching. Change it in a loop of its own.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|fn f(a)
+|  a.h = 2
+|on tick
+|  for alien in all Alien touching player
+|    f(alien)
+$ noira run main.na --frames 3
+main.na:10:5: this could change the size of a thing the `touching` loop is searching. Change it in a loop of its own.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for alien in all Alien touching player
+|    player.w += 1
+$ noira run main.na --frames 3
+3 frames, hash a54d198513232da5
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in all Alien touching player near player within 5
+|    a.hp = 1
+$ noira run main.na --frames 3
+main.na:7:38: expected the end of the line, not `near`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in all Alien near player within 5 touching player
+|    a.hp = 1
+$ noira run main.na --frames 3
+main.na:7:43: expected the end of the line, not `touching`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in all Alien touching 5
+|    a.hp = 1
+$ noira run main.na --frames 3
+main.na:7:31: expected a thing, but this is a number.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Alien hp=3 sum=0
+|component Shot life=9
+|component Wall n=0
+|on tick
+|  for a in [1, 2] touching player
+|    let b = a
+$ noira run main.na --frames 3
+main.na:7:12: `touching` only works on a list of things, such as `all Enemy`.
+exit 1

@@ -18,7 +18,7 @@ use game_scene
 
 # `gives` and `types` can still be a `var`. `moves` has the things whose position the function changes, itself or
 # through others. `unsettles` says that it can destroy things or set targets, which undoes what a rule has checked.
-record Signature name="" types:[Type] gives:Type moves:[Type] unsettles=false
+record Signature name="" types:[Type] gives:Type moves:[Type] resizes:[Type] unsettles=false
 
 record Var type:Type
 
@@ -30,13 +30,14 @@ record Short name="" owner="" field="" type:Type
 
 record FieldFound thing:Type owner="" type:Type
 
-record Shape parts:[text]
+# `where` says which line makes the first one, for a mistake.
+record Shape parts:[text] where=""
 
 # `shapes` has the components of everything that the scene or a `spawn` makes. `near` has what the `near` loops around
 # the line at hand search, and `checked` the targets known to be there, as written: `enemy.target`. `was_target` says
 # whether the expression checked last was one, and `unsettled` how often something has undone that. `conditions` are
 # those whose type wasn't known yet, such as a function's own parameter.
-record GameChecker game:Game known:[Known] entities:[Entity] shapes:[Shape] functions:[Signature] vars:[Var] locals:[Local] loops=0 near:[Type] moves:[Type] checked:[text] was_target=false unsettled=0 lists:[Expr] conditions:[Expr] types:[Type] gives:Type wrong:Mistake mistakes:[Mistake] making=""
+record GameChecker game:Game known:[Known] entities:[Entity] shapes:[Shape] functions:[Signature] vars:[Var] locals:[Local] loops=0 near:[Type] moves:[Type] checked:[text] was_target=false unsettled=0 lists:[Expr] conditions:[Expr] types:[Type] gives:Type wrong:Mistake mistakes:[Mistake] making="" touching:[Type] resizes:[Type]
 
 # NoirEngine's own components, with the fields and defaults they have there. The order matters.
 fn engine_source() -> text
@@ -81,10 +82,13 @@ fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Enti
   let c = GameChecker(game=game, entities=entities, gives=plain("nothing"))
   for list in [entities, others]
     for entity in list
+      let where = "`" + entity.id + "` in the scene"
+      if entity.line > 0
+        where += " (line " + text(entity.line) + ")"
       let parts: [text] = []
       for part in entity.parts
         push(parts, part.name)
-      add_shape(c, parts)
+      add_shape(c, parts, where)
   declare(c, engine, true)
   declare(c, game.components, false)
   for e in game.events
@@ -165,6 +169,8 @@ fn check_function(c: GameChecker, f: Rule)
   c.checked = []
   signature.moves = c.moves
   c.moves = []
+  signature.resizes = c.resizes
+  c.resizes = []
   signature.unsettles = c.unsettled > unsettled
 
 # Functions in the order to check them. `done` says of each in `seen` whether everything it calls is in `out`.
@@ -235,13 +241,13 @@ fn add_shapes(c: GameChecker, body: [Stmt])
       let parts: [text] = []
       for init in s.args
         push(parts, init.name)
-      add_shape(c, parts)
+      add_shape(c, parts, "the `spawn` on line " + text(s.line))
     for arm in s.arms
       add_shapes(c, arm.body)
     add_shapes(c, s.body)
 
 # Many things have the same components, and once is enough.
-fn add_shape(c: GameChecker, parts: [text])
+fn add_shape(c: GameChecker, parts: [text], where: text)
   for shape in c.shapes
     let same = length(shape.parts) == length(parts)
     for i in 0..length(parts)
@@ -249,7 +255,7 @@ fn add_shape(c: GameChecker, parts: [text])
         same = false
     if same
       return
-  push(c.shapes, Shape(parts=parts))
+  push(c.shapes, Shape(parts=parts, where=where))
 
 fn returns_value(body: [Stmt]) -> bool
   for s in body
@@ -781,18 +787,30 @@ fn check_field(c: GameChecker, e: Expr) -> FieldFound
 
 # Notes that things of this kind move, which a `near` loop searching for them can't allow.
 fn check_moved(c: GameChecker, line: int, col: int, thing: Type)
-  let clash = false
-  for searched in c.near
-    if can_be_same(c, searched, thing)
-      clash = true
-  let new = true
-  for other in c.moves
+  add_kind(c.moves, thing)
+  if is_searched(c, c.near, thing)
+    let loop = "near"
+    if is_searched(c, c.touching, thing)
+      loop = "touching"
+    bad(c, line, col, "this could move a thing the `" + loop + "` loop is searching. Move it in a loop of its own.")
+
+# The same for another size, which only matters to `touching`.
+fn check_resized(c: GameChecker, line: int, col: int, thing: Type)
+  add_kind(c.resizes, thing)
+  if is_searched(c, c.touching, thing)
+    bad(c, line, col, "this could change the size of a thing the `touching` loop is searching. Change it in a loop of its own.")
+
+fn add_kind(things: [Type], thing: Type)
+  for other in things
     if same_kind_of_thing(other, thing)
-      new = false
-  if new
-    push(c.moves, thing)
-  if clash
-    bad(c, line, col, "this could move a thing the `near` loop is searching. Move it in a loop of its own.")
+      return
+  push(things, thing)
+
+fn is_searched(c: GameChecker, searches: [Type], thing: Type) -> bool
+  for searched in searches
+    if can_be_same(c, searched, thing)
+      return true
+  return false
 
 fn can_be_same(c: GameChecker, a: Type, b: Type) -> bool
   if a.what == "any" or b.what == "any" or same_kind_of_thing(a, b)
@@ -982,6 +1000,10 @@ fn check_game_call(c: GameChecker, e: Expr) -> Type
       check_moved(c, e.line, e.col, thing)
       if c.wrong
         return gives
+    for thing in slice(f.resizes, 0, length(f.resizes))
+      check_resized(c, e.line, e.col, thing)
+      if c.wrong
+        return gives
   if can_unsettle(c, e.name)
     unsettle(c)
   return gives
@@ -1054,7 +1076,7 @@ fn check_game_stmt(c: GameChecker, s: Stmt)
     check_game_set(c, s)
   else if kind == "if"
     check_game_if(c, s)
-  else if kind == "each" or kind == "near"
+  else if kind == "each" or kind == "near" or kind == "touching"
     check_each(c, s)
   else if kind == "range"
     for end in s.args
@@ -1101,6 +1123,10 @@ fn check_game_set(c: GameChecker, s: Stmt)
       type = found.type
     if found.owner == "Position" and found.thing
       check_moved(c, s.line, s.col, found.thing)
+    let sized = found.owner == "Sprite" and (target.name == "w" or target.name == "h")
+    sized = sized or found.owner == "Collider" and is_engines(c, "Collider")
+    if found.thing and sized
+      check_resized(c, s.line, s.col, found.thing)
   else if not find_game_local(c, target.name)
     let name = target.name
     if find_entity(c.entities, name)
@@ -1176,34 +1202,68 @@ fn check_each(c: GameChecker, s: Stmt)
       # The loop skips what is gone.
       if item.kind == "maybe"
         item = as_kind(item, "thing")
-  if s.kind == "near"
-    let searched = check_near(c, s, item)
+  if s.kind != "each"
+    let searched = check_search(c, s, item)
     if c.wrong
       note(c)
       searched = any_thing()
     push(c.near, searched)
+    if s.kind == "touching"
+      push(c.touching, searched)
   check_loop_body(c, s, item)
-  if s.kind == "near"
+  if s.kind != "each"
     pop(c.near)
+  if s.kind == "touching"
+    pop(c.touching)
 
-# Checks `near thing within distance`, and says what the loop searches.
-fn check_near(c: GameChecker, s: Stmt, item: Type) -> Type
-  want(c, s.args[2], plain("number"))
+# Checks `near thing within distance` or `touching thing`, and says what the loop searches.
+fn check_search(c: GameChecker, s: Stmt, item: Type) -> Type
+  if s.kind == "near"
+    want(c, s.args[2], plain("number"))
   if c.wrong
     return item
   let thing = check_thing(c, s.args[1])
   if c.wrong
     return item
-  short_field(c, s.args[1], thing, "x")
+  if s.kind == "near"
+    short_field(c, s.args[1], thing, "x")
+  else
+    check_boxes(c, s.args[1], thing)
   if c.wrong
     return item
   if not fits(c, any_thing(), item)
-    return bad_expr(c, s.args[0], "`near` only works on a list of things, such as `all Enemy`.")
+    return bad_expr(c, s.args[0], "`" + s.kind + "` only works on a list of things, such as `all Enemy`.")
   let out = known(c, item)
   if out.kind != "thing"
     return any_thing()
-  short_field(c, s.args[0], out, "x")
+  if s.kind == "near"
+    short_field(c, s.args[0], out, "x")
+  else
+    check_boxes(c, s.args[0], out)
   return out
+
+# Whether everything that this can be has a box. What nothing in sight makes is only known while the game runs.
+fn check_boxes(c: GameChecker, e: Expr, thing: Type)
+  let shapes: [Shape] = []
+  if thing.what == "new"
+    push(shapes, Shape(parts=words_in(thing.name), where="this thing"))
+  if thing.what == "id"
+    push(shapes, Shape(parts=components_of(c, thing), where="`" + thing.name + "` in the scene"))
+  if thing.what == "has"
+    for shape in c.shapes
+      if is_in(shape.parts, thing.name)
+        push(shapes, shape)
+  # Outside an engine, a `Collider` in the scene is left out.
+  let fix = "Add a `Sprite`."
+  if is_engines(c, "Collider")
+    fix = "Add a `Sprite` or a `Collider`."
+  for shape in shapes
+    if is_in(shape.parts, "Transform")
+      bad_expr(c, e, "`touching` works in 2D, and " + shape.where + " has a `Transform`. Use `near ... within` in 3D.")
+    else if not is_in(shape.parts, "Position")
+      bad_expr(c, e, "`touching` needs a `Position`, and " + shape.where + " has none.")
+    else if not is_in(shape.parts, "Sprite") and not is_in(shape.parts, "Collider")
+      bad_expr(c, e, "`touching` needs the size of a thing, and " + shape.where + " has none. " + fix)
 
 fn check_spawn(c: GameChecker, s: Stmt)
   let parts: [text] = []
