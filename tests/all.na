@@ -28,7 +28,7 @@ fn main()
   make_folder(words[1])
   let t = Tests(compiler=words[0], folder=words[1], write=write)
   # Programs run in the folder, because some write files.
-  for name in ["language", "stops", "bytes", "block", "math", "texts", "everywhere", "tries"]
+  for name in ["language", "stops", "bytes", "block", "division", "math", "texts", "everywhere", "tries"]
     let program = built(t, "tests/programs/" + name + ".na", name)
     compare(t, "tests/programs/" + name + ".out", [program], t.folder)
   test_everywhere(t)
@@ -520,7 +520,7 @@ fn test_web(t: Tests)
     return
   t.web = true
   write_file(t.folder + "/web.mjs", read_file("tests/web.mjs"))
-  for place in ["programs/language", "programs/stops", "programs/bytes", "programs/block", "all/numbers"]
+  for place in ["programs/language", "programs/stops", "programs/bytes", "programs/block", "programs/division", "all/numbers"]
     let name = slice(place, last_slash(place) + 1, length(place))
     let program = built(t, "tests/programs/" + name + ".na", name)
     compare(t, "tests/" + place + ".out", [program], t.folder)

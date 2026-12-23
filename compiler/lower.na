@@ -14,7 +14,7 @@ use builtins
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
 # `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false frees=false scratch:[int]
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false frees=false high=false scratch:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -814,6 +814,8 @@ fn operation(w: Whole, m: Maker, p: Place, op: text, left: Expr, right: Expr, a:
     let kind = "div"
     if op == "%"
       kind = "rem"
+    if is_const(m, b) and m.ops[b].n > 0
+      return divided(w, m, kind, a, m.ops[b].n)
     return add_op(m, Op(kind=kind, args=[a, b]))
   if op == "=="
     return both(m, "eq", false, a, b)
@@ -826,6 +828,41 @@ fn operation(w: Whole, m: Maker, p: Place, op: text, left: Expr, right: Expr, a:
   if op == "<="
     return one(m, "not", false, both(m, "lt", false, b, a))
   return one(m, "not", false, both(m, "lt", false, a, b))
+
+# `a` divided by a number above 0 that the program names, or what is left. Processors take several times as long to divide
+# as to multiply, so this multiplies by 2^(63 + BITS) / BY, takes the upper half, and shifts it.
+# Granlund and Montgomery, "Division by invariant integers using multiplication", figure 5.2.
+fn divided(w: Whole, m: Maker, kind: text, a: int, by: int) -> int
+  if is_const(m, a)
+    if kind == "div"
+      return whole_number(m, m.ops[a].n / by)
+    return whole_number(m, m.ops[a].n % by)
+  if by == 1 and kind == "div"
+    return a
+  if by == 1
+    return whole_number(m, 0)
+  # Powers of 2 are shifts, and browsers have no upper half.
+  if power_of_two(by) >= 0 or by > 2147483647 or not w.high
+    return pure(m, Op(kind=kind, args=[a, whole_number(m, by)]))
+  let bits = 1
+  while shift_left(1, bits) < by
+    bits += 1
+  # The division of 2^(63 + BITS), one bit after the other. Its highest bit doesn't fit, so `a` is added for that.
+  let times = 0
+  let rest = 1
+  for i in 0..63 + bits
+    rest *= 2
+    times *= 2
+    if rest >= by
+      rest -= by
+      times += 1
+  let high = both(m, "mulh", false, a, whole_number(m, times + 1))
+  let down = both(m, "sar", false, both(m, "add", false, high, a), whole_number(m, bits - 1))
+  # One more below 0, because the result is rounded towards 0.
+  let out = both(m, "sub", false, down, both(m, "sar", false, a, whole_number(m, 63)))
+  if kind == "div"
+    return out
+  return both(m, "sub", false, a, both(m, "mul", false, out, whole_number(m, by)))
 
 # Goes on in `yes` or `no`. A record counts as true when it is there.
 fn truth_split(w: Whole, m: Maker, p: Place, e: Expr, yes: Join, no: Join)

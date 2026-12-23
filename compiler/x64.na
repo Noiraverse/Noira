@@ -90,6 +90,7 @@ fn compile(program: Program, system: text) -> Code
     for m in add_owner_functions(program, runtime, more)
       runtime_mistake(program, m)
   let whole = new_whole(program, runtime)
+  whole.high = true
   for f in whole.functions
     new_label(a)
   if system == "mac"
@@ -951,6 +952,12 @@ fn write_int_op(f: Fast, a: Code, o: Op)
   let by = f.ops[right]
   if kind == "div" or kind == "rem"
     write_division(f, a, o)
+    return
+  if kind == "mulh"
+    # imul right
+    bring(f, a, 0, left)
+    op_reg(a, 0, true, 247, 5, held(f, a, right, 1))
+    move(f, a, o.place, 2)
     return
   if kind == "shl" or kind == "sar"
     let which = 4
