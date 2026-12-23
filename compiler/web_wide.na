@@ -67,10 +67,14 @@ fn web_wide(w: Web, v: int)
       get_full(w, o.args[0], half)
       # v128.bitselect
       web_vector(w, 82)
-    else if kind == "wide_root" or kind == "wide_floor"
+    else if kind == "wide_root" or kind == "wide_floor" or kind == "wide_int_of" or kind == "wide_int_to"
       get_half(w, o.args[0], half)
-      # f32x4.floor or f32x4.sqrt
+      # f32x4.floor, f32x4.sqrt, i32x4.trunc_sat_f32x4_s or f32x4.convert_i32x4_s
       let code = 104
+      if kind == "wide_int_of"
+        code = 248
+      if kind == "wide_int_to"
+        code = 250
       if kind == "wide_root"
         code = 227
       web_vector(w, code)
@@ -86,8 +90,8 @@ fn web_wide(w: Web, v: int)
     set_half(w, v, half)
 
 fn web_wide_code(kind: text) -> int
-  let names = ["add", "sub", "mul", "div", "min", "max", "and", "not_but", "or", "xor", "equal", "differs", "less", "less_equal"]
-  let codes = [228, 229, 230, 231, 234, 235, 78, 79, 80, 81, 65, 66, 67, 69]
+  let names = ["add", "sub", "mul", "div", "min", "max", "and", "not_but", "or", "xor", "equal", "differs", "less", "less_equal", "int_add", "int_sub", "int_mul", "int_equal", "int_less"]
+  let codes = [228, 229, 230, 231, 234, 235, 78, 79, 80, 81, 65, 66, 67, 69, 174, 177, 181, 55, 57]
   for i in 0..length(names)
     if kind == "wide_" + names[i]
       return codes[i]

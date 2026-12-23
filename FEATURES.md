@@ -45,6 +45,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.21
+
+- Loops over many things can work on eight at once when they use `whole` fields too. On our test machine, a rule that reads one field and counts another down for 10,000 enemies takes 0.009 ms a frame, and with 0.1.19 it took 0.049. Results stay the same.
+
 ### 0.1.20
 
 - **Fixed:** the rules in a library for the web could go wrong, such as skip things or say that a thing has no `Counter`, depending on what else was in the memory of the page. It happened when the rules looked through things while the memory after a list held something else than zeros and ones. Every version since 0.0.89 has this mistake. Windows, Linux, macOS and phones don't.

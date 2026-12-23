@@ -93,6 +93,12 @@ fn arm_wide(f: Fast, a: Code, o: Op)
     else if kind == "wide_root"
       # fsqrt
       arm_op(a, "6ea1f800", to, arm_half(f, a, o.args[0], half, 30), 0)
+    else if kind == "wide_int_of"
+      # fcvtzs
+      arm_op(a, "4ea1b800", to, arm_half(f, a, o.args[0], half, 30), 0)
+    else if kind == "wide_int_to"
+      # scvtf
+      arm_op(a, "4e21d800", to, arm_half(f, a, o.args[0], half, 30), 0)
     else if kind == "wide_floor"
       # frintm
       arm_op(a, "4e219800", to, arm_half(f, a, o.args[0], half, 30), 0)
@@ -118,13 +124,16 @@ fn arm_wide_both(a: Code, kind: text, to: int, left: int, right: int)
   else if kind == "wide_less_equal"
     # fcmge
     arm_op(a, "6e20e400", to, right, left)
+  else if kind == "wide_int_less"
+    # cmgt
+    arm_op(a, "4ea03400", to, right, left)
   else if kind == "wide_not_but"
     # bic
     arm_op(a, "4e601c00", to, right, left)
   else
-    let names = ["wide_add", "wide_sub", "wide_mul", "wide_div", "wide_and", "wide_or", "wide_xor", "wide_equal", "wide_differs"]
-    # fadd, fsub, fmul, fdiv, and, orr, eor, fcmeq, fcmeq
-    let ops = ["4e20d400", "4ea0d400", "6e20dc00", "6e20fc00", "4e201c00", "4ea01c00", "6e201c00", "4e20e400", "4e20e400"]
+    let names = ["wide_add", "wide_sub", "wide_mul", "wide_div", "wide_and", "wide_or", "wide_xor", "wide_equal", "wide_differs", "wide_int_add", "wide_int_sub", "wide_int_mul", "wide_int_equal"]
+    # fadd, fsub, fmul, fdiv, and, orr, eor, fcmeq, fcmeq, add, sub, mul, cmeq
+    let ops = ["4e20d400", "4ea0d400", "6e20dc00", "6e20fc00", "4e201c00", "4ea01c00", "6e201c00", "4e20e400", "4e20e400", "4ea08400", "6ea08400", "4ea09c00", "6ea08c00"]
     arm_op(a, ops[arm_place_in(names, kind)], to, left, right)
     if kind == "wide_differs"
       # mvn

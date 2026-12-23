@@ -2175,3 +2175,53 @@ exit 1
 $ noira run main.na --frames 5
 main.scene:3:1: expected a whole number from -2147483648 to 2147483647, not `many`.
 exit 1
+@ main.scene
+|noir-scene 1
+|[game]
+|Game
+@ main.na
+|noira 1
+|component Foe coins:whole=0 debt:whole=5 level:whole=-3 speed=1.5 lit=false
+|component Hunt prey:Foe
+|component Game total:whole=2147483000 left=40
+|on tick
+|  for i in 0..game.left
+|    spawn
+|      Position x=i * 3 y=i
+|      Foe coins=i * 100000000 - 2000000000 debt=20 - i level=i speed=i * 0.75 lit=i > 9
+|      Hunt
+|  game.left = 0
+|  for hunter in all Hunt
+|    if not hunter.prey
+|      hunter.prey = pick(all Foe)
+|  # Everything here goes over a limit for some of them.
+|  for foe in all Foe
+|    let coins = foe.coins
+|    foe.debt += abs(coins * 2 - 2147483647)
+|    foe.level = coins
+|    foe.coins -= foe.level - foe.debt
+|    if coins > foe.debt or foe.speed > foe.level
+|      foe.level = max(coins + game.total, -foe.debt)
+|    else if foe.lit
+|      foe.level *= 70000
+|  # A number goes into a whole field.
+|  for foe in all Foe
+|    foe.speed += 0.25
+|    if foe.level < 1000000 and foe.level > -1000000
+|      foe.level -= floor(foe.speed)
+|    foe.coins += clamp(foe.debt, -7, 1000)
+|    if foe.level < 16777217
+|      foe.speed = foe.level * 0.5
+|  for hunter in all Hunt
+|    if not hunter.prey
+|      continue
+|    hunter.debt = min(hunter.prey.coins, hunter.debt) - 1
+|  game.total -= 1000000000
+$ noira run main.na --frames 6 --hashes
+0 b3546c1a2cc5279c
+1 d907089d050f208a
+2 63fdf1b80eea6f03
+3 105484f8620d43a7
+4 ab7a9477e059941c
+5 48fe304a7111cb22
+exit 0

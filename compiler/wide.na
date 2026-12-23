@@ -3,6 +3,9 @@ noira 1
 # register for numbers or takes four places on the stack. No call may happen while there is one.
 #
 # A condition is 8 numbers too: the highest bit of each says whether it is true there.
+#
+# `wide_int_...` works with 8 ints of 32 bits, whose bits are in such a value as if they were numbers. `wide_int_of` makes
+# them from numbers, without the part after the dot, and `wide_int_to` makes numbers from them.
 use lex
 use parse
 use check
@@ -53,6 +56,26 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_root"
     # vsqrtps
     wide_reg(a, 1, 0, 81, to, 0, held_wide(f, a, o.args[0], 16))
+  else if kind == "wide_int_of" or kind == "wide_int_to"
+    # vcvttps2dq or vcvtdq2ps
+    let pre = 0
+    if kind == "wide_int_of"
+      pre = 2
+    wide_reg(a, 1, pre, 91, to, 0, held_wide(f, a, o.args[0], 16))
+  else if kind == "wide_int_mul"
+    # vpmulld
+    wide_with(f, a, 2, 1, 64, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
+  else if kind == "wide_int_less"
+    # vpcmpgtd, with the two the other way around
+    wide_with(f, a, 1, 1, 102, to, held_wide(f, a, o.args[1], 16), o.args[0], 0)
+  else if starts_with(kind, "wide_int_")
+    # vpaddd, vpsubd or vpcmpeqd
+    let op = 254
+    if kind == "wide_int_sub"
+      op = 250
+    else if kind == "wide_int_equal"
+      op = 118
+    wide_with(f, a, 1, 1, op, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
   else if kind == "wide_floor"
     # vroundps
     wide_reg(a, 3, 1, 8, to, 0, held_wide(f, a, o.args[0], 16))
