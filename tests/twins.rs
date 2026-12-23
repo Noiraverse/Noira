@@ -136,7 +136,8 @@ fn compiled_games_play_the_same() {
         let compiled = names.into_iter().flatten().map(|name| play(Command::new(&program).env("TWIN", name)));
         let own_program = own_compiler.as_ref().map(|compiler| {
             let game = own.join("own").with_extension(std::env::consts::EXE_EXTENSION);
-            let built = Command::new(compiler).args(["build", "main.na", "--out"]).arg(&game).current_dir(&own).output();
+            let built =
+                Command::new(compiler).args(["build", "main.na", "--out"]).arg(&game).current_dir(&own).output();
             let built = built.unwrap();
             assert!(built.status.success(), "{}: {}", own.display(), String::from_utf8_lossy(&built.stderr));
             play(&mut Command::new(&game))
