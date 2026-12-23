@@ -393,6 +393,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.18
+
+- **Fixed:** a function could give back something that it had freed just before, as in `return head(list)` after a line that replaced that list. The program then used memory that was gone. `noira check` finds that now.
+- Changing one thing that a function got no longer counts as a change to everything else it got. So code that goes through a tree and changes it is refused less often.
+
 ### 0.2.12
 
 - **Dictionaries with texts as keys** are faster. Comparing two keys took most of the time, and it looks at 8 letters at once now. Counting 2.9 million words takes 212 ms instead of 294.

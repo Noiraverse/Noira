@@ -30,8 +30,13 @@ record Held name="" how="" type="" roots:[int] edges:[text] path:[text] exact=tr
 # A line that frees something of a field or a list. `edge` says which, and `inside` is the function with that line.
 record Drop edge="" file=0 line=0 inside=""
 
-# What a function can free, also through others: `edges`, and for each the line that does it.
-record Frees edges:[text] drops:[Drop]
+# What a function can free, also through others: `edges`, for each the line that does it, and the numbers of the
+# parameters that it is reached through.
+record Frees edges:[text] drops:[Drop] through:[[int]]
+
+# Which parameters each name of a function could be inside of, by their numbers. `kept` is true when nothing borrowed can
+# be inside something new, and `calls` are all calls of functions.
+record Reach names:[text] inside:[[int]] more=false kept=false calls:[Expr]
 
 # What a function lends to whoever calls it: something of the parameters with the numbers in `roots`, on the way in `edges`.
 # `line` is where it does that first.
@@ -214,22 +219,108 @@ fn freeing(o: Owner, type: text) -> text
 # What the functions free.
 
 fn find_drops(o: Owner, program: Program)
-  let calls: [[text]] = []
+  let reaches: [Reach] = []
   for f in program.functions
+    let r = reach_of(f, program.rules >= 2)
     let out = Frees()
-    let called: [text] = []
-    add_body_drops(f.name, f.body, out, called)
+    add_body_drops(f.name, f.body, out, r)
     push(o.names, f.name)
     push(o.frees, out)
-    push(calls, called)
+    push(reaches, r)
   let more = true
   while more
     more = false
-    for i in 0..length(calls)
-      for name in calls[i]
-        for drop in frees_of(o, name).drops
-          if add_drop(o.frees[i], drop)
+    for i in 0..length(reaches)
+      let r = reaches[i]
+      for call in r.calls
+        let frees = frees_of(o, call.name)
+        for k in 0..length(frees.edges)
+          let through: [int] = []
+          for p in frees.through[k]
+            if p < length(call.args)
+              add_inside(r, call.args[p], through)
+          if add_drop(o.frees[i], frees.drops[k], through)
             more = true
+
+# Goes through a function until no name can be inside of more. This doesn't look at the order of the lines.
+fn reach_of(f: Function, kept: bool) -> Reach
+  let r = Reach(kept=kept)
+  for i in 0..length(f.params)
+    push(r.names, f.params[i].name)
+    push(r.inside, [i])
+  r.more = true
+  while r.more
+    r.more = false
+    reach_in_body(r, f.body)
+  return r
+
+fn reach_in_body(r: Reach, body: [Stmt])
+  for s in body
+    for e in s.args
+      reach_in(r, e)
+    if s.kind == "let" and length(s.args) > 0
+      both_inside(r, called(s.name, s.type, 0, 0), s.args[0])
+    else if s.kind == "set"
+      both_inside(r, s.args[0], s.args[1])
+    else if s.kind == "each"
+      both_inside(r, called(s.name, "", 0, 0), s.args[0])
+    for arm in s.arms
+      if arm.condition
+        reach_in(r, arm.condition)
+      reach_in_body(r, arm.body)
+    reach_in_body(r, s.body)
+
+fn reach_in(r: Reach, e: Expr)
+  for arg in e.args
+    reach_in(r, arg)
+  for g in e.given
+    if g.value
+      reach_in(r, g.value)
+  if e.kind == "call" and length(e.args) > 1
+    # What goes into a list can still be reached with its name.
+    if e.name == "push" or without_mark(e.name) == "insert"
+      both_inside(r, e.args[length(e.args) - 1], e.args[0])
+
+# A name is wherever the other one is, and the other way round.
+fn both_inside(r: Reach, a: Expr, b: Expr)
+  let found: [int] = []
+  add_inside(r, a, found)
+  add_inside(r, b, found)
+  put_inside(r, a, found)
+  put_inside(r, b, found)
+
+fn put_inside(r: Reach, e: Expr, found: [int])
+  if e.kind == "take"
+    put_inside(r, e.args[0], found)
+  if e.kind != "name" or length(found) == 0
+    return
+  let i = 0
+  while i < length(r.names) and r.names[i] != e.name
+    i += 1
+  if i == length(r.names)
+    push(r.names, e.name)
+    push(r.inside, [])
+  for p in found
+    if not has_number(r.inside[i], p)
+      push(r.inside[i], p)
+      r.more = true
+
+# The parameters that this could be inside of.
+fn add_inside(r: Reach, e: Expr, out: [int])
+  if e.kind == "name"
+    for i in 0..length(r.names)
+      if r.names[i] == e.name
+        for p in r.inside[i]
+          if not has_number(out, p)
+            push(out, p)
+    return
+  if r.kept and (e.kind == "new" or e.kind == "list" or e.kind == "dictionary")
+    return
+  for arg in e.args
+    add_inside(r, arg, out)
+  for g in e.given
+    if g.value
+      add_inside(r, g.value, out)
 
 fn frees_of(o: Owner, name: text) -> Frees
   for i in 0..length(o.names)
@@ -238,11 +329,24 @@ fn frees_of(o: Owner, name: text) -> Frees
   return Frees()
 
 # True when it wasn't there.
-fn add_drop(frees: Frees, drop: Drop) -> bool
-  if not add_once(frees.edges, drop.edge)
-    return false
-  push(frees.drops, drop)
-  return true
+fn add_drop(frees: Frees, drop: Drop, through: [int]) -> bool
+  let more = add_once(frees.edges, drop.edge)
+  if more
+    push(frees.drops, drop)
+    push(frees.through, [])
+  for i in 0..length(frees.edges)
+    if frees.edges[i] == drop.edge
+      for p in through
+        if not has_number(frees.through[i], p)
+          push(frees.through[i], p)
+          more = true
+  return more
+
+# What is inside `e` or of it, as `add_drop` wants it.
+fn inside_of(r: Reach, e: Expr) -> [int]
+  let out: [int] = []
+  add_inside(r, e, out)
+  return out
 
 fn drop_at(inside: text, e: Expr, edge: text) -> Drop
   return Drop(edge=edge, file=e.file, line=e.line, inside=inside)
@@ -254,35 +358,35 @@ fn add_once(items: [text], item: text) -> bool
   push(items, item)
   return true
 
-fn add_body_drops(inside: text, body: [Stmt], out: Frees, calls: [text])
+fn add_body_drops(inside: text, body: [Stmt], out: Frees, r: Reach)
   for s in body
     for e in s.args
-      add_value_drops(inside, e, out, calls)
+      add_value_drops(inside, e, out, r)
     if s.kind == "set" and s.args[0].kind != "name" and needs_care(s.args[0].type)
-      add_drop(out, drop_at(inside, s.args[0], edge_of(s.args[0])))
+      add_drop(out, drop_at(inside, s.args[0], edge_of(s.args[0])), inside_of(r, s.args[0]))
     if s.kind == "each" and s.op == "take" and s.args[0].kind != "name" and is_kind(s.args[0].type, "list")
       if s.args[0].kind == "field" or s.args[0].kind == "index"
-        add_drop(out, drop_at(inside, s.args[0], edge_of(s.args[0])))
-      add_drop(out, drop_at(inside, s.args[0], "[" + item_name(s.args[0].type) + "]"))
+        add_drop(out, drop_at(inside, s.args[0], edge_of(s.args[0])), inside_of(r, s.args[0]))
+      add_drop(out, drop_at(inside, s.args[0], "[" + item_name(s.args[0].type) + "]"), inside_of(r, s.args[0]))
     for arm in s.arms
       if arm.condition
-        add_value_drops(inside, arm.condition, out, calls)
-      add_body_drops(inside, arm.body, out, calls)
-    add_body_drops(inside, s.body, out, calls)
+        add_value_drops(inside, arm.condition, out, r)
+      add_body_drops(inside, arm.body, out, r)
+    add_body_drops(inside, s.body, out, r)
 
-fn add_value_drops(inside: text, e: Expr, out: Frees, calls: [text])
+fn add_value_drops(inside: text, e: Expr, out: Frees, r: Reach)
   for arg in e.args
-    add_value_drops(inside, arg, out, calls)
+    add_value_drops(inside, arg, out, r)
   for g in e.given
     if g.value
-      add_value_drops(inside, g.value, out, calls)
+      add_value_drops(inside, g.value, out, r)
   if e.kind == "take" and e.args[0].kind != "name"
-    add_drop(out, drop_at(inside, e, edge_of(e.args[0])))
+    add_drop(out, drop_at(inside, e, edge_of(e.args[0])), inside_of(r, e))
   if e.kind == "call"
-    add_once(calls, e.name)
+    push(r.calls, e)
     if e.name == "pop" or e.name == "@remove" or e.name == "@clear"
       # With a dictionary, this can also be a key.
-      add_drop(out, drop_at(inside, e, "[" + item_name(e.args[0].type) + "]"))
+      add_drop(out, drop_at(inside, e, "[" + item_name(e.args[0].type) + "]"), inside_of(r, e.args[0]))
 
 fn item_name(type: text) -> text
   if type != "" and item_of(type) != ""
@@ -458,8 +562,19 @@ fn free_inside(o: Owner, from: Lent, drops: [text], line: int)
       h.gone = "line " + text(line) + " can free it"
       h.cause = none
 
+# What a function can free through one of its parameters.
+fn through_one(frees: Frees, number: int) -> Frees
+  let out = Frees()
+  for i in 0..length(frees.edges)
+    if has_number(frees.through[i], number)
+      push(out.edges, frees.edges[i])
+      push(out.drops, frees.drops[i])
+  return out
+
 # The same for a call of a function, which says where in there that is.
 fn free_through(o: Owner, from: Lent, frees: Frees, line: int)
+  if length(frees.edges) == 0
+    return
   for h in o.held
     if h.how == "lend" and h.gone == "" and can_go(o, h, from, frees.edges)
       h.gone = "line " + text(line) + " can free it"
@@ -781,6 +896,7 @@ fn look_call(o: Owner, e: Expr) -> Lent?
   let lending = lending_of(o, e.name)
   let kept: [Held] = []
   let places: [Lent] = []
+  let numbers: [int] = []
   for i in 0..length(e.args)
     let arg = e.args[i]
     if f.params[i].taken
@@ -798,10 +914,10 @@ fn look_call(o: Owner, e: Expr) -> Lent?
         # Whatever is freed is inside it, so it stays itself.
         push(from.via, kept[length(kept) - 1].number)
         push(places, from)
+        push(numbers, i)
   let frees = frees_of(o, e.name)
-  for from in places
-    if length(frees.edges) > 0
-      free_through(o, from, frees, e.line)
+  for i in 0..length(places)
+    free_through(o, places[i], through_one(frees, numbers[i]), e.line)
   # A text can be anywhere.
   for i in 0..length(kept)
     if is_text(e.args[i].type) and kept[i].how == "lend"
@@ -1051,6 +1167,7 @@ fn lends(o: Owner, e: Expr) -> bool
   if is_new(e)
     return false
   let sure = o.sure
+  let before = moment(o)
   if e.kind == "name"
     let h = find_held(o, e.name)
     if not h or h.how != "lend"
@@ -1058,7 +1175,10 @@ fn lends(o: Owner, e: Expr) -> bool
   else
     o.sure = false
   let from = look(o, e)
-  o.sure = sure
+  if e.kind != "name"
+    # The next look has to find the same as this one.
+    go_to(o, before)
+    o.sure = sure
   let to = o.lendings[o.at]
   if not from or length(from.roots) == 0
     return e.kind == "name"

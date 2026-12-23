@@ -776,3 +776,52 @@ exit 1
 $ noira check main.na
 main.na:11:9: `x` can't be used here, because line 10 can free it: `deep` does that in main.na:4. It belongs to `e`. The same cause: line 13, line 15, line 22.
 exit 1
+@ main.na
+|record Node name="" args:[Node]
+|fn first(n: Node) -> Node
+|  if length(n.args) == 0
+|    return n
+|  return n.args[0]
+|fn head(l: [Node]) -> Node
+|  return l[0]
+|fn a(p: Node) -> Node
+|  let v = p.args
+|  first(p).args = []
+|  return head(v)
+|fn main()
+|  let n = Node(args=[Node()])
+|  print(a(n).name)
+$ noira check main.na
+main.na:11:15: `v` can't be used here, because line 10 can free it. It belongs to `p`.
+exit 1
+@ main.na
+|# What a function frees through one parameter says nothing about the others.
+|record Node name="" args:[Node]
+|record Board nodes:[Node] n=0
+|fn cut(b: Board, n: Node)
+|  b.n += 1
+|  n.args = []
+|fn walk(b: Board, n: Node) -> int
+|  if n.name == "x"
+|    cut(b, n)
+|    return 1
+|  let out = 0
+|  for a in n.args
+|    out += walk(b, a)
+|  return out
+|fn throw(b: Board, n: Node)
+|  let mine = n
+|  let list = b.nodes
+|  pop(list)
+|  print(n.name)
+|fn main()
+|  let b = Board(nodes=[Node(name="x")])
+|  print(text(walk(b, Node(args=[Node(name="x", args=[Node()]), Node(name="y")]))))
+|  let last = b.nodes[0]
+|  cut(b, last)
+|  print(last.name)
+|  throw(b, last)
+|  print(last.name)
+$ noira check main.na
+main.na:26:12: `last` may be gone before this is done, because line 26 can free it: `throw` does that in main.na:18. It belongs to `b`. The same cause: line 27.
+exit 1
