@@ -674,15 +674,32 @@ fn type_of_field(c: Checker, e: Expr) -> Type?
   return wrong_value(c, inner, "this may be empty. Check it first with `if " + path + "`.")
 
 fn type_of_equal(c: Checker, e: Expr) -> Type?
-  let left = value_of(c, e.args[0], none)
-  if not left
+  # The other side says what is in an empty list.
+  let first = 0
+  if e.args[0].kind == "list" and length(e.args[0].args) == 0
+    first = 1
+  let known = value_of(c, e.args[first], none)
+  if not known
     return none
-  let right = value_of(c, e.args[1], none)
-  if not right
+  let want: Type? = none
+  if known.kind == "list"
+    want = known
+  let other = value_of(c, e.args[1 - first], want)
+  if not other
     return none
+  let left = known
+  let right = other
+  if first == 1
+    left = other
+    right = known
   let a = left.kind == "record" or left.kind == "maybe"
   let b = right.kind == "record" or right.kind == "maybe"
   let same = left.kind == right.kind and left.kind != "list" and left.kind != "empty" and left.kind != "bytes"
+  if left.kind == "list"
+    same = same_type(left, right) and list_layout(left) >= 0
+    let program = c.program
+    if same and program and not is_in(program.extras, "lists.na")
+      push(program.extras, "lists.na")
   if a and b
     same = left.name == right.name
   else if a
@@ -692,6 +709,20 @@ fn type_of_equal(c: Checker, e: Expr) -> Type?
   if not same
     return wrong_value(c, e.args[1], "can't compare " + described(left) + " with " + described(right) + ".")
   return plain("bool")
+
+# What `lists.na` has to know to compare two lists: what is in them, and 8 for each list around that. Or -1 when that can't
+# be compared.
+fn list_layout(type: Type) -> int
+  let out = 0
+  let item: Type? = type.item
+  while item and item.kind == "list"
+    out += 8
+    item = item.item
+  let kinds = ["int", "number", "text", "bool", "record", "maybe"]
+  for i in 0..length(kinds)
+    if is_kind(item, kinds[i])
+      return out + i
+  return -1
 
 fn type_of_logic(c: Checker, e: Expr) -> Type?
   let unsettled = c.unsettled
@@ -827,10 +858,17 @@ fn type_of_expect(c: Checker, e: Expr) -> Type?
   for i in 0..length(signs)
     if what.kind == signs[i]
       let type = what.args[0].type
-      if type and is_one_of("V", type.kind)
+      if type and (is_one_of("V", type.kind) or type.kind == "list")
         e.name = "@expect_" + type.kind
-        e.args = [what.args[0], what.args[1], Expr(file=e.file, line=e.line, col=e.col, kind="int", value=i, type=plain("int"))]
+        e.args = [what.args[0], what.args[1], fixed_int(e, i)]
+        if type.kind == "list"
+          push(e.args, fixed_int(e, list_layout(type)))
+          if program and not is_in(program.extras, "expect_lists.na")
+            push(program.extras, "expect_lists.na")
   return plain("nothing")
+
+fn fixed_int(at: Expr, value: int) -> Expr
+  return Expr(file=at.file, line=at.line, col=at.col, kind="int", value=value, type=plain("int"))
 
 fn is_records(type: Type) -> bool
   return type.kind == "list" and is_kind(type.item, "record")

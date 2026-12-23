@@ -102,6 +102,8 @@ fn add_extras(program: Program, runtime: Program)
     add_runtime(program, runtime, "lists.na", embed("lists.na"))
   if is_in(program.extras, "expects.na")
     add_runtime(program, runtime, "expects.na", embed("expects.na"))
+  if is_in(program.extras, "expect_lists.na")
+    add_runtime(program, runtime, "expect_lists.na", embed("expect_lists.na"))
 
 fn runtime_mistake(program: Program, m: Mistake)
   print_error(program.files[m.file] + ":" + text(m.line) + ":" + text(m.col) + ": " + m.message)

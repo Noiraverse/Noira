@@ -66,6 +66,46 @@ fn reverse_list(list: int, size: int)
     low += size
     high -= size
 
+# Comparing. `a` and `b` are the addresses of two lists. `list_layout` in `check.na` says what `layout` is.
+
+fn same_list(a: int, b: int, layout: int) -> bool
+  return load(a) == load(b) and first_other(a, b, layout) < 0
+
+# The first place where they have something else, or -1. It only looks as far as the shorter one goes.
+fn first_other(a: int, b: int, layout: int) -> int
+  let count = load(a)
+  if load(b) < count
+    count = load(b)
+  let size = layout_size(layout)
+  let ours = load(a + 16)
+  let theirs = load(b + 16)
+  let plain = layout == 0 or layout > 2 and layout < 8
+  if plain and same_bytes(ours, theirs, count * size)
+    return -1
+  for i in 0..count
+    let x = item_of(ours + i * size, size)
+    let y = item_of(theirs + i * size, size)
+    if not same_item(x, y, layout)
+      return i
+  return -1
+
+fn layout_size(layout: int) -> int
+  if layout == 1
+    return 4
+  if layout == 3
+    return 1
+  return 8
+
+fn same_item(x: int, y: int, layout: int) -> bool
+  if layout >= 8
+    return same_list(x, y, layout - 8)
+  if layout == 1
+    return number_at(x) == number_at(y)
+  if layout == 2
+    # Not as texts, because those would be dropped after this.
+    return load(x) == load(y) and same_bytes(x + 8, y + 8, load(x))
+  return x == y
+
 # Finding.
 
 fn find_int(items: [int], item: int) -> int

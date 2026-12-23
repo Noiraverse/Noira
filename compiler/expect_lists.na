@@ -1,0 +1,65 @@
+noira 1
+# What `expect` does with two lists. `a`, `b` and `layout` are as in `lists.na`, and `how` as in `expects.na`.
+
+fn expected_list(a: int, b: int, how: int, layout: int, at: int)
+  let same = same_list(a, b, layout)
+  if same == (how == 0)
+    return
+  if how == 1
+    stop(at, "expected another list than " + said_item(b, layout + 8, 200) + ".")
+  let want = said_item(b, layout + 8, 80)
+  let got = said_item(a, layout + 8, 80)
+  let place = first_other(a, b, layout)
+  if ends_early(want) or ends_early(got) or want == got
+    # Too long to see where they differ.
+    if place < 0
+      stop(at, "expected " + many(load(b), "item") + ", but got " + many(load(a), "item") + ". The others are the same.")
+    want = said_place(b, place, layout)
+    got = said_place(a, place, layout)
+    if want == got
+      stop(at, "expected another one at " + text(place) + ".")
+    stop(at, "expected " + want + " at " + text(place) + ", but got " + got + ".")
+  stop(at, "expected " + want + ", but got " + got + ".")
+
+fn said_place(list: int, place: int, layout: int) -> text
+  let size = layout_size(layout)
+  return said_item(item_of(load(list + 16) + place * size, size), layout, 200)
+
+fn ends_early(what: text) -> bool
+  let end = length(what)
+  return end > 3 and what[end - 1] == 46 and what[end - 2] == 46 and what[end - 3] == 46
+
+# Ends with `...` when it gets much longer than `room`.
+fn said_item(x: int, layout: int, room: int) -> text
+  if layout == 0
+    return text(x)
+  if layout == 1
+    return text(number_at(x))
+  if layout == 2
+    let out = quoted(x)
+    if length(out) > room
+      return start_of(out, room) + "..."
+    return out
+  if layout == 3
+    return text(x == 1)
+  if layout < 8
+    if x == 0
+      return "none"
+    return "a record"
+  let out = "["
+  let size = layout_size(layout - 8)
+  for i in 0..load(x)
+    if i > 0
+      out += ", "
+    if length(out) > room
+      return out + "..."
+    out += said_item(item_of(load(x + 16) + i * size, size), layout - 8, room)
+    if ends_early(out)
+      return out
+  return out + "]"
+
+# Its first bytes, without half a character.
+fn start_of(what: text, size: int) -> text
+  while size > 0 and what[size] >= 128 and what[size] < 192
+    size -= 1
+  return slice(what, 0, size)

@@ -46,8 +46,8 @@ exit 1
 |fn main()
 |  let a = [1] == [1]
 $ noira check main.na
-main.na:6:18: can't compare a list `[int]` with a list `[int]`.
-exit 1
+main.na: ok
+exit 0
 @ main.na
 |noira 1
 |record Node value=0 next:Node items:[int]
@@ -967,4 +967,133 @@ main.na:30:3: there is no function `a`.
 main.na:31:3: there is no function `a`.
 main.na:32:3: there is no function `a`.
 and 3 more.
+exit 1
+@ main.na
+|noira 2
+|record N v=0
+|fn main()
+|  let bad = 0
+|  print(join([text([1, 2] == [1, 2]), text([1, 2] == [1, 3]), text([1] != [1, 2]), text([true, false] == [true, false]), text([1.5, 0.0] == [1.5, -0.0]), text([0.0 / 0.0] == [0.0 / 0.0])], " "))
+|  let a = split("a b c")
+|  print(text(a == ["a", "b", "c"]) + text(a == []) + text([] == a) + text([] != a) + text(split("") == []))
+|  print(text([split("a b"), ["c"]] == [["a", "b"], ["c"]]) + text([["a"], []] == [["a"], ["b"]]) + text([[[1.5]]] == [[[1.5]]]))
+|  let n = N()
+|  let l = [n]
+|  print(text(l == l) + text([N()] == [N()]))
+|  for i in 0..1000
+|    if split("x y " + text(i)) != ["x", "y", text(i)]
+|      bad += 1
+|  print(text(bad))
+|fn test_a()
+|  expect(split("a b") == ["a", "c"])
+|fn test_b()
+|  expect(split("a b") == ["a", "b"])
+|fn test_c()
+|  let x = filled(1000, 5)
+|  let y = filled(1000, 5)
+|  y[700] = 6
+|  expect(x == y)
+|fn test_d()
+|  let x = filled(1000, 5)
+|  let y = filled(999, 5)
+|  expect(x == y)
+|fn test_e()
+|  expect([[1.5], []] == [[1.5], [2.0]])
+|fn test_f()
+|  expect([true] != [true])
+|fn test_g()
+|  expect([N()] == [N()])
+|fn test_h()
+|  let x = [filled(1000, "é"), ["a\"b"]]
+|  expect(x == [filled(1000, "é"), ["a"]])
+$ noira build main.na --out main.exe
+main.exe
+exit 0
+$ main.exe
+true false true true true false
+truefalsefalsetruetrue
+truefalsetrue
+truefalse
+0
+exit 0
+$ noira test main.na
+FAILED test_a
+main.na:17:3: expected ["a", "c"], but got ["a", "b"].
+FAILED test_c
+main.na:24:3: expected 6 at 700, but got 5.
+FAILED test_d
+main.na:28:3: expected 999 items, but got 1000 items. The others are the same.
+FAILED test_e
+main.na:30:3: expected [[1.5], [2]], but got [[1.5], []].
+FAILED test_f
+main.na:32:3: expected another list than [true].
+FAILED test_g
+main.na:34:3: expected another one at 0.
+FAILED test_h
+main.na:37:3: expected ["a"] at 1, but got ["a\"b"].
+7 of 8 tests failed.
+exit 1
+@ main.na
+|noira 1
+|record N v=0
+|fn main()
+|  let bad = 0
+|  print(join([text([1, 2] == [1, 2]), text([1, 2] == [1, 3]), text([1] != [1, 2]), text([true, false] == [true, false]), text([1.5, 0.0] == [1.5, -0.0]), text([0.0 / 0.0] == [0.0 / 0.0])], " "))
+|  let a = split("a b c")
+|  print(text(a == ["a", "b", "c"]) + text(a == []) + text([] == a) + text([] != a) + text(split("") == []))
+|  print(text([split("a b"), ["c"]] == [["a", "b"], ["c"]]) + text([["a"], []] == [["a"], ["b"]]) + text([[[1.5]]] == [[[1.5]]]))
+|  let n = N()
+|  let l = [n]
+|  print(text(l == l) + text([N()] == [N()]))
+|  for i in 0..1000
+|    if split("x y " + text(i)) != ["x", "y", text(i)]
+|      bad += 1
+|  print(text(bad))
+|fn test_a()
+|  expect(split("a b") == ["a", "c"])
+|fn test_b()
+|  expect(split("a b") == ["a", "b"])
+|fn test_c()
+|  let x = filled(1000, 5)
+|  let y = filled(1000, 5)
+|  y[700] = 6
+|  expect(x == y)
+|fn test_d()
+|  let x = filled(1000, 5)
+|  let y = filled(999, 5)
+|  expect(x == y)
+|fn test_e()
+|  expect([[1.5], []] == [[1.5], [2.0]])
+|fn test_f()
+|  expect([true] != [true])
+|fn test_g()
+|  expect([N()] == [N()])
+|fn test_h()
+|  let x = [filled(1000, "é"), ["a\"b"]]
+|  expect(x == [filled(1000, "é"), ["a"]])
+$ noira build main.na --out main.exe
+main.exe
+exit 0
+$ main.exe
+true false true true true false
+truefalsefalsetruetrue
+truefalsetrue
+truefalse
+0
+exit 0
+@ main.na
+|noira 2
+|record N v=0
+|fn main()
+|  let a = [1] == ["a"]
+|  let b = [] == []
+|  let c = [bytes(1)] == [bytes(1)]
+|  let d = [[1]] == [1]
+|  let e = [1] < [2]
+$ noira check main.na
+main.na:4:19: expected an int, but this is text.
+main.na:5:17: nothing says what is in this list. Write `let items: [int] = []`.
+main.na:6:25: can't compare a list `[bytes]` with a list `[bytes]`.
+main.na:7:21: expected a list `[int]`, but this is an int.
+main.na:8:11: `<` doesn't work on a list `[int]`.
 exit 1

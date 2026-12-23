@@ -38,16 +38,20 @@ fn stop_expected(a: text, b: text, how: int, at: int)
   let sign = ["", "not ", "< ", "<= ", "> ", ">= "][how]
   stop(at, "expected " + sign + b + ", but got " + a + ".")
 
-# As it would be written in a file, so that it stays on one line.
 fn in_quotes(what: text) -> text
+  return quoted(address(what))
+
+# The text at an address, as it would be written in a file. So it stays on one line.
+fn quoted(at: int) -> text
   let out: [int] = [34]
-  for i in 0..length(what)
-    if what[i] == 10
+  for i in 0..load(at)
+    let c = load_byte(at + 8 + i)
+    if c == 10
       push(out, 92)
       push(out, 110)
     else
-      if what[i] == 34 or what[i] == 92
+      if c == 34 or c == 92
         push(out, 92)
-      push(out, what[i])
+      push(out, c)
   push(out, 34)
   return from_bytes(out)

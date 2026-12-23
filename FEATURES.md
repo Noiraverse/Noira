@@ -63,6 +63,8 @@ These change a list:
 | `sort(jobs, by=name)` | Puts records in the order of their field `name`, which has an int, a number or text. Records with the same value stay in the order they had |
 | `reverse(names)` | Turns the list around, so the last item comes first. After `sort`, that gives the largest first |
 
+`==` compares what is in two lists, in the same order, also with lists in them: `split("a b") == ["a", "b"]` is `true`. Two records are only equal when they are the same one, not when their fields are, and that goes for records in a list too.
+
 These give something back:
 
 | Example | Result |
@@ -130,7 +132,7 @@ add.na:8:3: expected 5, but got 4.
 1 of 1 tests failed.
 ```
 
-- `expect` takes anything that is true or false. When it compares two ints, numbers, texts or bools, it says what they were. The first one that is wrong ends its test, and the other tests still run.
+- `expect` takes anything that is true or false. When it compares two ints, numbers, texts, bools or lists, it says what they were, and for long lists where they differ. The first one that is wrong ends its test, and the other tests still run.
 - Each test is a process of its own, so one that stops with a mistake doesn't stop the others. After 60 seconds it is stopped.
 - What a test prints is only shown when it fails. A test that calls `exit` with anything but 0 fails too.
 - `noira test add.na words` only runs the tests with `words` in their names.
@@ -235,6 +237,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.56
+
+- **New in programs:** `==` and `!=` compare two lists by what is in them. `expect` says where long ones differ.
 
 ### 0.1.55
 

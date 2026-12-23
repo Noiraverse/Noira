@@ -769,6 +769,12 @@ fn operation(w: Whole, m: Maker, p: Place, op: text, left: Expr, right: Expr, a:
     if op == "!="
       return one(m, "not", false, same)
     return same
+  let type = left.type
+  if type and type.kind == "list"
+    let same = call_named(w, m, p, "same_list", [a, b, whole_number(m, list_layout(type))], right)
+    if op == "!="
+      return one(m, "not", false, same)
+    return same
   if gives_number(left)
     if op == "%"
       return call_named(w, m, p, "rest_of_number", [a, b], right)
