@@ -297,6 +297,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.69
+
+- `sort` is about four times as fast for long lists of ints: three million of them took 457 milliseconds on a Ryzen 7 5700X3D, and take 110 now. Lists of numbers are faster too. Lists with fewer than 128 items are sorted as before, and so are texts and records.
+- **Fixed in programs with `noira 1`:** every `sort` of more than 8 items kept a little memory until the program ended. A program that sorted a thousand ints 100,000 times grew to 767 MB, and now stays at 4.
+
 ### 0.1.68
 
 - Dividing by a number that the program names, such as `n / 10` or `n % 7`, takes about a third of the time it took on Intel, AMD and ARM processors, and `n % 2 == 0` no division at all. A program that divides a lot took 22% less time, and one that turns five million ints into text 10% less.

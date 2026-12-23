@@ -166,7 +166,8 @@ fn without_dots(every: [text]) -> [text]
   sort_texts(out)
   return out
 
-# Sorting. Two halves that are sorted are put together, from small ones to the whole list.
+# Sorting. Two halves that are sorted are put together, from small ones to the whole list. Longer lists of ints and numbers go
+# by one byte after the other, which compares nothing.
 
 fn sort_ints(items: [int])
   sort_places(load(address(items) + 16), length(items), 0)
@@ -181,25 +182,35 @@ fn sort_records(list: int, by: int, way: int)
 # As ints in the same order: -0 comes before 0, and what isn't a number at the end.
 fn sort_numbers(items: [number])
   let count = length(items)
-  let keys = alloc(count * 8)
+  let keys = alloc(count * 16 + 2048)
   for i in 0..count
     store(keys + i * 8, in_order(bits(items[i])))
-  sort_places(keys, count, 0)
+  sort_with(keys, keys + count * 8, count, 0)
   for i in 0..count
     let b = load(keys + i * 8)
-    if b >= 4294967296
-      b -= 4294967296
+    if b >= 2147483648
+      b -= 2147483648
     else
       b = 4294967295 - b
     items[i] = number_at(b)
+  give_back(keys, load(globals() + 8))
 
 fn in_order(b: int) -> int
   if b >= 2147483648
     return 4294967295 - b
-  return b + 4294967296
+  return b + 2147483648
 
 # `at` has `count` ints, addresses of texts when `way` is 1, or those of records from 8 on. What is equal keeps its order.
 fn sort_places(at: int, count: int, way: int)
+  let to = alloc(count * 8 + 2048)
+  sort_with(at, to, count, way)
+  # Nothing took memory after `to`, so all of it is free again, also when it came from the system just now.
+  give_back(to, load(globals() + 8))
+
+# `to` has room for as many, and for 2048 bytes behind them.
+fn sort_with(at: int, to: int, count: int, way: int)
+  if way == 0 and count >= 128 and sort_by_bytes(at, to, count)
+    return
   # Short stretches are quicker this way.
   let start = 0
   while start < count
@@ -215,7 +226,6 @@ fn sort_places(at: int, count: int, way: int)
   if count <= 8
     return
   let from = at
-  let to = alloc(count * 8)
   let size = 8
   while size < count
     let low = 0
@@ -230,6 +240,62 @@ fn sort_places(at: int, count: int, way: int)
     size *= 2
   if from != at
     copy(from, at, count * 8)
+
+# Starts with the last byte. Each round keeps the order of those with the same byte, so the rounds before it still count.
+# Gives back false, and changes nothing, when comparing them is quicker.
+fn sort_by_bytes(at: int, to: int, count: int) -> bool
+  let last = load(at)
+  let in_all = last
+  let in_some = last
+  let ready = true
+  for i in 0..count
+    let item = load(at + i * 8)
+    in_all = bit_and(in_all, item)
+    in_some = bit_or(in_some, item)
+    if item < last
+      ready = false
+    last = item
+  if ready
+    return true
+  # A byte that is the same in all of them says nothing.
+  let differs = in_some - in_all
+  let rounds = 0
+  for k in 0..8
+    if bit_and(shift_right(differs, k * 8), 255) != 0
+      rounds += 1
+  if rounds > 4 and count < 2000
+    return false
+  let from = at
+  let places = to + count * 8
+  for k in 0..8
+    let by = k * 8
+    if bit_and(shift_right(differs, by), 255) != 0
+      # The highest bit of an int is 1 below 0, and those come first.
+      let turn = 0
+      if k == 7
+        turn = 128
+      for i in 0..256
+        store(places + i * 8, 0)
+      for i in 0..count
+        let place = places + bit_and(shift_right(load(from + i * 8), by) + turn, 255) * 8
+        store(place, load(place) + 8)
+      let next = to
+      for i in 0..256
+        let size = load(places + i * 8)
+        store(places + i * 8, next)
+        next += size
+      for i in 0..count
+        let item = load(from + i * 8)
+        let place = places + bit_and(shift_right(item, by) + turn, 255) * 8
+        let there = load(place)
+        store(there, item)
+        store(place, there + 8)
+      let other = from
+      from = to
+      to = other
+  if from != at
+    copy(from, at, count * 8)
+  return true
 
 fn put_together(from: int, to: int, low: int, middle: int, high: int, way: int)
   let a = low

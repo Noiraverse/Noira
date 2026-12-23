@@ -1,0 +1,88 @@
+noira 2
+# Long lists of ints go by their bytes and short ones by comparing. This sorts lists of many sizes and kinds, and looks at
+# the result: every item is at least as large as the one before it, and what went in came out.
+
+record Row key=0 weight=0.0 at=0
+
+fn main()
+  let bad = 0
+  let n = 88172645463325
+  for size in [0, 1, 2, 8, 9, 127, 128, 129, 300, 1999, 2000, 2001, 5000]
+    for bits in 0..65
+      for low in [0, 1]
+        let items: [int] = []
+        let numbers: [number] = []
+        let rows: [Row] = []
+        for i in 0..size
+          n = n * 6364136223846793 + 1442695040888963
+          # Few bits, at the low end or at the high end, where the sign is.
+          let item = n
+          if bits < 64 and low == 1
+            item = shift_right(n, 63 - bits)
+          else if bits < 64
+            item = shift_left(shift_right(n, 40), bits)
+          push(items, item)
+          if bits % 16 == 0
+            push(numbers, number(item % 100000) / 8.0)
+            push(rows, Row(key=item, weight=number(item % 50), at=i))
+        bad += check_ints(items) + check_numbers(numbers) + check_rows(rows)
+  print(text(bad) + " bad")
+  let ends = [shift_left(1, 63), -1, 0, 1, shift_left(1, 62) * 2 - 1, 4294967296, 2147483648, -2147483649]
+  let many: [int] = []
+  for i in 0..400
+    push(many, ends[i % 8])
+  sort(many)
+  for i in 0..8
+    print(text(many[i * 50]) + " " + text(many[i * 50 + 49]))
+  # The memory that sorting needs is used again, so it has to be as good as new.
+  for i in 0..20000
+    many[0] = i
+    sort(many)
+  let zeros = filled(200, 0.0)
+  zeros[7] = -1.5
+  zeros[199] = -0.0
+  sort(zeros)
+  print(text(zeros[0]) + " " + text(1.0 / zeros[1]) + " " + text(1.0 / zeros[2]))
+
+fn check_ints(items: [int]) -> int
+  let sum = 0
+  let mixed = 0
+  for item in items
+    sum += item
+    mixed += item * item * item
+  let many = length(items)
+  sort(items)
+  for i in 0..length(items)
+    sum -= items[i]
+    mixed -= items[i] * items[i] * items[i]
+    if i > 0 and items[i - 1] > items[i]
+      return 1
+  if sum != 0 or mixed != 0 or many != length(items)
+    return 1
+  return 0
+
+fn check_numbers(items: [number]) -> int
+  let sum = 0
+  for item in items
+    sum += int(item * 8.0)
+  sort(items)
+  for i in 0..length(items)
+    sum -= int(items[i] * 8.0)
+    if i > 0 and items[i - 1] > items[i]
+      return 1
+  if sum != 0
+    return 1
+  return 0
+
+# Rows with the same key stay in the order they had.
+fn check_rows(rows: [Row]) -> int
+  sort(rows, by=key)
+  for i in 1..length(rows)
+    if rows[i - 1].key > rows[i].key or rows[i - 1].key == rows[i].key and rows[i - 1].at > rows[i].at
+      return 1
+  sort(rows, by=at)
+  sort(rows, by=weight)
+  for i in 1..length(rows)
+    if rows[i - 1].weight > rows[i].weight or rows[i - 1].weight == rows[i].weight and rows[i - 1].at > rows[i].at
+      return 1
+  return 0
