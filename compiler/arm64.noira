@@ -767,8 +767,7 @@ fn arm_leave(f: Fast, a: Code, o: Op)
   jump(a, "e9", a.leave)
 
 # Instructions that work with several values at once, for what `lanes.noira` has for x64, and then `copy` and
-# `same_bytes`. The rest of `lanes.noira` is in `plain_lanes.noira`. A jump says how many bytes from the start of its
-# function it goes to.
+# `same_bytes`. A jump says how many bytes from the start of its function it goes to.
 fn add_arm_lanes(a: Code, labels: [int])
   set_label(a, labels[arm_place_in(lanes(), "near_places")])
   add_arm_near_places(a)
@@ -780,6 +779,10 @@ fn add_arm_lanes(a: Code, labels: [int])
   add_arm_both_bits(a)
   set_label(a, labels[arm_place_in(lanes(), "move_along")])
   add_arm_move_along(a)
+  set_label(a, labels[arm_place_in(lanes(), "find_targets")])
+  add_arm_find_targets(a)
+  set_label(a, labels[arm_place_in(lanes(), "pack")])
+  add_arm_pack(a)
   set_label(a, labels[length(lanes())])
   add_arm_copy(a)
   set_label(a, labels[length(lanes()) + 1])
@@ -925,6 +928,49 @@ fn add_arm_move_along(a: Code)
   put(a, "45 14 40 38 66 14 40 38 bf 00 06 6a c0 00 00 54 05 00 40 bd 26 00 40 bd c6 08 20 1e")
   # fadd s5, s5, s6; str s5, [x0]; add x0, x0, 4; add x1, x1, 4; sub x4, x4, 1; b 64; ret
   put(a, "a5 28 26 1e 05 00 00 bd 00 10 00 91 21 10 00 91 84 04 00 d1 f3 ff ff 17 c0 03 5f d6")
+
+# For each one, x8 is its row, or 0 when that isn't below x5. Without ids, `things` stands in for the other lists, because
+# it has something to read. It never asks which ones are there, because the processor can't guess that.
+fn add_arm_find_targets(a: Code)
+  # mov x16, 0x1; cmp x4, 0x0; b.le 76; cbnz x5, 24; mov x0, x1; mov x2, x1; ldr x6, [x1], 0x8; sub w7, w6, 0x1
+  put(a, "30 00 80 d2 9f 00 00 f1 2d 02 00 54 65 00 00 b5 e0 03 01 aa e2 03 01 aa 26 84 40 f8 c7 04 00 51")
+  # cmp x7, x5; csel x8, x7, xzr, lo; ldr x9, [x0, x8, lsl 3]; ccmp x9, x6, 0x0, lo; csinv w10, w7, wzr, eq
+  put(a, "ff 00 05 eb e8 30 9f 9a 09 78 68 f8 20 31 46 fa ea 00 9f 5a")
+  # str w10, [x3], 0x4; ldrb w11, [x2, x8]; csinc w11, w11, wzr, eq; and w16, w16, w11; subs x4, x4, 0x1; b.ne 24
+  put(a, "6a 44 00 b8 4b 68 68 38 6b 05 9f 1a 10 02 0b 0a 84 04 00 f1 81 fe ff 54")
+  # ret
+  put(a, "c0 03 5f d6")
+
+# Four at a time. w7 has a bit for each of them, for a line of the table at the end, which says where every byte of the
+# result comes from. It reads up to 3 items too many and writes as many.
+fn add_arm_pack(a: Code)
+  # mov x16, 0x0; cmp x4, 0x0; b.le 188; adr x5, 192; mov w8, 0x408; movk w8, 0x102, lsl 16; mov x11, 0x2110
+  put(a, "10 00 80 d2 9f 00 00 f1 ad 05 00 54 a5 05 00 10 08 81 80 52 48 20 a0 72 0b 22 84 d2")
+  # movk x11, 0x3221, lsl 16; movk x11, 0x3221, lsl 32; movk x11, 0x4332, lsl 48; mov x9, 0x100000000
+  put(a, "2b 44 a6 f2 2b 44 c6 f2 4b 66 e8 f2 29 00 c0 d2")
+  # mov x10, 0x2; movk x10, 0x3, lsl 32; fmov d1, x9; mov v1.d[1], x10; movi v2.4s, 0x4; mov x10, 0x0
+  put(a, "4a 00 80 d2 6a 00 c0 f2 21 01 67 9e 41 1d 18 4e 82 04 00 4f 0a 00 80 d2")
+  # ldr s3, [x0, x10]; ldr s4, [x1, x10]; and v3.8b, v3.8b, v4.8b; fmov w6, s3; mul w7, w6, w8; lsr w7, w7, 24
+  put(a, "03 68 6a bc 24 68 6a bc 63 1c 24 0e 66 00 26 1e c7 7c 08 1b e7 7c 18 53")
+  # sub x12, x4, x10; cmp x12, 0x4; b.ge 116; mov w13, -0x1; lsl w13, w13, w12; bic w7, w7, w13
+  put(a, "8c 00 0a cb 9f 11 00 f1 8a 00 00 54 0d 00 80 12 ad 21 cc 1a e7 00 2d 0a")
+  # ldr q5, [x5, x7, lsl 4]; cmp x2, x3; b.ne 136; mov v6.16b, v1.16b; b 144; add x12, x2, x10, lsl 2
+  put(a, "a5 78 e7 3c 5f 00 03 eb 61 00 00 54 26 1c a1 4e 03 00 00 14 4c 08 0a 8b")
+  # ldr q6, [x12]; tbl v6.16b, { v6.16b }, v5.16b; add x12, x3, x16, lsl 2; str q6, [x12]; lsl w12, w7, 2
+  put(a, "86 01 c0 3d c6 00 05 4e 6c 08 10 8b 86 01 80 3d ec 74 1e 53")
+  # lsr x12, x11, x12; and x12, x12, 0x7; add x16, x16, x12; add v1.4s, v1.4s, v2.4s; add x10, x10, 0x4
+  put(a, "6c 25 cc 9a 8c 09 40 92 10 02 0c 8b 21 84 a2 4e 4a 11 00 91")
+  # cmp x10, x4; b.lt 68; ret
+  put(a, "5f 01 04 eb 6b fc ff 54 c0 03 5f d6")
+  for bits in 0..16
+    let count = 0
+    for i in 0..4
+      if bit_and(shift_right(bits, i), 1) == 1
+        for byte in 0..4
+          push(a.code, i * 4 + byte)
+        count += 1
+    for i in count * 4..16
+      push(a.code, 0)
 
 fn add_arm_copy(a: Code)
   # subs x2, x2, 16; b.lt 20; ldp x3, x4, [x0], 16; stp x3, x4, [x1], 16; b 0; add x2, x2, 16; cbz x2, 44

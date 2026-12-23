@@ -59,8 +59,6 @@ fn compile(program: Program, system: text) -> Code
   if inside
     add_runtime(program, runtime, "inside.noira", embed("inside.noira"))
     push(more, "leave:i:-")
-    if a.arm
-      add_runtime(program, runtime, "plain_lanes.noira", embed("plain_lanes.noira"))
   else if system != "windows"
     add_runtime(program, runtime, "linux.noira", embed("linux.noira"))
     push(more, "system:iiiiiii:i")
@@ -72,7 +70,6 @@ fn compile(program: Program, system: text) -> Code
       add_runtime(program, runtime, "linux_start.noira", embed("linux_start.noira"))
     if a.arm
       add_runtime(program, runtime, "linux_arm64.noira", embed("linux_arm64.noira"))
-      add_runtime(program, runtime, "plain_lanes.noira", embed("plain_lanes.noira"))
     else
       add_runtime(program, runtime, "linux_x64.noira", embed("linux_x64.noira"))
   else

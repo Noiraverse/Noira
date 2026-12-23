@@ -1,6 +1,6 @@
 noira 1
-# What `lanes.noira` and the processor do elsewhere, for everything that becomes WebAssembly. `plain_lanes.noira` has what
-# ARM processors need too.
+# What `lanes.noira` and the processor do elsewhere, for everything that becomes WebAssembly. `lower.noira` calls these for
+# the functions without `plain_` in front.
 
 fn plain_same_bytes(a: int, b: int, count: int) -> bool
   let at = 0
@@ -153,3 +153,19 @@ fn plain_count_places(starts: [number], xs: [number], ys: [number], counts: [num
     counts[trusted(at)] = total
     at += 1
   return at
+
+fn plain_find_targets(ids: [int], things: [int], has: [bool], rows: [number], count: int, size: int) -> bool
+  let right = true
+  for i in 0..count
+    let row = bit_and(things[i], 4294967295) - 1
+    if row < 0 or row >= size
+      rows[i] = number_at(4294967295)
+    else if ids[row] != things[i]
+      rows[i] = number_at(4294967295)
+    else
+      rows[i] = number_at(row)
+      right = right and has[row]
+  return right
+
+fn plain_pack(has: [bool], placed: [bool], items: [number], out: [number], count: int) -> int
+  return -1
