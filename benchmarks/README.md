@@ -89,6 +89,13 @@ Five rounds take about six minutes, most of it for GDScript and Lua. `--rounds 1
 
 On processors with fast and slow cores, Windows moves programs between them and the times can double. So the script keeps every program on the fast cores. Close other programs first anyway.
 
+To see how long versions of Noira take to check and build these games, give this program two or more of them. It times them in turns with [bench.na](builds/bench.na), a small library that works in any Noira program:
+
+```
+build\bootstrap\stage2.exe build benchmarks/builds/main.na --out build/builds.exe
+build\builds.exe OLD.exe NEW.exe
+```
+
 ## What every version does
 
 Each version runs a rule as a whole frame: the rule first, then every moving thing moves by its speed. It plays 600 frames (120 for `hits`) and reports the median of the second half. The tables show the median of all rounds, but a program that needs more than 20 seconds runs only once.
