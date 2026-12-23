@@ -15,7 +15,7 @@ noira 1
 # things at once, and `both_bits` gives a bit for each place in a list where something is true. `lowest_bit` says which place comes first.
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 
-record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text] births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes]
+record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text] births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -580,6 +580,7 @@ fn no_row(w: World, line: int, col: int, thing: int, kind: int)
 
 # The row that the next new thing gets.
 fn take_row(w: World) -> int
+  w.aims += 1
   if length(w.free) > 0
     let row = pop(w.free)
     w.ids[row] += row + 1
@@ -603,6 +604,7 @@ fn destroy_thing(w: World, thing: int)
 
 # The same for what is in a place that has something.
 fn destroy_slot(w: World, slot: int)
+  w.aims += 1
   let thing = thing_at(w, slot)
   forget(w, slot)
   for has in w.has
@@ -1150,15 +1152,31 @@ fn count_seen(w: World, of: int, kind: int, far: number, which: int) -> [number]
   return counts
 
 # Finds the rows of all these things for `wide_gather`, and says whether every one that is here has this component. The
-# rows go into `tallies` at `which`, with -1 for what isn't here.
+# rows go into `tallies` at `which`, with -1 for what isn't here. They stay right until `aims` changes, which counts
+# everything that could make a difference: another target, and things that come, go or get another place. So each `which`
+# has to be for one list. `aimed_at` has a bit for each component that all of them had.
 fn find_rows_of(w: World, things: [int], kind: int, which: int) -> bool
   while length(w.tallies) <= which
     push(w.tallies, [])
+  while length(w.aimed) <= which
+    push(w.aimed, -1)
+    push(w.aimed_at, 0)
+  let bit = 0
+  if kind < 63
+    bit = shift_left(1, kind)
+  if w.aimed[which] == w.aims and bit_and(w.aimed_at[which], bit) != 0
+    return true
   let rows = w.tallies[which]
   let size = count_slots(w)
   while length(rows) < size
     push(rows, 0.0)
-  return find_places(w, things, kind, rows, size)
+  let fine = find_places(w, things, kind, rows, size)
+  if w.aimed[which] != w.aims
+    w.aimed[which] = w.aims
+    w.aimed_at[which] = 0
+  if fine
+    w.aimed_at[which] = bit_or(w.aimed_at[which], bit)
+  return fine
 
 # `n` after adding `step` this many times.
 fn add_times(n: number, step: number, times: number) -> number

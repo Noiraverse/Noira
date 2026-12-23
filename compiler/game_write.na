@@ -778,6 +778,8 @@ fn write_set(w: GameWriter, s: Stmt)
   if not found
     remember(w, thing, row, at.index)
   line(w, list + "[trusted(" + row + ")] = " + value)
+  if is_kind(at.type, "thing")
+    line(w, "w.aims += 1")
   if is_noted(w, at.index)
     note_set(w, at.index, at.name, at.type, row, value, place)
   if is_exact(w, at.index, at.name)

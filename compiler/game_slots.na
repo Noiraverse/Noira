@@ -311,6 +311,7 @@ fn more_room(w: World) -> int
   return (need + need / 2 + 71) / 64 * 64 - s.room
 
 fn moved_room(w: World, by: int)
+  w.aims += 1
   let s = w.store[0]
   let room = s.room
   shift_ints(w.things, room, by)
@@ -680,6 +681,7 @@ fn tidy_texts(w: World, list: [text])
     list[s.put_at[i]] = temp[i]
 
 fn end_tidy(w: World)
+  w.aims += 1
   let s = w.store[0]
   let before = s.kept
   let kept = before - length(s.gone) + length(s.fresh)

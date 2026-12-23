@@ -241,6 +241,7 @@ fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
   line(w, "store(address(w.changes), 0)")
   line(w, "all_moved(w)")
   line(w, "forget_boxes(w)")
+  line(w, "w.aims += 1")
   # Nothing needs those two lists anymore. New memory is always 0. When they were in new memory, this little bit is lost.
   line(w, "let at = load(globals())")
   open_block(w, "if at > from and at - from < 256")
