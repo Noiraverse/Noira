@@ -25,7 +25,7 @@ record Branch yes:[text] no:[text]
 
 fn builtins() -> [Builtin]
   let out: [Builtin] = []
-  for f in ["args::T", "bit_and:ii:i", "bit_or:ii:i", "can_read:t:b", "changed_at:t:i", "clock::i", "embed:t:t", "exists:t:b", "exit:i:-"]
+  for f in ["args::T", "bit_and:ii:i", "bit_or:ii:i", "can_read:t:b", "changed_at:t:i", "clock::i", "embed:t:t", "exists:t:b", "exit:i:-", "expect:b:-"]
     push(out, builtin(f))
   for f in ["create_folder:t:b", "delete_file:t:b", "environment:t:t"]
     push(out, builtin(f))
@@ -171,6 +171,10 @@ fn check_records(c: Checker, program: Program)
       if f.default
         value_of(c, f.default, none)
 
+# `noira test` runs these.
+fn is_test(f: Function) -> bool
+  return starts_with(f.name, "test_") and length(f.params) == 0 and is_kind(f.gives, "nothing") and f.outside == ""
+
 fn check_signatures(c: Checker, program: Program, starts: bool)
   let names: [text] = []
   let others = false
@@ -186,6 +190,8 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
     if is_in(names, f.name)
       mistake(c, f.file, f.line, f.col, "there is already a function `" + f.name + "`.")
     push(names, f.name)
+    if is_test(f)
+      others = true
     if f.exported
       check_export(c, f)
       others = true
@@ -771,6 +777,8 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
     let program = c.program
     if program and not exists(embedded(program, file))
       return wrong_value(c, file, "can't read `" + file.name + "`.")
+  if b.name == "expect"
+    return type_of_expect(c, e)
   let first = plain("nothing")
   for i in 0..length(b.takes)
     let letter = slice(b.takes, i, i + 1)
@@ -805,6 +813,24 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
     # From here on, no function of the program can be meant.
     e.name = "@" + b.name
   return type_of_letter(b.gives, first)
+
+# When it compares two values that can be printed, it becomes a function that gets both, so that it can say what they were.
+# `expects.na` has those, with `expected` in their names.
+fn type_of_expect(c: Checker, e: Expr) -> Type?
+  let what = e.args[0]
+  add_all(c.checked, branch(c, what).yes)
+  let program = c.program
+  if program and not is_in(program.extras, "expects.na")
+    push(program.extras, "expects.na")
+  e.name = "@expect_that"
+  let signs = ["==", "!=", "<", "<=", ">", ">="]
+  for i in 0..length(signs)
+    if what.kind == signs[i]
+      let type = what.args[0].type
+      if type and is_one_of("V", type.kind)
+        e.name = "@expect_" + type.kind
+        e.args = [what.args[0], what.args[1], Expr(file=e.file, line=e.line, col=e.col, kind="int", value=i, type=plain("int"))]
+  return plain("nothing")
 
 fn is_records(type: Type) -> bool
   return type.kind == "list" and is_kind(type.item, "record")

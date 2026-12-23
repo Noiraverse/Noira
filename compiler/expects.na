@@ -1,0 +1,53 @@
+noira 1
+# What `expect` does. `check.na` picks the function, and `how` counts its signs: `==`, `!=`, `<`, `<=`, `>` and `>=`.
+
+fn expected_that(right: bool, at: int)
+  if not right
+    stop(at, "expected this to be true.")
+
+fn expected_int(a: int, b: int, how: int, at: int)
+  if not fits(how, a == b, a < b, a > b)
+    stop_expected(text(a), text(b), how, at)
+
+fn expected_number(a: number, b: number, how: int, at: int)
+  if not fits(how, a == b, a < b, a > b)
+    stop_expected(text(a), text(b), how, at)
+
+fn expected_bool(a: bool, b: bool, how: int, at: int)
+  if not fits(how, a == b, false, false)
+    stop_expected(text(a), text(b), how, at)
+
+fn expected_text(a: text, b: text, how: int, at: int)
+  if not fits(how, a == b, false, false)
+    stop_expected(in_quotes(a), in_quotes(b), how, at)
+
+fn fits(how: int, same: bool, less: bool, more: bool) -> bool
+  if how == 0
+    return same
+  if how == 1
+    return not same
+  if how == 2
+    return less
+  if how == 3
+    return less or same
+  if how == 4
+    return more
+  return more or same
+
+fn stop_expected(a: text, b: text, how: int, at: int)
+  let sign = ["", "not ", "< ", "<= ", "> ", ">= "][how]
+  stop(at, "expected " + sign + b + ", but got " + a + ".")
+
+# As it would be written in a file, so that it stays on one line.
+fn in_quotes(what: text) -> text
+  let out: [int] = [34]
+  for i in 0..length(what)
+    if what[i] == 10
+      push(out, 92)
+      push(out, 110)
+    else
+      if what[i] == 34 or what[i] == 92
+        push(out, 92)
+      push(out, what[i])
+  push(out, 34)
+  return from_bytes(out)

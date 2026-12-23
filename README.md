@@ -130,7 +130,9 @@ fn main()
 
 A program that stays open for hours can begin with `noira 2`. It then gives memory back as soon as nobody needs it, and [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) shows how.
 
-`noira build hello.na --out hello.exe` builds it. Noira's own compiler is such a program, in [compiler/](https://github.com/Noiraverse/Noira/tree/main/compiler). It writes the machine code itself, for x64, ARM and WebAssembly. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
+`noira run hello.na An Mai` runs it with two names, and `noira build hello.na` makes a program to give away. `noira test` runs its functions whose names begin with `test_`, where `expect(add(1, 2) == 3)` says what it got when that is wrong.
+
+Noira's own compiler is such a program, in [compiler/](https://github.com/Noiraverse/Noira/tree/main/compiler). It writes the machine code itself, for x64, ARM and WebAssembly. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
 
 A compiler that builds itself could have a hidden backdoor that it copies into every new one. So `bootstrap.bat verify` also starts from a second compiler, the last one that was written in Rust, and only accepts the result when both ways give the same bytes. GitHub does that for every change.
 

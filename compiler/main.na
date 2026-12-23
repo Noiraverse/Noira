@@ -2,6 +2,7 @@ noira 1
 # Noira's compiler, written in Noira. It checks and builds games and programs. `first.na` builds it, so this file and
 # those that only it uses can have what is new in Noira right away.
 use commands
+use running
 use game_play
 use shared
 use game_components
@@ -16,7 +17,7 @@ fn main()
   else if length(words) == 1 and has(["version", "--version", "-V"], what)
     print("noira " + version())
   else if what == "run"
-    let code = play_game(slice(words, 1, length(words)))
+    let code = run_file(slice(words, 1, length(words)))
     if code < 0
       wrong_words()
     exit(code)
@@ -24,6 +25,8 @@ fn main()
     do_command(["check", "--speed", named_file(slice(words, 2, length(words)))])
   else if what == "check" and length(words) < 3
     do_command(["check", named_file(slice(words, 1, length(words)))])
+  else if what == "test"
+    exit(test_file(slice(words, 1, length(words))))
   else if what == "components" and length(words) == 2
     say_components(words[1])
   else if what == "shared" and length(words) == 2
@@ -35,8 +38,45 @@ fn main()
   else
     wrong_words()
 
+# `words` are what comes after `noira run`. After the file of a program, they are all for that. Gives back the exit code,
+# or -1 when a game can't have them.
+fn run_file(words: [text]) -> int
+  let file = ""
+  let rest = words
+  if length(words) > 0 and slice(words[0] + " ", 0, 1) != "-"
+    file = words[0]
+    rest = slice(words, 1, length(words))
+  else if exists("main.na") and not is_game("main.na")
+    file = "main.na"
+  if file != "" and can_read(file) and not is_game(file)
+    return run_program(file, rest)
+  return play_game(words)
+
+# `words` are what comes after `noira test`: `[file] [part of a name]...`.
+fn test_file(words: [text]) -> int
+  let file = ""
+  let only = words
+  if length(words) > 0 and (exists(words[0]) or ending_of(words[0]) != "")
+    file = words[0]
+    only = slice(words, 1, length(words))
+  else
+    file = main_file()
+  if file == ""
+    return 2
+  for word in only
+    if starts_with(word, "-")
+      wrong_words()
+  if not can_read(file)
+    print_error("can't read " + file)
+    return 2
+  if is_game(file)
+    print_error(file + " is a game, and only programs can have tests so far.")
+    return 1
+  return test_program(file, only)
+
+# The commands are enough here. `noira help` says more.
 fn wrong_words()
-  print_error(usage())
+  print_error(slice(usage(), 0, find(usage(), "\n\n")) + "\n\n`noira help` says what they do.")
   exit(2)
 
 fn usage() -> text
@@ -66,6 +106,8 @@ fn build_file(words: [text])
   let window = false
   # Only for tests, so the help doesn't say it.
   let careful = false
+  # For `noira test`.
+  let tests = false
   # For tools, so the help doesn't say it either.
   let runtime_functions = false
   let engine = ""
@@ -91,6 +133,10 @@ fn build_file(words: [text])
     else if word == "--careful" and not careful
       careful = true
       i += 1
+    else if word == "--tests" and i + 2 == length(words) and has(systems(), next)
+      tests = true
+      system = next
+      i += 2
     else if word == "--runtime-functions" and not runtime_functions
       runtime_functions = true
       i += 1
@@ -130,6 +176,8 @@ fn build_file(words: [text])
     how = "--window"
   if careful
     how = "--careful"
+  if tests
+    how = "--tests"
   if runtime_functions
     how = "--runtime-functions"
     if library

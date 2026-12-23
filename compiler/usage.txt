@@ -1,5 +1,7 @@
 usage: noira check [--speed] [main.na]
        noira run [main.na] [--frames N] [--replay FILE] [--hashes]
+       noira run [main.na] [WORDS FOR THE PROGRAM]
+       noira test [main.na] [PART OF A NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE
@@ -9,12 +11,16 @@ check  Looks for mistakes in a Noira file and the `main.scene` next to it.
 
   --speed        also say how each loop over things in a game runs, and which lines keep it slow
 
-run    Plays the game without a window, 60 frames a second, until you press Ctrl+C.
+run    Builds a program with `fn main()` and runs it.
+       Plays a game without a window, 60 frames a second, until you press Ctrl+C.
        When you save one of its files, it picks up the change and plays on.
 
   --frames N     play N frames as fast as possible, then print a hash of the game and what its texts say
   --replay FILE  the same, with the input and the number of frames in a NoirEngine replay
   --hashes       with one of those, print the hash after every frame, to find where two runs start to differ
+
+test   Runs the functions of a program whose names begin with `test_`, and says which `expect` in them went wrong.
+       With a part of a name, only those with it. Each stops after 60 seconds.
 
 build  Makes a program of the game in `build` next to it, and prints where it is. The program has no window yet.
        It takes the same options as `run` and gives the same results.
@@ -36,4 +42,5 @@ components  Prints what a game's file declares, for an engine that has to know i
 
 A Noira file can end in .na, .noi or .noira. Without a name, these look for `main` with each of them in that order.
 
-Exits with 0 when all went well, 1 when the game has a mistake, 2 when a file can't be read.
+Exits with 0 when all went well, 1 when there is a mistake or a test fails, 2 when a file can't be read. `run` exits
+with the code of the program.

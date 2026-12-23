@@ -1,0 +1,175 @@
+noira 1
+# `noira run` and `noira test` for programs, and what `noira run` shares with games: where the programs go that it builds.
+use systems
+use load
+
+# One `noira run` or `noira test`. `how` is what else building it needs. `place` is where its programs are, and `id` tells it from others. `said` is when it last said that the
+# place is its own.
+record Run file="" how:[text] compiler="" id="" place="" said=0
+
+fn new_run(file: text, how: [text]) -> Run
+  make_folder(beside(file, "build"))
+  return Run(file=file, how=how, compiler=own_path(), id=text(clock()))
+
+# Runs a program and gives back its exit code. `given` is for the program.
+fn run_program(file: text, given: [text]) -> int
+  let r = new_run(file, [])
+  let place = first_place(r)
+  if place == ""
+    return 1
+  let code = wait_for(r, start(place + ".exe", given, "", ""), 0)
+  write_file(r.place + ".owner", "")
+  return code
+
+# The exit code, once it has ended. After `limit` seconds it is stopped, unless that is 0.
+fn wait_for(r: Run, running: int, limit: int) -> int
+  let since = clock()
+  while not finished(running)
+    if clock() - r.said > 1000000
+      say_mine(r)
+    if limit > 0 and clock() - since > limit * 1000000
+      kill(running)
+      exit_code(running)
+      return -1
+    sleep(1000)
+  return exit_code(running)
+
+fn seconds_for_test() -> int
+  return 60
+
+# Runs every function `test_...()` of a program, or those with one of the words of `only` in their names. Each has a process
+# of its own, so that one that stops doesn't stop the others. It only says what went wrong.
+fn test_program(file: text, only: [text]) -> int
+  let r = new_run(file, ["--tests", this_system()])
+  let place = first_place(r)
+  if place == ""
+    return 1
+  let said = place + ".said"
+  # Without a name, it prints the names of all.
+  exit_code(start(place + ".exe", [], "", said))
+  let count = 0
+  let failed = 0
+  for name in lines(read_file(said))
+    let wanted = length(only) == 0
+    for part in only
+      wanted = wanted or contains(name, part)
+    if wanted
+      count += 1
+      let code = wait_for(r, start(place + ".exe", [name], "", said), seconds_for_test())
+      if code != 0
+        failed += 1
+        print("FAILED " + name)
+        let out = read_file(said)
+        if ends_with(out, "\n")
+          out = slice(out, 0, length(out) - 1)
+        if out != ""
+          print(out)
+        if code == -1
+          print("This took more than " + text(seconds_for_test()) + " seconds, so it was stopped.")
+        else if out == ""
+          print("It ended with the exit code " + text(code) + ".")
+  write_file(r.place + ".owner", "")
+  if count == 0
+    print_error(file + " has no test like that.")
+    return 1
+  if failed > 0
+    print(text(failed) + " of " + text(count) + " tests failed.")
+    return 1
+  if count == 1
+    print("1 test passed.")
+  else
+    print(text(count) + " tests passed.")
+  return 0
+
+# Builds the file into `build` next to it for the first time, in a place that no other noira uses. The same file can
+# run several times at once, so the places have numbers: `play-NAME-1`, `play-NAME-2` and so on. A program can't be
+# replaced while it runs, so each place has two that take turns, `play-NAME-1a.exe` and `play-NAME-1b.exe`. Gives back
+# the path of the first without `.exe`, or "" after saying what is wrong.
+fn first_place(r: Run) -> text
+  let name = slice(r.file, length(folder_of(r.file)), length(r.file))
+  let i = 0
+  while true
+    i += 1
+    r.place = beside(r.file, "build") + "/play-" + name + "-" + text(i)
+    if not is_mine(r)
+      continue
+    let code = build_at(r, r.place + "a")
+    let said = split_lines_of(read_file(r.place + "a.said"))
+    # Somebody still runs it, although its noira said nothing for a while.
+    let taken = code != 0 and length(said) > 0 and ends_with(said[length(said) - 1], "can't write `" + r.place + "a.exe`.")
+    if taken and i < 99
+      continue
+    for line in said
+      if line != r.place + "a.exe"
+        print_error(line)
+    if code == 0
+      return r.place + "a"
+    write_file(r.place + ".owner", "")
+    return ""
+  return ""
+
+# `PLACE.owner` says which noira uses a place, and when it last said so. It does that every second, and after three
+# seconds of nothing somebody else can have it. This takes the place if nobody has it.
+fn is_mine(r: Run) -> bool
+  let owner = r.place + ".owner"
+  if exists(owner)
+    let words = split_words_of(read_file(owner))
+    if length(words) == 0
+      # It could be written right now.
+      sleep(5000)
+      words = split_words_of(read_file(owner))
+    if length(words) == 2 and clock() - int(words[1]) < 3000000 and clock() >= int(words[1])
+      return false
+  say_mine(r)
+  # When two take it at the same moment, the last one has it.
+  sleep(20000)
+  let now = split_words_of(read_file(owner))
+  return length(now) == 2 and now[0] == r.id
+
+fn say_mine(r: Run)
+  r.said = clock()
+  write_file(r.place + ".owner", r.id + " " + text(r.said))
+
+fn split_words_of(what: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(what) + 1
+    if i == length(what) or what[i] == 32
+      if i > from
+        push(out, slice(what, from, i))
+      from = i + 1
+  return out
+
+# Another noira builds it, because the memory for that is only free again once a program has ended.
+fn build_at(r: Run, place: text) -> int
+  let words = ["build", r.file, "--out", place + ".exe"]
+  for word in r.how
+    push(words, word)
+  let building = start(r.compiler, words, "", place + ".said")
+  while not finished(building)
+    if clock() - r.said > 1000000
+      say_mine(r)
+    sleep(2000)
+  return exit_code(building)
+
+fn split_lines_of(what: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(what)
+    if what[i] == 10
+      push(out, slice(what, from, i))
+      from = i + 1
+  return out
+
+# The `main` file in this folder, or "" when there is none.
+fn main_file() -> text
+  let out = ""
+  for name in ["main.na", "main.noi", "main.noira"]
+    if exists(name)
+      if out == ""
+        out = name
+      else
+        print_error("warning: " + name + " is ignored, because " + out + " is here too.")
+  if out == ""
+    print_error("There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.")
+  return out

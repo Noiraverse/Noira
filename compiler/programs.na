@@ -40,26 +40,51 @@ fn program_to_call(path: text) -> Program
   for l in program.libraries
     print_error(program.folder + program.files[l.file] + ":" + text(l.line) + ":" + text(l.col) + ": only programs can have `library` so far, so this can't be a library itself.")
     exit(1)
-  # Checking writes into a program, so this gets a new one.
+  let again = read_again(path)
+  stop_with_start(again, add_start(again), export_builtins())
+  return again
+
+# Checking writes into a program, so what is added to it goes into a new one.
+fn read_again(path: text) -> Program
   let again = load(path).program
   if not again
     exit(1)
-    return program
-  let mistake = add_start(again)
+    return Program()
+  return again
+
+# Checks a program that got another start.
+fn stop_with_start(again: Program, mistake: Mistake?, more: [text])
   if mistake
     stop_made(again, [mistake])
   let wrong = settle_names(again)
   if length(wrong) == 0
-    wrong = check_with(again, export_builtins())
+    wrong = check_with(again, more)
   if length(wrong) == 0 and again.rules == 2
     wrong = check_owners(again, again.kinds)
   stop_made(again, wrong)
+
+# A program that runs the test whose name it gets, or prints all their names.
+fn program_of_tests(path: text) -> Program
+  let program = checked(path)
+  let names: [text] = []
+  for f in program.functions
+    if program.homes[f.file] == "" and is_test(f)
+      push(names, f.name)
+  if length(names) == 0
+    print_error(path + " has no tests. A test is a function such as `fn test_add()`, with `expect(add(1, 2) == 3)` in it.")
+    exit(1)
+  let again = read_again(path)
+  stop_with_start(again, add_made(again, tests_source(again.rules, names)), export_builtins())
   return again
 
 # A program that only has functions for others can't run.
 fn checked_to_run(path: text) -> Program
   let program = checked(path)
   if not find_function(program, "main")
+    for f in program.functions
+      if is_test(f) and length(exports_of(program)) == 0
+        print_error(path + " has tests and no `fn main()`. `noira test " + path + "` runs them.")
+        exit(1)
     print_error(path + " has no `fn main()`, so it can't run. `noira build " + path + " --library` makes a library of it.")
     exit(1)
   return program

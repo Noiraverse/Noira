@@ -773,7 +773,7 @@ $ noira check calls.na
 calls.na: ok
 exit 0
 $ noira run calls.na
-calls.na:1:1: this is a program and not a game, because it has `fn main()` or `export fn`. `noira build` turns it into one.
+calls.na has no `fn main()`, so it can't run. `noira build calls.na --library` makes a library of it.
 exit 1
 $ noira build calls.na
 calls.na has no `fn main()`, so it can't run. `noira build calls.na --library` makes a library of it.
@@ -797,8 +797,8 @@ exit 1
 |fn main()
 |  print(text(twice(4)))
 $ noira run calls.na
-calls.na:1:1: this is a program and not a game, because it has `fn main()` or `export fn`. `noira build` turns it into one.
-exit 1
+8
+exit 0
 @ game.na
 |noira 2
 |use near

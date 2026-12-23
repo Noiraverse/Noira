@@ -65,12 +65,25 @@ fn start_source(program: Program) -> text
 # Adds it. Its name can't be one of the program's.
 fn add_start(program: Program) -> Mistake?
   program.exports = exports_of(program)
+  return add_made(program, start_source(program))
+
+fn tests_source(rules: int, names: [text]) -> text
+  let out = ["noira " + text(rules), "fn start()", "  let given = args()", "  if length(given) == 0"]
+  for name in names
+    push(out, "    print(\"" + name + "\")")
+  for name in names
+    push(out, "  if length(given) == 1 and given[0] == \"" + name + "\"")
+    push(out, "    " + name + "()")
+  return join(out, "\n") + "\n"
+
+# Adds a file whose last function the program then starts with.
+fn add_made(program: Program, source: text) -> Mistake?
   let file = length(program.files)
   push(program.files, "exports.na")
   push(program.homes, "")
   push(program.fronts, 0)
   push(program.newer, program.rules)
-  let lexed = lex(start_source(program))
+  let lexed = lex(source)
   if lexed.mistake
     return lexed.mistake
   let mistake = parse(lexed.lines, file, program)

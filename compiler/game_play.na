@@ -1,20 +1,17 @@
 noira 1
 # `noira run`: builds a game and starts it. Without a number of frames or a replay, it then watches the files of the
 # game. When one is saved, it builds a new program, and that goes on from the state of the old one.
-use commands
+use running
 use game_reload
+use game_commands
 use game_files
-
-# One `noira run`. `place` is where its programs are, and `id` tells it from others. `said` is when it last said that the
-# place is its own.
-record Run file="" compiler="" id="" place="" said=0
 
 record Files source="" scene="" has_scene=false
 
 # A game that plays in the background. `live` is where it and noira leave each other files.
 record Playing handle=0 program="" live=""
 
-# `words` are what comes after `noira run`: `[file] [--frames N] [--replay FILE] [--hashes]`. Gives back the exit code, or
+# `words` are what comes after `noira run` when that is a game: `[file] [--frames N] [--replay FILE] [--hashes]`. Gives back the exit code, or
 # -1 when they are anything else.
 fn play_game(words: [text]) -> int
   let file = ""
@@ -45,11 +42,7 @@ fn play_game(words: [text]) -> int
   if not can_read(file)
     print_error("can't read " + file)
     return 2
-  if not is_game(file)
-    print_error(file + ":1:1: this is a program and not a game, because it has `fn main()` or `export fn`. `noira build` turns it into one.")
-    return 1
-  make_folder(beside(file, "build"))
-  let r = Run(file=file, compiler=own_path(), id=text(clock()))
+  let r = new_run(file, [])
   let place = first_place(r)
   if place == ""
     return 1
@@ -64,86 +57,6 @@ fn is_count(what: text) -> bool
     if what[i] < 48 or what[i] > 57
       return false
   return length(what) > 0 and length(what) < 11
-
-# Builds the game into `build` next to it for the first time, in a place that no other noira uses. The same game can be
-# played several times at once, so the places have numbers: `play-NAME-1`, `play-NAME-2` and so on. A program can't be
-# replaced while it runs, so each place has two that take turns, `play-NAME-1a.exe` and `play-NAME-1b.exe`. Gives back
-# the path of the first without `.exe`, or "" after saying what is wrong.
-fn first_place(r: Run) -> text
-  let name = slice(r.file, length(folder_of(r.file)), length(r.file))
-  let i = 0
-  while true
-    i += 1
-    r.place = beside(r.file, "build") + "/play-" + name + "-" + text(i)
-    if not is_mine(r)
-      continue
-    let code = build_at(r, r.place + "a")
-    let said = split_lines_of(read_file(r.place + "a.said"))
-    # A game that somebody still plays, although its noira said nothing for a while.
-    let taken = code != 0 and length(said) > 0 and ends_with(said[length(said) - 1], "can't write `" + r.place + "a.exe`.")
-    if taken and i < 99
-      continue
-    for line in said
-      if line != r.place + "a.exe"
-        print_error(line)
-    if code == 0
-      return r.place + "a"
-    write_file(r.place + ".owner", "")
-    return ""
-  return ""
-
-# `PLACE.owner` says which noira uses a place, and when it last said so. It does that every second, and after three
-# seconds of nothing somebody else can have it. This takes the place if nobody has it.
-fn is_mine(r: Run) -> bool
-  let owner = r.place + ".owner"
-  if exists(owner)
-    let words = split_words_of(read_file(owner))
-    if length(words) == 0
-      # It could be written right now.
-      sleep(5000)
-      words = split_words_of(read_file(owner))
-    if length(words) == 2 and clock() - state_int(words[1]) < 3000000 and clock() >= state_int(words[1])
-      return false
-  say_mine(r)
-  # When two take it at the same moment, the last one has it.
-  sleep(20000)
-  let now = split_words_of(read_file(owner))
-  return length(now) == 2 and now[0] == r.id
-
-fn say_mine(r: Run)
-  r.said = clock()
-  write_file(r.place + ".owner", r.id + " " + text(r.said))
-
-fn split_words_of(what: text) -> [text]
-  let out: [text] = []
-  let from = 0
-  for i in 0..length(what) + 1
-    if i == length(what) or what[i] == 32
-      if i > from
-        push(out, slice(what, from, i))
-      from = i + 1
-  return out
-
-# Another noira builds the game, because the memory for that is only free again once a program has ended.
-fn build_at(r: Run, place: text) -> int
-  let building = start(r.compiler, ["build", r.file, "--out", place + ".exe"], "", place + ".said")
-  while not finished(building)
-    if clock() - r.said > 1000000
-      say_mine(r)
-    sleep(2000)
-  return exit_code(building)
-
-fn ends_with(what: text, end: text) -> bool
-  return length(what) >= length(end) and slice(what, length(what) - length(end), length(what)) == end
-
-fn split_lines_of(what: text) -> [text]
-  let out: [text] = []
-  let from = 0
-  for i in 0..length(what)
-    if what[i] == 10
-      push(out, slice(what, from, i))
-      from = i + 1
-  return out
 
 fn play_on(r: Run, place: text) -> int
   let file = r.file
@@ -259,17 +172,4 @@ fn handed_over(old: Playing, next: text) -> Playing
   write_file(next + ".load", state_text(state))
   print("Reloaded in frame " + text(state.frame) + ".")
   write_file(next + ".go", "go")
-  return out
-
-# The game in this folder, or "" when there is none.
-fn main_file() -> text
-  let out = ""
-  for name in ["main.na", "main.noi", "main.noira"]
-    if exists(name)
-      if out == ""
-        out = name
-      else
-        print_error("warning: " + name + " is ignored, because " + out + " is here too.")
-  if out == ""
-    print_error("There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.")
   return out

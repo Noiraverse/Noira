@@ -100,6 +100,8 @@ fn add_extras(program: Program, runtime: Program)
     add_runtime(program, runtime, "texts.na", embed("texts.na"))
   if is_in(program.extras, "lists.na")
     add_runtime(program, runtime, "lists.na", embed("lists.na"))
+  if is_in(program.extras, "expects.na")
+    add_runtime(program, runtime, "expects.na", embed("expects.na"))
 
 fn runtime_mistake(program: Program, m: Mistake)
   print_error(program.files[m.file] + ":" + text(m.line) + ":" + text(m.col) + ": " + m.message)
@@ -156,6 +158,8 @@ fn in_runtime(name: text, kind: text) -> text
   let twin = text_in_runtime(name, kind)
   if twin != ""
     return twin
+  if starts_with(name, "@expect_")
+    return "@expected_" + slice(name, 8, length(name))
   if name == "rename_file"
     return "@rename_or_stop"
   if name == "list_folder"

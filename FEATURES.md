@@ -42,8 +42,9 @@ A test fails when a word or function is missing here.
 | Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `print_error`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
+| Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory, with `noira 2` | `take`, `copy` |
-| Can't be names | `all`, `component`, `expect`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
+| Can't be names | `all`, `component`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
 
 `embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. `hypot` works with 32 bits like everything else, so its last digit can differ from what another language gets with 64. A bad index, a division by 0 and the like stop the program with the file, line and column.
 
@@ -107,6 +108,34 @@ fn save(path: text, what: text)
 ```
 
 Programs for browsers can't rename files or list folders yet.
+
+### Tests
+
+```
+noira 2
+
+fn add(a: int, b: int) -> int
+  return a + b
+
+fn test_add()
+  expect(add(1, 2) == 3)
+  expect(add(2, 2) == 5)
+```
+
+`noira test add.na` runs every function whose name begins with `test_` and that takes nothing. They can be next to what they test, or in a file of their own that has it with `use`. The tests of a library only run when you name a file of it.
+
+```
+FAILED test_add
+add.na:8:3: expected 5, but got 4.
+1 of 1 tests failed.
+```
+
+- `expect` takes anything that is true or false. When it compares two ints, numbers, texts or bools, it says what they were. The first one that is wrong ends its test, and the other tests still run.
+- Each test is a process of its own, so one that stops with a mistake doesn't stop the others. After 60 seconds it is stopped.
+- What a test prints is only shown when it fails. A test that calls `exit` with anything but 0 fails too.
+- `noira test add.na words` only runs the tests with `words` in their names.
+
+`expect` also works outside of tests, and stops the program there.
 
 ### Libraries of Noira
 
@@ -206,6 +235,12 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.55
+
+- **New in programs:** `noira test` runs functions such as `fn test_add()`, and `expect(add(1, 2) == 3)` in them says what it got instead. "Tests" above has an example.
+- **New in programs:** `noira run hello.na a b` builds a program and runs it with the words `a` and `b`.
+- **Changed:** words that `noira` doesn't know now give a short list of its commands. `noira help` has all of it.
 
 ### 0.1.54
 
