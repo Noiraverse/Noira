@@ -394,6 +394,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.23
+
+- `noira check` accepts more programs that take something apart and put it together again. What a function makes, and what `take` took out of something, no longer counts as a part of where it came from.
+
 ### 0.2.22
 
 - Linux on Intel and AMD processors is supported again. All tests run there too, and the next release has a file for it.

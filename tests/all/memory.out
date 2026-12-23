@@ -823,3 +823,43 @@ exit 1
 $ noira check main.na
 main.na:26:12: `last` may be gone before this is done, because line 26 can free it: `throw` does that in main.na:18. It belongs to `b`. The same cause: line 27.
 exit 1
+@ main.na
+|record Node name="" args:[Node]
+|fn made(at: Node, take a: Node) -> Node
+|  return Node(name=at.name, args=[a])
+|fn walk(n: Node) -> int
+|  let out = 1
+|  for a in n.args
+|    out += walk(a)
+|  return out
+|fn wrap(n: Node) -> int
+|  let whole = Node()
+|  for take a in take n.args
+|    out_of(a)
+|    whole = made(n, a)
+|  n.args = take whole.args
+|  return walk(n)
+|fn out_of(n: Node)
+|  for a in n.args
+|    wrap(a)
+|fn main()
+|  let n = Node(name="x", args=[Node(name="y", args=[Node(name="z")]), Node(name="q")])
+|  print(wrap(n))
+|  print(n.args[0].name)
+$ noira run main.na
+2
+q
+exit 0
+@ main.na
+|record Node name="" args:[Node]
+|fn empty_it(n: Node) -> int
+|  let all = take n.args
+|  return length(all)
+|fn main()
+|  let n = Node(args=[Node(name="b")])
+|  let b = n.args[0]
+|  print(empty_it(n))
+|  print(b.name)
+$ noira check main.na
+main.na:9:9: `b` can't be used here, because line 8 can free it: `empty_it` does that in main.na:3. It belongs to `n`.
+exit 1

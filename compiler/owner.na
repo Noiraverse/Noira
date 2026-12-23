@@ -57,6 +57,7 @@ record Owner program:Program names:[text] frees:[Frees] held:[Held] count=0 reac
 # Everything that breaks the rules. `kinds` are the types that something frees, and more of them are added.
 fn check_owners(program: Program, kinds: [text]) -> [Finding]
   let o = Owner(program=program, kinds=kinds)
+  find_fresh(program)
   find_drops(o, program)
   let looked_at: [int] = []
   for i in 0..length(program.functions)
@@ -216,6 +217,95 @@ fn freeing(o: Owner, type: text) -> text
     return "@drop_text"
   return "@drop_" + text(kind_number(o.kinds, type))
 
+# Which functions give back something new, which the caller owns then. This only says so when each value that could be given
+# back is new for sure.
+fn find_fresh(program: Program)
+  let more = true
+  while more
+    more = false
+    for f in program.functions
+      if not f.fresh and has_owner(f.gives) and f.outside == "" and gives_fresh(program, f, f.body)
+        f.fresh = true
+        more = true
+  for f in program.functions
+    mark_fresh(program, f.body)
+
+# Whether a `return` in here gives something new. A function that has one can't lend something in another.
+fn gives_fresh(program: Program, f: Function, body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "return" and length(s.args) > 0 and is_fresh(program, f, s.args[0])
+      return true
+    for arm in s.arms
+      if gives_fresh(program, f, arm.body)
+        return true
+    if gives_fresh(program, f, s.body)
+      return true
+  return false
+
+fn is_fresh(program: Program, f: Function, e: Expr) -> bool
+  if e.kind == "new" or e.kind == "list" or e.kind == "dictionary" or e.kind == "take"
+    return true
+  if e.kind == "call"
+    return is_fresh_call(program, e)
+  if e.kind != "name"
+    return false
+  for p in f.params
+    if p.name == e.name
+      return false
+  return only_fresh(program, e.name, f.body) == 1
+
+# 1 when every line that sets this name gives it something new, 0 when none sets it, and otherwise -1.
+fn only_fresh(program: Program, name: text, body: [Stmt]) -> int
+  let found = 0
+  for s in body
+    let value: Expr? = none
+    if s.kind == "let" and s.name == name
+      value = s.args[0]
+    else if s.kind == "set" and s.args[0].kind == "name" and s.args[0].name == name
+      value = s.args[1]
+    else if (s.kind == "each" or s.kind == "range") and (s.name == name or s.first == name)
+      return -1
+    if value
+      if value.kind == "new" or value.kind == "list" or value.kind == "dictionary" or value.kind == "take" or is_fresh_call(program, value)
+        found = 1
+      else if value.kind != "none"
+        return -1
+    let inside = only_fresh(program, name, s.body)
+    for arm in s.arms
+      if inside >= 0
+        let there = only_fresh(program, name, arm.body)
+        if there != 0
+          inside = there
+    if inside < 0
+      return -1
+    if inside > 0
+      found = 1
+  return found
+
+fn is_fresh_call(program: Program, e: Expr) -> bool
+  if e.kind != "call"
+    return false
+  let f = find_function(program, e.name)
+  return f and f.fresh
+
+fn mark_fresh(program: Program, body: [Stmt])
+  for s in body
+    for e in s.args
+      mark_fresh_in(program, e)
+    for arm in s.arms
+      if arm.condition
+        mark_fresh_in(program, arm.condition)
+      mark_fresh(program, arm.body)
+    mark_fresh(program, s.body)
+
+fn mark_fresh_in(program: Program, e: Expr)
+  for arg in e.args
+    mark_fresh_in(program, arg)
+  for g in e.given
+    if g.value
+      mark_fresh_in(program, g.value)
+  e.fresh = has_owner(e.type) and is_fresh_call(program, e)
+
 # What the functions free.
 
 fn find_drops(o: Owner, program: Program)
@@ -314,7 +404,9 @@ fn add_inside(r: Reach, e: Expr, out: [int])
           if not has_number(out, p)
             push(out, p)
     return
-  if r.kept and (e.kind == "new" or e.kind == "list" or e.kind == "dictionary")
+  # What was taken out of something isn't inside it any more, unless a line puts it back. The same goes for what a function
+  # made.
+  if r.kept and (e.kind == "new" or e.kind == "list" or e.kind == "dictionary" or e.kind == "take" or e.fresh)
     return
   for arg in e.args
     add_inside(r, arg, out)
@@ -381,7 +473,7 @@ fn add_value_drops(inside: text, e: Expr, out: Frees, r: Reach)
     if g.value
       add_value_drops(inside, g.value, out, r)
   if e.kind == "take" and e.args[0].kind != "name"
-    add_drop(out, drop_at(inside, e, edge_of(e.args[0])), inside_of(r, e))
+    add_drop(out, drop_at(inside, e, edge_of(e.args[0])), inside_of(r, e.args[0]))
   if e.kind == "call"
     push(r.calls, e)
     if e.name == "pop" or e.name == "@remove" or e.name == "@clear"

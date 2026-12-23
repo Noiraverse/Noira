@@ -32,7 +32,7 @@ record Fixed file=0 line=0 col=0 name="" type="" value:Expr state=0 used=false
 # A function of a library has no body. `outside` is what it is called there, and `slot` its place in the list that
 # `pe.na` makes of all libraries, where a 0 follows each one. `exported` is for one with `export`, which other programs can call.
 # `fails` is for one with `or mistake`.
-record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false broken=false effects=0 fails=false
+record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false broken=false effects=0 fails=false fresh=false
 
 # `taken` is whether the function becomes the owner.
 record Param file=0 line=0 col=0 name="" type="" taken=false
@@ -79,7 +79,7 @@ record Arm condition:Expr body:[Stmt] name=""
 # `own` and `after` are what `owner.na` finds out: `own` is `dup` for one more user of a text and `move` for a name that
 # hands over what it has, and `after` is the function that frees this once it was used. `risky` marks a call that can go
 # wrong when the program does something about it.
-record Expr file=0 line=0 col=0 kind="" name="" value=0 type="" args:[Expr] given:[Given] meaning="" own="" after="" risky=false lent=false sign_col=0 sign_line=0
+record Expr file=0 line=0 col=0 kind="" name="" value=0 type="" args:[Expr] given:[Given] meaning="" own="" after="" risky=false lent=false fresh=false sign_col=0 sign_line=0
 
 record Given file=0 line=0 col=0 name="" value:Expr
 
