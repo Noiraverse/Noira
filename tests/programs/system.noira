@@ -1,5 +1,5 @@
 noira 1
-# Shows its words, and starts itself again with odd ones. Both compilers have to do the same.
+# Shows its words, and starts itself again with odd ones.
 fn main()
   let words = args()
   if length(words) > 0 and words[0] == "exit"
@@ -14,7 +14,9 @@ fn main()
   print("code " + text(run(me, odd)))
   for word in odd
     print("code " + text(run(me, [word, word])))
-  print("code " + text(run(me, ["exit"])) + " " + text(run(me, ["exit", "1", "2", "3"])))
+  # Only Windows can end with a code below 0. The others keep 8 bits of it.
+  let code = run(me, ["exit"])
+  print(text(code == -2 or code == 254) + " " + text(run(me, ["exit", "1", "2", "3"])))
   files()
   run("no-such-program", [])
 

@@ -31,6 +31,13 @@ fn main()
   for name in ["language", "stops"]
     let program = built(t, "tests/programs/" + name + ".noira", name)
     compare(t, "tests/programs/" + name + ".out", [program], t.folder)
+  # These start themselves and leave files, so each has a folder of its own. `ME` is the path of the program.
+  for name in ["watch", "tied", "system", "linux"]
+    if name != "linux" or exists("/proc/self/exe")
+      let folder = t.folder + "/" + name
+      make_folder(folder)
+      let program = built(t, "tests/programs/" + name + ".noira", name + "/" + name)
+      compare(t, "tests/programs/" + name + ".out", [program], folder)
   let numbers = built(t, "tests/programs/numbers.noira", "numbers")
   compare(t, "tests/all/numbers.out", [numbers], t.folder)
   let games: [text] = []
@@ -132,7 +139,10 @@ fn compare(t: Tests, file: text, programs: [text], folder: text)
       program = folder + "/" + words[1]
     let given: [text] = []
     for j in first..length(words)
-      push(given, words[j])
+      if words[j] == "ME"
+        push(given, program)
+      else
+        push(given, words[j])
     # When it couldn't be built, that has failed already.
     if program == ""
       continue
@@ -187,6 +197,9 @@ fn output_of(t: Tests, program: text, given: [text], folder: text, short: bool) 
     program = "node"
   let code = exit_code(start(program, words, folder, said))
   let out = lines_of(read_file(said))
+  if has(given, program)
+    for i in 0..length(out)
+      out[i] = join(split_at(out[i], program), "ME")
   if short
     out = ["lines " + text(length(out)) + " hash " + hash_of(join(out, "\n"))]
   push(out, "exit " + text(code))
