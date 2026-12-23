@@ -394,6 +394,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.20
+
+- The random programs that test the compiler use dictionaries, `enum` with `match`, `for i, name in` and loops over `split` now. Each is compared with the same work on a list or an int.
+
 ### 0.2.19
 
 - **`write(text)`** prints without a new line at the end.

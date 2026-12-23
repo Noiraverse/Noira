@@ -5,7 +5,8 @@
 #
 # Every function in these programs is there twice. In `fast` it is written as anybody would. In `slow`, a call does each
 # step of the work, and every block has another call in it. The compiler can't look through those, so what makes `fast` fast
-# doesn't happen there, and both still have to do the same. A mistake in what both share doesn't show.
+# doesn't happen there, and both still have to do the same. Where `fast` has a dictionary, `slow` goes through a list of
+# entries, and where it has an `enum`, `slow` has an int. A mistake in what both share doesn't show.
 #
 # The same count and seed always make the same programs, and `tests/all.na` runs a few of them. A program with a mistake
 # stays in the folder.
@@ -81,7 +82,7 @@ fn same(what: text) -> Pair
   return Pair(fast=what, slow=what)
 
 fn an_int(d: Dice, m: Making, deep: int) -> Pair
-  let what = roll(d, 20)
+  let what = roll(d, 24)
   if deep == 0 or what < 5
     if roll(d, 3) > 0
       return same(pick(d, m.names))
@@ -91,7 +92,7 @@ fn an_int(d: Dice, m: Making, deep: int) -> Pair
     let kind = roll(d, 3)
     return int_by(kind, ["+", "-", "*"][kind], an_int(d, m, deep - 1), an_int(d, m, deep - 1))
   if what < 13
-    let by = pick(d, ["1", "2", "3", "4", "7", "8", "10", "64", "1000", "4294967296"])
+    let by = pick(d, ["1", "2", "3", "4", "5", "7", "8", "10", "20", "25", "64", "1000", "4294967296"])
     # Besides this, only `int_by` in `start_of_all` divides ints.
     let kind = 3 + roll(d, 2)
     return int_by(kind, ["//", "%"][kind - 3], an_int(d, m, deep - 1), same(by))
@@ -111,7 +112,26 @@ fn an_int(d: Dice, m: Making, deep: int) -> Pair
   if what == 18
     let place = a_place(d, m)
     return Pair(fast="t[" + place.fast + "]", slow="t[" + place.slow + "]")
-  if length(m.calls) > 0 and m.loops == 0 and roll(d, 4) == 0
+  if what == 19
+    let which = pick(d, ["ages", "names"])
+    return Pair(fast="length(q." + which + ")", slow="length(q.old_" + which + ")")
+  if what == 20
+    return Pair(fast="number_of(q.sign)", slow="q.kind")
+  if what < 23
+    let key = a_key(d, m)
+    let other = an_int(d, m, 0)
+    if what == 21
+      return got("ages", key, other)
+    return got("names", text_key(key), other)
+  if what == 23 and roll(d, 2) == 0
+    # The same value divided by two numbers, which often share some of the work. Some of these can be below 0.
+    let v = same(pick(d, ["length(l)", "a", "bit_and(a, 1048575)", "bit_and(b, 123456789012345678)", "length(t) * 77"]))
+    let sum = same("0")
+    for i in 0..2
+      let kind = 3 + roll(d, 2)
+      sum = int_by(0, "+", sum, int_by(kind, ["//", "%"][kind - 3], v, same(pick(d, ["5", "10", "20", "7", "25"]))))
+    return sum
+  if length(m.calls) > 0 and m.loops == 0 and roll(d, 2) == 0
     let callee = text(m.calls[roll(d, length(m.calls))])
     let first = an_int(d, m, 1)
     let second = an_int(d, m, 0)
@@ -119,6 +139,21 @@ fn an_int(d: Dice, m: Making, deep: int) -> Pair
     let rest = ", 3, x, 0.5, q.l, v, u, t)"
     return Pair(fast="fast" + callee + "(k, q, " + first.fast + ", " + second.fast + rest, slow="slow" + callee + "(k, q, " + first.slow + ", " + second.slow + rest)
   return an_item(d, m, ["l", "q.l"])
+
+# A key that is an int, of which there are 40. In `slow`, all keys are texts.
+fn a_key(d: Dice, m: Making) -> Pair
+  return int_by(4, "%", an_int(d, m, 1), same("40"))
+
+fn text_key(key: Pair) -> Pair
+  return Pair(fast="\"w\" + text(" + key.fast + ")", slow="\"w\" + text(" + key.slow + ")")
+
+fn got(which: text, key: Pair, other: Pair) -> Pair
+  return Pair(fast="get(q." + which + ", " + key.fast + ", " + other.fast + ")", slow="get_old(q.old_" + which + ", " + as_text(which, key.slow) + ", " + other.slow + ")")
+
+fn as_text(which: text, key: text) -> text
+  if which == "ages"
+    return "text(" + key + ")"
+  return key
 
 fn int_by(kind: int, sign: text, a: Pair, b: Pair) -> Pair
   return Pair(fast="(" + a.fast + " " + sign + " " + b.fast + ")", slow="int_by(k, " + text(kind) + ", " + a.slow + ", " + b.slow + ")")
@@ -199,7 +234,7 @@ fn add_block(d: Dice, m: Making, space: text, deep: int)
     pop(m.names)
 
 fn add_line(d: Dice, m: Making, space: text, deep: int)
-  let what = roll(d, 24)
+  let what = roll(d, 32)
   # Names of loops come after these, and nothing changes them.
   let name = pick(d, ["a", "b", "c"])
   if what < 4 or deep == 0 and what > 14
@@ -263,16 +298,78 @@ fn add_line(d: Dice, m: Making, space: text, deep: int)
     add(m, space + "  if t[" + place + "] == ", same(pick(d, ["97", "32", "b"])), "")
     push(m.slow, space + "    keep(k)")
     add(m, space + "    ", same(pick(d, ["a", "c"]) + " += 1"), "")
+  else if what < 24
+    change_dictionary(d, m, space, name)
+  else if what == 24
+    # Nothing can be added or removed in here.
+    let kind = roll(d, 2)
+    let which = ["ages", "names"][kind]
+    let key = "key" + text(m.made)
+    let n = "n" + text(m.made)
+    m.made += 1
+    m.loops += 1
+    push(m.fast, space + "for " + key + ", " + n + " in q." + which)
+    push(m.slow, space + "for " + key + " in q.old_" + which)
+    push(m.slow, space + "  let " + n + " = " + key + ".value")
+    if roll(d, 2) == 0
+      add(m, space + "  if " + n + " > ", an_int(d, m, 1), "")
+      add(m, space + "    ", same(pick(d, ["break", "continue"])), "")
+    let some = Pair(fast=key, slow="int_of(" + key + ".key)")
+    if kind == 1
+      some = Pair(fast="length(" + key + ")", slow="length(" + key + ".key)")
+    add(m, space + "  " + name + " = " + name + " * 31 + " + n + " + ", some, "")
+    m.loops -= 1
+  else if what == 25
+    let v = an_int(d, m, 2)
+    push(m.fast, space + "q.sign = sign_of(" + v.fast + ")")
+    push(m.slow, space + "q.kind = int_by(k, 4, " + v.slow + ", 4)")
+  else if what == 26
+    # In `slow` there is one more `if`, so that the lines in both are as far to the right.
+    push(m.fast, space + "match q.sign")
+    push(m.slow, space + "if k.n > -1")
+    let first = roll(d, 4)
+    for i in 0..3
+      let which = (first + i) % 4
+      push(m.fast, space + "  Sign." + signs()[which])
+      push(m.slow, space + "  " + ["if", "else if", "else if"][i] + " int_is(k, 4, q.kind, " + text(which) + ")")
+      add_block(d, m, space + "    ", deep - 1)
+    if roll(d, 2) == 0
+      push(m.fast, space + "  else")
+    else
+      push(m.fast, space + "  Sign." + signs()[(first + 3) % 4])
+    push(m.slow, space + "  else")
+    add_block(d, m, space + "    ", deep - 1)
+  else if what == 27
+    let place = "i" + text(m.made)
+    let word = "word" + text(m.made)
+    let parts = "parts" + text(m.made)
+    m.made += 1
+    let list = pick(d, ["split(t)", "split(t, \"b\")", "split(t, \"a \")", "split(q.words, \",\")", "lines(t)"])
+    push(m.fast, space + "for " + place + ", " + word + " in " + list)
+    push(m.slow, space + "let " + parts + " = " + list)
+    push(m.slow, space + "for " + place + " in 0..length(" + parts + ")")
+    push(m.slow, space + "  let " + word + " = " + parts + "[" + place + "]")
+    if roll(d, 2) == 0
+      add(m, space + "  if length(" + word + ") > ", same(text(roll(d, 4))), "")
+      add(m, space + "    ", same(pick(d, ["break", "continue"])), "")
+    add(m, space + "  " + name + " = " + name + " * 31 + " + place + " + length(" + word + ")", same(pick(d, ["", " + find(" + word + ", \"b\")"])), "")
   else if m.loops < 2
     let place = "i" + text(m.made)
     m.made += 1
     m.loops += 1
-    let kind = roll(d, 3)
+    let kind = roll(d, 4)
+    let item = "item" + text(m.made)
     if kind == 0
       add(m, space + "for " + place + " in 0..", same("length(l)"), "")
       push(m.places, place)
     else if kind == 1
       add(m, space + "for " + place + " in ", same("l"), "")
+    else if kind == 2
+      push(m.fast, space + "for " + place + ", " + item + " in l")
+      push(m.slow, space + "for " + place + " in 0..length(l)")
+      push(m.slow, space + "  let " + item + " = l[" + place + "]")
+      push(m.places, place)
+      push(m.names, item)
     else
       add(m, space + "let " + place + " = ", same("0"), "")
       add(m, space + "while " + place + " < 6 and ", a_condition(d, m, 1), "")
@@ -280,11 +377,56 @@ fn add_line(d: Dice, m: Making, space: text, deep: int)
     push(m.names, place)
     add_block(d, m, space + "  ", deep - 1)
     pop(m.names)
-    if kind == 0
+    if kind == 0 or kind == 2
       pop(m.places)
+    if kind == 2
+      pop(m.names)
     m.loops -= 1
   else
     add(m, space + name + " = ", an_int(d, m, 3), "")
+
+fn signs() -> [text]
+  return ["low", "even", "odd", "high"]
+
+# The key gets a name first, because the compiler only looks once for a name.
+fn change_dictionary(d: Dice, m: Making, space: text, name: text)
+  let kind = roll(d, 2)
+  let which = ["ages", "names"][kind]
+  let key = "key" + text(m.made)
+  m.made += 1
+  # No calls in here, which could change the dictionary too.
+  m.loops += 1
+  let some = a_key(d, m)
+  if kind == 1
+    some = text_key(some)
+  add(m, space + "let " + key + " = ", some, "")
+  let to = "q." + which + "[" + key + "]"
+  let old = "q.old_" + which + ", " + as_text(which, key)
+  let v = an_int(d, m, 1)
+  let what = roll(d, 6)
+  if what == 5
+    # Many at once, so that others move together when it grows.
+    let place = "i" + key
+    let many = place + " * " + pick(d, ["1", "2", "3"])
+    if kind == 1
+      many = "\"w\" + text(" + many + ")"
+    add(m, space + "for " + place + " in 0..", same(text(roll(d, 30))), "")
+    add(m, space + "  if ", Pair(fast="contains(q." + which + ", " + many + ")", slow="place_in(q.old_" + which + ", " + as_text(which, many) + ") >= 0"), "")
+    add(m, space + "    ", Pair(fast="remove(q." + which + ", " + many + ")", slow="remove_old(q.old_" + which + ", " + as_text(which, many) + ")"), "")
+  else if what == 0
+    add(m, space, Pair(fast=to + " = " + v.fast, slow="set_old(" + old + ", " + v.slow + ")"), "")
+  else if what < 3
+    let sign = roll(d, 3)
+    let before = got(which, same(key), same(pick(d, ["0", "-1", "a"])))
+    let sum = int_by(sign, ["+", "-", "*"][sign], before, v)
+    add(m, space, Pair(fast=to + " = " + sum.fast, slow="set_old(" + old + ", " + sum.slow + ")"), "")
+  else
+    add(m, space + "if ", Pair(fast="contains(q." + which + ", " + key + ")", slow="place_in(" + old + ") >= 0"), "")
+    if what == 3
+      add(m, space + "  ", Pair(fast=to + " += " + v.fast, slow="set_old(" + old + ", get_old(" + old + ", 0) + " + v.slow + ")"), "")
+    else
+      add(m, space + "  " + name + " = ", Pair(fast="remove(q." + which + ", " + key + ")", slow="remove_old(" + old + ")"), "")
+  m.loops -= 1
 
 fn random_program(d: Dice, functions: int) -> text
   let out = [start_of_all()]
@@ -317,7 +459,15 @@ fn random_program(d: Dice, functions: int) -> text
   return join(out, "\n")
 
 fn start_of_all() -> text
-  let out = ["record Kept n=0", "record State n=0 h=0.0 l:[int] v:[number] u:[number] items:[int] words=\"\"", ""]
+  let out = ["enum Sign " + join(signs(), " "), "record Kept n=0", "record Entry key=\"\" value=0"]
+  push(out, "record State n=0 h=0.0 l:[int] v:[number] u:[number] items:[int] words=\"\" ages:{int: int} names:{text: int} sign=Sign.low old_ages:[Entry] old_names:[Entry] kind=0\n")
+  push(out, "fn place_in(l: [Entry], key: text) -> int\n  for i in 0..length(l)\n    if l[i].key == key\n      return i\n  return -1\n")
+  push(out, "fn get_old(l: [Entry], key: text, other: int) -> int\n  let i = place_in(l, key)\n  if i < 0\n    return other\n  return l[i].value\n")
+  push(out, "fn set_old(l: [Entry], key: text, value: int)\n  let i = place_in(l, key)\n  if i < 0\n    push(l, Entry(key=key, value=value))\n  else\n    l[i].value = value\n")
+  push(out, "fn remove_old(l: [Entry], key: text) -> int\n  let e = remove(l, place_in(l, key))\n  return e.value\n")
+  push(out, "fn int_of(key: text) -> int\n  return int(key) else -1\n")
+  push(out, "fn sign_of(n: int) -> Sign\n  if n % 4 == 0\n    return Sign.low\n  if n % 4 == 1\n    return Sign.even\n  if n % 4 == 2\n    return Sign.odd\n  return Sign.high\n")
+  push(out, "fn number_of(sign: Sign) -> int\n  match sign\n    Sign.low\n      return 0\n    Sign.even\n      return 1\n    Sign.odd\n      return 2\n    Sign.high\n      return 3\n")
   push(out, "fn keep(k: Kept)\n  k.n += 1\n")
   # They call themselves, so that they never end up inside of another function.
   push(out, "fn int_by(k: Kept, kind: int, a: int, b: int) -> int\n  if kind > 20\n    return int_by(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return a + b\n  if kind == 1\n    return a - b\n  if kind == 2\n    return a * b\n  if kind == 3\n    return a // b\n  if kind == 4\n    return a % b")
@@ -325,8 +475,9 @@ fn start_of_all() -> text
   push(out, "fn number_by(k: Kept, kind: int, a: number, b: number) -> number\n  if kind > 20\n    return number_by(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return a + b\n  if kind == 1\n    return a - b\n  if kind == 2\n    return a * b\n  if kind == 3\n    return a / b\n  return sqrt(a)\n")
   for type in ["int", "number"]
     push(out, "fn " + type + "_is(k: Kept, kind: int, a: " + type + ", b: " + type + ") -> bool\n  if kind > 20\n    return " + type + "_is(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return a < b\n  if kind == 1\n    return a > b\n  if kind == 2\n    return a <= b\n  if kind == 3\n    return a >= b\n  if kind == 4\n    return a == b\n  return a != b\n")
-  push(out, "fn new_state(round: int) -> State\n  let s = State(n=round * 1000003 - 5000000, h=0.25)\n  for i in 0..round + 8\n    push(s.l, (i * 7919 + round) * (i % 3 - 1))\n    push(s.v, number(i * 5 - round) * 0.75)\n    push(s.u, number(i + 1))\n  if round % 5 == 1\n    s.l[2] = shift_left(1, 63)\n  return s\n")
-  push(out, "fn some_text(round: int) -> text\n  let out = \"a big \"\n  for i in 0..round + 2\n    out += \"a b\" + text(i)\n  if round == 9\n    # Longer than what a byte can count.\n    while length(out) < 5000\n      out += slice(out, 0, length(out)) + \"aaaaaaaaa\"\n  return out\n")
+  push(out, "fn new_state(round: int) -> State\n  let s = State(n=round * 1000003 - 5000000, h=0.25)\n  for i in 0..round + 8\n    push(s.l, (i * 7919 + round) * (i % 3 - 1))\n    push(s.v, number(i * 5 - round) * 0.75)\n    push(s.u, number(i + 1))\n  if round % 5 == 1\n    s.l[2] = shift_left(1, 63)\n  for i in 0..round\n    s.ages[i * 3] = i\n    set_old(s.old_ages, text(i * 3), i)\n    s.names[\"w\" + text(i * 7 % 40)] = i\n    set_old(s.old_names, \"w\" + text(i * 7 % 40), i)\n  return s\n")
+  push(out, "fn some_text(round: int) -> text\n  let out = \"a big \"\n  for i in 0..round + 2\n    out += \"a b\" + text(i)\n    if i % 3 == 0\n      out += \"\\tb \\n\"\n  if round == 9\n    # Longer than what a byte can count.\n    while length(out) < 5000\n      out += slice(out, 0, length(out)) + \"aaaaaaaaa\"\n  return out\n")
   push(out, "fn same_numbers(a: [number], b: [number]) -> bool\n  for i in 0..length(a)\n    if a[i] != b[i] and (a[i] == a[i] or b[i] == b[i])\n      return false\n  return true\n")
-  push(out, "fn same_state(a: State, b: State) -> bool\n  return a.n == b.n and same_numbers([a.h], [b.h]) and a.l == b.l and same_numbers(a.v, b.v) and same_numbers(a.u, b.u) and a.items == b.items and a.words == b.words\n")
+  push(out, "fn same_state(a: State, b: State) -> bool\n  return a.n == b.n and same_numbers([a.h], [b.h]) and a.l == b.l and same_numbers(a.v, b.v) and same_numbers(a.u, b.u) and a.items == b.items and a.words == b.words and number_of(a.sign) == b.kind and same_entries(a, b)\n")
+  push(out, "fn same_entries(a: State, b: State) -> bool\n  if length(a.ages) != length(b.old_ages) or length(a.names) != length(b.old_names)\n    return false\n  let i = 0\n  for key, value in a.ages\n    if b.old_ages[i].key != text(key) or b.old_ages[i].value != value\n      return false\n    i += 1\n  i = 0\n  for key, value in a.names\n    if b.old_names[i].key != key or b.old_names[i].value != value\n      return false\n    i += 1\n  return true\n")
   return join(out, "\n")
