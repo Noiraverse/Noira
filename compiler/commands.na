@@ -4,6 +4,7 @@ noira 1
 use check
 use load
 use systems
+use outside
 use programs
 use game_commands
 use game_files
@@ -85,10 +86,10 @@ fn build(path: text, out: text, system: text, window: bool)
   else
     let program = checked_to_run(path)
     program.window = window
-    if system != "windows"
-      for l in program.libraries
-        print_error(program.folder + program.files[l.file] + ":" + text(l.line) + ":" + text(l.col) + ": `library` only works on Windows so far, so this can't be built for " + system + ".")
-        exit(1)
+    let problem = library_problem(program, system)
+    if problem != ""
+      print_error(problem)
+      exit(1)
     write_program(out, program, system)
   print(out)
 

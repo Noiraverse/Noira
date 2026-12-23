@@ -12,8 +12,9 @@ use lex
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
 record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function] exports:[text]
 
-# A file with functions that somebody else made, and what they are called in there.
-record Library file=0 line=0 col=0 name="" functions:[text]
+# A file with functions that somebody else made, and what they are called in there. `name` is what the file is called on
+# Windows, `linux` on Linux and `mac` on Macs. The ones that the program doesn't say are empty.
+record Library file=0 line=0 col=0 name="" linux="" mac="" functions:[text]
 
 # `library` says that this isn't another file of the same program or library.
 record Use file=0 line=0 col=0 name="" library=false
@@ -293,19 +294,13 @@ fn type_of_default(p: Parser, default: Expr) -> text
 
 # The functions of a library are below its name. Each says after its `=` what it is called in there.
 fn read_library(p: Parser, start: Token, program: Program)
-  let file = peek(p)
-  let name = file.text
-  let size = length(name)
-  if file.kind != "text" or size < 5 or slice(name, size - 4, size) != ".dll"
-    fail(p, file, "expected the name of a file, such as `library \"SDL3.dll\"`" + found(p) + ".")
-  for i in 0..size
-    if name[i] <= 32 or name[i] == 47 or name[i] == 58 or name[i] == 92
-      fail(p, file, "write only the name of the file. Windows looks for it next to the program.")
-  p.at += 1
+  let out = Library(file=p.file, line=start.line, col=start.col)
+  read_library_name(p, out)
+  while eat(p, ",")
+    read_library_name(p, out)
   let slot = 0
   for other in program.libraries
     slot += length(other.functions) + 1
-  let out = Library(file=p.file, line=start.line, col=start.col, name=name)
   push(program.libraries, out)
   next_line(p)
   while indent(p) >= 1
@@ -318,6 +313,51 @@ fn read_library(p: Parser, start: Token, program: Program)
     push(program.functions, f)
   if length(out.functions) == 0
     fail(p, start, "this line needs the functions of the library under it, further to the right.")
+
+# The end of the name says for which system it is.
+fn read_library_name(p: Parser, out: Library)
+  let file = peek(p)
+  let name = file.text
+  let system = system_of_library(name)
+  if file.kind != "text" or system == ""
+    fail(p, file, "expected the name of a file that ends with `.dll`, `.so` or `.dylib`, such as `library \"SDL3.dll\"`" + found(p) + ".")
+    return
+  for i in 0..length(name)
+    if name[i] <= 32 or name[i] == 47 or name[i] == 58 or name[i] == 92
+      fail(p, file, "write only the name of the file. The system looks for it next to the program.")
+  if library_file(out, system) != ""
+    fail(p, file, "this library already has a name for " + system + ": `" + library_file(out, system) + "`.")
+  if system == "windows"
+    out.name = name
+  else if system == "linux"
+    out.linux = name
+  else
+    out.mac = name
+  p.at += 1
+
+# On Linux, a number can follow the ending, as in `libSDL3.so.0`.
+fn system_of_library(name: text) -> text
+  let size = length(name)
+  if size > 4 and slice(name, size - 4, size) == ".dll"
+    return "windows"
+  if size > 6 and slice(name, size - 6, size) == ".dylib"
+    return "mac"
+  let end = size
+  while end > 0 and (name[end - 1] >= 48 and name[end - 1] <= 57 or name[end - 1] == 46)
+    end -= 1
+  if end > 3 and slice(name, end - 3, end) == ".so" and (end == size or name[end] == 46 and name[size - 1] != 46)
+    return "linux"
+  return ""
+
+# What the file of a library is called on a system, or "".
+fn library_file(l: Library, system: text) -> text
+  if system == "windows"
+    return l.name
+  if system == "linux" or system == "linux-arm"
+    return l.linux
+  if system == "mac" or system == "mac-intel"
+    return l.mac
+  return ""
 
 # What a library can take. It can give back all of these but bytes, because nothing says how many those are.
 fn read_outside_type(p: Parser, gives: bool) -> Type

@@ -4,7 +4,8 @@ noira 1
 use x64
 use pe
 
-# Every part is as far from the start of the file as it is from the start in memory.
+# Every part is as far from the start of the file as it is from the start in memory. A program that asks for libraries
+# lets Linux load them, and any other one needs nothing.
 fn elf(program: Program, system: text) -> [int]
   let a = compile(program, system)
   # x64 is number 62.
@@ -16,8 +17,24 @@ fn elf(program: Program, system: text) -> [int]
     pages = 65536
   let code_at = pages
   let fixed_at = code_at + round_up(length(a.code), pages)
+  let asks = length(program.libraries) > 0
+  let tables = Tables()
+  if asks
+    tables = add_tables(a, program, system)
   let globals_at = fixed_at + round_up(length(a.fixed), pages)
-  place_labels(a, code_at, fixed_at, 0, globals_at)
+  # What loads the libraries puts the addresses of their functions after the globals, and then comes what it has to know.
+  let slots_at = globals_at + globals_size()
+  let list_at = slots_at + count_slots(program.libraries) * 8
+  place_labels(a, code_at, fixed_at, slots_at - before_libraries() * 8, globals_at)
+  let list: [int] = []
+  if asks
+    place_tables(a, tables, fixed_at, slots_at)
+    list = loading_list(a, tables, fixed_at)
+  let changing = globals_size()
+  let parts = 4
+  if asks
+    changing = list_at + length(list) - globals_at
+    parts = 8
   let out: [int] = []
   # 127 and `ELF`, 64 bits, the lowest byte first, version 1.
   add(out, 1179403647, 4)
@@ -28,23 +45,112 @@ fn elf(program: Program, system: text) -> [int]
   add(out, processor, 2)
   add(out, 1, 4)
   add(out, code_at, 8)
-  # The list of parts comes right after this. Its place, no other list, the size of this, and 4 parts of 56 bytes.
+  # The list of parts comes right after this. Its place, no other list, the size of this, and the parts, of 56 bytes each.
   add(out, 64, 8)
   add_zeros(out, 12)
   add(out, 64, 2)
   add(out, 56, 2)
-  add(out, 4, 2)
+  add(out, parts, 2)
   add(out, 64, 2)
   add_zeros(out, 4)
+  if asks
+    # This list itself, what loads the libraries, and the first part, which has the list.
+    add_segment(out, 6, 4, 64, parts * 56, 8)
+    add_segment(out, 3, 4, fixed_at + tables.loader, length(loader_of(a)) + 1, 1)
+    add_segment(out, 1, 4, 0, 64 + parts * 56, pages)
+    add_segment(out, 2, 6, list_at, length(list), 8)
   # Can be read and run, can be read, and can be read and written. The last one says that the stack can't run.
   add_segment(out, 1, 5, code_at, length(a.code), pages)
   add_segment(out, 1, 4, fixed_at, length(a.fixed), pages)
-  add_segment(out, 1, 6, globals_at, globals_size(), pages)
+  add_segment(out, 1, 6, globals_at, changing, pages)
   add_segment(out, 1685382481, 6, 0, 0, pages)
   add_zeros(out, code_at - length(out))
   add_all_bytes(out, a.code, fixed_at - code_at)
   add_all_bytes(out, a.fixed, globals_at - fixed_at)
-  add_zeros(out, globals_size())
+  add_zeros(out, list_at - globals_at)
+  add_all_bytes(out, list, length(list))
+  return out
+
+# Libraries: https://refspecs.linuxfoundation.org/elf/gabi4+/ch5.dynamic.html
+
+# Where these start in `fixed`: the path of what loads libraries, all names, the functions, a list to find them with, and
+# where the address of each goes. `needed` has the place of the name of each library, and `path` that of where to look first.
+record Tables loader=0 names=0 names_size=0 functions=0 hash=0 places=0 count=0 needed:[int] path=0 slots:[int]
+
+fn loader_of(a: Code) -> text
+  if a.arm
+    return "/lib/ld-linux-aarch64.so.1"
+  return "/lib64/ld-linux-x86-64.so.2"
+
+fn add_tables(a: Code, program: Program, system: text) -> Tables
+  let out = Tables(loader=length(a.fixed))
+  add_ended(a.fixed, loader_of(a))
+  let names = [0]
+  let starts: [int] = []
+  let slot = 0
+  for l in program.libraries
+    push(out.needed, length(names))
+    add_ended(names, library_file(l, system))
+    for name in l.functions
+      push(starts, length(names))
+      add_ended(names, name)
+      push(out.slots, slot)
+      slot += 1
+    slot += 1
+  # The folder of the program.
+  out.path = length(names)
+  add_ended(names, "$ORIGIN")
+  out.names = length(a.fixed)
+  out.names_size = length(names)
+  add_all_bytes(a.fixed, names, length(names))
+  while length(a.fixed) % 8 != 0
+    push(a.fixed, 0)
+  # Nothing first, and then where the name of each is, that it is a function that has to be there, and that it isn't here.
+  out.count = length(starts)
+  out.functions = length(a.fixed)
+  add_zeros(a.fixed, 24)
+  for start in starts
+    add(a.fixed, start, 4)
+    add(a.fixed, 18, 1)
+    add_zeros(a.fixed, 19)
+  # Nobody can find anything in this program, so this is one group with nothing in it.
+  out.hash = length(a.fixed)
+  add(a.fixed, 1, 4)
+  add(a.fixed, out.count + 1, 4)
+  add_zeros(a.fixed, 4 * out.count + 8)
+  while length(a.fixed) % 8 != 0
+    push(a.fixed, 0)
+  out.places = length(a.fixed)
+  add_zeros(a.fixed, 24 * out.count)
+  return out
+
+# Where the address of each function goes.
+fn place_tables(a: Code, tables: Tables, fixed_at: int, slots_at: int)
+  # What x64 and ARM call this way of writing an address.
+  let way = 6
+  if a.arm
+    way = 1025
+  let out: [int] = []
+  for i in 0..tables.count
+    add(out, slots_at + tables.slots[i] * 8, 8)
+    add(out, way, 4)
+    add(out, i + 1, 4)
+    add(out, 0, 8)
+  for i in 0..length(out)
+    a.fixed[tables.places + i] = out[i]
+
+# What the loader has to know: a kind and a value for each.
+fn loading_list(a: Code, tables: Tables, fixed_at: int) -> [int]
+  let out: [int] = []
+  for name in tables.needed
+    add(out, 1, 8)
+    add(out, name, 8)
+  let about = [29, tables.path, 4, fixed_at + tables.hash, 5, fixed_at + tables.names, 6, fixed_at + tables.functions, 10, tables.names_size, 11, 24]
+  for n in about
+    add(out, n, 8)
+  # All addresses at the start, so that a missing function shows right away.
+  for n in [7, fixed_at + tables.places, 8, tables.count * 24, 9, 24, 30, 8, 0, 0]
+    add(out, n, 8)
   return out
 
 fn add_segment(out: [int], kind: int, can: int, at: int, size: int, pages: int)

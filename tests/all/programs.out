@@ -474,12 +474,12 @@ library.na: ok
 exit 0
 @ library.na
 |noira 1
-|library "a.so"
+|library "a.txt"
 |  fn one() = "One"
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:2:9: expected the name of a file, such as `library "SDL3.dll"`, not `"a.so"`.
+library.na:2:9: expected the name of a file that ends with `.dll`, `.so` or `.dylib`, such as `library "SDL3.dll"`, not `"a.txt"`.
 exit 1
 @ library.na
 |noira 1
@@ -488,7 +488,7 @@ exit 1
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:2:9: write only the name of the file. Windows looks for it next to the program.
+library.na:2:9: write only the name of the file. The system looks for it next to the program.
 exit 1
 @ library.na
 |noira 1
@@ -497,7 +497,7 @@ exit 1
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:2:9: expected the name of a file, such as `library "SDL3.dll"`, not `a`.
+library.na:2:9: expected the name of a file that ends with `.dll`, `.so` or `.dylib`, such as `library "SDL3.dll"`, not `a`.
 exit 1
 @ library.na
 |noira 1
@@ -613,7 +613,38 @@ exit 1
 |fn main()
 |  print("x")
 $ noira build library.na --for linux
-library.na:2:1: `library` only works on Windows so far, so this can't be built for linux.
+library.na:2:1: this library has no name for linux. Add one here, as in `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`.
+exit 1
+$ noira build library.na --for web
+library.na:2:1: programs for browsers can't use libraries like this one.
+exit 1
+@ library.na
+|noira 2
+|library "a.dll", "a.so.1.2", "a.dylib"
+|  fn one(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: number) = "one"
+|  fn two(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int) = "two"
+|fn main()
+|  one(1, 2, 3, 4, 5, 6, 7, 8, 9.0)
+$ noira build library.na --out a.exe --for mac
+library.na:4:3: on Macs with an ARM processor, a function of a library can only take 8 numbers and 8 other values so far.
+exit 1
+$ noira build library.na --out a.exe --for mac-intel
+a.exe
+exit 0
+$ noira build library.na --out a.exe --for linux-arm
+a.exe
+exit 0
+@ library.na
+|library "a.so", "b.so.1"
+$ noira check library.na
+note: no main.scene here, so no scene ids are known.
+library.na:1:1: the first line must be `noira 1`.
+exit 1
+@ library.na
+|library "a.so.b"
+$ noira check library.na
+note: no main.scene here, so no scene ids are known.
+library.na:1:1: the first line must be `noira 1`.
 exit 1
 $ noira build library.na --window --library
 usage: noira check [--speed] [main.na]

@@ -55,7 +55,7 @@ fn compile(program: Program, system: text) -> Code
   let runtime = Program()
   add_runtime(program, runtime, "runtime.na", embed("runtime.na"))
   let more = machine()
-  let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm", mac=starts_with(system, "mac"), counted=program.rules == 2, names=exported(program))
+  let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm", mac=starts_with(system, "mac"), windows=system == "windows", counted=program.rules == 2, names=exported(program))
   let inside = starts_with(system, "library")
   if inside
     add_runtime(program, runtime, "inside.na", embed("inside.na"))
@@ -495,6 +495,8 @@ fn write_code(f: Fast, a: Code, m: Maker, r: Registers)
         f.out = larger_of(f.out, on_stack(f, o) * 8)
       else if o.used and o.kind == "windows"
         f.out = larger_of(f.out, larger_of(4, length(o.args)) * 8)
+        if is_from_library(a, o)
+          f.out = larger_of(f.out, places_outside(a, f, o).stack * 8 + 64)
   if a.arm
     arm_enter(f, a)
   else
@@ -887,6 +889,8 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     write_leave(f, a, o)
   else if kind == "system"
     write_system(f, a, o)
+  else if is_from_library(a, o)
+    write_outside(f, a, o)
   else if kind == "windows" and a.mac
     write_mac(f, a, o)
   else if kind == "windows"
@@ -1347,6 +1351,65 @@ fn write_mac(f: Fast, a: Code, o: Op)
   put(a, "48 83 c4 40")
   write_saves(f, a, o, false)
   move(f, a, o.place, 0)
+
+# Where C wants the values of a call, except on Windows: `at` has a register for each, from 32 on for numbers, or
+# -1 - n for the place n on the stack. `stack` is how many go there.
+record Outside at:[int] stack=0 numbers=0
+
+fn places_outside(a: Code, f: Fast, o: Op) -> Outside
+  let out = Outside()
+  let most = 6
+  if a.arm
+    most = 8
+  let ints = 0
+  for v in o.args
+    if f.ops[v].number and out.numbers < 8
+      push(out.at, 32 + out.numbers)
+      out.numbers += 1
+    else if not f.ops[v].number and ints < most
+      push(out.at, ints)
+      ints += 1
+    else
+      out.stack += 1
+      push(out.at, -out.stack)
+  return out
+
+# Whether this calls a library that the program asks for, on Linux or a Mac. Its place comes after those of `windows()`.
+fn is_from_library(a: Code, o: Op) -> bool
+  return o.kind == "windows" and not a.windows and o.n > length(windows())
+
+fn write_outside(f: Fast, a: Code, o: Op)
+  write_saves(f, a, o, true)
+  let places = places_outside(a, f, o)
+  # rdi, rsi, rdx, rcx, r8 and r9. Nothing else is in rcx and rdx, so those two come last.
+  let ints = [7, 6, 2, 1, 8, 9]
+  let moves: [Move] = []
+  for i in 0..length(o.args)
+    let to = places.at[i]
+    if to < 0
+      bring(f, a, given_to() - to - 1, o.args[i])
+    else if to >= 32
+      push(moves, new_move(f, to - 16, o.args[i]))
+    else if ints[to] > 2
+      push(moves, new_move(f, ints[to], o.args[i]))
+  for i in 0..length(o.args)
+    if places.at[i] == 2 or places.at[i] == 3
+      bring(f, a, ints[places.at[i]], o.args[i])
+  move_all(f, a, moves)
+  # Our own functions leave xmm8 to xmm15 as they are, and C doesn't. movsd [rsp + ...], xmm
+  for i in 0..8
+    op_spot(a, 242, false, 3857, 8 + i, Spot(base=4, more=(places.stack + i) * 8), 0)
+  # mov eax, how many numbers there are, because functions such as `printf` look there. call [name]
+  put_int(a, "b8", places.numbers)
+  put(a, "ff 15")
+  fix(a, "windows", o.n)
+  for i in 0..8
+    op_spot(a, 242, false, 3856, 8 + i, Spot(base=4, more=(places.stack + i) * 8), 0)
+  write_saves(f, a, o, false)
+  if o.number
+    move(f, a, o.place, 16)
+  else
+    move(f, a, o.place, 0)
 
 # Windows wants the first four values in rcx, rdx, r8 and r9, and the others on the stack, above room for those four.
 fn write_windows(f: Fast, a: Code, o: Op)

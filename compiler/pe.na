@@ -155,6 +155,17 @@ fn add_ended(out: [int], name: text)
     push(out, name[i])
   push(out, 0)
 
+# How many functions come before those of the libraries that a program asks for, in the list of addresses.
+fn before_libraries() -> int
+  return length(windows()) + 1
+
+# The addresses of all functions in those libraries, with a 0 after each library.
+fn count_slots(libraries: [Library]) -> int
+  let out = 0
+  for l in libraries
+    out += length(l.functions) + 1
+  return out
+
 # Windows itself, and what the program asks for.
 fn all_libraries(program: Program) -> [Library]
   let own = Library(name="kernel32.dll")

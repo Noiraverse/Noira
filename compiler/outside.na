@@ -1,0 +1,25 @@
+noira 1
+# Says why a program that asks for libraries can't be built for a system.
+use parse
+
+# With the place, or "" when nothing is wrong.
+fn library_problem(program: Program, system: text) -> text
+  for l in program.libraries
+    let place = program.folder + program.files[l.file] + ":" + text(l.line) + ":" + text(l.col) + ": "
+    if system == "web"
+      return place + "programs for browsers can't use libraries like this one."
+    if library_file(l, system) == ""
+      return place + "this library has no name for " + system + ". Add one here, as in `library \"SDL3.dll\", \"libSDL3.so.0\", \"libSDL3.dylib\"`."
+  if system == "mac"
+    for f in program.functions
+      if f.outside != "" and needs_stack(f)
+        return program.folder + program.files[f.file] + ":" + text(f.line) + ":" + text(f.col) + ": on Macs with an ARM processor, a function of a library can only take 8 numbers and 8 other values so far."
+  return ""
+
+# shortcut: those Macs put more values on the stack without room between them, and `arm64.na` doesn't do that.
+fn needs_stack(f: Function) -> bool
+  let numbers = 0
+  for p in f.params
+    if is_kind(p.type, "number")
+      numbers += 1
+  return numbers > 8 or length(f.params) - numbers > 8

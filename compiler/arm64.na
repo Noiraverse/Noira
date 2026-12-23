@@ -445,6 +445,11 @@ fn arm_write_op(f: Fast, a: Code, v: int)
   else if kind == "system"
     arm_system(f, a, o)
     to = 16
+  else if is_from_library(a, o)
+    arm_outside(f, a, o)
+    to = 16
+    if o.number
+      to = 62
   else if kind == "windows"
     arm_mac(f, a, o)
     to = 16
@@ -694,6 +699,26 @@ fn arm_mac(f: Fast, a: Code, o: Op)
   arm_call_mac(a, o.n)
   # mov x16, x0
   put(a, "f0 03 00 aa")
+  write_saves(f, a, o, false)
+
+# A function of a library that the program asks for. Ints go in x0 to x7 and numbers in v0 to v7.
+fn arm_outside(f: Fast, a: Code, o: Op)
+  write_saves(f, a, o, true)
+  let places = places_outside(a, f, o)
+  let moves: [Move] = []
+  for i in 0..length(o.args)
+    if places.at[i] < 0
+      arm_bring(f, a, given_to() - places.at[i] - 1, o.args[i])
+    else
+      push(moves, new_move(f, places.at[i], o.args[i]))
+  move_all(f, a, moves)
+  arm_call_mac(a, o.n)
+  if o.number
+    # fmov s30, s0
+    arm_move(f, a, 62, 32)
+  else
+    # mov x16, x0
+    put(a, "f0 03 00 aa")
   write_saves(f, a, o, false)
 
 fn arm_call_mac(a: Code, number: int)

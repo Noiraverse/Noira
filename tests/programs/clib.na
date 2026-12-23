@@ -1,0 +1,49 @@
+noira 2
+# Calls what C has on every system, under the name that its file has there.
+library "ucrtbase.dll", "libc.so.6", "libSystem.B.dylib"
+  fn absolute(n: int32) -> int32 = "abs"
+  fn odd_bool(n: int32) -> bool = "abs"
+  fn wide_absolute(n: int) -> int = "llabs"
+  fn size_of(what: text) -> int = "strlen"
+  fn rest_from(what: text, letter: int32) -> text = "strchr"
+  fn fill(to: bytes, byte: int32, count: int) -> int = "memset"
+  fn copy_text(to: bytes, from: text) -> int = "strcpy"
+  fn order(a: text, b: text) -> int32 = "strcmp"
+  fn number_in(what: text) -> int32 = "atoi"
+  fn read_whole(what: text, end: int, base: int32) -> int = "strtoll"
+
+library "ucrtbase.dll", "libm.so.6", "libSystem.B.dylib"
+  fn power(a: number, b: number) -> number = "powf"
+  fn sum_of(a: number, b: number, c: number) -> number = "fmaf"
+
+fn main()
+  print(text(absolute(-5)) + " " + text(number_in("-17")) + " " + text(wide_absolute(-5000000000)) + " " + text(order("a", "b") < 0))
+  # Its last byte is 0, and C says no with that, whatever else is in the register.
+  print(text(odd_bool(256)) + " " + text(odd_bool(257)) + " " + text(not odd_bool(-1)))
+  print(text(power(2.0, 0.5)) + " " + text(sum_of(2.0, 3.0, 4.5)) + " " + text(size_of("é🐱")) + " " + text(size_of("")))
+  print("[" + rest_from("left right", 32) + "] [" + rest_from("left", 120) + "] " + text(read_whole("-ff", 0, 16)))
+  let b = bytes(24)
+  fill(b, 7, 3)
+  print(text(get_int32(b, 0)))
+  copy_text(b, "written")
+  print(text(get_byte(b, 0)) + " " + text(get_byte(b, 7)))
+  # Values that have to stay as they are while C runs.
+  let start = length(args())
+  let a = 0.5 + number(start)
+  let c = 1.5 + number(start)
+  let d = 2.5 + number(start)
+  let e = 3.5 + number(start)
+  let f = 4.5 + number(start)
+  let g = 5.5 + number(start)
+  let sum = 0.0
+  let count = 0
+  for i in 0..100
+    sum += power(4.0, a) + a + c + d + e + f + g
+    count += absolute(-i) + size_of("abc") * (start + 1)
+  print(text(sum) + " " + text(count))
+  # Copies of texts don't take memory for good.
+  count = 0
+  for i in 0..1000000
+    count += size_of("a text of some length, so that a leak would show")
+  print(text(count))
+  size_of("a" + from_bytes([0]))

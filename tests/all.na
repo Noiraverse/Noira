@@ -40,8 +40,9 @@ fn main()
       make_folder(folder)
       let program = built(t, "tests/programs/" + name + ".na", name + "/" + name)
       compare(t, "tests/programs/" + name + ".out", [program], folder)
+  compare(t, "tests/programs/clib.out", [built(t, "tests/programs/clib.na", "clib")], t.folder)
   if not exists("/proc/self/exe") and not exists("/usr/lib/dyld")
-    # Only programs for Windows can call libraries so far.
+    # What only Windows has, with more values than fit in registers.
     compare(t, "tests/programs/outside.out", [built(t, "tests/programs/outside.na", "outside")], t.folder)
   let numbers = built(t, "tests/programs/numbers.na", "numbers")
   compare(t, "tests/all/numbers.out", [numbers], t.folder)

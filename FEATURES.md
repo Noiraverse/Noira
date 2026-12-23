@@ -29,7 +29,7 @@ A test fails when a word or function is missing here.
 |---|---|
 | Files | `noira 1` on the first line, or `noira 2` to give memory back. `use lex` adds the file `lex` from the same folder, with the same ending |
 | Libraries of Noira | `use physics` also finds `libraries/physics.na`, and then its names are `physics.load()` and `physics.Body` |
-| Libraries of Windows | `library "SDL3.dll"`, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use. Only in programs for Windows on x64 so far |
+| Libraries in C | `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use |
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)` |
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
@@ -129,15 +129,25 @@ libraries/noice/pixel.na
 - In a function of a game that says its types, `5` is an `int` and `5.0` is a number, as in a program. So `7 / 2` is 3 there, and in the rest of the game it's 3.5. When a number is needed, an int turns into one by itself, except after a `/`. The rest of a game has no ints: it gives a number where a function takes an `int`, which stops the game if there is a part after the dot, and gets a number back.
 - When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
 
-### Libraries of Windows
+### Libraries in C
 
-Such a library is a `.dll` file made in C or the like. Windows looks for it next to the program first. The program doesn't start if the file or one of the functions is missing.
+Programs can use a library that was made in C or the like. Its file has another name on each system, and the ending says which one is for which:
+
+```
+library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"
+  fn sdl_init(what: int32) -> bool = "SDL_Init"
+  fn sdl_quit() = "SDL_Quit"
+```
+
+Only the systems that you build for need a name. The program looks for the file next to itself first, and then where the system keeps its libraries. It doesn't start if the file or one of the functions is missing.
 
 - A function can take `int`, `int32`, `number`, `bool`, `text` and `bytes`, and give back all of these except `bytes`. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`, and only works here. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
 - A library gets a copy of a text, and only for this call. A text with a 0 in it stops the program. A text that comes back is copied too.
 - `bytes(96)` makes 96 bytes that start as 0. `put_number(corners, 8, 0.5)` writes a number at byte 8, and `get_int32(event, 0)` reads 32 bits at byte 0. They stop the program when the place isn't inside. `length(corners)` is 96.
 - `get_text(event, 24)` is the text at an address that the library wrote at byte 24.
 - Noira can't check what a library does. A wrong type or an old address can crash the program.
+- On Linux, a program with such a library also needs the usual C library of Linux, `glibc`. Alpine Linux has another one. Programs without such libraries need nothing.
+- On Macs with an ARM processor, a function can take 8 numbers and 8 other values at most, and functions such as `printf`, which take any number of values, don't work there. Programs for browsers can't use these libraries.
 - `noira build main.na --window` makes a program that opens no console next to its window.
 
 ### Functions for other programs
@@ -196,6 +206,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.53
+
+- **New in programs:** `library` works on Linux and Macs too, with the name of the file on each system: `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`. "Libraries in C" above says more.
 
 ### 0.1.52
 
