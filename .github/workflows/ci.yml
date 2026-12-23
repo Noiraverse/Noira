@@ -1,4 +1,4 @@
-# Tests Noira on Windows and Linux, and that two unrelated compilers lead to the same bytes.
+# Tests Noira on Windows, and that two unrelated compilers lead to the same bytes.
 name: CI
 
 on:
@@ -9,6 +9,11 @@ on:
 
 permissions:
   contents: read
+
+# A newer push stops the run of an older one.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   # The last release of the compiler builds this version of it, and that builds and runs the tests.
@@ -35,6 +40,8 @@ jobs:
 
   others:
     name: test (${{ matrix.system }})
+    # Linux is paused, so this only starts by hand.
+    if: github.event_name == 'workflow_dispatch'
     needs: windows
     strategy:
       fail-fast: false
@@ -75,11 +82,19 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      # Its source never changes, so it's only built when GitHub no longer has it.
+      - uses: actions/cache@v6
+        id: old
+        with:
+          path: build/old/target/release/noira.exe
+          key: last-compiler-in-rust-96956a5d
       - uses: actions/checkout@v7
+        if: steps.old.outputs.cache-hit != 'true'
         with:
           ref: 96956a5d9b85cc83a0ccdfcacbfefb52aa9aef28b195b696609ed913441702d1
           path: build/old
       - run: cargo build --release --manifest-path build/old/Cargo.toml
+        if: steps.old.outputs.cache-hit != 'true'
         shell: cmd
       - run: bootstrap.bat verify build\old\target\release\noira.exe
         shell: cmd
