@@ -1,0 +1,86 @@
+Noira is a compiled language with fixed types. Blocks are indented by two spaces and have no colon.
+
+`noira check main.na` lists every mistake, `noira run main.na words here` runs it with arguments, `noira test main.na` runs every `fn test_...()`, and `noira build main.na --out main` makes a program. `run` and `test` leave a folder `build`.
+
+```
+noira 2
+record Task name="" minutes=0 done=false
+
+fn read_tasks(what: text) -> [Task]
+  let tasks: [Task] = []
+  for line in lines(what)
+    let parts = split(line, ",")
+    if length(parts) == 2 and is_int(parts[1])
+      push(tasks, Task(name=parts[0], minutes=int(parts[1])))
+  return tasks
+
+fn main()
+  if length(args()) != 1 or not exists(args()[0])
+    print_error("usage: main FILE")
+    exit(1)
+  let tasks = read_tasks(read_file(args()[0]))
+  sort(tasks, by=minutes)
+  for i in 0..length(tasks)
+    print(text(i) + " " + tasks[i].name)
+
+fn test_read_tasks()
+  let tasks = read_tasks("tea,5\nbad")
+  expect(length(tasks) == 1)
+  expect(tasks[0].minutes == 5)
+```
+
+## Types
+- `int` (64 bits, wraps), `number` (32 bits, `1.0`), `bool`, `text`, `bytes`, `[int]`, a record, and `Task?` which may be `none`. There is no `int?` or `text?`.
+- `int` and `number` don't mix. Convert with `number(i)`, `int(x)`, `text(i)`. `7 / 2` is `3` and `-7 / 2` is `-3`. Dividing an int by 0 stops the program.
+- Fields of a record always have a default. `next:Task` starts as `none`, `items:[int]` as an empty list. Functions name the types of what they take and give back.
+
+## Lines
+- `let a = 1`, `a += 1`, `if`, `else if`, `else`, `while`, `for x in list`, `for i in 0..10` (without 10), `break`, `continue`, `return`.
+- `and`, `or`, `not`. `and` and `or` stop as soon as the answer is clear. `<` only works on numbers. `==` compares texts and lists by what is in them, but two records are only equal when they are the same one. Comments begin with `# `.
+- Functions can come in any order and call themselves. `for task in tasks` can change the fields of `task`.
+- Texts use `"` and only know `\n`, `\t`, `\"` and `\\`. Join them with `+` after `text(...)`.
+- `list[i]` is an item. `word[i]` is a byte, so write `slice(word, i, i + 1)` for a letter without accents.
+- `use shapes` adds the functions and records of `shapes.na`. From `libraries/shapes.na` they are `shapes.area()`.
+
+## Memory
+A name, field or list owns what is in it. A function borrows: it can change what it gets, but not keep it.
+```
+noira 2
+record Task name="" done=false
+record Board open:[Task] closed:[Task]
+
+fn add(board: Board, take task: Task)
+  push(board.open, task)
+
+fn close_done(board: Board)
+  let open: [Task] = []
+  for take task in board.open
+    if task.done
+      push(board.closed, task)
+    else
+      push(open, task)
+  board.open = open
+
+fn main()
+  let board = Board()
+  add(board, Task(name="tea", done=true))
+  close_done(board)
+  print(board.closed[0].name)
+```
+`take` hands something over, `for take` empties the list, and `copy(task)` makes a second one. Texts and numbers need none of this.
+
+## Functions
+- Lists: `push(l, x)`, `pop(l)`, `insert(l, i, x)`, `remove(l, i)`, `clear`, `sort(l)`, `sort(l, by=field)`, `reverse`, `find(l, x)` (`-1` if missing), `contains`, `length`, `slice(l, from, to)`, `filled(count, value)`. Texts sort by their bytes. Equal records keep their order, so for the largest first and then by name, set a field `order = -count`, `sort(l, by=name)`, then `sort(l, by=order)`.
+- A `slice` or `l[i]` outside of what is there stops the program.
+- Text: `split(t)` (at spaces and lines, without empty parts), `split(t, ",")`, `lines`, `join(list, ", ")`, `find`, `contains`, `starts_with`, `ends_with`, `replace(t, old, new)`, `trim`, `lower`, `upper`.
+- Math: `abs`, `min`, `max`, `clamp(x, low, high)`, `floor`, `round`, `sqrt`, `sin`, `cos`, `atan2`, `hypot`.
+- Files: `read_file`, `write_file(path, t)`, `exists`, `is_folder`, `list_folder`, `create_folder`, `rename_file(old, new)`, `delete_file`.
+- System: `args()` (without the program's name), `read_line()` (keeps its `\n`, and `""` means the end), `read_input()`, `print`, `print_error`, `environment(name)`, `run(program, [words])` (gives the exit code), `clock()` and `sleep(time)` in microseconds, `exit(1)`.
+
+## What it doesn't have, and what to write
+- **Dictionary:** a list of records and a loop, or sort first and count neighbours.
+- **enum, const:** a text such as `kind="runner"`, and a function such as `fn limit() -> int`.
+- **Handling a mistake:** a failed `read_file` or `int` stops the program, so ask `exists` or `is_int` first. `is_int` is `false` for `""`, spaces around it and ints that are too large.
+- **for with a place and an item:** `for i in 0..length(l)` and `l[i]`.
+- **Not there at all:** functions as values, classes, network, threads.
+- **Can't be names:** `all component match on spawn test wait within`.

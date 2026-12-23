@@ -254,10 +254,12 @@ fn read_text(r: Reader, token: Token)
         next = r.text[r.at + 1]
       if next == 110
         push(bytes, 10)
+      else if next == 116
+        push(bytes, 9)
       else if next == 34 or next == 92
         push(bytes, next)
       else
-        wrong(r, r.at, "after `\\` in a text comes `n` for a new line, `\"` or `\\`.")
+        wrong(r, r.at, "after `\\` in a text comes `n` for a new line, `t` for a tab, `\"` or `\\`.")
         return
       r.at += 2
     else

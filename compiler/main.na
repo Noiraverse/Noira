@@ -16,6 +16,8 @@ fn main()
     print(usage())
   else if length(words) == 1 and has(["version", "--version", "-V"], what)
     print("noira " + version())
+  else if length(words) == 1 and what == "guide"
+    print("# Noira " + version() + "\n\n" + trim(embed("guide.txt")))
   else if length(words) == 2 and has(["--help", "-h"], words[1]) and has(["run", "check", "test", "build", "components"], what) and (what != "run" or main_program() == "")
     print(usage())
   else if what == "run"

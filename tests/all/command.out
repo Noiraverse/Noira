@@ -6,15 +6,16 @@ usage: noira check [--speed] [main.na]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE
+       noira guide
        noira version
 
 `noira help` says what they do.
 exit 2
 $ noira help
-lines 46 hash f55a6d391fa9966f
+lines 49 hash 25580ff46438cf6b
 exit 0
 $ noira frobnicate
-lines 10 hash 74ef46c675701467
+lines 11 hash 1923d2d590b66858
 exit 2
 $ noira check
 There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
@@ -76,10 +77,10 @@ $ noira check main.noira
 main.noira: ok
 exit 0
 $ noira check main.na main.noi
-lines 10 hash 74ef46c675701467
+lines 11 hash 1923d2d590b66858
 exit 2
 $ noira check -x
-lines 10 hash 74ef46c675701467
+lines 11 hash 1923d2d590b66858
 exit 2
 $ noira check gone.na
 can't read gone.na
@@ -102,13 +103,13 @@ the game stopped in frame 3:
 main.na:6:17: this list has 1 item, counted from 0, and none at 1.
 exit 1
 $ noira run --hashes
-lines 10 hash 74ef46c675701467
+lines 11 hash 1923d2d590b66858
 exit 2
 $ noira run --frames
-lines 10 hash 74ef46c675701467
+lines 11 hash 1923d2d590b66858
 exit 2
 $ noira run --frames x
-lines 10 hash 74ef46c675701467
+lines 11 hash 1923d2d590b66858
 exit 2
 $ noira run gone.na --frames 1
 can't read gone.na
@@ -138,10 +139,10 @@ $ game.exe --frames
 This game has no window yet. Play it with `--frames N` or `--replay FILE`.
 exit 2
 $ noira build --out
-lines 10 hash 74ef46c675701467
+lines 11 hash 1923d2d590b66858
 exit 2
 $ noira build main.na --for toaster
-lines 10 hash 74ef46c675701467
+lines 11 hash 1923d2d590b66858
 exit 2
 $ noira build gone.na
 can't read gone.na
@@ -323,6 +324,7 @@ usage: noira check [--speed] [main.na]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE
+       noira guide
        noira version
 
 check  Looks for mistakes in a Noira file and the `main.scene` next to it.
@@ -357,6 +359,8 @@ build  Makes a program of the game in `build` next to it, and prints where it is
 
 components  Prints what a game's file declares, for an engine that has to know it before it loads the scene. A number is
             given as its bits.
+
+guide  Prints the whole language on one page, for programs. Read it before you write Noira.
 
 A Noira file can end in .na, .noi or .noira. Without a name, these look for `main` with each of them in that order.
 

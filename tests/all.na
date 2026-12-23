@@ -69,6 +69,7 @@ fn main()
     test_components(t)
     test_window(t)
     test_readme(t)
+    test_guide(t)
     test_features(t)
     test_source(t)
     test_bootstrap(t)
@@ -567,6 +568,35 @@ fn test_readme(t: Tests)
       let code = exit_code(start(t.compiler, ["check", file], "", folder + "/said.txt"))
       check_that(t, "the README, part " + text(count), code == 0, read_file(folder + "/said.txt"))
   check_that(t, "the README has examples", count > 1, "only " + text(count))
+
+# Every example in `noira guide` has to run and give what is in `guide.txt`, and every function it names has to be there.
+fn test_guide(t: Tests)
+  let folder = t.folder + "/guide"
+  make_folder(folder)
+  write_file(folder + "/tasks.txt", "walk,30\ntea,5\nrest,?\n")
+  let guide = join(output_of(t, t.compiler, ["guide"], "", false), "\n")
+  check_that(t, "the version of the guide", begins(guide, "# Noira " + lines_of(read_file("compiler/version.txt"))[0] + "\n"), guide)
+  let out = ""
+  for part in split_at(guide, "```\n")
+    if begins(part, "noira 2\n")
+      let file = folder + "/main.na"
+      write_file(file, part)
+      out += join(output_of(t, t.compiler, ["run", file, folder + "/tasks.txt"], "", false), "\n") + "\n"
+      if says(part, "fn test_")
+        out += join(output_of(t, t.compiler, ["test", file], "", false), "\n") + "\n"
+  check_that(t, "the examples of the guide", out == read_file("tests/guide.txt"), out)
+  # Calling a function with nothing says what it takes, unless there is none.
+  let calls = "noira 2\nfn main()\n"
+  let count = 0
+  let pieces = split_at(split_at(split_at(guide, "\n## Functions\n")[1], "\n## ")[0], "`")
+  for i in 0..length(pieces)
+    let name = split_at(pieces[i], "(")[0]
+    if i % 2 == 1 and name != "" and name[0] >= 97 and name[0] <= 122
+      calls += "  " + name + "()\n"
+      count += 1
+  write_file(folder + "/calls.na", calls)
+  let said = join(output_of(t, t.compiler, ["check", folder + "/calls.na"], "", false), "\n")
+  check_that(t, "the functions in the guide", count > 50 and not says(said, "there is no"), said)
 
 fn test_version(t: Tests)
   let said = output_of(t, t.compiler, ["version"], "", false)
