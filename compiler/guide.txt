@@ -10,7 +10,7 @@ fn read_board(path: text) -> Board or mistake
   for line in lines(try read_file(path))
     let parts = split(line, ",")
     if length(parts) != 2
-      fail "not a task: " + line
+      fail f"not a task: {line}"
     let minutes = int(parts[1]) else
       continue
     push(board.open, Task(name=parts[0], minutes=minutes))
@@ -35,7 +35,7 @@ fn main()
   let board = Board(open=[Task(name="tea", minutes=5), Task(name="egg", minutes=4)])
   if length(args()) > 0
     board = read_board(args()[0]) else problem
-      print_error("line " + text(problem.line) + ": " + problem.message)
+      print_error(f"line {problem.line}: {problem.message}")
       exit(1)
   let tea = find_task(board, "tea")
   if tea
@@ -43,7 +43,7 @@ fn main()
   close_done(board)
   sort(board.open, by=minutes)
   for i in 0..length(board.open)
-    print(text(i + 1) + ". " + board.open[i].name)
+    print(f"{i + 1}. {board.open[i].name}")
 
 fn test_find_task()
   let board = Board(open=[Task(name="egg")])
@@ -62,6 +62,8 @@ fn test_find_task()
     Page.new
       print("one more")
 ```
+- `const width = 80` at the left edge is for the whole program. It can be a number, a text, `true`, `false` or a choice, but no list or record.
+- `f"{name}: {n + 1}"` takes any value but lists and records, and has no formats such as `:.2f`.
 - `let a = 1`, `a += 1`, `if`, `else if`, `else`, `while`, `for x in list`, `for i in 0..10` (without 10), `break`, `continue`, `return`, `and`, `or`, `not`.
 - `<` only works on numbers. `==` compares texts, lists and records by what is in them.
 - `word[i]` is a byte. A letter is `slice(word, i, i + 1)`. Reading outside of a list or text stops the program.
@@ -82,4 +84,4 @@ fn test_find_task()
 
 `noira outline` lists the files of a program, `noira outline FILE` what is in one, and `noira outline NAME` each line that uses a name. Start there in a program you don't know.
 
-Noira has no dictionary (use a list of records), `const`, functions as values, classes, network or threads.
+Noira has no dictionary (use a list of records), functions as values, classes, network or threads.

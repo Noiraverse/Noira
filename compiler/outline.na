@@ -7,7 +7,7 @@ use habits
 
 # `sources` has the lines of each file. The others are for one name: `name` is what is looked for, `file` and `line` where
 # the last use was, and `inside` the function or record around it.
-record Outline paths:[text] sources:[[text]] name="" file=0 line=0 inside="" uses=0
+record Outline paths:[text] sources:[[text]] name="" file=0 line=0 inside="" uses=0 constant=false program:Program
 
 # `words` are what comes after `noira outline`: `[file] [name]`. Gives back the exit code.
 fn outline(words: [text]) -> int
@@ -39,7 +39,7 @@ fn outline(words: [text]) -> int
     print_error(loaded.unreadable)
     return 2
   let program = loaded.program
-  let o = Outline(paths=loaded.paths)
+  let o = Outline(paths=loaded.paths, program=program)
   for path in loaded.paths
     push(o.sources, lines(read_file(path)))
   if program
@@ -62,7 +62,7 @@ fn outline_files(o: Outline, program: Program)
     let count = text(length(o.sources[i])) + " lines"
     print(o.paths[i] + ", " + count + with_comment(first_sentence(comment_of_file(o.sources[i]))))
 
-# Records and functions in the order they stand in the file, each as it is written there.
+# Records, constants and functions in the order they stand in the file, each as it is written there.
 fn outline_file(o: Outline, program: Program, file: int)
   let places: [int] = []
   for r in program.records
@@ -71,6 +71,9 @@ fn outline_file(o: Outline, program: Program, file: int)
   for r in program.enums
     if r.file == file
       push(places, r.line)
+  for k in program.constants
+    if k.file == file
+      push(places, k.line)
   for f in program.functions
     if f.file == file and not has_number(places, f.line)
       push(places, f.line)
@@ -90,7 +93,7 @@ fn comment_of_file(source: [text]) -> text
     let line = trim(source[i])
     if starts_with(line, "#")
       push(out, trim(slice(line, 1, length(line))))
-    else if starts_with(line, "fn ") or starts_with(line, "record ") or starts_with(line, "enum ") or starts_with(line, "export ")
+    else if starts_with(line, "fn ") or starts_with(line, "record ") or starts_with(line, "enum ") or starts_with(line, "const ") or starts_with(line, "export ")
       return ""
     else if line != "" or length(out) > 0
       return join(out, " ")
@@ -129,6 +132,14 @@ fn outline_name(o: Outline, program: Program, name: text) -> int
       count += 1
       print_whole(o, r.file, r.line)
       print_uses(o, program, r.name)
+  for k in program.constants
+    push(names, short_name(k.name))
+    if k.name == name or short_name(k.name) == name
+      count += 1
+      print_whole(o, k.file, k.line)
+      o.constant = true
+      print_uses(o, program, k.name)
+      o.constant = false
   for f in program.functions
     push(names, short_name(f.name))
     if f.name == name or short_name(f.name) == name
@@ -141,7 +152,7 @@ fn outline_name(o: Outline, program: Program, name: text) -> int
       print_uses(o, program, f.name)
   if count > 0
     return 0
-  let message = "this program has no function, record or enum `" + name + "`." + did_you_mean(name, names)
+  let message = "this program has no function, record, enum or constant `" + name + "`." + did_you_mean(name, names)
   for b in builtins()
     if b.name == name
       message = "`" + name + "` belongs to Noira itself. `noira guide` has it."
@@ -181,6 +192,17 @@ fn print_uses(o: Outline, program: Program, name: text)
     for f in r.fields
       if names_type(f.type, name)
         print_use(o, f.file, f.line)
+    o.inside = "record"
+    for f in r.fields
+      let default = f.default
+      if default
+        print_uses_in_value(o, default)
+  for k in program.constants
+    o.inside = "const"
+    if names_type(k.type, name)
+      print_use(o, k.file, k.line)
+    if k.value
+      print_uses_in_value(o, k.value)
   for f in program.functions
     o.inside = f.name
     if names_type(f.gives, name)
@@ -206,13 +228,22 @@ fn print_uses_in(o: Outline, body: [Stmt])
 
 fn print_uses_in_value(o: Outline, e: Expr)
   let is_it = (e.kind == "call" or e.kind == "new" or e.kind == "convert") and e.name == o.name
-  if is_it or e.kind == "choice" and starts_with(e.name, o.name + ".")
+  if is_it or is_constant(o, e) or e.kind == "choice" and starts_with(e.name, o.name + ".")
     print_use(o, e.file, e.line)
   for arg in e.args
     print_uses_in_value(o, arg)
   for g in e.given
     if g.value
       print_uses_in_value(o, g.value)
+
+# `cream`, or `noice.cream` for one of a library.
+fn is_constant(o: Outline, e: Expr) -> bool
+  let program = o.program
+  if not o.constant or not program
+    return false
+  if e.kind == "field"
+    return e.args[0].kind == "name" and e.args[0].name + "." + e.name == o.name
+  return e.kind == "name" and full_name(program, e.file, e.name) == o.name
 
 fn names_type(type: Type?, name: text) -> bool
   if not type
@@ -230,6 +261,6 @@ fn print_use(o: Outline, file: int, line: int)
   o.line = line
   let what = trim(o.sources[file][line - 1])
   let place = "    " + o.paths[file] + ":" + text(line) + " "
-  if not starts_with(what, "fn ") and not starts_with(what, "record ")
+  if not starts_with(what, "fn ") and not starts_with(what, "record ") and not starts_with(what, "const ")
     place += o.inside + ": "
   print(place + what)

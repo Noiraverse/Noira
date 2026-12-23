@@ -10,7 +10,7 @@ use lex
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
 # after `noira`, and `extras` are the files of the runtime that only some programs need, such as `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
-record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] functions:[Function] exports:[text] broken=false warnings:[Mistake]
+record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] functions:[Function] exports:[text] broken=false warnings:[Mistake]
 
 # A file with functions that somebody else made, and what they are called in there. `name` is what the file is called on
 # Windows, `linux` on Linux and `mac` on Macs. The ones that the program doesn't say are empty.
@@ -24,6 +24,9 @@ record Record file=0 line=0 col=0 name="" fields:[Field]
 # Without a starting value a record starts empty, and a list without items. The choices of an `enum` are fields without a
 # type.
 record Field file=0 line=0 col=0 name="" type:Type default:Expr
+
+# `const name = value`. `state` and `used` are for `constants.na`.
+record Fixed file=0 line=0 col=0 name="" type:Type value:Expr state=0 used=false
 
 # A function of a library has no body. `outside` is what it is called there, and `slot` its place in the list that
 # `pe.na` makes of all libraries, where a 0 follows each one. `exported` is for one with `export`, which other programs can call.
@@ -60,6 +63,7 @@ record Arm condition:Expr body:[Stmt] name=""
 # color                value: its 4 bytes
 # choice               name, such as `Page.list`. The checker puts its number into `value`
 # convert              name of an `enum`, and args: the text with the name of a choice
+# fill                 args: texts and values that make one text. The checker turns it into those with `+` between them
 # none
 # list                 args
 # new                  name and given
@@ -118,7 +122,7 @@ fn parse_all(lines: [Line], file: int, program: Program) -> [Mistake]
   while p.line < length(lines)
     p.at = 0
     let start = p.line
-    let known = is(p, "use") or is(p, "record") or is(p, "enum") or is(p, "fn") or is(p, "export") or is(p, "library") or is_other_start(p)
+    let known = is(p, "use") or is(p, "record") or is(p, "enum") or is(p, "const") or is(p, "fn") or is(p, "export") or is(p, "library") or is_other_start(p)
     p.broken = false
     read_top(p, program)
     let mistake = p.mistake
@@ -195,6 +199,10 @@ fn read_top(p: Parser, program: Program)
     push(program.records, read_record(p, start))
   else if eat(p, "enum")
     push(program.enums, read_enum(p, start))
+  else if p.rules == newest_rules() and eat(p, "const")
+    push(program.constants, read_constant(p, start))
+  else if p.rules == newest_rules() and is(p, "let")
+    fail(p, start, "`let` only works inside a function. `const` gives a value a name that the whole program can use, and it never changes.")
   else if eat(p, "fn")
     let f = read_function(p, start, false, false)
     f.broken = p.broken
@@ -210,7 +218,7 @@ fn read_top(p: Parser, program: Program)
   else if is(p, "on") or is(p, "component")
     fail(p, start, "only games have this, and a file with `fn main()` or `export fn` is a program.")
   else
-    fail(p, start, "a line here starts with `use`, `record`, `enum` or `fn`" + found(p) + ".")
+    fail(p, start, "a line here starts with `use`, `record`, `enum`, `const` or `fn`" + found(p) + ".")
 
 # Keeps a mistake. When the line couldn't be split up, `lex` has already said what is wrong there.
 fn keep_wrong(p: Parser, mistake: Mistake)
@@ -269,6 +277,10 @@ fn found(p: Parser) -> text
     return ", not a " + token.kind
   if token.kind == "int"
     return ", not `" + text(token.value) + "`"
+  if token.kind == "fill" and token.text == "}"
+    return ", but the `{` ends here"
+  if token.kind == "fill"
+    return ", not a text"
   if token.kind == "text"
     return ", not `\"" + token.text + "\"`"
   return ", not `" + token.text + "`"
@@ -308,7 +320,7 @@ fn need(p: Parser, what: text)
   if not eat(p, what)
     fail(p, peek(p), "expected `" + what + "`" + found(p) + ".")
 
-# Words that can't be names. `const` and `enum` don't do anything yet.
+# Words that can't be names.
 fn is_keyword(word: text, rules: int) -> bool
   if rules < newest_rules()
     return was_keyword(word)
@@ -414,6 +426,9 @@ fn read_record(p: Parser, start: Token) -> Record
       field.default = default
       if default.kind == "choice"
         field.type = Type(kind="record", name=slice(default.name, 0, length(default.name) - last_part(default.name)))
+      else if p.rules == newest_rules() and (default.kind == "name" or default.kind == "field" and default.args[0].kind == "name")
+        # A constant. The checker finds out what it is.
+        field.type = Type(kind="nothing")
       else
         field.type = Type(kind=type_of_default(p, default))
     push(out.fields, field)
@@ -427,6 +442,15 @@ fn read_enum(p: Parser, start: Token) -> Record
   while peek(p).kind != "end"
     let name = read_name(p)
     push(out.fields, Field(file=p.file, line=name.line, col=name.col, name=name.text))
+  next_line(p)
+  return out
+
+fn read_constant(p: Parser, start: Token) -> Fixed
+  let out = Fixed(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
+  if eat(p, ":")
+    out.type = read_type(p)
+  need(p, "=")
+  out.value = read_expr(p)
   next_line(p)
   return out
 
@@ -704,7 +728,7 @@ fn eat_before_value(p: Parser, word: text) -> bool
   let start = peek(p)
   p.at += 1
   let next = peek(p)
-  let begins = next.kind == "word" and not is_operator_word(next.text) and next.text != "else"
+  let begins = next.kind == "word" and not is_operator_word(next.text) and next.text != "else" or next.kind == "fill" and next.text == "begin"
   if p.rules < 2 and (begins or word == "fail" and next.kind == "text")
     fail(p, start, needs_rules_2(word))
   if p.rules < 2
@@ -739,6 +763,8 @@ fn read_line_of(p: Parser, start: Token, out: Stmt)
     out.kind = "break"
   else if eat(p, "continue")
     out.kind = "continue"
+  else if p.rules == newest_rules() and is(p, "const")
+    fail(p, start, "a `const` stands at the left edge, outside of every function. Write `let` here.")
   else if is(p, "else")
     fail(p, start, "this `else` has no `if` right above it at the same indent.")
   else
@@ -760,7 +786,7 @@ fn read_line_of(p: Parser, start: Token, out: Stmt)
     if kind == "try"
       kind = target.args[0].kind
     let next = peek(p).kind
-    if kind == "name" and (next == "text" or next == "int" or next == "number" or next == "word" and not is(p, "else"))
+    if kind == "name" and (next == "text" or next == "fill" or next == "int" or next == "number" or next == "word" and not is(p, "else"))
       fail(p, peek(p), "a call needs brackets: `" + target.name + "(...)`.")
     else if next != "end" and (p.rules < 2 or not is(p, "else"))
       fail(p, peek(p), "expected the end of the line" + found(p) + ".")
@@ -915,6 +941,9 @@ fn read_atom(p: Parser) -> Expr
       push(list.args, read_expr(p))
     return list
   let out = new_expr(p, start, start.kind)
+  if start.kind == "fill" and start.text == "begin"
+    read_filled_text(p, out)
+    return out
   if start.kind == "int" or start.kind == "number"
     out.value = start.value
   else if start.kind == "text"
@@ -931,6 +960,28 @@ fn read_atom(p: Parser) -> Expr
     fail(p, start, "expected a value" + found(p) + ".")
   p.at += 1
   return out
+
+fn read_filled_text(p: Parser, out: Expr)
+  p.at += 1
+  while not p.mistake
+    let next = peek(p)
+    if length(out.args) == max_chain()
+      fail(p, next, "this text has too many holes; split it up with `let`.")
+    else if next.kind == "text"
+      let piece = new_expr(p, next, "text")
+      piece.name = next.text
+      push(out.args, piece)
+      p.at += 1
+    else if next.kind == "fill" and next.text == "{"
+      p.at += 1
+      push(out.args, read_expr(p))
+      let end = peek(p)
+      if end.kind != "fill"
+        fail(p, end, "expected `}`" + found(p) + ".")
+      p.at += 1
+    else
+      p.at += 1
+      return
 
 # A name, a call or a new record.
 fn read_named(p: Parser, out: Expr) -> Expr

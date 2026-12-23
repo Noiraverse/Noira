@@ -6,6 +6,7 @@ use lex
 use parse
 use tries
 use choices
+use constants
 use load
 use names
 
@@ -21,7 +22,7 @@ record Local name="" type:Type file=0 line=0 col=0 used=false
 
 # `checked` has the records that are known to be there, as written: `node.left`. `unsettled` counts the calls that
 # could have undone that.
-record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives:Type inside:Function covered=false risky=0 mistakes:[Mistake]
+record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives:Type inside:Function covered=false risky=0 constant=false mistakes:[Mistake]
 
 # The records that are there when a condition holds, and when it doesn't.
 record Branch yes:[text] no:[text]
@@ -140,8 +141,9 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
     if not find_enum(program, "Mistake")
       push(program.enums, kinds_of_mistakes())
   check_enums(c, program)
-  check_records(c, program)
   check_signatures(c, program, length(more) == 0)
+  check_records(c, program)
+  check_constants(c, program)
   for f in program.functions
     if f.broken
       # What is missing there would look like more mistakes.
@@ -160,9 +162,12 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
       mistake(c, f.file, f.line, f.col, "`" + f.name + "` has to return a value, and can end without one.")
     c.locals = []
     c.checked = []
+  if length(c.mistakes) == 0
+    check_steady(c, program)
   warn_of_unused(c, program)
   sorted(program.warnings)
   if length(c.mistakes) == 0
+    take_constants_out(program)
     take_choices_out(program)
     take_tries_out(program)
   return sorted(c.mistakes)
@@ -184,10 +189,12 @@ fn check_records(c: Checker, program: Program)
   for r in program.records
     for f in r.fields
       let default = f.default
-      if default and default.kind == "choice"
+      if default and is_in(["choice", "name", "field"], default.kind)
         let got = value_of(c, default, none)
         if got
           f.type = got
+        if got and got.kind == "list" or is_kind(got, "record")
+          wrong_value(c, default, "a field starts as a number, true, false, text or a choice.")
       else
         check_type(c, f.file, f.line, f.col, f.type)
         if default
@@ -583,10 +590,15 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
     if local
       local.used = true
       return local.type
+    let constant = constant_here(c, e.file, e.name)
+    if constant
+      return use_constant(c, e, constant)
     let choices = find_enum(c.program, e.name)
     if choices
       return wrong_value(c, e, only_choices(choices))
-    return wrong_value(c, e, "there is no `" + e.name + "` here." + did_you_mean(e.name, local_names(c)))
+    let known = local_names(c)
+    add_all(known, constant_names(c, e.file))
+    return wrong_value(c, e, "there is no `" + e.name + "` here." + did_you_mean(e.name, known))
   if kind == "choice"
     return type_of_choice(c, e)
   if kind == "convert"
@@ -595,6 +607,8 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
     return type_of_list(c, e, want)
   if kind == "new"
     return type_of_new(c, e)
+  if kind == "fill"
+    return type_of_filled(c, e)
   if kind == "call"
     return type_of_call(c, e)
   if kind == "field"
@@ -671,6 +685,38 @@ fn type_of_list(c: Checker, e: Expr, want: Type?) -> Type?
     return wrong_value(c, e, "nothing says what is in this list. Write `let items: [int] = []`.")
   return list_of(item)
 
+# Makes `name + " is " + text(age)` of `f"{name} is {age}"`.
+fn type_of_filled(c: Checker, e: Expr) -> Type?
+  let whole: Expr? = none
+  for arg in e.args
+    let type = value_of(c, arg, none)
+    if not type
+      return none
+    let piece = arg
+    if type.kind == "enum"
+      piece = name_of_choice(c, arg, type)
+    else if is_in(["int", "number", "bool"], type.kind)
+      piece = Expr(file=arg.file, line=arg.line, col=arg.col, kind="call", name="text", type=plain("text"), args=[arg])
+    else if type.kind != "text"
+      let hint = "Write its fields instead."
+      if type.kind == "list"
+        hint = "For a list of texts, `join(names, \", \")` makes one text."
+      return wrong_value(c, arg, "a text can hold a text, a number, true, false or a choice, and this is " + described(type) + ". " + hint)
+    if whole
+      piece = Expr(file=e.file, line=e.line, col=e.col, kind="+", type=plain("text"), args=[whole, piece])
+    whole = piece
+  e.kind = "text"
+  e.name = ""
+  e.args = []
+  if whole
+    e.kind = whole.kind
+    e.name = whole.name
+    e.value = whole.value
+    e.args = whole.args
+    e.given = whole.given
+    e.risky = whole.risky
+  return plain("text")
+
 fn type_of_new(c: Checker, e: Expr) -> Type?
   let r = find_record(c.program, e.name)
   if not r
@@ -709,6 +755,12 @@ fn every_field(r: Record) -> text
 
 fn type_of_field(c: Checker, e: Expr) -> Type?
   let inner = e.args[0]
+  let constant = constant_of_library(c, e)
+  if constant
+    return use_constant(c, e, constant)
+  let wrong = wrong_constant(c, e)
+  if wrong != ""
+    return wrong_value(c, e, wrong)
   let got = value_of(c, inner, none)
   if not got
     return none
@@ -877,6 +929,8 @@ fn type_of_call(c: Checker, e: Expr) -> Type?
   let f = find_function(c.program, e.name)
   if b and not (f and is_newer(e.name))
     return type_of_builtin(c, e, b)
+  if not f and find_constant(c.program, e.name)
+    return wrong_value(c, e, "`" + e.name + "` is a constant, so leave out the brackets.")
   if not f
     let options: [text] = []
     for known in c.builtins
@@ -929,6 +983,9 @@ fn note_risk(c: Checker, e: Expr, own: bool, covered: bool)
     e.risky = own
     return
   let inside = c.inside
+  if c.constant
+    mistake(c, e.file, e.line, e.col, "`" + name + "` can go wrong, and a constant can't do anything about that. Call it with `let` in a function.")
+    return
   if not covered and inside and inside.exported
     mistake(c, e.file, e.line, e.col, "`" + name + "` can go wrong, and whoever calls a function with `export` gets no mistakes. Write `else` and what to do then at the end of the line.")
     return
@@ -1227,6 +1284,8 @@ fn add_local(c: Checker, file: int, line: int, col: int, name: text, type: Type)
   if find_local(c, name)
     let fix = "Leave out `let` to change it, or pick another name."
     mistake(c, file, line, col, "there is already a `" + name + "` here. " + fix)
+  else if constant_here(c, file, name)
+    mistake(c, file, line, col, "`" + name + "` is a constant already. Pick another name.")
   check_small(c, file, line, col, "variable", name)
   forget_name(c, name)
   push(c.locals, Local(name=name, type=type))
@@ -1320,6 +1379,9 @@ fn has_effects(c: Checker, f: Function) -> bool
   if not gives or gives.kind == "nothing" or length(f.body) == 1 and length(f.body[0].args) == 1 and length(f.body[0].args[0].args) == 0
     # Probably somebody will still write it.
     return true
+  return does_more(c, f)
+
+fn does_more(c: Checker, f: Function) -> bool
   if f.effects == 0
     # While it is being looked at, other functions that call it count as if they did something.
     f.effects = 1
@@ -1367,9 +1429,9 @@ fn expr_has_effects(c: Checker, f: Function, e: Expr, own: [text]) -> bool
     if not starts_with(e.name, "@")
       other = find_function(c.program, name)
     if other
-      if other.name != f.name and (other.effects == 1 or has_effects(c, other))
+      if other.name != f.name and (is_kind(other.gives, "nothing") or does_more(c, other))
         return true
-    else if not is_capital(name) and not only_gives(name)
+    else if not is_capital(name) and not only_gives(name) and not find_constant(c.program, name)
       if not is_in(["push", "pop", "insert", "remove", "clear", "sort", "reverse"], name) or not is_made_here(e, own)
         return true
   for arg in e.args
@@ -1384,6 +1446,9 @@ fn expr_has_effects(c: Checker, f: Function, e: Expr, own: [text]) -> bool
 fn warn_of_unused(c: Checker, program: Program)
   let called: [text] = []
   let start = false
+  for k in program.constants
+    if k.value
+      add_called(k.value, called)
   for f in program.functions
     if f.broken or f.exported
       return
@@ -1398,6 +1463,10 @@ fn warn_of_unused(c: Checker, program: Program)
   for f in program.functions
     if f.file == 0 and f.name != "main" and f.outside == "" and not is_test(f) and f.name[0] != 95 and not is_in(called, f.name)
       warn(c, f.file, f.line, f.col, "`" + f.name + "` is never called.")
+
+  for k in program.constants
+    if k.file == 0 and not k.used and k.name[0] != 95
+      warn(c, k.file, k.line, k.col, "`" + k.name + "` is never used.")
 
 fn add_called_in(body: [Stmt], out: [text])
   for s in body
@@ -1560,6 +1629,9 @@ fn shown_path(e: Expr) -> text
 fn check_set(c: Checker, s: Stmt)
   let target = s.args[0]
   let value = s.args[1]
+  if target.kind == "name" and not find_local(c, target.name) and constant_here(c, s.file, target.name)
+    mistake(c, s.file, s.line, s.col, "`" + target.name + "` is a constant, so it never changes. Use `let` in a function for what does.")
+    return
   if target.kind == "name" and not find_local(c, target.name)
     let hint = did_you_mean(target.name, local_names(c))
     let message = "there is no `" + target.name + "` yet. Write `let " + target.name + " = ...` to make it." + hint

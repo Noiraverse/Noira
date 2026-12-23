@@ -1,0 +1,47 @@
+# Names for values that never change. Some stand for just that value, and the others are worked out where they are used.
+
+const width = 60 * height
+const height = 40
+const low = -3
+const half = 1 / 2
+const cold = -2.5
+const name = "An" + " " + "Mai"
+const greeting = f"Hello {upper(name)}"
+const on = height > 3 and not off
+const off = false
+const start = Side.left
+const many: number = 3.0
+const day = seconds(24)
+const smallest = -9 * 100000000000000000
+
+enum Side left right
+record Box size=width label=greeting on=on side=start low=low half=half cold=cold
+
+# This makes a list, but nothing outside of it changes.
+fn seconds(hours: int) -> int
+  let all: [int] = []
+  for i in 0..hours
+    push(all, 3600)
+  let out = 0
+  for n in all
+    out += n
+  return out
+
+fn main()
+  let b = Box()
+  print(f"{b.size} {b.label} {b.on} {b.side} {b.low} {b.half} {b.cold}")
+  print(f"{greeting}, {cold} {many} {day} {low} {smallest}")
+  match start
+    Side.left
+      print("left")
+    Side.right
+      print("right")
+  let all = [greeting, name, "x"]
+  b.label += name
+  print(join(all, ",") + b.label)
+  for i in 0..height // 20
+    print(text(i * width))
+  let sum = 0
+  for i in 0..1000
+    sum += day * i + length(greeting)
+  print(text(sum))

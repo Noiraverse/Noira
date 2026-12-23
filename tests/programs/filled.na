@@ -1,0 +1,33 @@
+# Texts with values in them.
+enum Page list new
+record Task name="tea" minutes=3 done=false
+const who = "Mai"
+const hello = f"Hi {who}!"
+
+fn load(path: text) -> text or mistake
+  if path == "no"
+    fail f"can't read {path}"
+  return f"<{path}>"
+
+fn main()
+  let t = Task()
+  let page = Page.new
+  let names = ["An", who]
+  print(f"{t.name} takes {t.minutes} minutes, {t.done}, {page} {2.5 * 2.0}")
+  print(f"{hello}{{plain}} \"quoted\" \\ \t| {join(names, ", ")} {names[0]}{length(names) + 1}")
+  print(f"")
+  print(f"{t.name}")
+  print(f"ế {upper("é")} { t.minutes } {f"in {t.minutes}"} #1 # 2")
+  let kept = f"{t.name}"
+  t.name += f"-{kept}"
+  print(t.name + kept)
+  let x = load("no") else f"nothing at {8}"
+  print(x)
+  let y = load(f"a{1}") else problem
+    print(problem.message)
+    return
+  print(y)
+  print(f"{try load("b")} {-3}")
+  load("no") else problem
+    print(f"line {problem.line}: {problem.message}")
+  expect(f"{t.minutes}" == "3")

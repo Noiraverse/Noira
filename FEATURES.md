@@ -14,10 +14,11 @@ A test fails when a word or function is missing here.
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)` |
 | Choices | `enum Page list new import`, used as `Page.list`, and `match`. "Choices" below says how |
+| Constants | `const width = 80` at the left edge. "Constants" below says how |
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
 | Mistakes | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `if`, `else`, `match`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
-| Operators | `+ - * / // %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\t`, `\"` and `\\` work inside quotes |
+| Operators | `+ - * / // %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\t`, `\"` and `\\` work inside quotes, and `f"{name} is {age}"` puts values into a text |
 | Lists | `push`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
 | Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
@@ -27,7 +28,7 @@ A test fails when a word or function is missing here.
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
-| Can't be names | `const`, and the words in this table that begin a line or stand between values |
+| Can't be names | The words in this table that begin a line or stand between values |
 
 `embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. `7 / 2` is the number 3.5, and `7 // 2` is the int 3. `//` and `%` round down, also below 0: `-7 // 2` is -4, and `-7 % 3` is 2. So `i % n` is never below 0 when `n` is above it. `hypot` works with 32 bits like everything else, so its last digit can differ from what another language gets with 64. A bad index, a division by 0 and the like stop the program with the file, line and column.
 
@@ -47,6 +48,8 @@ These change a list:
 | `reverse(names)` | Turns the list around, so the last item comes first. After `sort`, that gives the largest first |
 
 `==` compares what is in two lists or two records, down to the last list or record inside of them: `split("a b") == ["a", "b"]` is `true`, and so is `Node(value=1) == Node(value=1)`. Nothing can contain itself, because everything has one owner, so this always comes to an end.
+
+`f"{name} is {age}"` is a text with values in it, the same as `name + " is " + text(age)`. A hole can have a text, an int, a number, `true` or `false`, or a choice, and anything that works one out: `f"{length(names) + 1}. {names[i]}"`. For a list of texts, use `join`. `{{` and `}}` are plain braces. There are no formats such as `{x:.2f}`, so `{round(x * 100) / 100}` gives two digits after the dot.
 
 These give something back:
 
@@ -99,6 +102,28 @@ fn main()
 - `text(page)` is the name of the choice, such as `new`. `Page(word)` finds the one with this name, and needs a `try` or `else` like `int(word)`.
 - Fields can start with a choice, and functions and lists can have the type: `[Page]`. There is no `Page?`, so add a choice such as `unknown` instead. Functions with `export` can't take or give one.
 - From a library, it's `noice.Page.list`.
+
+### Constants
+
+A `const` gives a value a name that the whole program can use, and that never changes:
+
+```
+const width = 80
+const height = width // 2
+const cream = rgb(244, 240, 228)
+const title = f"Notes {version}"
+const version = "1.2"
+
+record Window width=width color=cream
+
+fn rgb(red: int, green: int, blue: int) -> int
+  return red * 65536 + green * 256 + blue
+```
+
+- It is a number, a text, `true`, `false` or a choice of an `enum`. For a list or a record, write a function that gives a new one each time, because those can change.
+- It can use other constants, also those further down, and functions that only work something out. Nothing in it can go wrong, read a file, print or ask for the time.
+- Constants stand at the left edge, outside of every function, and their names have only small letters. A name in a function can't be the same as that of a constant.
+- Fields can start with one. From a library, it's `noice.cream`.
 
 ### Files
 
@@ -333,6 +358,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.5
+
+- **`const`** gives a value a name that the whole program can use: `const width = 80`.
+- **`f"{name} is {age}"`** is a text with values in it.
+
 ### 0.2.4
 
 - **`enum` and `match`** are new. A `match` that forgets a choice is a mistake, and the message names the choice.
@@ -343,7 +373,7 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 - **There is one kind of program now, and its files need no first line any more.** Every program gives memory back. Files that begin with `noira 1` or `noira 2` aren't read, and `noira fix` brings them up to date.
 - **`7 / 2` is 3.5, and `7 // 2` is 3.** `//` and `%` round down, also below 0, as they do in Python. Before, `/` between two ints gave an int, and both rounded towards 0. When an int is needed, the message says to write `//`.
 - **`==` compares what is in two records**, as it already did for lists. Before, two records were only equal when they were the same one. It works for bytes too.
-- `all`, `component`, `on`, `spawn`, `test`, `wait` and `within` can be names. `const` and `enum` can't any more, because the next version uses them.
+- `all`, `component`, `on`, `spawn`, `test`, `wait` and `within` can be names. `const` and `enum` can't any more, because the next versions use them.
 - Only files whose names end in `.na` are read. `.noi` and `.noira` worked before too.
 - `noira fix` can also bring a library up to date when you name its file.
 

@@ -1,0 +1,208 @@
+noira 1
+# Everything about `const`. A name for a simple value stands for just that. Any other constant becomes a function without
+# params once a program is checked, so that nothing after this has to know them. Working one out again always gives the
+# same, because it can't use anything that changes.
+use parse
+use check
+
+fn find_constant(program: Program?, name: text) -> Fixed?
+  if program
+    for k in program.constants
+      if k.name == name
+        return k
+  return none
+
+# What `name` stands for in this file, if it is a constant.
+fn constant_here(c: Checker, file: int, name: text) -> Fixed?
+  let program = c.program
+  if program and length(program.constants) > 0
+    return find_constant(program, full_name(program, file, name))
+  return none
+
+fn constant_names(c: Checker, file: int) -> [text]
+  let out: [text] = []
+  let program = c.program
+  if program
+    for k in program.constants
+      if program.homes[k.file] == program.homes[file]
+        push(out, short_name(k.name))
+  return out
+
+fn check_constants(c: Checker, program: Program)
+  let names: [text] = []
+  for k in program.constants
+    let name = short_name(k.name)
+    if small(name) != name
+      mistake(c, k.file, k.line, k.col, "constants are written in small letters: `" + small(name) + "`, not `" + name + "`.")
+    if is_in(names, k.name)
+      mistake(c, k.file, k.line, k.col, "there is already a constant `" + k.name + "`.")
+    else if find_function(program, k.name)
+      mistake(c, k.file, k.line, k.col, "there is already a function `" + k.name + "`.")
+    push(names, k.name)
+    let type = k.type
+    if type and type.kind != "nothing"
+      check_type(c, k.file, k.line, k.col, type)
+  for k in program.constants
+    type_of_constant(c, k)
+
+fn small(name: text) -> text
+  let out: [int] = []
+  for i in 0..length(name)
+    if name[i] >= 65 and name[i] <= 90
+      push(out, name[i] + 32)
+    else
+      push(out, name[i])
+  return from_bytes(out)
+
+# Works it out the first time that somebody asks. `state` is 1 meanwhile and then 2.
+fn type_of_constant(c: Checker, k: Fixed) -> Type?
+  let value = k.value
+  if not value
+    return none
+  if k.state == 1
+    mistake(c, k.file, k.line, k.col, "`" + short_name(k.name) + "` needs itself to be worked out.")
+    k.state = 2
+    k.type = none
+  if k.state == 2
+    return k.type
+  k.state = 1
+  let locals = c.locals
+  let checked = c.checked
+  let inside = c.inside
+  let covered = c.covered
+  let constant = c.constant
+  c.locals = []
+  c.checked = []
+  c.inside = none
+  c.covered = false
+  c.constant = true
+  let want = k.type
+  let got: Type? = none
+  if want and want.kind != "nothing"
+    got = wanted(c, value, want)
+    if got
+      got = want
+  else
+    got = value_of(c, value, none)
+  if got and not is_in(["int", "number", "bool", "text", "enum"], got.kind)
+    wrong_value(c, value, "a constant is a number, a text, true, false or a choice, and this is " + described(got) + ". Write a function that gives it instead.")
+    got = none
+  c.locals = locals
+  c.checked = checked
+  c.inside = inside
+  c.covered = covered
+  c.constant = constant
+  if k.state == 1
+    k.state = 2
+    k.type = got
+    join_texts(value)
+  return k.type
+
+# `"a" + "b"` is one text.
+fn join_texts(e: Expr)
+  if e.kind == "+"
+    let a = e.args[0]
+    let b = e.args[1]
+    join_texts(a)
+    if a.kind == "text" and b.kind == "text"
+      e.kind = "text"
+      e.name = a.name + b.name
+      e.args = []
+
+# Makes `e` what the constant stands for.
+fn use_constant(c: Checker, e: Expr, k: Fixed) -> Type?
+  k.used = true
+  let type = type_of_constant(c, k)
+  let value = k.value
+  if not type or not value
+    return none
+  e.args = []
+  e.name = k.name
+  e.kind = "call"
+  if is_in(["int", "number", "bool", "text", "choice"], value.kind)
+    e.kind = value.kind
+    e.name = value.name
+    e.value = value.value
+  else if value.kind == "neg" and value.args[0].kind == "int"
+    e.kind = "int"
+    e.value = 0 - value.args[0].value
+  return type
+
+# `noice.cream`, a constant of a library. Gives `none` when this is something else.
+fn constant_of_library(c: Checker, e: Expr) -> Fixed?
+  let front = e.args[0]
+  let program = c.program
+  if not program or front.kind != "name" or find_local(c, front.name)
+    return none
+  for u in program.uses
+    if u.library and u.name == front.name and program.homes[u.file] == program.homes[e.file]
+      let k = find_constant(program, u.name + "." + e.name)
+      if k and program.fronts[k.file] == 1
+        return k
+  return none
+
+# What to say when a library has no constant with this name, or nothing when `e` isn't about a library.
+fn wrong_constant(c: Checker, e: Expr) -> text
+  let front = e.args[0]
+  let program = c.program
+  if not program or front.kind != "name" or find_local(c, front.name)
+    return ""
+  for u in program.uses
+    if u.library and u.name == front.name and program.homes[u.file] == program.homes[e.file]
+      let choices = find_enum(program, u.name + "." + e.name)
+      if choices
+        return only_choices(choices)
+      if find_record(program, u.name + "." + e.name)
+        return "`" + u.name + "." + e.name + "` is a record. Make one with `" + u.name + "." + e.name + "(...)`."
+      if find_function(program, u.name + "." + e.name)
+        return "`" + u.name + "." + e.name + "` is a function, so it needs brackets: `" + u.name + "." + e.name + "(...)`."
+      let open: [text] = []
+      for k in program.constants
+        if program.homes[k.file] == u.name and program.fronts[k.file] == 1
+          push(open, short_name(k.name))
+      if find_constant(program, u.name + "." + e.name)
+        return "`" + e.name + "` is in another file of `" + u.name + "`, and only that library can use it."
+      return "`" + u.name + "` has no constant `" + e.name + "`." + did_you_mean(e.name, open)
+  return ""
+
+# A constant has to give the same every time, so nothing in it can depend on files or the time, or do anything.
+fn check_steady(c: Checker, program: Program)
+  for k in program.constants
+    let value = k.value
+    let names: [text] = []
+    if value
+      add_called(value, names)
+    let before = length(c.mistakes)
+    let at = 0
+    while at < length(names)
+      let name = names[at]
+      at += 1
+      let f = find_function(program, name)
+      if f
+        if f.outside != ""
+          say_unsteady(c, k, name)
+          at = length(names)
+        else
+          add_called_in(f.body, names)
+      else if is_in(["can_read", "changed_at", "clock", "environment", "exists", "is_folder", "args", "read_line", "read_input", "own_path"], without_mark(name))
+        say_unsteady(c, k, name)
+        at = length(names)
+    if value and length(c.mistakes) == before and expr_has_effects(c, Function(), value, [])
+      mistake(c, k.file, k.line, k.col, "a constant can only use functions that do nothing but give a value back, because it is worked out wherever it is used.")
+
+fn say_unsteady(c: Checker, k: Fixed, name: text)
+  mistake(c, k.file, k.line, k.col, "a constant is always the same, and `" + name + "` can give something else each time. Call it with `let` in `main`.")
+
+fn take_constants_out(program: Program)
+  if length(program.constants) == 0
+    return
+  let out: [Function] = []
+  for k in program.constants
+    let value = k.value
+    if value
+      let line = Stmt(file=k.file, line=k.line, col=k.col, kind="return", args=[value])
+      push(out, Function(file=k.file, line=k.line, col=k.col, name=k.name, gives=k.type, body=[line]))
+  for f in program.functions
+    push(out, f)
+  program.functions = out
+  program.constants = []

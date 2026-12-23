@@ -182,7 +182,7 @@ exit 1
 |fn main()
 |  print("a", "b")
 $ noira check main.na
-main.na:5:3: in Noira this line is `print("a" + " " + "b")`.
+main.na:5:3: in Noira this line is `print(f"a b")`.
 exit 1
 @ main.na
 |record Node value=0 next:Node items:[int]
@@ -1411,7 +1411,7 @@ store.na:11 fn unused()
   nothing uses it
 exit 0
 $ noira outline saev
-this program has no function, record or enum `saev`. Did you mean `save`?
+this program has no function, record, enum or constant `saev`. Did you mean `save`?
 exit 1
 $ noira outline push
 `push` belongs to Noira itself. `noira guide` has it.
@@ -1952,9 +1952,206 @@ main.na:6:12: expected a `box.Side`, but this is a `Side`.
 main.na:7:15: `box.Side` has no `top`. It has `box.Side.left` and `box.Side.right`.
 main.na:9:3: this `match` leaves out `box.Side.left`. Give each its lines, or end with `else`.
 main.na:10:5: this is a `Side`, but `match` goes through a `box.Side`.
-main.na:14:11: there is no `box` here.
+main.na:14:15: `box.Box` is a record. Make one with `box.Box(...)`.
 main.na:15:11: `Box` is an enum, so write one of its choices, such as `Box.a`.
 main.na:16:11: `Box` is an enum, so write one of its choices, such as `Box.a`.
 main.na:17:1: a function with `export` can give back int, int32, number and bool, and not Side. For more, let it take `bytes` and write into them.
 main.na:17:13: a function with `export` can take int, int32, number, bool and bytes, and not Side.
+exit 1
+@ libraries/ui.na
+|enum Side left right
+|const cream = rgb(244, 240, 228)
+|const side = Side.right
+|const space = 8
+|const title = "UI " + version
+|const version = "1.2"
+|
+|fn rgb(r: int, g: int, b: int) -> int
+|  return r * 65536 + g * 256 + b
+|
+|fn both() -> int
+|  return cream + space
+|
+|record Mark x=space
+@ main.na
+|# Constants of a library.
+|use ui
+|
+|const space = ui.space * 2
+|const start = ui.Side.left
+|record Box color=ui.cream side=ui.side space=space
+|
+|fn main()
+|  let b = Box()
+|  print(f"{b.color} {b.side} {b.space} {ui.title} {ui.both()} {start}")
+$ noira build main.na --out made
+made
+exit 0
+$ made
+16052452 right 16 UI 1.2 16052460 left
+exit 0
+$ noira outline main.na
+4 const space = ui.space * 2
+5 const start = ui.Side.left
+6 record Box color=ui.cream side=ui.side space=space
+8 fn main()
+exit 0
+$ noira outline main.na space
+main.na:4 const space = ui.space * 2
+  used in
+    main.na:6 record Box color=ui.cream side=ui.side space=space
+libraries/ui.na:4 const space = 8
+  used in
+    libraries/ui.na:14 record Mark x=space
+    main.na:4 const space = ui.space * 2
+    libraries/ui.na:12 ui.both: return cream + space
+exit 0
+$ noira outline main.na cream
+libraries/ui.na:2 const cream = rgb(244, 240, 228)
+  used in
+    main.na:6 record Box color=ui.cream side=ui.side space=space
+    libraries/ui.na:12 ui.both: return cream + space
+exit 0
+@ main.na
+|use ui
+|
+|const a = b
+|const b = a + 1
+|const names = ["a"]
+|const n = int("5")
+|const Big = 3
+|const dup = 1
+|const dup = 2
+|const twice = 1
+|const word: text = 5
+|const missing = nothing
+|
+|record R x=wrong y=ui.space z=names
+|
+|fn twice(x: int) -> int
+|  return x + dup
+|
+|fn main()
+|  let word = "x"
+|  dup = 4
+|  dup += 1
+|  print(text(dup()))
+|  print(text(ui.creem))
+|  print(text(ui.rgb))
+|  print(text(ui.cream.x))
+|  print(text(ui.Side))
+|  print(text(ui.Mark))
+|  let q = wrod
+|  let r = R(y=2)
+$ noira check main.na
+main.na:3:1: `a` needs itself to be worked out.
+main.na:5:15: a constant is a number, a text, true, false or a choice, and this is a list `[text]`. Write a function that gives it instead.
+main.na:6:11: `int` can go wrong, and a constant can't do anything about that. Call it with `let` in a function.
+main.na:7:1: in Noira this line is `const big = 3`.
+main.na:9:1: there is already a constant `dup`.
+main.na:10:1: there is already a function `twice`.
+main.na:11:20: expected text, but this is an int. `text(...)` turns it into text.
+main.na:12:17: there is no `nothing` here.
+main.na:14:12: there is no `wrong` here.
+main.na:20:3: `word` is a constant already. Pick another name.
+main.na:21:3: `dup` is a constant, so it never changes. Use `let` in a function for what does.
+main.na:22:3: `dup` is a constant, so it never changes. Use `let` in a function for what does.
+main.na:23:14: `dup` is a constant, so leave out the brackets.
+main.na:24:17: `ui` has no constant `creem`. Did you mean `cream`?
+main.na:25:17: `ui.rgb` is a function, so it needs brackets: `ui.rgb(...)`.
+main.na:26:23: only a record has fields, and this is an int.
+main.na:27:17: `ui.Side` is an enum, so write one of its choices, such as `ui.Side.left`.
+main.na:28:17: `ui.Mark` is a record. Make one with `ui.Mark(...)`.
+main.na:29:11: there is no `wrod` here. Did you mean `word`?
+exit 1
+@ main.na
+|const now = clock()
+|const later = twice(3)
+|const loud = say()
+|const pi = 3.14
+|
+|fn twice(x: int) -> int
+|  return x + clock()
+|
+|fn say() -> int
+|  print("hi")
+|  return 3
+|
+|fn main()
+|  print(text(now + later + loud))
+$ noira check main.na
+main.na:1:1: a constant is always the same, and `clock` can give something else each time. Call it with `let` in `main`.
+main.na:2:1: a constant is always the same, and `clock` can give something else each time. Call it with `let` in `main`.
+main.na:3:1: a constant can only use functions that do nothing but give a value back, because it is worked out wherever it is used.
+exit 1
+@ main.na
+|fn f(pi: number) -> number
+|  return pi * pi
+|const pi = 3.14
+|fn main()
+|  pi = 3.0
+|  for pi in 0..3
+|    print(text(pi))
+|  print(text(f(pi)))
+$ noira check main.na
+main.na:1:6: `pi` is a constant already. Pick another name.
+main.na:5:3: `pi` is a constant, so it never changes. Use `let` in a function for what does.
+main.na:6:3: `pi` is a constant already. Pick another name.
+exit 1
+@ main.na
+|let a = 1
+|const b
+|const = 3
+|const c = 3 4
+|const d = int("3") else 4
+|fn main()
+|  const x = 3
+$ noira check main.na
+main.na:1:1: in Noira this line is `const a = 1`.
+main.na:2:8: expected `=`, but the line ends here.
+main.na:3:7: expected a name, not `=`.
+main.na:4:13: expected the end of the line, not `4`.
+main.na:5:20: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
+main.na:7:3: in Noira this line is `let x = 3`.
+exit 1
+@ main.na
+|fn main()
+|  let a = 1.5
+|  print(f"{a:.2f}")
+|  print(f"{a")
+|  print(f"a}")
+|  print(f"{a}
+|  print(f"\q")
+$ noira check main.na
+main.na:3:13: a hole has only a value, without a format after `:`. For two digits after the dot, write `{round(x * 100) / 100}`.
+main.na:4:11: this `{` has no `}`. Write `{{` for a plain `{` in a text with `f`.
+main.na:5:12: this `}` has no `{` before it. Write `}}` for a plain `}` in a text with `f`.
+main.na:6:9: this text has no closing `"` on its line.
+main.na:7:11: after `\` in a text comes `n` for a new line, `t` for a tab, `"` or `\`.
+exit 1
+@ main.na
+|fn main()
+|  let a = 1.5
+|  print(f"{}")
+|  print(f"{a a}")
+|  print(f"{a +}")
+|  print f"{a}"
+$ noira check main.na
+main.na:3:12: expected a value, but the `{` ends here.
+main.na:4:14: expected `}`, not `a`.
+main.na:5:15: expected a value, but the `{` ends here.
+main.na:6:9: a call needs brackets: `print(...)`.
+exit 1
+@ main.na
+|record T a=1
+|fn main()
+|  print(f"{T()}")
+|  print(f"{[1]}")
+|  print(f"ế{b}")
+|  let x: int = f"{1}"
+$ noira check main.na
+main.na:3:12: a text can hold a text, a number, true, false or a choice, and this is a `T`. Write its fields instead.
+main.na:4:12: a text can hold a text, a number, true, false or a choice, and this is a list `[int]`. For a list of texts, `join(names, ", ")` makes one text.
+main.na:5:13: there is no `b` here.
+main.na:6:16: expected an int, but this is text.
 exit 1

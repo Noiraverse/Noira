@@ -12,6 +12,8 @@ fn tree(program: Program) -> text
     push(out, "record " + place(r.line, r.col) + " " + r.name)
     for f in r.fields
       push(out, "  field " + place(f.line, f.col) + " " + f.name + " " + written(f.type) + " " + tree_of(f.default))
+  for k in program.constants
+    push(out, "const " + place(k.line, k.col) + " " + k.name + " " + written(k.type) + " " + tree_of(k.value))
   for f in program.functions
     push(out, "fn " + place(f.line, f.col) + " " + f.name + " " + written(f.gives))
     for p in f.params

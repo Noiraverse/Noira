@@ -10,8 +10,8 @@ use load
 record Scrap kind="" text="" gap=false
 
 # `own` are the functions and records of the program and what it uses, because those are no habits. Every step makes a new `pieces`.
-# `changed` is whether something was, and `hint` what else to say.
-record Habit pieces:[Scrap] own:[text] libraries:[text] changed=false hint=""
+# `top` is whether the line stands at the left edge. `changed` is whether something was, and `hint` what else to say.
+record Habit pieces:[Scrap] own:[text] libraries:[text] changed=false hint="" top=false
 
 # Goes through what is wrong with a program, and gives back at most one mistake for a line that is a habit.
 fn answer_habits(loaded: Loaded, mistakes: [Mistake]) -> [Mistake]
@@ -94,7 +94,7 @@ fn first_col(line: text) -> int
 
 # What to say about a line, or "" when it's no habit that this knows.
 fn habit_answer(line: text, own: [text], libraries: [text]) -> text
-  let h = Habit(own=own, libraries=libraries)
+  let h = Habit(own=own, libraries=libraries, top=first_col(line) == 1)
   h.pieces = pieces_of(h, line)
   if length(h.pieces) == 0 or length(h.pieces) > 200
     return ""
@@ -170,7 +170,7 @@ fn is_line(line: text) -> bool
     source += "fn main()\n  " + line + "\n    return\n"
   else if starts_with(line, "match ")
     source += "fn main()\n  " + line + "\n    A.a\n      return\n"
-  else if starts_with(line, "enum ")
+  else if starts_with(line, "enum ") or starts_with(line, "const ")
     source += line + "\n"
   else if is_capital(line)
     source += "fn main()\n  match a\n    " + line + "\n      return\n"
@@ -542,6 +542,19 @@ fn plain_start(h: Habit)
   else if has(["def", "func", "function", "fun"], first)
     h.pieces[0].text = "fn"
     h.changed = true
+  else if h.top and (has(["let", "var", "val", "const", "auto"], first) or has(["=", ":"], second) and h.pieces[0].kind == "word")
+    if has(["=", ":"], second)
+      h.pieces[0].gap = true
+      put_pieces(h, 0, 0, [word_piece("const", false)])
+    else if first != "const"
+      h.pieces[0].text = "const"
+      h.changed = true
+    if second == "mut"
+      put_pieces(h, 1, 2, [])
+    let name = at_piece(h.pieces, 1)
+    if small(name) != name
+      h.pieces[1].text = small(name)
+      h.changed = true
   else if has(["var", "val", "const", "auto"], first)
     h.pieces[0].text = "let"
     h.changed = true
@@ -983,6 +996,8 @@ fn plain_dot(h: Habit) -> bool
 # Changes one call of a function that has another name here, or gives back false.
 fn plain_call(h: Habit) -> bool
   for i in 0..length(h.pieces) - 1
+    if has(["format", "sprintf", "Sprintf"], at_piece(h.pieces, i)) and at_piece(h.pieces, i + 1) == "(" and not has(h.own, h.pieces[i].text) and plain_format(h, i)
+      return true
     if h.pieces[i].kind != "word" or at_piece(h.pieces, i + 1) != "(" or at_piece(h.pieces, i - 1) == "." or at_piece(h.pieces, i - 1) == "fn"
       continue
     let name = h.pieces[i].text
@@ -1017,44 +1032,89 @@ fn plain_call(h: Habit) -> bool
 fn plain_print(h: Habit, at: int) -> bool
   let parts = values_in(h.pieces, at + 1)
   let end = closing(h.pieces, at + 1)
-  if length(parts) < 2 or end < 0
+  if end < 0 or length(parts) == 0 or length(parts) == 1 and not has_named_hole(h, parts[0].pieces)
     return false
-  let new = [h.pieces[at], h.pieces[at + 1]]
+  let what = filled_text(parts)
+  if what == ""
+    return false
+  put_pieces(h, at + 2, end, [Scrap(kind="text", text=what)])
+  return true
+
+# `format!("{} is {}", a, b)` of Rust, and `"{} is {}".format(a, b)` of Python.
+fn plain_format(h: Habit, at: int) -> bool
+  let parts = values_in(h.pieces, at + 1)
+  let end = closing(h.pieces, at + 1)
+  let from = at
+  if end < 0
+    return false
+  if at_piece(h.pieces, at - 1) == "."
+    if at < 2 or h.pieces[at - 2].kind != "text"
+      return false
+    from = at - 2
+    let every = [Scraps(pieces=[h.pieces[from]])]
+    for part in parts
+      push(every, part)
+    parts = every
+  if length(parts) == 0 or length(parts[0].pieces) != 1 or parts[0].pieces[0].kind != "text"
+    return false
+  let what = filled_text(parts)
+  if what == ""
+    return false
+  put_pieces(h, from, end + 1, [Scrap(kind="text", text=what, gap=h.pieces[from].gap)])
+  return true
+
+# `println!("{name}")`, which works in Rust without an `f`. A line that is right except for that has another mistake.
+fn has_named_hole(h: Habit, value: [Scrap]) -> bool
+  if not h.changed or length(value) != 1 or value[0].kind != "text"
+    return false
+  let what = value[0].text
+  if what[0] != 34
+    return false
+  for i in 0..length(what) - 1
+    if what[i] == 123 and is_letter(what[i + 1])
+      return true
+  return false
+
+# One text with an `f` in front that has all these values, or "" when that can't be done.
+fn filled_text(parts: [Scraps]) -> text
+  let out = ""
   let first = parts[0].pieces
-  let used = 1
-  if length(first) == 1 and first[0].kind == "text" and has_braces(first[0].text)
+  if length(first) == 1 and first[0].kind == "text" and (has_braces(first[0].text) or length(parts) == 1)
     let what = first[0].text
-    let from = 1
+    let used = 1
     let i = 1
-    let count = 0
     while i < length(what) - 1
       let hole = hole_at(what, i)
       if hole > 0
         if used == length(parts)
-          return false
-        if i > from
-          add_value(new, [Scrap(kind="text", text="\"" + slice(what, from, i) + "\"")], count, "+")
-          count += 1
-        add_value(new, parts[used].pieces, count, "+")
-        count += 1
+          return ""
+        out += hole_with(parts[used].pieces)
         used += 1
         i += hole
-        from = i
       else
+        out += slice(what, i, i + 1)
         i += 1
-    if from < length(what) - 1
-      add_value(new, [Scrap(kind="text", text="\"" + slice(what, from, length(what)))], count, "+")
     if used != length(parts)
-      return false
+      return ""
   else
     for i in 0..length(parts)
       if i > 0
-        push(new, sign_piece("+", true))
-        push(new, Scrap(kind="text", text="\" \"", gap=true))
-      add_value(new, parts[i].pieces, i, "+")
-  push(new, sign_piece(")", false))
-  put_pieces(h, at, end + 1, new)
-  return true
+        out += " "
+      out += hole_with(parts[i].pieces)
+  return "f\"" + out + "\""
+
+# `{a}`, or just what a text says.
+fn hole_with(value: [Scrap]) -> text
+  if length(value) != 1 or value[0].kind != "text" or slice(value[0].text, 0, 1) != "\""
+    return "{" + line_of(value) + "}"
+  let what = value[0].text
+  let out = ""
+  for i in 1..length(what) - 1
+    let c = slice(what, i, i + 1)
+    out += c
+    if c == "{" or c == "}"
+      out += c
+  return out
 
 fn has_braces(what: text) -> bool
   for i in 0..length(what)
@@ -1062,8 +1122,10 @@ fn has_braces(what: text) -> bool
       return true
   return false
 
-# How long the `{}`, `{:?}` or `{:.2}` is that starts here, or 0.
+# How long the `{}`, `{:?}`, `{:.2}` or `%d` is that starts here, or 0.
 fn hole_at(what: text, at: int) -> int
+  if what[at] == 37 and at + 1 < length(what) and has(["d", "s", "f", "i", "v", "u"], slice(what, at + 1, at + 2))
+    return 2
   if what[at] != 123 or at + 1 == length(what) or what[at + 1] != 125 and what[at + 1] != 58
     return 0
   let end = at + 1
@@ -1073,18 +1135,3 @@ fn hole_at(what: text, at: int) -> int
     end += 1
   return 0
 
-# `text(a)`, or the text itself.
-fn add_value(out: [Scrap], value: [Scrap], count: int, sign: text)
-  if count > 0
-    push(out, sign_piece(sign, true))
-  let is_text = length(value) == 1 and value[0].kind == "text"
-  if length(value) == 0
-    return
-  value[0].gap = count > 0 and is_text
-  if is_text
-    push(out, value[0])
-    return
-  push(out, word_piece("text", count > 0))
-  push(out, sign_piece("(", false))
-  add_pieces(out, value)
-  push(out, sign_piece(")", false))

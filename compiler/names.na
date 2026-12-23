@@ -18,6 +18,11 @@ fn settle_names(program: Program) -> [Mistake]
     f.name = full_name(program, f.file, f.name)
   for r in program.enums
     r.name = full_name(program, r.file, r.name)
+  for k in program.constants
+    k.name = full_name(program, k.file, k.name)
+    settle_type(n, k.file, k.line, k.col, k.type)
+    if k.value
+      settle_expr(n, k.value)
   for r in program.records
     for f in r.fields
       let default = f.default
