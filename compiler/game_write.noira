@@ -1064,7 +1064,7 @@ fn write_spawn(w: GameWriter, s: Stmt)
       line(w, "g." + column_code(w, index, field.name) + "[trusted(" + row + ")] = " + value)
     if is_noted(w, index)
       let place = text(s.line) + ", " + text(s.col)
-      line(w, "note_change(w, " + quoted(part.name) + ", trusted(" + row + "), 0, " + place + ")")
+      line(w, "note_change(w, address(" + quoted(part.name) + "), trusted(" + row + "), 0, " + place + ")")
       for field in w.components[index].fields
         let value = "g." + column_code(w, index, field.name) + "[trusted(" + row + ")]"
         note_set(w, index, field.name, field.type, row, value, place)
@@ -1086,7 +1086,7 @@ fn note_set(w: GameWriter, index: int, name: text, type: Type?, row: text, value
   else if is_kind(type, "number") or is_kind(type, "whole")
     bits = "bits(" + value + ")"
   let what = quoted(w.components[index].name + " " + name)
-  line(w, "note_change(w, " + what + ", trusted(" + row + "), " + bits + ", " + place + ")")
+  line(w, "note_change(w, address(" + what + "), trusted(" + row + "), " + bits + ", " + place + ")")
   # The engine keeps this one in radians, so what rules read back can be another number in the last digit.
   if w.components[index].name == "Angle"
     line(w, "g." + column_code(w, index, name) + "[trusted(" + row + ")] = there_and_back(" + value + ")")

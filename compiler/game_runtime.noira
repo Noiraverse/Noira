@@ -591,10 +591,10 @@ fn push_of(w: World, more: text, less: text) -> number
     out -= 1.0
   return out
 
-# Something in a component that only the engine knows: what it is called, the thing, the value and the place in the game.
+# Something in a component that only the engine knows: the address of what it is called, the thing, the value and the place in the game.
 # Without a field in the name, the thing is new, and all fields come right after this.
-fn note_change(w: World, what: text, row: int, value: int, line: int, col: int)
-  for part in [address(what), w.ids[row], value, line, col]
+fn note_change(w: World, what: int, row: int, value: int, line: int, col: int)
+  for part in [what, w.ids[row], value, line, col]
     push(w.changes, part)
 
 # Degrees after they were radians.
