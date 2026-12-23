@@ -20,7 +20,7 @@ record Whole program:Program runtime:Program functions:[Function] owners:[bool] 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
 # its value matters. `depth` says how many are inlined around it, and `counted` whether calls count here.
-record Place function=0 base=0 counted=false out:Join yes:Join no:Join depth=0 ends:[Join] nexts:[Join]
+record Place function=0 base=0 counted=false out=-1 yes=-1 no=-1 depth=0 ends:[int] nexts:[int]
 
 record Lower whole:Whole maker:Maker
 
@@ -416,13 +416,13 @@ fn lower_return(w: Whole, m: Maker, p: Place, s: Stmt)
   let yes = p.yes
   let no = p.no
   let out = p.out
-  if yes and no and length(s.body) > 0
+  if yes >= 0 and length(s.body) > 0
     let truth = value(w, m, p, s.args[0])
     lower_body(w, m, p, s.body)
     if m.at >= 0
       split(m, truth, yes, no)
     return
-  if yes and no
+  if yes >= 0
     truth_split(w, m, p, s.args[0], yes, no)
     return
   let v = -1
@@ -432,7 +432,7 @@ fn lower_return(w: Whole, m: Maker, p: Place, s: Stmt)
   lower_body(w, m, p, s.body)
   if m.at < 0
     return
-  if out
+  if out >= 0
     leave(m, out, v)
   else
     end_function(m, v)
@@ -486,7 +486,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
       add_variable(m, "", lower_letters(w, m, p, s, lower_eights(w, m, p, s, from, to), to))
     push(sets, outer)
   let end = new_join(m)
-  end.size = outer
+  m.joins[end].size = outer
   let loop = start_loop(m, sets, find_writes(w, p, s))
   let yes = new_join(m)
   if s.kind == "while"
@@ -861,7 +861,7 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
   return operation(w, m, p, kind, e.args[0], e.args[1], left, right)
 
 # There has to be a value even when nothing gets here.
-fn land_value(m: Maker, j: Join) -> int
+fn land_value(m: Maker, j: int) -> int
   let v = land(m, j)
   if m.at < 0
     nowhere(m)
@@ -1016,7 +1016,7 @@ fn divided(w: Whole, m: Maker, kind: text, a: int, by: int) -> int
   return both(m, "sub", false, a, both(m, "mul", false, out, whole_number(m, by)))
 
 # Goes on in `yes` or `no`. A record counts as true when it is there.
-fn truth_split(w: Whole, m: Maker, p: Place, e: Expr, yes: Join, no: Join)
+fn truth_split(w: Whole, m: Maker, p: Place, e: Expr, yes: int, no: int)
   if e.kind == "not"
     truth_split(w, m, p, e.args[0], no, yes)
   else if e.kind == "and"
@@ -1123,7 +1123,7 @@ fn call_function(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int
   if m.at < 0 or m.parts[m.at].gone
     return whole_number(m, 0)
   if can_inline(w, p, callee)
-    return inline_call(w, m, p, callee, args, at, none, none)
+    return inline_call(w, m, p, callee, args, at, -1, -1)
   let f = w.functions[callee]
   let given: [int] = []
   # The runtime takes numbers in lists as the 8 bytes that they are.
@@ -1152,10 +1152,10 @@ fn call_function(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int
 fn counts_calls(w: Whole, p: Place, callee: int) -> bool
   return not w.free and not w.owners[callee] and not w.owners[p.function] and (w.deep[p.function] or not w.flat[callee])
 
-fn inline_call(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int, yes: Join?, no: Join?) -> int
+fn inline_call(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int, yes: int, no: int) -> int
   if m.at < 0 or m.parts[m.at].gone
     m.at = -1
-    if yes
+    if yes >= 0
       return -1
     nowhere(m)
     return whole_number(m, 0)
@@ -1163,7 +1163,7 @@ fn inline_call(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int, 
   let outer = length(m.values)
   let out = new_join(m)
   let inner = Place(function=callee, base=outer, depth=p.depth + 1)
-  if yes and no
+  if yes >= 0
     inner.yes = yes
     inner.no = no
   else
@@ -1174,7 +1174,7 @@ fn inline_call(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int, 
   for i in 0..length(args)
     add_variable(m, f.params[i].name, args[i])
   lower_body(w, m, inner, f.body)
-  if yes
+  if yes >= 0
     while length(m.values) > outer
       pop(m.values)
       pop(m.names)

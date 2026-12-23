@@ -146,7 +146,7 @@ fn has_index(e: Expr) -> bool
   return false
 
 # Goes on only when this is true, and otherwise in `no`.
-fn go_on_if(m: Maker, by: int, no: Join)
+fn go_on_if(m: Maker, by: int, no: int)
   let yes = new_join(m)
   split(m, by, yes, no)
   land(m, yes)
@@ -154,7 +154,7 @@ fn go_on_if(m: Maker, by: int, no: Join)
   if m.at < 0
     nowhere(m)
 
-fn go_on_unless(m: Maker, by: int, no: Join)
+fn go_on_unless(m: Maker, by: int, no: int)
   go_on_if(m, one(m, "not", false, by), no)
 
 fn wide_op(m: Maker, kind: text, args: [int]) -> int
@@ -237,7 +237,7 @@ fn items_for(l: Eights, e: Expr) -> int
   return l.items[i]
 
 # The value of what `stays_same` said yes to. An index that isn't there goes to `no`.
-fn steady(w: Whole, m: Maker, p: Place, e: Expr, no: Join) -> int
+fn steady(w: Whole, m: Maker, p: Place, e: Expr, no: int) -> int
   if e.kind == "int" or e.kind == "number" or e.kind == "name"
     return value(w, m, p, e)
   let first = steady(w, m, p, e.args[0], no)

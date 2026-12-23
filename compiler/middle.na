@@ -60,7 +60,7 @@ record Loop before=0 first=0 last=0 outer=-1 depth=1
 # A function that is being made. `at` is the part that ops go to now, or -1 when nothing gets here. `order` is how the
 # parts follow each other. `values` has what each variable in reach holds, and `names` how it is called.
 # `used_up` has what has to be freed as soon as it was used, and what does that.
-record Maker ops:[Op] parts:[Block] order:[int] loops:[Loop] loop=-1 at=-1 values:[int] names:[text] heads:[int] version=0 used_up:[Used] choose=false
+record Maker ops:[Op] parts:[Block] order:[int] loops:[Loop] loop=-1 at=-1 values:[int] names:[text] heads:[int] version=0 used_up:[Used] joins:[Join] choose=false
 
 record Used value=0 by=""
 
@@ -269,24 +269,28 @@ fn place_part(m: Maker, part: int)
     m.parts[part].placed = true
     push(m.order, part)
 
-fn new_join(m: Maker) -> Join
-  return Join(size=length(m.values))
+# Gives back its place in `joins`.
+fn new_join(m: Maker) -> int
+  push(m.joins, Join(size=length(m.values)))
+  return length(m.joins) - 1
 
 # Goes on where these ways come together, with a value or -1.
-fn leave(m: Maker, j: Join, own: int)
+fn leave(m: Maker, join: int, own: int)
   if m.at < 0
     return
   if m.parts[m.at].gone
     m.at = -1
     return
   m.parts[m.at].how = "jump"
+  let j = m.joins[join]
   push(j.from, m.at)
   push(j.values, slice(m.values, 0, j.size))
   push(j.own, own)
   m.at = -1
 
 # Goes on after all of these ways. Gives back their value.
-fn land(m: Maker, j: Join) -> int
+fn land(m: Maker, join: int) -> int
+  let j = m.joins[join]
   while length(m.values) > j.size
     pop(m.values)
     pop(m.names)
@@ -467,7 +471,7 @@ fn meet(m: Maker, args: [int]) -> int
   return add_op(m, Op(kind="phi", number=m.ops[args[0]].number, args=args, address=safe, wide=m.ops[args[0]].wide))
 
 # Goes on in `yes` when the op is 1, and in `no` when it is 0.
-fn split(m: Maker, by: int, yes: Join, no: Join)
+fn split(m: Maker, by: int, yes: int, no: int)
   if m.at < 0 or m.parts[m.at].gone
     m.at = -1
     return
