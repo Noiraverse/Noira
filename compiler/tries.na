@@ -194,7 +194,7 @@ fn pull_out(t: Tries, e: Expr, out: [Stmt])
 fn is_worked_out(e: Expr) -> bool
   if e.kind == "int" or e.kind == "number" or e.kind == "bool" or e.kind == "text" or e.kind == "none" or e.kind == "name"
     return false
-  if e.kind == "field" or e.kind == "index"
+  if e.kind == "field" or e.kind == "index" or e.kind == "entry"
     return is_one_of("V", kind_of(e)) and kind_of(e) != "text" or has_call(e)
   return true
 
@@ -292,6 +292,8 @@ fn empty_value(at: Expr, type: Type?) -> Expr
     out.kind = type.kind
   else if type and type.kind == "list"
     out.kind = "list"
+    if type.key
+      out.kind = "dictionary"
     out.meaning = "nothing"
   return out
 

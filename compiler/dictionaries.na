@@ -1,0 +1,357 @@
+noira 1
+# Everything about dictionaries, such as `{"An": 31}`, that the checker needs. After it, `take_dictionaries_out` makes lists
+# of them that still know the type of their keys, and takes the loops over them apart. So `owner.na` and `lower.na` can treat
+# their values like the items of a list. `dictionary.na` has what programs do with them at run time.
+use parse
+use check
+
+fn dictionary_of(key: Type, item: Type) -> Type
+  return Type(kind="dictionary", key=key, item=item)
+
+fn use_dictionaries(c: Checker)
+  let program = c.program
+  if program and not is_in(program.extras, "dictionary.na")
+    push(program.extras, "dictionary.na")
+
+fn can_be_key(type: Type) -> bool
+  return type.kind == "int" or type.kind == "text" or type.kind == "enum"
+
+fn wrong_key(type: Type) -> text
+  return "a key is an int, text or an `enum`, and not " + described(type) + "."
+
+fn check_dictionary(c: Checker, file: int, line: int, col: int, type: Type)
+  use_dictionaries(c)
+  check_type(c, file, line, col, type.item)
+  check_type(c, file, line, col, type.key)
+  let key = type.key
+  if key and not can_be_key(key) and (key.kind != "record" and key.kind != "maybe" or find_record(c.program, key.name))
+    mistake(c, file, line, col, wrong_key(key))
+
+fn type_of_dictionary(c: Checker, e: Expr, want: Type?) -> Type?
+  use_dictionaries(c)
+  let key: Type? = none
+  let item: Type? = none
+  if want and want.kind == "dictionary"
+    key = want.key
+    item = want.item
+  let keys: [text] = []
+  for i in 0..length(e.args)
+    let arg = e.args[i]
+    let known = item
+    if i % 2 == 0
+      known = key
+    let got: Type? = none
+    if known
+      got = wanted(c, arg, known)
+    else
+      got = value_of(c, arg, none)
+    if not got
+      return none
+    if i % 2 == 1
+      if not known
+        item = got
+    else
+      if not can_be_key(got)
+        return wrong_value(c, arg, wrong_key(got))
+      key = got
+      let shown = fixed_key(arg)
+      if shown != "" and is_in(keys, shown)
+        return wrong_value(c, arg, "the key " + shown + " is there twice.")
+      push(keys, shown)
+  if not key or not item or item.kind == "empty"
+    return wrong_value(c, e, "nothing says what is in this dictionary. Write `let ages: {text: int} = {}`.")
+  return dictionary_of(key, item)
+
+# A key as it is written, when it is the same each time.
+fn fixed_key(e: Expr) -> text
+  if e.kind == "text"
+    return "\"" + e.name + "\""
+  if e.kind == "int"
+    return text(e.value)
+  if e.kind == "choice"
+    return e.name
+  return ""
+
+# `ages["An"]`.
+fn type_of_entry(c: Checker, e: Expr, got: Type) -> Type?
+  let key = got.key
+  if not key or not wanted(c, e.args[1], key)
+    return none
+  e.kind = "entry"
+  return got.item
+
+# A name or field as it is written, for messages, or `other`.
+fn shown_or(e: Expr, other: text) -> text
+  let out = path_of(e)
+  if e.kind == "text"
+    return "\"" + e.name + "\""
+  if e.kind == "int"
+    return text(e.value)
+  if out == ""
+    return other
+  return out
+
+# A built-in function that got a dictionary first. The number of its values is right already.
+fn type_with_dictionary(c: Checker, e: Expr, name: text, got: Type) -> Type?
+  let key = got.key
+  let list = shown_or(e.args[0], "ages")
+  if name == "copy" or name == "@copy"
+    return got
+  if name == "clear"
+    e.name = "@clear"
+    return plain("nothing")
+  if name == "length"
+    e.name = "@count_entries"
+    return plain("int")
+  if (name == "contains" or name == "remove") and key
+    if not wanted(c, e.args[1], key)
+      return none
+    if name == "remove"
+      e.name = "@remove"
+      return got.item
+    e.name = "@has_entry"
+    return plain("bool")
+  if name == "push" or name == "insert"
+    return wrong_value(c, e, "`" + name + "` is for lists, and `" + list + "` is " + described(got) + ". Write `" + list + "[key] = value`.")
+  if name == "find"
+    return wrong_value(c, e, "`find` is for lists and text, and `" + list + "` is " + described(got) + ". Write `contains(" + list + ", key)` to ask whether a key is there.")
+  if name == "sort"
+    return wrong_value(c, e, "a dictionary keeps the order in which things were added. To sort it, put its entries in a list of records first, and sort that.")
+  return wrong_value(c, e.args[0], "`" + name + "` doesn't work on " + described(got) + ".")
+
+# What a program calls one of these.
+fn shown_builtin(name: text) -> text
+  if name == "@count_entries"
+    return "length"
+  if name == "@has_entry"
+    return "contains"
+  if name == "@get_entry"
+    return "get"
+  return name
+
+# `get(ages, "An", 0)`.
+fn type_of_get(c: Checker, e: Expr) -> Type?
+  let got = value_of(c, e.args[0], none)
+  if not got
+    return none
+  if got.kind == "list"
+    return wrong_value(c, e.args[0], "`get` is for dictionaries. In a list, write `list[i]`.")
+  let key = got.key
+  let item = got.item
+  if got.kind != "dictionary" or not key or not item
+    return wrong_value(c, e.args[0], "expected a dictionary, but this is " + described(got) + ".")
+  if not wanted(c, e.args[1], key)
+    return none
+  let other = e.args[2]
+  if item.kind == "record" or item.kind == "maybe"
+    # This only lends it, so what comes in its place can't be something new.
+    if other.kind != "none"
+      return wrong_value(c, other, "write `none` here, and then `if` to see whether it is there: `get` only lends what is in the dictionary, so nobody would own something new.")
+    e.kind = "entry"
+    e.name = "maybe"
+    e.args = [e.args[0], e.args[1]]
+    return Type(kind="maybe", name=item.name)
+  if has_owner(item)
+    let list = shown_or(e.args[0], "groups")
+    let word = shown_or(e.args[1], "key")
+    let empty = "[]"
+    if item.kind == "dictionary"
+      empty = "{}"
+    else if item.kind == "bytes"
+      empty = "bytes(0)"
+    return wrong_value(c, e, "`get` can't give back " + described(item) + ", because nobody would own the other one. Write `if not contains(" + list + ", " + word + ")` with `" + list + "[" + word + "] = " + empty + "` in it, and use `" + list + "[" + word + "]` after that.")
+  if not wanted(c, other, item)
+    return none
+  e.name = "@get_entry"
+  return item
+
+# A loop over a dictionary can't take something out of it, unless it ends there. What this doesn't see stops the program.
+fn look_for_removes(c: Checker, list: Expr, body: [Stmt])
+  let name = path_of(list)
+  if name == "" or never_goes_on(body, true)
+    return
+  for s in body
+    for e in s.args
+      if e.kind == "call" and (e.name == "@remove" or e.name == "@clear") and path_of(e.args[0]) == name
+        mistake(c, e.file, e.line, e.col, "this loop goes through `" + name + "`, so nothing can be taken out of it here. Collect the keys in a list, and do that after the loop.")
+    for arm in s.arms
+      look_for_removes(c, list, arm.body)
+    look_for_removes(c, list, s.body)
+
+# After the checker.
+
+# `count` is for names that no program can have.
+record Unrolled count=0
+
+fn take_dictionaries_out(program: Program)
+  if not is_in(program.extras, "dictionary.na")
+    return
+  for r in program.records
+    for f in r.fields
+      make_list_of(f.type)
+  for f in program.functions
+    make_list_of(f.gives)
+    for p in f.params
+      make_list_of(p.type)
+    make_lists(f.body)
+    f.body = without_entry_loops(Unrolled(), f.body)
+
+fn make_list_of(type: Type?)
+  if type
+    if type.kind == "dictionary"
+      type.kind = "list"
+    make_list_of(type.item)
+
+fn make_lists(body: [Stmt])
+  for s in body
+    make_list_of(s.type)
+    for e in s.args
+      make_lists_in(e)
+    for arm in s.arms
+      let condition = arm.condition
+      if condition
+        make_lists_in(condition)
+      make_lists(arm.body)
+    make_lists(s.body)
+
+fn make_lists_in(e: Expr)
+  make_list_of(e.type)
+  if e.name == "@has_entry" or e.name == "@get_entry"
+    e.name = runtime_name(e)
+  for arg in e.args
+    make_lists_in(arg)
+  for g in e.given
+    let value = g.value
+    if value
+      make_lists_in(value)
+
+# What `dictionary.na` calls it.
+fn runtime_name(e: Expr) -> text
+  let by = key_kind(e.args[0].type)
+  if e.name == "@has_entry"
+    return "@has_" + by + "_key"
+  if is_kind(e.type, "text")
+    return "@get_text_by_" + by
+  return "@get_by_" + by
+
+fn key_kind(type: Type?) -> text
+  if type and is_kind(type.key, "text")
+    return "text"
+  return "int"
+
+# Makes this of `for name, age in ages`:
+#
+#   let @d1 = ages
+#   let @c1 = changes_of(@d1)
+#   for @p1 in 0..places_of(@d1)
+#     if is_entry(@d1, @p1, @c1)
+#       let name = the key at @p1
+#       let age = the value at @p1
+fn without_entry_loops(u: Unrolled, body: [Stmt]) -> [Stmt]
+  let out: [Stmt] = []
+  for s in body
+    if s.kind == "set" and s.op == "=" and s.args[0].kind == "entry"
+      search_once(u, s, out)
+    if length(s.body) > 0
+      s.body = without_entry_loops(u, s.body)
+    for arm in s.arms
+      arm.body = without_entry_loops(u, arm.body)
+    push(out, s)
+    if s.kind == "each"
+      let type = s.args[0].type
+      if type and type.key
+        pop(out)
+        unroll(u, s, type, out)
+  return out
+
+# `counts[word] = get(counts, word, 0) + 1` only has to look for the word once. This makes
+#
+#   let @h1 = hash_of_text(word)
+#   let @p1 = find_text_key(counts, @h1, word)
+#   counts[...] = value_or(counts, @p1, 0) + 1
+#
+# of it, and the place in the brackets is @p1, or a new one with that hash.
+fn search_once(u: Unrolled, s: Stmt, out: [Stmt])
+  let target = s.args[0]
+  let list = target.args[0]
+  let key = target.args[1]
+  if target.name != "" or path_of(list) == "" or path_of(key) == "" or count_gets(s.args[1], path_of(list), path_of(key)) != 1
+    return
+  let by = key_kind(list.type)
+  let whole = plain("int")
+  u.count += 1
+  let hash = "@h" + text(u.count)
+  let place = "@p" + text(u.count)
+  push(out, let_at(target, hash, runtime_call(target, "@hash_of_" + by, [copied(key)], whole), whole))
+  push(out, let_at(target, place, runtime_call(target, "@find_" + by + "_key", [copied(list), named_at(target, hash, whole), copied(key)], whole), whole))
+  use_place(s.args[1], place)
+  target.name = "found"
+  push(target.args, named_at(target, hash, whole))
+  push(target.args, named_at(target, place, whole))
+
+# How many times this asks for that key, or 2 when something else in it could change the dictionary.
+fn count_gets(e: Expr, list: text, key: text) -> int
+  if starts_with(e.name, "@get_by_") and e.kind == "call"
+    if path_of(e.args[0]) == list and path_of(e.args[1]) == key
+      return 1 + count_gets(e.args[2], list, key) * 2
+    return 2
+  if not is_in(["name", "field", "int", "number", "bool", "+", "-", "*"], e.kind)
+    return 2
+  let out = 0
+  for arg in e.args
+    out += count_gets(arg, list, key)
+  return out
+
+fn use_place(e: Expr, place: text)
+  if e.kind == "call"
+    e.name = "@get_by_place"
+    e.args[1] = named_at(e, place, plain("int"))
+  else
+    for arg in e.args
+      use_place(arg, place)
+
+# The same name or field once more.
+fn copied(e: Expr) -> Expr
+  let out = Expr(file=e.file, line=e.line, col=e.col, kind=e.kind, name=e.name, type=e.type)
+  for arg in e.args
+    push(out.args, copied(arg))
+  return out
+
+fn unroll(u: Unrolled, s: Stmt, type: Type, out: [Stmt])
+  let at = s.args[0]
+  let whole = plain("int")
+  u.count += 1
+  let list = "@d" + text(u.count)
+  let changes = "@c" + text(u.count)
+  let place = "@p" + text(u.count)
+  push(out, let_at(at, list, at, type))
+  push(out, let_at(at, changes, runtime_call(at, "@changes_of", [named_at(at, list, type)], whole), whole))
+  let ask = runtime_call(at, "@is_entry", [named_at(at, list, type), named_at(at, place, whole), named_at(at, changes, whole), packed_at(at)], plain("bool"))
+  let lines: [Stmt] = []
+  for name in [s.first, s.name]
+    let part = "value"
+    let of = type.item
+    if length(lines) == 0
+      part = "key"
+      of = type.key
+    if of
+      let value = Expr(file=at.file, line=at.line, col=at.col, kind="entry", name=part, type=of, args=[named_at(at, list, type), named_at(at, place, whole)])
+      push(lines, let_at(at, name, value, of))
+  for line in s.body
+    push(lines, line)
+  let inside = Stmt(file=s.file, line=s.line, col=s.col, kind="if", arms=[Arm(condition=ask, body=lines)])
+  let zero = Expr(file=at.file, line=at.line, col=at.col, kind="int", type=whole)
+  push(out, Stmt(file=s.file, line=s.line, col=s.col, kind="range", name=place, args=[zero, runtime_call(at, "@places_of", [named_at(at, list, type)], whole)], body=[inside]))
+
+fn let_at(at: Expr, name: text, value: Expr, type: Type) -> Stmt
+  return Stmt(file=at.file, line=at.line, col=at.col, kind="let", name=name, type=type, args=[value])
+
+fn named_at(at: Expr, name: text, type: Type) -> Expr
+  return Expr(file=at.file, line=at.line, col=at.col, kind="name", name=name, type=type)
+
+fn runtime_call(at: Expr, name: text, args: [Expr], type: Type) -> Expr
+  return Expr(file=at.file, line=at.line, col=at.col, kind="call", name=name, args=args, type=type)
+
+# The place of `at` as one int, as the runtime wants it.
+fn packed_at(at: Expr) -> Expr
+  return Expr(file=at.file, line=at.line, col=at.col, kind="int", type=plain("int"), value=shift_left(at.file, 48) + shift_left(at.line, 24) + at.col)

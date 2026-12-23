@@ -128,6 +128,8 @@ fn habit_answer(line: text, own: [text], libraries: [text]) -> text
   plain_mistakes(h)
   plain_records(h)
   plain_words(h)
+  plain_dictionaries(h)
+  plain_entries(h)
   plain_types(h)
   plain_start(h)
   plain_signs(h)
@@ -486,6 +488,17 @@ fn type_pieces(pieces: [Scrap], from: int, to: int) -> [Scrap]
   let opens = ""
   if from + 1 < to
     opens = at_piece(pieces, from + 1)
+  if first == "map" and opens == "["
+    # `map[string]int` of Go.
+    let close = closing(pieces, from + 1)
+    if close > from + 2 and close + 1 < to
+      return in_dictionary(type_pieces(pieces, from + 2, close), type_pieces(pieces, close + 1, to), gap)
+    return none_of_it
+  if (opens == "<" or opens == "[") and has(["HashMap", "BTreeMap", "Map", "map", "dict", "Dict", "Dictionary", "Record", "unordered_map", "defaultdict"], first)
+    let comma = type_end(pieces, from + 2)
+    if at_piece(pieces, comma) == ","
+      return in_dictionary(type_pieces(pieces, from + 2, comma), type_pieces(pieces, comma + 1, to - 1), gap)
+    return none_of_it
   if opens == "<" or opens == "["
     let inner = type_pieces(pieces, from + 2, to - 1)
     if length(inner) == 0
@@ -515,6 +528,95 @@ fn in_list(inner: [Scrap], gap: bool) -> [Scrap]
   add_pieces(out, inner)
   push(out, sign_piece("]", false))
   return out
+
+fn in_dictionary(key: [Scrap], item: [Scrap], gap: bool) -> [Scrap]
+  let out: [Scrap] = []
+  if length(key) == 0 or length(item) == 0
+    return out
+  push(out, sign_piece("{", gap))
+  key[0].gap = false
+  add_pieces(out, key)
+  push(out, sign_piece(":", false))
+  item[0].gap = true
+  add_pieces(out, item)
+  push(out, sign_piece("}", false))
+  return out
+
+# What makes an empty dictionary elsewhere, such as `HashMap::new()`, `dict()` and `make(map[string]int)`.
+fn plain_dictionaries(h: Habit)
+  for i in 1..length(h.pieces)
+    let first = at_piece(h.pieces, i)
+    if at_piece(h.pieces, i - 1) != "=" and at_piece(h.pieces, i - 1) != ":="
+      continue
+    let last = length(h.pieces)
+    if first == "make" and at_piece(h.pieces, i + 1) == "(" and at_piece(h.pieces, i + 2) == "map" and at_piece(h.pieces, last - 1) == ")"
+      add_empty(h, i, part_of_pieces(h.pieces, i + 2, last - 1))
+      return
+    if first == "map" and at_piece(h.pieces, i + 1) == "[" and at_piece(h.pieces, last - 1) == "}" and at_piece(h.pieces, last - 2) == "{"
+      add_empty(h, i, part_of_pieces(h.pieces, i, last - 2))
+      return
+    if has(["HashMap", "BTreeMap", "Map", "dict", "Dictionary", "defaultdict"], first) and at_piece(h.pieces, last - 1) == ")" and not has(h.own, first)
+      let to = i + 1
+      if at_piece(h.pieces, to) == "<"
+        while to < last and at_piece(h.pieces, to) != "("
+          to += 1
+        add_empty(h, i, part_of_pieces(h.pieces, i, to))
+      else
+        put_pieces(h, i, last, [sign_piece("{", true), sign_piece("}", false)])
+      return
+
+# `{}` from the place `i` on, with its type before the `=`.
+fn add_empty(h: Habit, i: int, type: [Scrap])
+  let new = type_pieces(type, 0, length(type))
+  put_pieces(h, i, length(h.pieces), [sign_piece("{", true), sign_piece("}", false)])
+  if length(new) > 0 and i == 2 or length(new) > 0 and i == 3 and has(["let", "const", "var"], at_piece(h.pieces, 0))
+    new[0].gap = true
+    let typed = [sign_piece(":", false)]
+    add_pieces(typed, new)
+    if at_piece(h.pieces, i - 1) == ":="
+      h.pieces[i - 1].text = "="
+      h.pieces[0].gap = true
+      put_pieces(h, 0, 0, [word_piece("let", false)])
+      i += 1
+    put_pieces(h, i - 1, i - 1, typed)
+
+# `del d[k]`, `delete d[k]`, `delete(d, k)` and `*d.entry(k).or_insert(0) += 1`.
+fn plain_entries(h: Habit)
+  let first = at_piece(h.pieces, 0)
+  let last = length(h.pieces) - 1
+  if first == "delete" and at_piece(h.pieces, 1) == "(" and not has(h.own, first)
+    h.pieces[0].text = "remove"
+    h.changed = true
+  else if (first == "del" or first == "delete") and at_piece(h.pieces, last) == "]"
+    let open = opening(h.pieces, last)
+    if open > 1
+      h.pieces[last].text = ")"
+      let new = [word_piece("remove", false), sign_piece("(", false)]
+      let list = part_of_pieces(h.pieces, 1, open)
+      list[0].gap = false
+      add_pieces(new, list)
+      push(new, sign_piece(",", false))
+      let key = part_of_pieces(h.pieces, open + 1, last + 1)
+      key[0].gap = true
+      add_pieces(new, key)
+      h.pieces = new
+      h.changed = true
+  else if first == "*"
+    for i in 1..last
+      if at_piece(h.pieces, i) == "entry" and at_piece(h.pieces, i - 1) == "." and at_piece(h.pieces, i + 1) == "("
+        let end = closing(h.pieces, i + 1)
+        if end < 0 or at_piece(h.pieces, end + 2) != "or_insert" or at_piece(h.pieces, end + 3) != "("
+          return
+        let other = closing(h.pieces, end + 3)
+        if other < 0 or at_piece(h.pieces, other + 1) != "+="
+          return
+        let list = line_of(part_of_pieces(h.pieces, 1, i - 1))
+        let key = line_of(part_of_pieces(h.pieces, i + 2, end))
+        let start = line_of(part_of_pieces(h.pieces, end + 4, other))
+        let more = line_of(part_of_pieces(h.pieces, other + 2, last + 1))
+        h.pieces = pieces_of(h, list + "[" + key + "] = get(" + list + ", " + key + ", " + start + ") + " + more)
+        h.changed = true
+        return
 
 # The first words.
 fn plain_start(h: Habit)
@@ -558,6 +660,10 @@ fn plain_start(h: Habit)
   else if has(["var", "val", "const", "auto"], first)
     h.pieces[0].text = "let"
     h.changed = true
+  else if second == ":" and h.pieces[0].kind == "word" and has_piece(h, "=") and not has(["else", "case", "default"], first)
+    # `ages: dict[str, int] = {}` of Python.
+    h.pieces[0].gap = true
+    put_pieces(h, 0, 0, [word_piece("let", false)])
   else if first == "let" and second == "mut"
     put_pieces(h, 1, 2, [])
   else if (type_for(first) != "" or is_plain_type(first)) and at_piece(h.pieces, 2) == "="
@@ -598,9 +704,9 @@ fn plain_start(h: Habit)
       put_pieces(h, 0, length(h.pieces), new)
 
 fn depth_of(sign: text) -> int
-  if sign == "(" or sign == "["
+  if sign == "(" or sign == "[" or sign == "{"
     return 1
-  if sign == ")" or sign == "]"
+  if sign == ")" or sign == "]" or sign == "}"
     return -1
   return 0
 
@@ -676,7 +782,8 @@ fn plain_for(h: Habit)
   if has(["let", "const", "var", "auto", "int", "mut"], at_piece(h.pieces, 1))
     put_pieces(h, 1, 2, [])
     h.pieces[1].gap = true
-  if at_piece(h.pieces, 1) == "_" and at_piece(h.pieces, 2) == ","
+  plain_pairs(h)
+  if at_piece(h.pieces, 1) == "_" and at_piece(h.pieces, 2) == "," and at_piece(h.pieces, 3) != "" and at_piece(h.pieces, 4) == ":="
     # `for _, x := range list` of Go.
     put_pieces(h, 1, 3, [])
   let sign = at_piece(h.pieces, 2)
@@ -725,6 +832,44 @@ fn plain_for(h: Habit)
       let more = [sign_piece("+", true), Scrap(kind="number", text="1", gap=true)]
       put_pieces(h, length(h.pieces), length(h.pieces), more)
       return
+
+# Loops with two names: `for (i, x) in list.iter().enumerate()`, `for k, v in d.items()`, `for k, v := range d` and
+# `for [k, v] of d`. Those over only the keys or the values get another name.
+fn plain_pairs(h: Habit)
+  let open = at_piece(h.pieces, 1)
+  if (open == "(" or open == "[") and at_piece(h.pieces, 3) == "," and closing(h.pieces, 1) == 5
+    put_pieces(h, 5, 6, [])
+    put_pieces(h, 1, 2, [])
+    h.pieces[1].gap = true
+  let two = at_piece(h.pieces, 2) == ","
+  let at = 2
+  if two
+    at = 4
+  let sign = at_piece(h.pieces, at)
+  if two and at_piece(h.pieces, 1) != "_" and (sign == ":=" or sign == "=") and at_piece(h.pieces, at + 1) == "range"
+    put_pieces(h, at, at + 2, [word_piece("in", true)])
+  else if two and (sign == "of" or sign == ":")
+    put_pieces(h, at, at + 1, [word_piece("in", true)])
+    h.pieces[at + 1].gap = true
+  if at_piece(h.pieces, at) != "in" and at_piece(h.pieces, at) != "of"
+    return
+  let last = length(h.pieces) - 1
+  if two and at_piece(h.pieces, at + 1) == "enumerate" and at_piece(h.pieces, at + 2) == "(" and closing(h.pieces, at + 2) == last
+    put_pieces(h, last, last + 1, [])
+    put_pieces(h, at + 1, at + 3, [])
+    h.pieces[at + 1].gap = true
+    return
+  if last < at + 4 or at_piece(h.pieces, last) != ")" or at_piece(h.pieces, last - 1) != "(" or at_piece(h.pieces, last - 3) != "."
+    return
+  let what = at_piece(h.pieces, last - 2)
+  if two and has(["items", "iteritems", "entries", "enumerate", "iter"], what)
+    put_pieces(h, last - 3, last + 1, [])
+  else if not two and what == "keys"
+    put_pieces(h, last - 3, last + 1, [])
+    put_pieces(h, 2, 2, [sign_piece(",", false), word_piece("value", true)])
+  else if not two and what == "values"
+    put_pieces(h, last - 3, last + 1, [])
+    put_pieces(h, 1, 1, [word_piece("key", true), sign_piece(",", false)])
 
 fn smaller_int(a: int, b: int) -> int
   if a < b
@@ -904,9 +1049,9 @@ fn habit_calls() -> [text]
 
 fn habit_methods() -> [text]
   let out = ["append", "push", "push_back", "push", "Add", "push", "len", "length", "size", "length", "length", "length", "strip", "trim", "toLowerCase", "lower", "to_lowercase", "lower", "ToLower", "lower", "toUpperCase", "upper", "to_uppercase", "upper"]
-  for word in ["startswith", "starts_with", "startsWith", "starts_with", "endswith", "ends_with", "endsWith", "ends_with", "replaceAll", "replace", "includes", "contains", "indexOf", "find", "index", "find", "toString", "text", "to_string", "text", "clone", "copy", "splitlines", "lines", "substring", "slice"]
+  for word in ["startswith", "starts_with", "startsWith", "starts_with", "endswith", "ends_with", "endsWith", "ends_with", "replaceAll", "replace", "includes", "contains", "indexOf", "find", "index", "find", "toString", "text", "to_string", "text", "clone", "copy", "splitlines", "lines", "substring", "slice", "has", "contains", "has_key", "contains", "contains_key", "contains", "containsKey", "contains", "ContainsKey", "contains", "delete", "remove"]
     push(out, word)
-  for word in ["push", "pop", "insert", "sort", "reverse", "clear", "split", "trim", "lower", "upper", "starts_with", "ends_with", "replace", "contains", "find", "lines", "slice", "abs", "floor", "round", "sqrt", "sin", "cos", "min", "max", "clamp", "copy"]
+  for word in ["push", "pop", "insert", "remove", "get", "sort", "reverse", "clear", "split", "trim", "lower", "upper", "starts_with", "ends_with", "replace", "contains", "find", "lines", "slice", "abs", "floor", "round", "sqrt", "sin", "cos", "min", "max", "clamp", "copy"]
     push(out, word)
     push(out, word)
   return out
@@ -965,7 +1110,14 @@ fn plain_dot(h: Habit) -> bool
       add_pieces(new, [sign_piece(")", false), sign_piece("==", true), Scrap(kind="number", text="0", gap=true)])
       put_pieces(h, from, end, new)
       return true
+    if name == "set" and length(parts) == 2 and from == 0 and end == length(h.pieces)
+      # `d.set(k, v)`
+      h.pieces = pieces_of(h, line_of(value) + "[" + line_of(parts[0].pieces) + "] = " + line_of(parts[1].pieces))
+      h.changed = true
+      return true
     let right = second_of(habit_methods(), name)
+    if name == "pop" and length(parts) == 1
+      right = "remove"
     if name == "join"
       right = "join"
     if right == ""

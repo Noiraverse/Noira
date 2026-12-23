@@ -38,15 +38,17 @@ record Param file=0 line=0 col=0 name="" type:Type taken=false
 
 # The kind is int, number, bool, text, list, record, maybe or nothing. A record has a name, and a list an item.
 # A program also has bytes. `what` is `int32` for an int that a library keeps in 32 bits.
-# Another notation can have more kinds, and `var` is only for those.
-record Type kind="" name="" item:Type what="" var=0
+# Another notation can have more kinds, and `var` is only for those. A dictionary has a `key` and an `item`. After the
+# checker it is a list, but still with its key.
+record Type kind="" name="" item:Type key:Type what="" var=0
 
 # let       name, type (nothing when none is written) and args: the value
 # set       op, such as `=` or `+=`, and args: the target and the value
 # match     args: the value, and arms. The condition of each has the kind `cases`, with all its choices in args
 # if        arms. The last one has no condition when it is an `else`
 # while     args: the condition, and body
-# each      name, args: the list, and body. The op is `take` when it hands over each item
+# each      name, args: the list, and body. The op is `take` when it hands over each item. `first` is the name before
+#           that one, for the place of an item or the key of an entry
 # range     name, args: from and to, and body
 # call      args: the call
 # return    args: the value, if there is one
@@ -54,7 +56,7 @@ record Type kind="" name="" item:Type what="" var=0
 # break and continue have nothing else.
 # let, set, call and return can also have one arm: what comes after `else`. Its condition is the other value, or it has a
 # body, and maybe a name for the text of the mistake. `tries.na` takes these, `fail` and `try` out.
-record Stmt file=0 line=0 col=0 kind="" name="" op="" type:Type args:[Expr] arms:[Arm] body:[Stmt] sign_col=0 sign_line=0
+record Stmt file=0 line=0 col=0 kind="" name="" first="" op="" type:Type args:[Expr] arms:[Arm] body:[Stmt] sign_col=0 sign_line=0
 
 record Arm condition:Expr body:[Stmt] name=""
 
@@ -66,10 +68,13 @@ record Arm condition:Expr body:[Stmt] name=""
 # fill                 args: texts and values that make one text. The checker turns it into those with `+` between them
 # none
 # list                 args
+# dictionary           args: each key with its value after it
 # new                  name and given
 # call                 name and args
 # field                name and args: the record
 # index                args: the list and the index
+# entry                args: the dictionary and the key. The name is empty, `maybe` when it gives `none` for a missing key, or
+#                      `key` and `value` for those at a place, which is there instead of the key
 # neg, not             args: one
 # take                 args: a name, a field or an item, which is empty after that
 # try                  args: one, and everything in it that goes wrong is for the caller
@@ -355,6 +360,15 @@ fn read_type(p: Parser) -> Type
       p.depth -= 1
     need(p, "]")
     return type
+  if p.rules == newest_rules() and eat(p, "{")
+    let type = Type(kind="dictionary")
+    if deeper(p)
+      type.key = read_type(p)
+      need(p, ":")
+      type.item = read_type(p)
+      p.depth -= 1
+    need(p, "}")
+    return type
   let name = read_name(p).text
   if name == "int" or name == "number" or name == "bool" or name == "text" or name == "bytes"
     return Type(kind=name)
@@ -417,7 +431,7 @@ fn read_record(p: Parser, start: Token) -> Record
       let type = read_type(p)
       if type.kind == "record"
         type.kind = "maybe"
-      else if type.kind != "list" and type.kind != "maybe" and type.kind != "bytes"
+      else if type.kind != "list" and type.kind != "dictionary" and type.kind != "maybe" and type.kind != "bytes"
         fail(p, place, "give `" + name.text + "` a starting value instead, such as `" + name.text + "=0`.")
       field.type = type
     else
@@ -541,7 +555,7 @@ fn read_outside_type(p: Parser, gives: bool) -> Type
   let type = read_type(p)
   if gives and type.kind == "bytes"
     fail(p, place, "a library can't give bytes back. Give it some to fill, or take their address as an `int`.")
-  if type.kind == "list" or type.kind == "record" or type.kind == "maybe"
+  if type.kind == "list" or type.kind == "dictionary" or type.kind == "record" or type.kind == "maybe"
     fail(p, place, "a library knows `int`, `int32`, `number`, `bool`, `text` and `bytes`.")
   return type
 
@@ -658,8 +672,16 @@ fn read_stmt(p: Parser, level: int) -> Stmt
     if eat_take(p, "")
       out.op = "take"
     out.name = read_name(p).text
+    if p.rules == newest_rules() and is(p, ",")
+      if out.op == "take"
+        fail(p, peek(p), "`for take` hands over one item after the other, and works with one name only.")
+      p.at += 1
+      out.first = out.name
+      out.name = read_name(p).text
     need(p, "in")
     push(out.args, read_expr(p))
+    if out.first != "" and is(p, "..")
+      fail(p, peek(p), "a loop from one int to another has one name, as in `for i in 0..10`.")
     if out.op == "" and eat(p, "..")
       out.kind = "range"
       push(out.args, read_expr(p))
@@ -940,6 +962,13 @@ fn read_atom(p: Parser) -> Expr
     while another(p, "]", length(list.args))
       push(list.args, read_expr(p))
     return list
+  if p.rules == newest_rules() and eat(p, "{")
+    let entries = new_expr(p, start, "dictionary")
+    while another(p, "}", length(entries.args))
+      push(entries.args, read_expr(p))
+      need(p, ":")
+      push(entries.args, read_expr(p))
+    return entries
   let out = new_expr(p, start, start.kind)
   if start.kind == "fill" and start.text == "begin"
     read_filled_text(p, out)

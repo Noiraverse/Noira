@@ -183,6 +183,10 @@ fn look_at_body(w: Whole, index: int, body: [Stmt], writes: [bool], callees: [in
       if target.kind == "field"
         let r = record_index(w, target.args[0].type)
         writes[w.firsts[r] + place_in_record(w.records[r], target.name)] = true
+      else if target.kind == "entry"
+        look_at_dictionary(w, target.args[0].type, writes)
+        push(callees, function_named(w, true, "place_for_" + key_kind(target.args[0].type)))
+        push(callees, function_named(w, true, "found_place_for_" + key_kind(target.args[0].type)))
       else if target.kind == "index"
         writes[tag_of_list(w, target.args[0].type) + 1] = true
       if s.name != ""
@@ -216,6 +220,13 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     look_at_take(w, e.args[0], writes)
   if e.kind == "new" or e.kind == "list"
     size += 10
+  if e.kind == "entry"
+    push(callees, function_named(w, true, runtime_entry(e)))
+  if e.kind == "dictionary"
+    size += 10
+    look_at_dictionary(w, e.type, writes)
+    push(callees, function_named(w, true, "new_dictionary"))
+    push(callees, function_named(w, true, "new_place_for_" + key_kind(e.type)))
   if e.kind != "call"
     return size
   let owner = w.owners[index]
@@ -229,6 +240,10 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     writes[tag + 1] = true
   if starts_with(without_mark(e.name), "put_")
     writes[w.own] = true
+  if (e.name == "@remove" or e.name == "@clear") and is_dictionary(e.args[0].type)
+    let by = key_kind(e.args[0].type)
+    for name in ["place_of_" + by, "forget_entry", "forget_text_entry", "clear_entries"]
+      push(callees, function_named(w, true, name))
   if e.name == "@clear" and length(e.args) == 2
     push(callees, function_named(w, true, "drop_each_" + text(e.args[1].value)))
   if e.name == "wide_store"
@@ -241,6 +256,24 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     if not is_in(["load", "load_byte", "load_small", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and"], e.name)
       writes[w.own] = true
   return size + 1
+
+fn is_dictionary(type: Type?) -> bool
+  if type and type.key
+    return true
+  return false
+
+fn look_at_dictionary(w: Whole, type: Type?, writes: [bool])
+  let tag = tag_of_list(w, type)
+  writes[tag] = true
+  writes[tag + 1] = true
+
+# The function of `dictionary.na` that finds an entry.
+fn runtime_entry(e: Expr) -> text
+  if e.name == "key" or e.name == "value"
+    return "key_at"
+  if e.name == "maybe"
+    return "entry_by_" + key_kind(e.args[0].type)
+  return "place_of_" + key_kind(e.args[0].type)
 
 fn look_at_take(w: Whole, from: Expr, writes: [bool])
   if from.kind == "field"
@@ -481,6 +514,8 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
         wrote(w, m, p, tag + 1)
       else if s.op == "dup"
         v = call_named(w, m, p, "dup_text", [v], s.args[0])
+      if s.first != ""
+        add_variable(m, s.first, m.values[outer])
       add_variable(m, s.name, v)
     else if s.kind == "range"
       add_variable(m, s.name, m.values[outer])
@@ -544,7 +579,19 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   let index = value(w, m, p, target.args[1])
   let v = value(w, m, p, right)
   let tag = tag_of_list(w, target.args[0].type)
-  if not is_trusted(target.args[1])
+  if target.kind == "entry"
+    # Only now, because the new value may have changed what is where.
+    if target.name == "found"
+      index = call_named(w, m, p, "found_place_for_" + key_kind(target.args[0].type), [holder, index, value(w, m, p, target.args[2]), value(w, m, p, target.args[3])], target.args[1])
+      wrote(w, m, p, tag)
+      wrote(w, m, p, tag + 1)
+    else if op == ""
+      index = call_named(w, m, p, "place_for_" + key_kind(target.args[0].type), [holder, index], target.args[1])
+      wrote(w, m, p, tag)
+      wrote(w, m, p, tag + 1)
+    else
+      index = call_named(w, m, p, "place_of_" + key_kind(target.args[0].type), [holder, index, whole_number(m, packed_place(target.args[1]))], target.args[1])
+  else if not is_trusted(target.args[1])
     check_item(w, m, "check_index", index, length_of(w, m, holder, tag), target.args[1])
   if op != ""
     let list = target.args[0].type
@@ -687,12 +734,48 @@ fn lower_take(w: Whole, m: Maker, p: Place, from: Expr) -> int
 
 # What is left where something was taken: an empty list, no bytes or `none`.
 fn nothing_of(w: Whole, m: Maker, p: Place, type: Type?, e: Expr) -> int
+  if type and type.key
+    return empty_dictionary(w, m, p, type, e)
   if is_kind(type, "list")
     let nothing: [int] = []
     return make_list(w, m, p, nothing, tag_of_list(w, type), size_of_item(type))
   if is_kind(type, "bytes")
     return call_named(w, m, p, "new_bytes", [whole_number(m, 0), whole_number(m, 0)], e)
   return whole_number(m, 0)
+
+fn empty_dictionary(w: Whole, m: Maker, p: Place, type: Type, e: Expr) -> int
+  return call_named(w, m, p, "new_dictionary", [whole_number(m, size_of_item(type))], e)
+
+fn lower_dictionary(w: Whole, m: Maker, p: Place, e: Expr) -> int
+  let type = e.type
+  if not type
+    return whole_number(m, 0)
+  let out = empty_dictionary(w, m, p, type, e)
+  let tag = tag_of_list(w, type)
+  let i = 0
+  while i < length(e.args)
+    let key = value(w, m, p, e.args[i])
+    let v = value(w, m, p, e.args[i + 1])
+    let place = call_named(w, m, p, "new_place_for_" + key_kind(type), [out, key, whole_number(m, packed_place(e.args[i]))], e.args[i])
+    wrote(w, m, p, tag)
+    wrote(w, m, p, tag + 1)
+    add_op(m, Op(kind="set_item", args=[items_of(w, m, out, tag), place, v], size=size_of_item(type)))
+    wrote(w, m, p, tag + 1)
+    i += 2
+  return out
+
+fn lower_entry(w: Whole, m: Maker, p: Place, e: Expr) -> int
+  let type = e.args[0].type
+  let list = value(w, m, p, e.args[0])
+  let place = value(w, m, p, e.args[1])
+  if e.name == "key" or e.name == "maybe"
+    return call_named(w, m, p, runtime_entry(e), [list, place], e)
+  if e.name == ""
+    place = call_named(w, m, p, runtime_entry(e), [list, place, whole_number(m, packed_place(e.args[1]))], e)
+  let tag = tag_of_list(w, type)
+  if type and type.item
+    return item_at(w, m, list, place, tag, type.item)
+  return list
 
 fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let kind = e.kind
@@ -732,6 +815,10 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
     for arg in e.args
       push(items, value(w, m, p, arg))
     return make_list(w, m, p, items, tag_of_list(w, e.type), size_of_item(e.type))
+  if kind == "entry"
+    return lower_entry(w, m, p, e)
+  if kind == "dictionary"
+    return lower_dictionary(w, m, p, e)
   if kind == "new"
     return make_record(w, m, p, e)
   if kind == "call"
@@ -972,8 +1059,7 @@ fn make_record(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if not given and is_kind(f.type, "bytes")
       start_field(m, out, i, call_named(w, m, p, "new_bytes", [whole_number(m, 0), whole_number(m, 0)], e))
     else if not given and is_kind(f.type, "list")
-      let nothing: [int] = []
-      start_field(m, out, i, make_list(w, m, p, nothing, tag_of_list(w, f.type), size_of_item(f.type)))
+      start_field(m, out, i, nothing_of(w, m, p, f.type, e))
     else if not given and default
       start_field(m, out, i, value(w, m, p, default))
   for g in e.given
@@ -1135,6 +1221,10 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let callee = callee_of(w, owner, e)
   if callee >= 0 and w.functions[callee].outside != ""
     return lower_outside(w, m, p, w.functions[callee], args, e)
+  if callee >= 0 and starts_with(e.name, "@get_by_") and is_number(e.type)
+    # `dictionary.na` has numbers as their bits.
+    let out = call_function(w, m, p, callee, [args[0], args[1], one(m, "bits", false, args[2])], packed_place(e))
+    return one(m, "number_at", true, out)
   if callee >= 0
     return call_function(w, m, p, callee, args, packed_place(e))
   if owner or w.free
@@ -1201,6 +1291,18 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     call_named(w, m, p, "move_last_to", [args[0], args[1], whole_number(m, size_of_item(e.args[0].type))], e)
     wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)
     return whole_number(m, 0)
+  let first: Type? = none
+  if length(e.args) > 0
+    first = e.args[0].type
+  if first and first.key and name == "remove"
+    return lower_remove(w, m, p, e, first, args)
+  if first and first.key and name == "clear"
+    if length(args) == 2
+      call_named(w, m, p, "drop_each_" + text(e.args[1].value), [args[0]], e)
+    call_named(w, m, p, "clear_entries", [args[0]], e)
+    wrote(w, m, p, tag_of_list(w, first))
+    wrote(w, m, p, tag_of_list(w, first) + 1)
+    return whole_number(m, 0)
   if name == "remove"
     call_named(w, m, p, "move_to_last", [args[0], args[1], whole_number(m, size_of_item(e.args[0].type)), whole_number(m, packed_place(e))], e)
     wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)
@@ -1249,6 +1351,24 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)
   if m.at >= 0 and is_number(e.type) and not m.ops[out].number
     return one(m, "number_at", true, out)
+  return out
+
+# The value goes to whoever asks, and leaves nothing behind.
+fn lower_remove(w: Whole, m: Maker, p: Place, e: Expr, type: Type, args: [int]) -> int
+  let by = key_kind(type)
+  let place = call_named(w, m, p, "place_of_" + by, [args[0], args[1], whole_number(m, packed_place(e.args[1]))], e)
+  let tag = tag_of_list(w, type)
+  let out = whole_number(m, 0)
+  let item = type.item
+  if item
+    out = item_at(w, m, args[0], place, tag, item)
+  add_op(m, Op(kind="set_item", args=[items_of(w, m, args[0], tag), place, whole_number(m, 0)], size=size_of_item(type)))
+  let forget = "forget_entry"
+  if by == "text"
+    forget = "forget_text_entry"
+  call_named(w, m, p, forget, [args[0], place], e)
+  wrote(w, m, p, tag)
+  wrote(w, m, p, tag + 1)
   return out
 
 # Reads or writes 1 or 4 bytes. `args` are the block, the place in it and what to write.

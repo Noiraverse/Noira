@@ -62,9 +62,10 @@ fn test_find_task()
     Page.new
       print("one more")
 ```
+- `let ages: {text: int} = {}` is a dictionary, and `{"An": 31}` one with a key. Keys are ints, texts or choices. `ages["An"]` stops the program if the key is missing, `get(ages, "An", 0)` doesn't. `for name, age in ages` goes in the order of adding, and can't add or remove on the way. `contains`, `remove`, `clear` and `length` work too.
 - `const width = 80` at the left edge is for the whole program. It can be a number, a text, `true`, `false` or a choice, but no list or record.
 - `f"{name}: {n + 1}"` takes any value but lists and records, and has no formats such as `:.2f`.
-- `let a = 1`, `a += 1`, `if`, `else if`, `else`, `while`, `for x in list`, `for i in 0..10` (without 10), `break`, `continue`, `return`, `and`, `or`, `not`.
+- `let a = 1`, `a += 1`, `if`, `else if`, `else`, `while`, `for x in list`, `for i, x in list`, `for i in 0..10` (without 10), `break`, `continue`, `return`, `and`, `or`, `not`.
 - `<` only works on numbers. `==` compares texts, lists and records by what is in them.
 - `word[i]` is a byte. A letter is `slice(word, i, i + 1)`. Reading outside of a list or text stops the program.
 - `use shapes` adds what is in `shapes.na`. From `libraries/shapes.na` it's `shapes.area()`.
@@ -84,4 +85,4 @@ fn test_find_task()
 
 `noira outline` lists the files of a program, `noira outline FILE` what is in one, and `noira outline NAME` each line that uses a name. Start there in a program you don't know.
 
-Noira has no dictionary (use a list of records), functions as values, classes, network or threads.
+Noira has no functions as values, classes, network or threads.

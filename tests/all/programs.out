@@ -544,7 +544,7 @@ exit 1
 |  for x in b
 |    print(x)
 $ noira check library.na
-library.na:4:3: only a list or text has items, and this is bytes.
+library.na:4:3: only a list, a dictionary or text has items, and this is bytes.
 library.na:6:11: expected text, but this is bytes.
 library.na:7:20: expected a number, but this is an int. `number(...)` turns it into one, and `1.0` is a number.
 library.na:8:12: expected a list, but this is bytes.
@@ -1858,6 +1858,7 @@ main.na:5:5: write `Page.list` on a line of its own here, and what to do under i
 main.na:6:5: write `Page.new` on a line of its own here, and what to do under it, two spaces further in.
 main.na:8:5: leave this line out. Noira has no `{` and `}`: a block is what is indented under a line.
 main.na:9:5: write `else` on a line of its own here, and what to do under it, two spaces further in.
+main.na:10:3: in Noira this line is `match (p)`.
 main.na:13:7: in Noira this line is `break`.
 main.na:18:3: leave this line out. Noira has no `{` and `}`: a block is what is indented under a line.
 exit 1
@@ -2154,4 +2155,243 @@ main.na:3:12: a text can hold a text, a number, true, false or a choice, and thi
 main.na:4:12: a text can hold a text, a number, true, false or a choice, and this is a list `[int]`. For a list of texts, `join(names, ", ")` makes one text.
 main.na:5:13: there is no `b` here.
 main.na:6:16: expected an int, but this is text.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  for name, job in jobs
+|    remove(jobs, name)
+$ noira check main.na
+main.na:6:5: this loop goes through `jobs`, so nothing can be taken out of it here. Collect the keys in a list, and do that after the loop.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let d = {"a": 1}
+|  for k in d
+|    print(k)
+$ noira check main.na
+main.na:6:12: a loop over a dictionary `{text: int}` needs two names: `for k, value in d`.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let d = {"a": 1, "a": 2}
+$ noira check main.na
+main.na:5:20: the key "a" is there twice.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let d = {"a": 1, 2: 2}
+$ noira check main.na
+main.na:5:20: expected text, but this is an int. `text(...)` turns it into text.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let d = {}
+$ noira check main.na
+main.na:5:11: nothing says what is in this dictionary. Write `let ages: {text: int} = {}`.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let j = jobs["a"]
+|  remove(jobs, "a")
+|  print(j.name)
+$ noira check main.na
+main.na:7:9: `j` can't be used here, because line 6 can free it. It belongs to `jobs`.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  for name, job in jobs
+|    jobs = {}
+|    print(name)
+$ noira check main.na
+main.na:5:20: this dictionary may be gone while the loop still goes through it, because line 6 can free it. It belongs to `jobs`.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let j = take jobs["a"]
+$ noira check main.na
+main.na:5:11: `take` would leave a key without a value. Write `remove(jobs, "a")`, which also gives back what was there.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let g = {"a": [1]}
+|  let l = get(g, "b", [])
+$ noira check main.na
+main.na:6:11: `get` can't give back a list `[int]`, because nobody would own the other one. Write `if not contains(g, "b")` with `g["b"] = []` in it, and use `g["b"]` after that.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let j = get(jobs, "a", Job())
+$ noira check main.na
+main.na:5:26: write `none` here, and then `if` to see whether it is there: `get` only lends what is in the dictionary, so nobody would own something new.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let l = [jobs["a"]]
+$ noira check main.na
+main.na:5:12: `jobs[...]` belongs to something else, so it can't be kept in a list too. `copy(jobs[...])` makes a second one that changes on its own, and `remove` takes it out.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  push(jobs, "a")
+$ noira check main.na
+main.na:5:3: `push` is for lists, and `jobs` is a dictionary `{text: Job}`. Write `jobs[key] = value`.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  sort(jobs)
+$ noira check main.na
+main.na:5:3: a dictionary keeps the order in which things were added. To sort it, put its entries in a list of records first, and sort that.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let d = {0.5: 1}
+$ noira check main.na
+main.na:5:12: a key is an int, text or an `enum`, and not a number.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let d: {Job: int} = {}
+$ noira check main.na
+main.na:5:3: a key is an int, text or an `enum`, and not a `Job`.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  jobs[1] = Job()
+$ noira check main.na
+main.na:5:8: expected text, but this is an int. `text(...)` turns it into text.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  for i, x in 0..3
+|    print(x)
+$ noira check main.na
+main.na:5:16: a loop from one int to another has one name, as in `for i in 0..10`.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  contains(jobs, "a")
+$ noira check main.na
+main.na:5:3: `contains` only gives something back, and this line does nothing with it.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  for take name, job in jobs
+|    print(name)
+$ noira check main.na
+main.na:5:16: `for take` hands over one item after the other, and works with one name only.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let n = get([1], 0, 2)
+$ noira check main.na
+main.na:5:15: `get` is for dictionaries. In a list, write `list[i]`.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  for name, job in jobs
+|    jobs[name + "x"] = Job()
+$ noira run main.na
+main.na:5:20: this loop goes through a dictionary, and something was added or removed on the way. Collect the keys in a list, and do that after the loop.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  print(jobs["no such job"].name)
+$ noira run main.na
+main.na:5:14: there is no "no such job" in this dictionary, which has 1 entry. Ask with `contains` first, or use `get` with a value for that.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let k = "a" + text(1)
+|  let d = {k: 1, k: 2}
+|  print(text(length(d)))
+$ noira run main.na
+main.na:6:18: the key "a1" is in these brackets twice.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  let d = {7: 1}
+|  remove(d, 8)
+$ noira run main.na
+main.na:6:13: there is no 8 in this dictionary, which has 1 entry. Ask with `contains` first, or use `get` with a value for that.
+exit 1
+@ main.na
+|record Job name="" size=0
+|fn main()
+|  let jobs: {text: Job} = {}
+|  jobs["a"] = Job()
+|  expect(jobs == {})
+$ noira run main.na
+main.na:5:3: expected this to be true.
 exit 1

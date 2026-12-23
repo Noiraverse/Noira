@@ -282,6 +282,7 @@ fn add_value_drops(inside: text, e: Expr, out: Frees, calls: [text])
   if e.kind == "call"
     add_once(calls, e.name)
     if e.name == "pop" or e.name == "@remove" or e.name == "@clear"
+      # With a dictionary, this can also be a key.
       add_drop(out, drop_at(inside, e, "[" + item_name(e.args[0].type) + "]"))
 
 fn item_name(type: Type?) -> text
@@ -539,7 +540,7 @@ fn shown_place(e: Expr) -> text
     return e.name
   if e.kind == "field"
     return shown_place(e.args[0]) + "." + e.name
-  if e.kind == "index"
+  if e.kind == "index" or e.kind == "entry"
     return shown_place(e.args[0]) + "[...]"
   if e.kind == "call" and e.lent
     return e.name + "(...)"
@@ -600,12 +601,15 @@ fn look(o: Owner, e: Expr) -> Lent?
       if is_text(h.type) and h.how == "lend" and s
         s.op = "dup"
         o.again = true
-      wrong_use_after(o, e, h, "`" + e.name + "` can't be used here, because ")
+      let what = "`" + e.name + "` can't be used here, because "
+      if starts_with(e.name, "@d")
+        what = "this dictionary may be gone while the loop still goes through it, because "
+      wrong_use_after(o, e, h, what)
       h.gone = ""
     if h.how == "plain"
       return none
     return lent_by(h)
-  if kind == "field" or kind == "index"
+  if kind == "field" or kind == "index" or kind == "entry"
     return look_place(o, e)
   if kind == "take"
     look_take(o, e)
@@ -613,6 +617,18 @@ fn look(o: Owner, e: Expr) -> Lent?
   if kind == "list"
     for arg in e.args
       hand_over(o, arg, "a list")
+    return none
+  if kind == "dictionary"
+    # A key only lends its text, which gets one more user there.
+    let kept: [Held] = []
+    for i in 0..length(e.args)
+      let from: Lent? = none
+      if i % 2 == 1
+        hand_over(o, e.args[i], "a dictionary")
+      else
+        from = use_value_owned(o, e.args[i])
+      push(kept, keep_lent(o, from, e.args[i].type))
+    release(o, kept, e.args)
     return none
   if kind == "new"
     for g in e.given
@@ -637,7 +653,7 @@ fn look(o: Owner, e: Expr) -> Lent?
 fn look_place(o: Owner, e: Expr) -> Lent?
   let base = e.args[0]
   let from = use_value_owned(o, base)
-  if e.kind == "index"
+  if e.kind == "index" or e.kind == "entry"
     let kept = keep_lent(o, from, base.type)
     use_value_owned(o, e.args[1])
     release(o, [kept], [base])
@@ -730,6 +746,8 @@ fn hand_over(o: Owner, e: Expr, where: text)
     let fix = "`take " + place + "` takes it out"
     if e.kind == "index"
       fix = "`pop` or `for take` take it out"
+    if e.kind == "entry"
+      fix = "`remove` takes it out"
     if e.kind == "call"
       wrong_use(o, e, "`" + e.name + "` only lends what it gives back, so it can't be kept in " + where + ". " + copy_of(place) + ".")
       return
@@ -865,7 +883,7 @@ fn look_builtin(o: Owner, e: Expr)
       if i == 0
         list_from = from
     push(kept, keep_lent(o, from, arg.type))
-    let takes_out = (e.name == "pop" or e.name == "@remove") and needs_care(e.type)
+    let takes_out = (e.name == "pop" or e.name == "@remove") and (needs_care(e.type) or has_text_keys(arg.type))
     if from and (takes_out or e.name == "@clear" and holds_care(arg.type))
       push(from.via, kept[0].number)
       free_inside(o, from, ["[" + item_name(arg.type) + "]"], e.line)
@@ -894,7 +912,12 @@ fn look_builtin(o: Owner, e: Expr)
 # Whether a list has items that have to be freed.
 fn holds_care(type: Type?) -> bool
   if type and type.item
-    return needs_care(type.item)
+    return needs_care(type.item) or has_text_keys(type)
+  return false
+
+fn has_text_keys(type: Type?) -> bool
+  if type
+    return is_kind(type.key, "text")
   return false
 
 fn use_own_slice(kinds: [Type], e: Expr, type: Type)
@@ -1087,7 +1110,7 @@ fn walk_let(o: Owner, s: Stmt, rest: [Stmt])
 
 # The same as `is_new`, before anything was looked at.
 fn makes_new(e: Expr) -> bool
-  return e.kind == "call" and not e.lent or e.kind == "new" or e.kind == "list" or e.kind == "take"
+  return e.kind == "call" and not e.lent or e.kind == "new" or e.kind == "list" or e.kind == "dictionary" or e.kind == "take"
 
 # Whether one of these lines gives the name something new. A `let` with the same name further in is about another one.
 fn gets_new(body: [Stmt], name: text) -> bool
@@ -1149,6 +1172,11 @@ fn walk_set(o: Owner, s: Stmt)
   let values = [base]
   if target.kind == "index"
     use_value_owned(o, target.args[1])
+  else if target.kind == "entry"
+    # Its text is needed until the value is there.
+    let key = target.args[1]
+    push(kept, keep_lent(o, use_value_owned(o, key), key.type))
+    push(values, key)
   let followers: [Held] = []
   if s.op != "=" or not needs_care(target.type)
     use_value_owned(o, value)
@@ -1277,6 +1305,8 @@ fn one_round(o: Owner, s: Stmt, first: Held?, list: text) -> Moment
     push(o.held, h)
     if h.how == "own"
       h.roots = []
+    if s.first != ""
+      add_held(o, s.first, "plain", plain("int"))
   else if s.kind == "range"
     add_held(o, s.name, "plain", plain("int"))
   let body = walk(o, s.body)
@@ -1340,11 +1370,15 @@ fn owner_source(program: Program, runtime: Program, compares: bool) -> text
     let type = kinds[i]
     let circle = type.kind != "list" and reaches_itself(program, runtime, type)
     push(circles, circle)
-    if type.kind == "list"
+    if type.key
+      write_dictionary_functions(out, kinds, i, type)
+    else if type.kind == "list"
       write_list_functions(out, kinds, i, type)
     else
       write_record_functions(out, program, runtime, i, type, circle)
-    if compares and type.kind == "list"
+    if compares and type.key
+      write_same_dictionary(out, kinds, i, type)
+    else if compares and type.kind == "list"
       write_same_list(out, kinds, i, type)
     else if compares
       write_same_record(out, kinds, i, type, record_named(program, runtime, type.name))
@@ -1406,6 +1440,42 @@ fn write_list_functions(out: [text], kinds: [Type], i: int, type: Type)
     push(out, "    store(items + i * 8, " + copy_call(kinds, item, "load(items + i * 8)") + ")")
     push(out, "  return out")
 
+fn write_dictionary_functions(out: [text], kinds: [Type], i: int, type: Type)
+  let item = type.item
+  if not item
+    return
+  let care = needs_care(item)
+  let texts = has_text_keys(type)
+  let id = text(i)
+  push(out, "fn drop_each_" + id + "(at: int)")
+  if care
+    push(out, "  let values = load(at + 16)")
+    push(out, "  for i in 0..load(at)")
+    push(out, "    if load(values + i * 8) != 0")
+    push(out, "      " + drop_call(kinds, item, "load(values + i * 8)"))
+  if texts
+    push(out, "  drop_keys(at)")
+  if not care and not texts
+    push(out, "  return")
+  push(out, "fn drop_" + id + "(at: int)")
+  push(out, "  if at == 0")
+  push(out, "    return")
+  push(out, "  drop_each_" + id + "(at)")
+  push(out, "  drop_dictionary(at)")
+  push(out, "fn copy_" + id + "(at: int) -> int")
+  push(out, "  let out = copy_dictionary(at, " + yes_or_no(texts) + ")")
+  if care
+    push(out, "  let values = load(out + 16)")
+    push(out, "  for i in 0..load(at)")
+    push(out, "    if load(values + i * 8) != 0")
+    push(out, "      store(values + i * 8, " + copy_call(kinds, item, "load(values + i * 8)") + ")")
+  push(out, "  return out")
+
+fn yes_or_no(what: bool) -> text
+  if what
+    return "true"
+  return "false"
+
 fn write_record_functions(out: [text], program: Program, runtime: Program, i: int, type: Type, circle: bool)
   let id = text(i)
   let r = record_named(program, runtime, type.name)
@@ -1449,6 +1519,23 @@ fn write_same_list(out: [text], kinds: [Type], i: int, type: Type)
   push(out, "  for i in 0..load(a)")
   push(out, "    if not " + same_call(kinds, item, "load(ours + i * 8)", "load(theirs + i * 8)"))
   push(out, "      return false")
+  push(out, "  return true")
+
+# The same keys with the same values, in any order.
+fn write_same_dictionary(out: [text], kinds: [Type], i: int, type: Type)
+  let item = type.item
+  if not item
+    return
+  push(out, "fn same_" + text(i) + "(a: int, b: int) -> bool")
+  push(out, "  if count_entries(a) != count_entries(b)")
+  push(out, "    return false")
+  push(out, "  for i in 0..load(a)")
+  push(out, "    if load(load(a + 24) + i * 16) != 0")
+  push(out, "      let k = same_place(a, i, b, " + yes_or_no(has_text_keys(type)) + ")")
+  push(out, "      if k < 0")
+  push(out, "        return false")
+  push(out, "      if not " + same_call(kinds, item, "value_in(a, i)", "value_in(b, k)"))
+  push(out, "        return false")
   push(out, "  return true")
 
 # Every field has to be the same. A last field with another one of its kind is the next round, so that a long chain of
@@ -1595,6 +1682,9 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Mis
   let called = ["new_text:i:i", "new_list:ii:i", "alloc:i:i", "list_slice:iiiii:i"]
   if program.rules >= 2
     called = ["next_to_drop::i", "drop_items:ii:-", "new_list:ii:i", "list_slice:iiiii:i", "free:ii:-", "new_record:i:i", "wait_to_drop:ii:b", "drop_text:i:-", "dup_text:i:i", "copy_bytes:i:i"]
+  if is_in(program.extras, "dictionary.na")
+    for name in ["count_entries:i:i", "copy_dictionary:ib:i", "drop_dictionary:i:-", "drop_keys:i:-", "same_place:iiib:i", "value_in:ii:i"]
+      push(called, name)
   if compares
     push(called, "same_text:ii:b")
     push(called, "same_list:iii:b")

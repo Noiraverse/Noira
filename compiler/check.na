@@ -7,6 +7,7 @@ use parse
 use tries
 use choices
 use constants
+use dictionaries
 use load
 use names
 
@@ -49,7 +50,7 @@ fn builtins() -> [Builtin]
 
 # These came when there already were programs with functions of these names. So a program's own ones win.
 fn newer() -> [text]
-  let out = ["abs:c:=", "atan2:nn:n", "clamp:c==:=", "cos:n:n", "filled:iV:L", "floor:n:n", "hypot:nn:n", "lerp:nnn:n", "max:c=:=", "min:c=:="]
+  let out = ["abs:c:=", "atan2:nn:n", "clamp:c==:=", "cos:n:n", "filled:iV:L", "floor:n:n", "get:DKe:e", "hypot:nn:n", "lerp:nnn:n", "max:c=:=", "min:c=:="]
   for f in ["bit_xor:ii:i", "rotate_right:ii:i", "round:n:n", "sign:c:=", "sin:n:n", "sqrt:n:n"]
     push(out, f)
   for f in for_files()
@@ -169,6 +170,7 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
   if length(c.mistakes) == 0
     take_constants_out(program)
     take_choices_out(program)
+    take_dictionaries_out(program)
     take_tries_out(program)
   return sorted(c.mistakes)
 
@@ -385,13 +387,15 @@ fn is_kind(type: Type?, kind: text) -> bool
 fn same_type(a: Type?, b: Type?) -> bool
   if not a or not b
     return not a and not b
-  return a.kind == b.kind and a.name == b.name and same_type(a.item, b.item)
+  return a.kind == b.kind and a.name == b.name and same_type(a.item, b.item) and same_type(a.key, b.key)
 
 fn check_type(c: Checker, file: int, line: int, col: int, type: Type?)
   if not type
     return
   if type.kind == "list"
     check_type(c, file, line, col, type.item)
+  else if type.kind == "dictionary"
+    check_dictionary(c, file, line, col, type)
   else if (type.kind == "record" or type.kind == "maybe") and find_enum(c.program, type.name)
     if type.kind == "maybe"
       mistake(c, file, line, col, "a `" + type.name + "` is never missing. Leave out the `?`, and give the `enum` a choice for it, such as `unknown`.")
@@ -408,6 +412,8 @@ fn check_type(c: Checker, file: int, line: int, col: int, type: Type?)
 fn written(type: Type?) -> text
   if not type
     return "none"
+  if type.key
+    return "{" + written(type.key) + ": " + written(type.item) + "}"
   if type.kind == "list"
     return "[" + written(type.item) + "]"
   if type.kind == "maybe"
@@ -425,6 +431,8 @@ fn described(type: Type) -> text
     return "a number"
   if type.kind == "bool"
     return "true or false"
+  if type.key
+    return "a dictionary `" + written(type) + "`"
   if type.kind == "list"
     return "a list `" + written(type) + "`"
   if type.kind == "record" or type.kind == "enum"
@@ -605,6 +613,8 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
     return type_of_named_choice(c, e)
   if kind == "list"
     return type_of_list(c, e, want)
+  if kind == "dictionary"
+    return type_of_dictionary(c, e, want)
   if kind == "new"
     return type_of_new(c, e)
   if kind == "fill"
@@ -613,15 +623,17 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
     return type_of_call(c, e)
   if kind == "field"
     return type_of_field(c, e)
-  if kind == "index"
+  if kind == "index" or kind == "entry"
     let got = value_of(c, e.args[0], none)
+    if got and got.kind == "dictionary"
+      return type_of_entry(c, e, got)
     if not got or not wanted(c, e.args[1], plain("int"))
       return none
     if got.kind == "list"
       return got.item
     if got.kind == "text"
       return plain("int")
-    return wrong_value(c, e, "only a list or text has items, and this is " + described(got) + ".")
+    return wrong_value(c, e, "only a list, a dictionary or text has items, and this is " + described(got) + ".")
   if kind == "neg"
     let inner = e.args[0]
     let got = value_of(c, inner, none)
@@ -645,7 +657,7 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
 # Whether something of this type belongs to a name, a field or a list, which then has to free it. Texts are counted
 # instead, so nobody has to think about them.
 fn has_owner(type: Type?) -> bool
-  return is_kind(type, "list") or is_kind(type, "record") or is_kind(type, "maybe") or is_kind(type, "bytes")
+  return is_kind(type, "list") or is_kind(type, "dictionary") or is_kind(type, "record") or is_kind(type, "maybe") or is_kind(type, "bytes")
 
 fn needs_none(type: Type) -> text
   if type.kind == "text"
@@ -659,6 +671,8 @@ fn type_of_take(c: Checker, e: Expr, want: Type?) -> Type?
   let type = value_of(c, from, want)
   if not type
     return none
+  if from.kind == "entry"
+    return wrong_value(c, e, "`take` would leave a key without a value. Write `remove(" + shown_or(from.args[0], "ages") + ", " + shown_or(from.args[1], "name") + ")`, which also gives back what was there.")
   if not has_owner(type)
     return wrong_value(c, e, "this needs no `take`. " + needs_none(type))
   if from.kind == "index" and type.kind == "record"
@@ -779,13 +793,13 @@ fn type_of_field(c: Checker, e: Expr) -> Type?
 fn type_of_equal(c: Checker, e: Expr) -> Type?
   # The other side says what is in an empty list.
   let first = 0
-  if e.args[0].kind == "list" and length(e.args[0].args) == 0
+  if (e.args[0].kind == "list" or e.args[0].kind == "dictionary") and length(e.args[0].args) == 0
     first = 1
   let known = value_of(c, e.args[first], none)
   if not known
     return none
   let want: Type? = none
-  if known.kind == "list"
+  if known.kind == "list" or known.kind == "dictionary"
     want = known
   let other = value_of(c, e.args[1 - first], want)
   if not other
@@ -818,8 +832,10 @@ fn type_of_equal(c: Checker, e: Expr) -> Type?
 # Whether comparing two of these has to look at what is in a record or bytes. `owner.na` writes a function for that.
 fn holds_more(type: Type) -> bool
   let inner: Type? = type
-  while inner and inner.kind == "list"
+  while inner and inner.kind == "list" and not inner.key
     inner = inner.item
+  if inner and inner.key
+    return true
   return is_kind(inner, "record") or is_kind(inner, "maybe") or is_kind(inner, "bytes")
 
 # What `lists.na` has to know to compare two lists: what is in them, and 8 for each list around that. Or -1 when that can't
@@ -1113,6 +1129,8 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
       return wrong_value(c, file, "can't read `" + file.name + "`.")
   if b.name == "expect"
     return type_of_expect(c, e)
+  if b.name == "get"
+    return type_of_get(c, e)
   let first = plain("nothing")
   let covered = c.covered
   for i in 0..length(b.takes)
@@ -1132,6 +1150,8 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
         e.args = named.args
         return plain("text")
       first = got
+      if got.kind == "dictionary"
+        return type_with_dictionary(c, e, b.name, got)
       if letter == "V" and has_owner(got)
         return wrong_value(c, arg, "`filled` would put the same one in every place, and this is " + described(got) + ". Make each one in a loop with `push`.")
       if letter == "O" and is_records(got)
@@ -1395,7 +1415,7 @@ fn body_has_effects(c: Checker, f: Function, body: [Stmt], own: [text]) -> bool
   for s in body
     if s.kind == "let" and length(s.args) > 0
       let value = s.args[0]
-      if value.kind == "list" or value.kind == "call" and is_capital(without_mark(value.name))
+      if value.kind == "list" or value.kind == "dictionary" or value.kind == "call" and is_capital(without_mark(value.name))
         push(own, s.name)
     if s.kind == "fail"
       return true
@@ -1491,7 +1511,7 @@ fn add_called(e: Expr, out: [text])
 fn only_gives(name: text) -> bool
   if has_builtin(for_lists(), name)
     return false
-  for f in ["bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text"]
+  for f in ["@count_entries", "@get_entry", "@has_entry", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text"]
     if f == name
       return true
   return is_newer(name) and not has_builtin(for_files(), name)
@@ -1529,6 +1549,12 @@ fn check_loop(c: Checker, s: Stmt, more: [text], item: Type?)
   let checked = copy(c.checked)
   let outer = length(c.locals)
   add_all(c.checked, more)
+  if s.first != ""
+    let type = s.args[0].type
+    if type and type.key
+      add_local(c, s.file, s.line, s.col, s.first, type.key)
+    else
+      add_local(c, s.file, s.line, s.col, s.first, plain("int"))
   if item
     add_local(c, s.file, s.line, s.col, s.name, item)
   c.loops += 1
@@ -1561,7 +1587,16 @@ fn check_stmt(c: Checker, s: Stmt)
       let each = got.item
       if each and not has_owner(each)
         mistake(c, s.file, s.line, s.col, "`" + s.name + "` needs no `take`. " + needs_none(each))
-    if got and got.kind != "list"
+    if got and got.kind == "dictionary"
+      if s.op == "take"
+        wrong_value(c, list, "`for take` is for lists, and this is " + described(got) + ". `remove` gives back what it takes out of one.")
+      else if s.first == ""
+        wrong_value(c, list, "a loop over " + described(got) + " needs two names: `for " + s.name + ", value in " + shown_or(list, "ages") + "`.")
+      else
+        enter_loop(c, s.body)
+        check_loop(c, s, [], got.item)
+        look_for_removes(c, list, s.body)
+    else if got and got.kind != "list"
       wrong_value(c, list, "expected a list, but this is " + described(got) + ".")
     else if got
       let item = got.item
@@ -1582,7 +1617,7 @@ fn check_stmt(c: Checker, s: Stmt)
     if not starts_with(e.name, "@")
       f = find_function(c.program, name)
     if not f and only_gives(name)
-      strict(c, e.file, e.line, e.col, "`" + name + "` only gives something back, and this line does nothing with it.")
+      strict(c, e.file, e.line, e.col, "`" + shown_builtin(name) + "` only gives something back, and this line does nothing with it.")
     else if f and not has_effects(c, f)
       strict(c, e.file, e.line, e.col, "`" + name + "` changes nothing and only gives something back, and this line does nothing with that.")
   else if kind == "return"

@@ -1,0 +1,181 @@
+# Dictionaries: finding, adding, removing, loops, and who owns what is in them.
+record Job name="" size=0
+record Box jobs:{text: Job} parts:{int: [Job]}
+
+fn find(jobs: {text: Job}, name: text) -> Job?
+  return get(jobs, name, none)
+
+fn biggest(jobs: {text: Job}) -> text
+  let best = ""
+  let size = -1
+  for name, job in jobs
+    if job.size > size
+      best = name
+      size = job.size
+  return best
+
+fn first(jobs: {text: Job}) -> Job
+  for name, job in jobs
+    return job
+  return jobs["none"]
+
+fn made() -> {text: Job}
+  return {"m1": Job(name="m1", size=1), "m2": Job(name="m2", size=2)}
+
+enum Color red green blue
+
+fn count(words: [text]) -> {text: int}
+  let counts: {text: int} = {}
+  for word in words
+    counts[word] = get(counts, word, 0) + 1
+  return counts
+
+fn try_values()
+  let ages = {"An": 31, "Bo": 27}
+  print(text(ages["An"]))
+  ages["Cy"] = 5
+  ages["Bo"] += 1
+  for name, age in ages
+    print(f"{name} is {age}")
+  let c = count(split("a b a c b a dd a"))
+  for word, n in c
+    print(word + " " + text(n))
+  print(text(length(c)) + " " + text(contains(c, "dd")) + " " + text(contains(c, "x")))
+  print(text(remove(c, "a")))
+  c["a"] = 100
+  for word, n in c
+    print(word + " " + text(n))
+  let jobs: {text: Job} = {}
+  for i in 0..100
+    let job = Job(name="job " + text(i), size=i)
+    jobs[job.name] = job
+  for i, w in ["x", "y"]
+    print(text(i) + w)
+  let found = get(jobs, "job 7", none)
+  if found
+    print(found.name + text(found.size))
+  if not get(jobs, "nope", none)
+    print("none")
+  jobs["job 8"].size = 1000
+  let sum = 0
+  for name, job in jobs
+    if job.size % 2 == 0
+      continue
+    if job.size > 50
+      break
+    sum += job.size
+  print(text(sum) + " " + text(jobs["job 8"].size))
+  let half = {1: 0.5, 2: 1.5}
+  half[3] = get(half, 1, 0.0) + get(half, 9, 0.25)
+  for k, v in half
+    print(text(k) + ": " + text(v))
+  let flags = {Color.red: true}
+  flags[Color.blue] = false
+  for k, v in flags
+    print(text(k) + " " + text(v))
+  let names = {"a": "x"}
+  names["b"] = "y" + names["a"]
+  names["a"] += "zz"
+  print(names["a"] + names["b"] + get(names, "c", "other"))
+  let twin = copy(names)
+  print(text(twin == names))
+  twin["b"] = "q"
+  print(text(twin == names))
+  let groups: {text: [int]} = {}
+  for i in 0..10
+    let key = text(i % 3)
+    if not contains(groups, key)
+      groups[key] = []
+    push(groups[key], i)
+  for key, list in groups
+    print(key + " " + text(length(list)))
+  clear(names)
+  print(text(length(names)))
+  names["n"] = "m"
+  print(names["n"])
+
+# Enough for a table, with keys that are removed and added again.
+fn try_many()
+  let squares: {int: int} = {}
+  for i in -500..500
+    squares[i * 64] = i * i
+  for i in -500..500
+    if i % 3 == 0
+      remove(squares, i * 64)
+  for i in 0..100
+    squares[i * 64] = get(squares, i * 64, -1) + 1
+  let sum = 0
+  let first = 0
+  for key, value in squares
+    if first == 0
+      first = key
+    sum += value * (key // 64 % 7)
+  print(text(length(squares)) + " " + text(sum) + " " + text(first) + " " + text(contains(squares, 64 * 499)))
+  let texts: {text: text} = {}
+  for i in 0..300
+    texts["a key of some length " + text(i)] = "value " + text(i)
+  texts["ế"] = "Vietnamese"
+  texts[""] = "empty"
+  let twin = copy(texts)
+  for i in 0..299
+    remove(texts, "a key of some length " + text(i))
+  for key, value in texts
+    print(key + ": " + value)
+  print(text(length(twin)) + twin["a key of some length 7"] + twin[""])
+  clear(twin)
+  print(text(twin == {}) + text(length(twin)))
+
+fn main()
+  try_values()
+  try_many()
+  let box = Box()
+  for i in 0..20
+    let job = Job(name="j" + text(i), size=i * 7 % 13)
+    box.jobs[job.name] = job
+    job.size += 1
+  print(biggest(box.jobs))
+  let j = find(box.jobs, "j3")
+  if j
+    j.size = 99
+  print(biggest(box.jobs) + first(box.jobs).name)
+  for name, job in made()
+    print(name + job.name)
+    if name == "m1"
+      continue
+    break
+  let kept = ""
+  for name, job in box.jobs
+    if job.size == 99
+      kept = name
+      break
+  remove(box.jobs, kept)
+  print(kept + text(length(box.jobs)))
+  let moved = remove(box.jobs, "j4")
+  box.parts[4] = [moved]
+  push(box.parts[4], Job(name="new"))
+  print(text(length(box.parts[4])) + box.parts[4][0].name)
+  let all = take box.jobs
+  print(text(length(all)) + " " + text(length(box.jobs)))
+  box.jobs["z"] = Job(name="z")
+  let names: [text] = []
+  for name, job in all
+    if job.size % 2 == 0
+      push(names, name)
+  for name in names
+    remove(all, name)
+  print(join(names, " ") + text(length(all)))
+  for i, name in names
+    if i == 2
+      print(name)
+  let nested: {text: {text: int}} = {}
+  nested["a"] = {}
+  nested["a"]["b"] = 5
+  nested["a"]["b"] *= 2
+  print(text(nested["a"]["b"]))
+  for k, inner in nested
+    for k2, n in inner
+      print(k + k2 + text(n))
+  while true
+    for k, inner in nested
+      if k == "a"
+        return

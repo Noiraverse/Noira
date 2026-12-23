@@ -14,6 +14,7 @@ A test fails when a word or function is missing here.
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)` |
 | Choices | `enum Page list new import`, used as `Page.list`, and `match`. "Choices" below says how |
+| Dictionaries | `{"An": 31}`, of the type `{text: int}`, with `ages["An"]`, `get`, `contains`, `remove`, `clear` and `length`. "Dictionaries" below says how |
 | Constants | `const width = 80` at the left edge. "Constants" below says how |
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
 | Mistakes | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
@@ -102,6 +103,40 @@ fn main()
 - `text(page)` is the name of the choice, such as `new`. `Page(word)` finds the one with this name, and needs a `try` or `else` like `int(word)`.
 - Fields can start with a choice, and functions and lists can have the type: `[Page]`. There is no `Page?`, so add a choice such as `unknown` instead. Functions with `export` can't take or give one.
 - From a library, it's `noice.Page.list`.
+
+### Dictionaries
+
+A dictionary finds a value by its key, however many there are:
+
+```
+fn count(words: [text]) -> {text: int}
+  let counts: {text: int} = {}
+  for word in words
+    counts[word] = get(counts, word, 0) + 1
+  return counts
+
+fn main()
+  for word, times in count(split("tea milk tea"))
+    print(f"{word}: {times}")
+```
+
+| Example | What it does |
+|---|---|
+| `let ages = {"An": 31, "Bo": 27}` | Makes one. An empty one needs its type: `let ages: {text: int} = {}` |
+| `ages["Mai"] = 5` | Adds a key with its value, or replaces the value |
+| `ages["An"]` | The value of a key. A missing one stops the program |
+| `get(ages, "Zoe", 0)` | The value, or `0` without this key. For records, write `get(jobs, name, none)`, and then `if` to see whether there is one |
+| `contains(ages, "An")` | Whether the key is there |
+| `remove(ages, "An")` | Takes it out and gives its value back. A missing key stops the program |
+| `clear(ages)`, `length(ages)`, `copy(ages)` | Work as they do for a list |
+
+- A key is an int, a text or a choice of an `enum`. A value can be anything, also a list, a record or another dictionary.
+- A loop has two names, for the key and the value, and goes in the order in which the keys were added. A new value for an old key keeps its place.
+- Nothing can be added or removed while a loop goes through the dictionary. `noira check` finds that where it can, and otherwise the program stops. Changing the value of a key that is there is fine.
+- `==` compares keys and values, and not their order.
+- `sort` doesn't take one. Put the entries into a list of records first.
+
+A list gives its places in the same way: `for i, name in names`.
 
 ### Constants
 
@@ -357,6 +392,12 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.2.6
+
+- **Dictionaries** find a value by its key: `let ages = {"An": 31}`, `ages["An"]`, `get(ages, "Zoe", 0)`, `for name, age in ages`.
+- **`for i, name in names`** goes through a list with the place of each item.
+- `noira check` knows what Python, Rust, Go and JavaScript write for dictionaries, and shows the same line in Noira.
 
 ### 0.2.5
 
