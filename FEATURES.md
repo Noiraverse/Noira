@@ -58,6 +58,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.26
+
+- **New:** `noira check --speed` says how each loop over things in a game runs: for eight things at a time, with a grid or one at a time. It names the lines that keep a loop slow.
+- **Changed:** a loop that uses a yes or no value from outside of it, such as `if edge`, can run for eight things at a time too.
+
 ### 0.1.24
 
 - **Changed in programs:** `start` gives 0 when it can't start the program or can't write its output file. Before, that stopped your program. The number of a started program is 1 or more. `finished(0)` and the like stop with a message, and so does `run` when it can't run something.

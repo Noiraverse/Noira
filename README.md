@@ -68,6 +68,16 @@ main.na:13:18: expected a number, but this is text.
 
 If the file has syntax errors, it lists all of those first, and checks names and types once they are fixed. Programs stop at the first syntax error. The exit code is 0 when the file is fine, 1 when it has mistakes and 2 when a file can't be read.
 
+`noira check --speed` also says how each loop over things in a game runs. For the game in `benchmarks/rules/spray`:
+
+```
+benchmarks/rules/spray/main.na:18:3: eight at a time, but one at a time for those that get to one of these lines:
+  benchmarks/rules/spray/main.na:21:7: `destroy` works for one thing at a time.
+benchmarks/rules/spray/main.na: ok
+```
+
+A loop that runs for eight things at a time is much faster with thousands of them. When it can't, this names the first line in the way. With a few dozen things you won't notice a difference. Intel and AMD processors without AVX2 take one at a time.
+
 ## Run a file
 
 ```
@@ -159,7 +169,7 @@ On processors without AVX2, games play the same but large ones are slower.
 
 `noira build main.na --library` turns the rules of a game into a library: a `.dll`, `.so`, `.dylib` or `.wasm`. The engine keeps all things in its own memory and calls the library for each event. The library never talks to the system. With `--engine FILE`, rules can also use components that only the engine has. [tests/library.py](https://github.com/kynthesis/Noira/blob/main/tests/library.py) is a small engine that does all of this.
 
-NoirEngine still uses the last Noira that was written in Rust, and will switch to these libraries.
+On desktop, NoirEngine builds these libraries with this compiler. For the web and Android it still uses the last Noira that was written in Rust.
 
 [The comparison](https://github.com/kynthesis/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/kynthesis/Noira/tree/main/exam) scores each version of Noira on 42 checks.
 

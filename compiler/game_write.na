@@ -14,6 +14,7 @@ use game_scene
 use game_check
 use game_whole
 use game_wide
+use game_speed
 use game_touch
 
 # `lines` is the program so far, and `indent` how far in the next line is. `count` is for new names. `locals` are the
@@ -22,7 +23,7 @@ use game_touch
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
 # `gives` is what the function at hand gives back.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false gives:Type
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false notes:[LoopNote] gives:Type
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -43,19 +44,22 @@ record Piece code="" level=6
 
 # `file` is what to call the game in messages.
 fn write_game(game: Game, components: [Component], starts: [Start], file: text) -> text
+  return join(written_game(game, components, starts, file).lines, "\n") + "\n"
+
+fn written_game(game: Game, components: [Component], starts: [Start], file: text) -> GameWriter
   let sized = has_touching(game)
   let w = GameWriter(game=game, components=components, sized=sized)
-  let out = write_kept(w, game, starts, file)
+  write_kept(w, game, starts, file)
   # What rules search for all the time is kept in squares, if the loops allow it.
   for kind in w.searched
     if not w.births and length(components) < 63
       let other = GameWriter(game=game, components=components, sized=sized, sorted=kind)
-      let better = write_kept(other, game, starts, file)
+      write_kept(other, game, starts, file)
       if not other.blocked and not other.births
-        return better
-  return out
+        return other
+  return w
 
-fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text) -> text
+fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text)
   for start in starts
     if start.entity
       push(w.entities, start.entity)
@@ -85,7 +89,6 @@ fn write_kept(w: GameWriter, game: Game, starts: [Start], file: text) -> text
   if w.sorted >= 0
     write_tidy(w)
   write_helpers(w)
-  return join(w.lines, "\n") + "\n"
 
 fn line(w: GameWriter, what: text)
   let before = ""
@@ -908,6 +911,19 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
     if row == ""
       row = keep(w, "row", row_code(w, near, middle, 0))
       remember(w, middle, row, 0)
+    if every
+      let how = "with a grid, one search for each round of the loop around it."
+      if late
+        how = "without a grid, because the distance or the middle calls a function. It looks at every `" + from.name + "`."
+      for tally in w.seen
+        if tally.place == place_code(near) + " " + text(index)
+          how = "with a grid. One search for all things finds those that have nothing near, and only the others get one of their own."
+      for tally in w.tallies
+        if tally.place == place_code(near)
+          how = "with a grid, one search that counts for all things at once."
+      note_loop(w, s, how, [])
+    else
+      note_loop(w, s, "without a grid, because this goes through a list. `all` with a component can use one.", [])
     for tally in w.tallies
       if tally.place == place_code(near)
         let local = find_name(w, s.body[0].args[0].name)
@@ -977,6 +993,10 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
       w.indent = depth
       w.known = after_body(w, before, s.body)
       return
+    if has_break(s.body)
+      note_loop(w, s, "one at a time, because `break` can end it early.", [])
+    else
+      note_loop(w, s, "one at a time, because it can make more things with `" + from.name + "`.", [])
     line(w, "let " + list + " = all_things(w, " + kind + ")")
   known.thing = new_name(w, "at")
   if again == ""

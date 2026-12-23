@@ -14,11 +14,24 @@ use game_write
 use game_library
 use library
 use game_plan
+use game_speed
 use elf
 use macho
 use wasm
 
 fn do_command(words: [text])
+  if length(words) == 3 and words[0] == "check" and words[1] == "--speed"
+    if not is_game(words[2])
+      print_error(words[2] + " is a program, and `--speed` is about the loops of a game.")
+      exit(1)
+    let game = read_game(words[2])
+    stop_with(game)
+    if game.game
+      let said = speed_text(game.game, game.components, game.starts, words[2])
+      if said != ""
+        print(said)
+    print(words[2] + ": ok")
+    return
   if length(words) == 2 and words[0] == "check"
     if is_game(words[1])
       stop_with(read_game(words[1]))
@@ -38,7 +51,7 @@ fn do_command(words: [text])
   # These are for the tests.
   let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source", "game-plan", "library-source"], words[0])
   if not known
-    print_error("usage: noira check FILE\n       noira run [FILE] [--frames N] [--replay FILE] [--hashes]\n       noira build FILE --out PROGRAM [--for windows|linux|linux-arm|mac|mac-intel|web]")
+    print_error("usage: noira check [--speed] FILE\n       noira run [FILE] [--frames N] [--replay FILE] [--hashes]\n       noira build FILE --out PROGRAM [--for windows|linux|linux-arm|mac|mac-intel|web]")
     exit(2)
   for i in 1..length(words)
     print("== " + words[i])

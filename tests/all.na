@@ -326,6 +326,10 @@ fn test_runtime(t: Tests)
   let plan = join(output_of(t, open, ["game-plan", "tests/plan/main.na"], "", false), "\n")
   let planned = "== tests/plan/main.na\n" + join(lines_of(read_file("tests/plan/plan.txt")), "\n") + "\nexit 0"
   check_that(t, "the plan of a game's loops", plan == planned, plan)
+  # How those of the built game run.
+  for file in ["tests/plan/main.na", "examples/swarm/main.na", "benchmarks/rules/game/main.na"]
+    let speed = join(output_of(t, open, ["check", "--speed", file], "", false), "\n")
+    check_that(t, "how the loops of " + file + " run", says(read_file("tests/plan/speed.txt"), speed + "\n"), speed)
   let programs: [text] = []
   for name in ["numbers", "playing", "crowd", "stopping", "angles", "lanes"]
     let own = t.folder + "/runtime"

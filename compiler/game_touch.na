@@ -11,6 +11,7 @@ use game_parse
 use game_scene
 use game_check
 use game_write
+use game_speed
 
 # Whether the game has such a loop. Then every change of a size has to be noted.
 fn has_touching(game: Game) -> bool
@@ -77,6 +78,12 @@ fn write_touching(w: GameWriter, s: Stmt)
   let depth = w.indent
   let known = KnownRow(thing=new_name(w, "at"))
   let search = every and not late
+  if search
+    note_loop(w, s, "with a grid, one search for each round of the loop around it.", [])
+  else if every
+    note_loop(w, s, "without a grid, because the middle calls a function. It looks at every `" + from.name + "`.", [])
+  else
+    note_loop(w, s, "without a grid, because this goes through a list. `all` with a component can use one.", [])
   if search
     line(w, "let " + list + " = touching_things(w, g, " + kind + ", " + spot + ")")
   if search and (can_do(w, s.body, "move", "") or can_do(w, s.body, "resize", ""))

@@ -19,6 +19,8 @@ fn main()
     if code < 0
       wrong_words()
     exit(code)
+  else if what == "check" and length(words) > 1 and length(words) < 4 and words[1] == "--speed"
+    do_command(["check", "--speed", named_file(slice(words, 2, length(words)))])
   else if what == "check" and length(words) < 3
     do_command(["check", named_file(slice(words, 1, length(words)))])
   else if what == "components" and length(words) == 2

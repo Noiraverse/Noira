@@ -43,7 +43,11 @@ fn main()
     if roll(dice, 2) == 0
       at = length(games) - 1 - roll(dice, 5)
     let game = games[at]
-    write_file(folder + "/main.na", guarded(changed(dice, game.source)))
+    let source = changed(dice, game.source)
+    # The last compiler in Rust doesn't know all of what these use.
+    if length(words) == 4 and roll(dice, 3) > 0
+      source = with_loops(dice, source)
+    write_file(folder + "/main.na", guarded(source))
     write_file(folder + "/main.scene", game.scene)
     write_file(folder + "/exam.replay", game.replay)
     # Both work at the same time, in files of their own.
@@ -197,6 +201,147 @@ fn changed(dice: Dice, source: text) -> text
           end += 1
         lines[at] = slice(line, 0, from) + numbers[roll(dice, length(numbers))] + slice(line, end, length(line))
   return join(lines, "\n") + "\n"
+
+# What a new loop can use: the components, and the names in reach with their types. `own` is the name of the thing that
+# the loop is at.
+record Loop own="" part="" numbers:[text] wholes:[text] flags:[text] outside:[text] outside_flags:[text] made=0
+
+# Puts one or two new loops at the start of each tick. They mix everything that decides how fast a loop can be.
+fn with_loops(dice: Dice, source: text) -> text
+  let mark = "\non tick\n"
+  let parts = split_at(source, mark)
+  let names: [text] = []
+  let lines = lines_of(source)
+  for line in lines
+    if begins(line, "component ")
+      push(names, words_of(line)[1])
+  if length(parts) != 2 or length(names) == 0
+    return source
+  let out: [text] = []
+  push(out, "  let out_n = " + number_from(dice))
+  push(out, "  let out_b = count(all " + one_of(dice, names) + ") " + one_of(dice, ["<", ">"]) + " " + text(roll(dice, 6)))
+  push(out, "  let sum = 0")
+  for i in 0..roll(dice, 2) + 1
+    let part = one_of(dice, names)
+    let l = Loop(own="own" + text(i), part=part)
+    for line in lines
+      if begins(line, "component " + part + " ")
+        for word in words_of(line)
+          let field = split_at(word, "=")
+          if length(field) == 2
+            let name = l.own + "." + split_at(field[0], ":")[0]
+            if length(split_at(field[0], ":whole")) > 1
+              push(l.wholes, name)
+            else if field[1] == "true" or field[1] == "false"
+              push(l.flags, name)
+            else if is_digit(field[1][0])
+              push(l.numbers, name)
+    for name in ["x", "y", "vx", "vy"]
+      push(l.numbers, l.own + "." + name)
+    push(l.outside, "out_n")
+    push(l.outside_flags, "out_b")
+    push(out, "  for " + l.own + " in all " + part)
+    add_lines(dice, out, l, names, "    ", 0)
+  push(out, "  if sum > 1000000")
+  push(out, "    let full = [0][8]")
+  return parts[0] + mark + join(out, "\n") + "\n" + parts[1]
+
+fn add_lines(dice: Dice, out: [text], l: Loop, names: [text], indent: text, depth: int)
+  let made = length(l.numbers)
+  let flags = length(l.flags)
+  for i in 0..roll(dice, 3) + 1
+    let what = roll(dice, 20)
+    if what < 7
+      let to = one_of(dice, l.numbers)
+      push(out, indent + to + " " + one_of(dice, ["=", "+=", "-=", "*="]) + " " + number_of_loop(dice, l, 0))
+    else if what < 9 and length(l.wholes) > 0
+      push(out, indent + one_of(dice, l.wholes) + " " + one_of(dice, ["=", "+=", "-=", "*="]) + " " + whole_of_loop(dice, l, 0))
+    else if what < 11
+      l.made += 1
+      push(out, indent + "let made" + text(l.made) + " = " + number_of_loop(dice, l, 0))
+      push(l.numbers, "made" + text(l.made))
+    else if what == 11
+      l.made += 1
+      push(out, indent + "let made" + text(l.made) + " = " + flag_of_loop(dice, l, 0))
+      push(l.flags, "made" + text(l.made))
+    else if what == 12
+      push(out, indent + one_of(dice, ["out_b = ", "out_b = not "]) + flag_of_loop(dice, l, 1))
+    else if what == 13
+      push(out, indent + "sum += 1")
+    else if what < 18 and depth < 3
+      push(out, indent + "if " + flag_of_loop(dice, l, 0))
+      add_lines(dice, out, l, names, indent + "  ", depth + 1)
+      if roll(dice, 3) == 0
+        push(out, indent + "else")
+        add_lines(dice, out, l, names, indent + "  ", depth + 1)
+      else if roll(dice, 6) == 0
+        push(out, indent + "  " + one_of(dice, ["continue", "destroy(" + l.own + ")", "break"]))
+    else if what == 18 and depth < 2
+      let near = one_of(dice, [" near " + l.own + " within " + text(roll(dice, 40) + 1), " touching " + l.own])
+      l.made += 1
+      let other = "other" + text(l.made)
+      push(out, indent + "for " + other + " in all " + one_of(dice, names) + near)
+      push(l.numbers, other + "." + one_of(dice, ["x", "y"]))
+      add_lines(dice, out, l, names, indent + "  ", depth + 2)
+      pop(l.numbers)
+    else
+      push(out, indent + one_of(dice, l.numbers) + " = " + number_from(dice))
+  while length(l.numbers) > made
+    pop(l.numbers)
+  while length(l.flags) > flags
+    pop(l.flags)
+
+fn number_of_loop(dice: Dice, l: Loop, depth: int) -> text
+  let what = roll(dice, 12)
+  if depth > 2 or what < 4
+    return one_of(dice, l.numbers)
+  if what == 4
+    return number_from(dice)
+  if what == 5
+    return one_of(dice, l.outside)
+  let a = number_of_loop(dice, l, depth + 1)
+  let b = number_of_loop(dice, l, depth + 1)
+  if what < 9
+    return "(" + a + one_of(dice, [" + ", " - ", " * ", " / "]) + b + ")"
+  if what == 9
+    return one_of(dice, ["abs(", "floor(", "round(", "sqrt(", "sin(", "sign("]) + a + ")"
+  if what == 10
+    return one_of(dice, ["min(", "max(", "hypot("]) + a + ", " + b + ")"
+  return one_of(dice, ["clamp(", "lerp("]) + a + ", " + b + ", " + number_from(dice) + ")"
+
+fn whole_of_loop(dice: Dice, l: Loop, depth: int) -> text
+  let what = roll(dice, 6)
+  if depth > 1 or what < 2 or length(l.wholes) == 0
+    return text(roll(dice, 9))
+  if what < 4
+    return one_of(dice, l.wholes)
+  let a = whole_of_loop(dice, l, depth + 1)
+  let b = whole_of_loop(dice, l, depth + 1)
+  if what == 4
+    return "(" + a + one_of(dice, [" + ", " - ", " * "]) + b + ")"
+  return one_of(dice, ["min(", "max("]) + a + ", " + b + ")"
+
+fn flag_of_loop(dice: Dice, l: Loop, depth: int) -> text
+  let what = roll(dice, 12)
+  if what < 3 and length(l.flags) > 0
+    return one_of(dice, l.flags)
+  if what < 5
+    return one_of(dice, l.outside_flags)
+  if depth < 2 and what < 8
+    let a = flag_of_loop(dice, l, depth + 1)
+    if what == 7
+      return "not (" + a + ")"
+    return "(" + a + one_of(dice, [" and ", " or "]) + flag_of_loop(dice, l, depth + 1) + ")"
+  let sign = one_of(dice, [" < ", " <= ", " > ", " >= ", " == ", " != "])
+  if what == 8 and length(l.wholes) > 0
+    return whole_of_loop(dice, l, 0) + sign + whole_of_loop(dice, l, 0)
+  return number_of_loop(dice, l, 1) + sign + number_of_loop(dice, l, 1)
+
+fn number_from(dice: Dice) -> text
+  return one_of(dice, ["0", "1", "2", "0.5", "-1", "0.1", "7", "100", "-0.25", "60"])
+
+fn one_of(dice: Dice, items: [text]) -> text
+  return items[roll(dice, length(items))]
 
 # These lines, with the one at `at` so many times.
 fn lines_with(lines: [text], at: int, times: int) -> [text]
