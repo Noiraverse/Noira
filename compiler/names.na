@@ -20,7 +20,7 @@ fn settle_names(program: Program) -> [Mistake]
     r.name = full_name(program, r.file, r.name)
   for k in program.constants
     k.name = full_name(program, k.file, k.name)
-    settle_type(n, k.file, k.line, k.col, k.type)
+    k.type = settled_type(n, k.file, k.line, k.col, k.type)
     if k.value
       settle_expr(n, k.value)
   for r in program.records
@@ -28,11 +28,11 @@ fn settle_names(program: Program) -> [Mistake]
       let default = f.default
       if default
         settle_expr(n, default)
-      settle_type(n, f.file, f.line, f.col, f.type)
+      f.type = settled_type(n, f.file, f.line, f.col, f.type)
   for f in program.functions
     for p in f.params
-      settle_type(n, p.file, p.line, p.col, p.type)
-    settle_type(n, f.file, f.line, f.col, f.gives)
+      p.type = settled_type(n, p.file, p.line, p.col, p.type)
+    f.gives = settled_type(n, f.file, f.line, f.col, f.gives)
     settle_body(n, f.body)
   return sorted(n.mistakes)
 
@@ -52,7 +52,7 @@ fn short_name(name: text) -> text
 
 fn settle_body(n: Names, body: [Stmt])
   for s in body
-    settle_type(n, s.file, s.line, s.col, s.type)
+    s.type = settled_type(n, s.file, s.line, s.col, s.type)
     for e in s.args
       settle_expr(n, e)
     for arm in s.arms
@@ -73,16 +73,18 @@ fn settle_expr(n: Names, e: Expr)
     if g.value
       settle_expr(n, g.value)
 
-fn settle_type(n: Names, file: int, line: int, col: int, type: Type?)
-  if not type
-    return
-  settle_type(n, file, line, col, type.item)
-  settle_type(n, file, line, col, type.key)
-  if type.kind == "record" or type.kind == "maybe"
-    if type.name == "mistake"
-      # Noira has this one itself.
-      return
-    type.name = settled_name(n, file, line, col, type.name, false)
+fn settled_type(n: Names, file: int, line: int, col: int, type: text) -> text
+  let kind = kind_of(type)
+  if kind == "list" or kind == "dictionary"
+    let item = settled_type(n, file, line, col, item_of(type))
+    return rebuilt(type, settled_type(n, file, line, col, key_of(type)), item)
+  # Noira has `mistake` itself.
+  if kind != "record" and kind != "maybe" or name_of(type) == "mistake"
+    return type
+  let name = settled_name(n, file, line, col, name_of(type), false)
+  if kind == "maybe"
+    return name + "?"
+  return name
 
 # The full name of what a line calls `name`. The checker looks for those of the program itself.
 fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool) -> text

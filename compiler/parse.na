@@ -1,6 +1,7 @@
 noira 1
 # Turns the lines of a program's file into its records and functions.
 use lex
+use types
 
 # `files` has the names of the files, from `folder` on. Everything says which of them it is in. `homes` has the library
 # that each file belongs to, or an empty text, and `fronts` a 1 for the file of a library whose names others can use.
@@ -10,7 +11,7 @@ use lex
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
 # after `noira`, and `extras` are the files of the runtime that only some programs need, such as `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
-record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] functions:[Function] exports:[text] broken=false warnings:[Mistake]
+record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] functions:[Function] exports:[text] broken=false warnings:[Mistake]
 
 # A file with functions that somebody else made, and what they are called in there. `name` is what the file is called on
 # Windows, `linux` on Linux and `mac` on Macs. The ones that the program doesn't say are empty.
@@ -23,24 +24,18 @@ record Record file=0 line=0 col=0 name="" fields:[Field]
 
 # Without a starting value a record starts empty, and a list without items. The choices of an `enum` are fields without a
 # type.
-record Field file=0 line=0 col=0 name="" type:Type default:Expr
+record Field file=0 line=0 col=0 name="" type="" default:Expr
 
 # `const name = value`. `state` and `used` are for `constants.na`.
-record Fixed file=0 line=0 col=0 name="" type:Type value:Expr state=0 used=false
+record Fixed file=0 line=0 col=0 name="" type="" value:Expr state=0 used=false
 
 # A function of a library has no body. `outside` is what it is called there, and `slot` its place in the list that
 # `pe.na` makes of all libraries, where a 0 follows each one. `exported` is for one with `export`, which other programs can call.
 # `fails` is for one with `or mistake`.
-record Function file=0 line=0 col=0 name="" params:[Param] gives:Type body:[Stmt] outside="" slot=0 exported=false broken=false effects=0 fails=false
+record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false broken=false effects=0 fails=false
 
 # `taken` is whether the function becomes the owner.
-record Param file=0 line=0 col=0 name="" type:Type taken=false
-
-# The kind is int, number, bool, text, list, record, maybe or nothing. A record has a name, and a list an item.
-# A program also has bytes. `what` is `int32` for an int that a library keeps in 32 bits.
-# Another notation can have more kinds, and `var` is only for those. A dictionary has a `key` and an `item`. After the
-# checker it is a list, but still with its key.
-record Type kind="" name="" item:Type key:Type what="" var=0
+record Param file=0 line=0 col=0 name="" type="" taken=false
 
 # let       name, type (nothing when none is written) and args: the value
 # set       op, such as `=` or `+=`, and args: the target and the value
@@ -56,7 +51,7 @@ record Type kind="" name="" item:Type key:Type what="" var=0
 # break and continue have nothing else.
 # let, set, call and return can also have one arm: what comes after `else`. Its condition is the other value, or it has a
 # body, and maybe a name for the text of the mistake. `tries.na` takes these, `fail` and `try` out.
-record Stmt file=0 line=0 col=0 kind="" name="" first="" op="" type:Type args:[Expr] arms:[Arm] body:[Stmt] sign_col=0 sign_line=0
+record Stmt file=0 line=0 col=0 kind="" name="" first="" op="" type="" args:[Expr] arms:[Arm] body:[Stmt] sign_col=0 sign_line=0
 
 record Arm condition:Expr body:[Stmt] name=""
 
@@ -84,7 +79,7 @@ record Arm condition:Expr body:[Stmt] name=""
 # `own` and `after` are what `owner.na` finds out: `own` is `dup` for one more user of a text and `move` for a name that
 # hands over what it has, and `after` is the function that frees this once it was used. `risky` marks a call that can go
 # wrong when the program does something about it.
-record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given] meaning="" own="" after="" risky=false lent=false sign_col=0 sign_line=0
+record Expr file=0 line=0 col=0 kind="" name="" value=0 type="" args:[Expr] given:[Given] meaning="" own="" after="" risky=false lent=false sign_col=0 sign_line=0
 
 record Given file=0 line=0 col=0 name="" value:Expr
 
@@ -352,31 +347,32 @@ fn read_name(p: Parser) -> Token
   p.at += 1
   return token
 
-fn read_type(p: Parser) -> Type
+fn read_type(p: Parser) -> text
   if eat(p, "[")
-    let type = Type(kind="list")
+    let item = ""
     if deeper(p)
-      type.item = read_type(p)
+      item = read_type(p)
       p.depth -= 1
     need(p, "]")
-    return type
+    return list_of(item)
   if p.rules == newest_rules() and eat(p, "{")
-    let type = Type(kind="dictionary")
+    let key = ""
+    let item = ""
     if deeper(p)
-      type.key = read_type(p)
+      key = read_type(p)
       need(p, ":")
-      type.item = read_type(p)
+      item = read_type(p)
       p.depth -= 1
     need(p, "}")
-    return type
+    return dictionary_of(key, item)
   let name = read_name(p).text
-  if name == "int" or name == "number" or name == "bool" or name == "text" or name == "bytes"
-    return Type(kind=name)
+  if is_written_type(name)
+    return name
   if eat(p, ".")
     name += "." + read_name(p).text
   if eat(p, "?")
-    return Type(kind="maybe", name=name)
-  return Type(kind="record", name=name)
+    return name + "?"
+  return name
 
 # Moves to the next line, once this one has nothing left on it.
 fn next_line(p: Parser)
@@ -429,9 +425,9 @@ fn read_record(p: Parser, start: Token) -> Record
     if eat(p, ":")
       let place = peek(p)
       let type = read_type(p)
-      if type.kind == "record"
-        type.kind = "maybe"
-      else if type.kind != "list" and type.kind != "dictionary" and type.kind != "maybe" and type.kind != "bytes"
+      if kind_of(type) == "record"
+        type += "?"
+      else if kind_of(type) != "list" and kind_of(type) != "dictionary" and kind_of(type) != "maybe" and kind_of(type) != "bytes"
         fail(p, place, "give `" + name.text + "` a starting value instead, such as `" + name.text + "=0`.")
       field.type = type
     else
@@ -439,12 +435,12 @@ fn read_record(p: Parser, start: Token) -> Record
       let default = read_unary(p)
       field.default = default
       if default.kind == "choice"
-        field.type = Type(kind="record", name=slice(default.name, 0, length(default.name) - last_part(default.name)))
+        field.type = slice(default.name, 0, length(default.name) - last_part(default.name))
       else if p.rules == newest_rules() and (default.kind == "name" or default.kind == "field" and default.args[0].kind == "name")
         # A constant. The checker finds out what it is.
-        field.type = Type(kind="nothing")
+        field.type = "@nothing"
       else
-        field.type = Type(kind=type_of_default(p, default))
+        field.type = type_of_default(p, default)
     push(out.fields, field)
   next_line(p)
   return out
@@ -548,14 +544,14 @@ fn library_file(l: Library, system: text) -> text
   return ""
 
 # What a library can take. It can give back all of these but bytes, because nothing says how many those are.
-fn read_outside_type(p: Parser, gives: bool) -> Type
+fn read_outside_type(p: Parser, gives: bool) -> text
   if eat(p, "int32")
-    return Type(kind="int", what="int32")
+    return "@int32"
   let place = peek(p)
   let type = read_type(p)
-  if gives and type.kind == "bytes"
+  if gives and kind_of(type) == "bytes"
     fail(p, place, "a library can't give bytes back. Give it some to fill, or take their address as an `int`.")
-  if type.kind == "list" or type.kind == "dictionary" or type.kind == "record" or type.kind == "maybe"
+  if kind_of(type) == "list" or kind_of(type) == "dictionary" or kind_of(type) == "record" or kind_of(type) == "maybe"
     fail(p, place, "a library knows `int`, `int32`, `number`, `bool`, `text` and `bytes`.")
   return type
 
@@ -570,16 +566,16 @@ fn read_function(p: Parser, start: Token, outside: bool, exported: bool) -> Func
     if outside
       param.type = read_outside_type(p, false)
     else if exported and eat(p, "int32")
-      param.type = Type(kind="int", what="int32")
+      param.type = "@int32"
     else
       param.type = read_type(p)
     push(out.params, param)
-  out.gives = Type(kind="nothing")
+  out.gives = "@nothing"
   if eat(p, "->")
     if outside
       out.gives = read_outside_type(p, true)
     else if exported and eat(p, "int32")
-      out.gives = Type(kind="int", what="int32")
+      out.gives = "@int32"
     else
       out.gives = read_type(p)
   if not outside and is(p, "or") and is_next(p, "mistake")
@@ -769,7 +765,7 @@ fn read_line_of(p: Parser, start: Token, out: Stmt)
   if eat(p, "let")
     out.kind = "let"
     out.name = read_name(p).text
-    out.type = Type(kind="nothing")
+    out.type = "@nothing"
     if eat(p, ":")
       out.type = read_type(p)
     need(p, "=")

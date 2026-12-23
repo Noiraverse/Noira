@@ -66,7 +66,7 @@ fn choices_of(r: Record) -> [text]
   return out
 
 # `Page.list`, or `noice.Page.list` for one of a library.
-fn type_of_choice(c: Checker, e: Expr) -> Type?
+fn type_of_choice(c: Checker, e: Expr) -> text
   let name = short_name(e.name)
   let home = slice(e.name, 0, length(e.name) - length(name) - 1)
   let r = find_enum(c.program, home)
@@ -78,30 +78,30 @@ fn type_of_choice(c: Checker, e: Expr) -> Type?
   for i in 0..length(names)
     if names[i] == name
       e.value = i
-      return Type(kind="enum", name=home)
+      return "#" + home
   return wrong_value(c, e, "`" + home + "` has no `" + name + "`." + did_you_mean(name, names) + " It has " + listed(r, names) + ".")
 
 # `Page(word)` finds the choice with this name, and can go wrong.
-fn type_of_named_choice(c: Checker, e: Expr) -> Type?
+fn type_of_named_choice(c: Checker, e: Expr) -> text
   let r = find_enum(c.program, e.name)
   if not r
     if find_record(c.program, e.name)
       return wrong_value(c, e, "a new record gets its fields by name, as in `" + e.name + "(name=\"tea\")`." )
     return wrong_value(c, e, "there is no record or enum `" + e.name + "`." + did_you_mean(e.name, record_names(c.program)))
   let covered = c.covered
-  if not wanted(c, e.args[0], plain("text"))
-    return none
+  if wanted(c, e.args[0], plain("text")) == ""
+    return ""
   note_risk(c, e, false, covered)
   use_choices(c)
   e.kind = "call"
   e.name = "@try_choice"
   push(e.args, all_choices(e, r))
   push(e.args, fixed_text(e, short_name(r.name)))
-  return Type(kind="enum", name=r.name)
+  return "#" + r.name
 
 # `text(page)` is the name of the choice.
-fn name_of_choice(c: Checker, e: Expr, type: Type) -> Expr
-  let r = find_enum(c.program, type.name)
+fn name_of_choice(c: Checker, e: Expr, type: text) -> Expr
+  let r = find_enum(c.program, name_of(type))
   use_choices(c)
   let out = Expr(file=e.file, line=e.line, col=e.col, kind="call", name="@choice_name", type=plain("text"))
   push(out.args, e)
@@ -132,11 +132,11 @@ fn fixed_text(at: Expr, what: text) -> Expr
 #
 # where the last choice needs no condition, because one of them always fits.
 fn check_match(c: Checker, s: Stmt)
-  let type = value_of(c, s.args[0], none)
+  let type = value_of(c, s.args[0], "")
   let r: Record? = none
-  if type
-    r = find_enum(c.program, type.name)
-    if type.kind != "enum"
+  if type != ""
+    r = find_enum(c.program, name_of(type))
+    if kind_of(type) != "enum"
       r = none
       wrong_value(c, s.args[0], "`match` goes through the choices of an `enum`, and this is " + described(type) + ". Use `if` and `else if` here.")
   let name = "match " + text(s.line)
@@ -175,7 +175,7 @@ fn check_match(c: Checker, s: Stmt)
   s.args = []
   s.arms = [Arm(body=[line, inner])]
   let outer = length(c.locals)
-  if type and r
+  if type != "" and r
     push(c.locals, Local(name=name, type=type, used=true))
   else
     # The mistake is known, but what is in the arms still gets looked at.
@@ -193,14 +193,14 @@ fn case_of(c: Checker, e: Expr, r: Record?, seen: [text]) -> Expr
     wrong_value(c, e, "expected a choice of `" + r.name + "` here, such as `" + any.name + "`.")
     return any
   let type = type_of_choice(c, e)
-  if not type
+  if type == ""
     # Whatever was meant isn't missing too.
     for f in r.fields
       if not is_in(seen, f.name)
         push(seen, f.name)
     return any
-  if type.name != r.name
-    wrong_value(c, e, "this is a `" + type.name + "`, but `match` goes through a `" + r.name + "`.")
+  if name_of(type) != r.name
+    wrong_value(c, e, "this is a `" + name_of(type) + "`, but `match` goes through a `" + r.name + "`.")
     return any
   let name = short_name(e.name)
   if is_in(seen, name)
@@ -214,27 +214,28 @@ fn take_choices_out(program: Program)
     return
   for r in program.records
     for f in r.fields
-      make_int(f.type)
+      f.type = made_int(f.type)
       let default = f.default
       if default
         make_ints_in(default)
   for f in program.functions
-    make_int(f.gives)
+    f.gives = made_int(f.gives)
     for p in f.params
-      make_int(p.type)
+      p.type = made_int(p.type)
     make_ints(f.body)
 
-fn make_int(type: Type?)
-  if type
-    if type.kind == "enum"
-      type.kind = "int"
-      type.name = ""
-    make_int(type.item)
-    make_int(type.key)
+fn made_int(type: text) -> text
+  if type == ""
+    return ""
+  if type[0] == 35
+    return "int"
+  if type[0] != 91 and type[0] != 123
+    return type
+  return rebuilt(type, made_int(key_of(type)), made_int(item_of(type)))
 
 fn make_ints(body: [Stmt])
   for s in body
-    make_int(s.type)
+    s.type = made_int(s.type)
     for e in s.args
       make_ints_in(e)
     for arm in s.arms
@@ -245,7 +246,7 @@ fn make_ints(body: [Stmt])
     make_ints(s.body)
 
 fn make_ints_in(e: Expr)
-  make_int(e.type)
+  e.type = made_int(e.type)
   if e.kind == "choice"
     e.kind = "int"
     e.name = ""

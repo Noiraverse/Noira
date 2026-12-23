@@ -32,7 +32,7 @@ fn add_block(out: [text], before: text, body: [Stmt])
     let parts = [before + s.kind + " " + place(s.line, s.col)]
     if s.name != ""
       push(parts, s.name)
-    if s.kind == "let" and s.type
+    if s.kind == "let" and s.type != ""
       push(parts, written(s.type))
     if s.op != ""
       push(parts, s.op)
@@ -49,7 +49,7 @@ fn tree_of(e: Expr?) -> text
     return "-"
   let head = e.kind + "@" + place(e.line, e.col)
   # Only after the checker.
-  if e.type and not is_kind(e.type, "nothing")
+  if e.type != "" and not is_kind(e.type, "nothing")
     head += ":" + written(e.type)
   if e.meaning != ""
     head += "=" + e.meaning

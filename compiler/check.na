@@ -20,11 +20,11 @@ use names
 record Builtin name="" takes="" gives=""
 
 # `used` is whether something reads it. The place is only there for what `let` made.
-record Local name="" type:Type file=0 line=0 col=0 used=false
+record Local name="" type="" file=0 line=0 col=0 used=false
 
 # `checked` has the records that are known to be there, as written: `node.left`. `unsettled` counts the calls that
 # could have undone that.
-record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives:Type inside:Function covered=false risky=0 constant=false mistakes:[Mistake]
+record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside:Function covered=false risky=0 constant=false mistakes:[Mistake]
 
 # The records that are there when a condition holds, and when it doesn't.
 record Branch yes:[text] no:[text]
@@ -153,10 +153,10 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
     c.gives = f.gives
     for p in f.params
       let type = p.type
-      if p.taken and type and not has_owner(type)
+      if p.taken and type != "" and not has_owner(type)
         mistake(c, p.file, p.line, p.col, "`" + p.name + "` needs no `take`. " + needs_none(type))
     for p in f.params
-      if p.type
+      if p.type != ""
         add_local(c, p.file, p.line, p.col, p.name, p.type)
     c.inside = f
     check_body(c, f.body)
@@ -194,15 +194,15 @@ fn check_records(c: Checker, program: Program)
     for f in r.fields
       let default = f.default
       if default and is_in(["choice", "name", "field"], default.kind)
-        let got = value_of(c, default, none)
-        if got
+        let got = value_of(c, default, "")
+        if got != ""
           f.type = got
-        if got and got.kind == "list" or is_kind(got, "record")
+        if kind_of(got) == "list" or is_kind(got, "record")
           wrong_value(c, default, "a field starts as a number, true, false, text or a choice.")
       else
-        check_type(c, f.file, f.line, f.col, f.type)
+        f.type = check_type(c, f.file, f.line, f.col, f.type)
         if default
-          value_of(c, default, none)
+          value_of(c, default, "")
 
 # `noira test` runs these.
 fn is_test(f: Function) -> bool
@@ -216,8 +216,8 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
     if find_builtin(c, short_name(f.name)) and not is_newer(short_name(f.name))
       mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` is a built-in function; pick another name.")
     for p in f.params
-      check_type(c, p.file, p.line, p.col, p.type)
-    check_type(c, f.file, f.line, f.col, f.gives)
+      p.type = check_type(c, p.file, p.line, p.col, p.type)
+    f.gives = check_type(c, f.file, f.line, f.col, f.gives)
     if f.name == "main" and (length(f.params) > 0 or not is_kind(f.gives, "nothing") or f.outside != "")
       mistake(c, f.file, f.line, f.col, "`main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.")
     if f.fails and (f.name == "main" or is_test(f))
@@ -288,9 +288,9 @@ fn mistake(c: Checker, file: int, line: int, col: int, message: text)
   push(c.mistakes, Mistake(file=file, line=line, col=col, message=message))
 
 # For a mistake in an expression. It has no type then.
-fn wrong_value(c: Checker, e: Expr, message: text) -> Type?
+fn wrong_value(c: Checker, e: Expr, message: text) -> text
   mistake(c, e.file, e.line, e.col, message)
-  return none
+  return ""
 
 fn is_before(a: Mistake, b: Mistake) -> bool
   if a.file != b.file
@@ -375,98 +375,92 @@ fn comes_before(a: text, b: text) -> bool
       return a[i] < b[i]
   return length(a) < length(b)
 
-# Types. `none` in a program has the kind `empty`, where nothing says yet which record it stands for.
+# Types.
 
-fn plain(kind: text) -> Type
-  return Type(kind=kind)
+fn is_kind(type: text, kind: text) -> bool
+  return kind_of(type) == kind
 
-fn list_of(item: Type) -> Type
-  return Type(kind="list", item=item)
+fn same_type(a: text, b: text) -> bool
+  return a == b or kind_of(a) == "int" and kind_of(b) == "int"
 
-fn is_kind(type: Type?, kind: text) -> bool
-  return type and type.kind == kind
-
-fn same_type(a: Type?, b: Type?) -> bool
-  if not a or not b
-    return not a and not b
-  return a.kind == b.kind and a.name == b.name and same_type(a.item, b.item) and same_type(a.key, b.key)
-
-fn check_type(c: Checker, file: int, line: int, col: int, type: Type?)
-  if not type
-    return
-  if type.kind == "list"
-    check_type(c, file, line, col, type.item)
-  else if type.kind == "dictionary"
-    check_dictionary(c, file, line, col, type)
-  else if (type.kind == "record" or type.kind == "maybe") and find_enum(c.program, type.name)
-    if type.kind == "maybe"
-      mistake(c, file, line, col, "a `" + type.name + "` is never missing. Leave out the `?`, and give the `enum` a choice for it, such as `unknown`.")
-    type.kind = "enum"
-  else if (type.kind == "record" or type.kind == "maybe") and not find_record(c.program, type.name)
+fn check_type(c: Checker, file: int, line: int, col: int, type: text) -> text
+  let kind = kind_of(type)
+  if kind == "list"
+    return list_of(check_type(c, file, line, col, item_of(type)))
+  if kind == "dictionary"
+    return check_dictionary(c, file, line, col, type)
+  if kind != "record" and kind != "maybe"
+    return type
+  if find_enum(c.program, name_of(type))
+    if kind == "maybe"
+      mistake(c, file, line, col, "a `" + name_of(type) + "` is never missing. Leave out the `?`, and give the `enum` a choice for it, such as `unknown`.")
+    return "#" + name_of(type)
+  if not find_record(c.program, name_of(type))
     let options = record_names(c.program)
     for name in enum_names(c.program)
       push(options, name)
     for name in ["int", "number", "bool", "text", "bytes"]
       push(options, name)
-    mistake(c, file, line, col, "there is no type `" + type.name + "`." + did_you_mean(type.name, options))
+    mistake(c, file, line, col, "there is no type `" + name_of(type) + "`." + did_you_mean(name_of(type), options))
+  return type
 
 # A type as it is written in a file.
-fn written(type: Type?) -> text
-  if not type
+fn written(type: text) -> text
+  if type == ""
     return "none"
-  if type.key
-    return "{" + written(type.key) + ": " + written(type.item) + "}"
-  if type.kind == "list"
-    return "[" + written(type.item) + "]"
-  if type.kind == "maybe"
-    return type.name + "?"
-  if type.kind == "record" or type.kind == "enum"
-    return type.name
-  if type.kind == "nothing" or type.kind == "empty"
+  if key_of(type) != ""
+    return "{" + written(key_of(type)) + ": " + written(item_of(type)) + "}"
+  if kind_of(type) == "list"
+    return "[" + written(item_of(type)) + "]"
+  if kind_of(type) == "maybe"
+    return name_of(type) + "?"
+  if kind_of(type) == "record" or kind_of(type) == "enum"
+    return name_of(type)
+  if kind_of(type) == "nothing" or kind_of(type) == "empty"
     return "none"
-  return type.kind
+  return kind_of(type)
 
-fn described(type: Type) -> text
-  if type.kind == "int"
+fn described(type: text) -> text
+  if kind_of(type) == "int"
     return "an int"
-  if type.kind == "number"
+  if kind_of(type) == "number"
     return "a number"
-  if type.kind == "bool"
+  if kind_of(type) == "bool"
     return "true or false"
-  if type.key
+  if key_of(type) != ""
     return "a dictionary `" + written(type) + "`"
-  if type.kind == "list"
+  if kind_of(type) == "list"
     return "a list `" + written(type) + "`"
-  if type.kind == "record" or type.kind == "enum"
-    return "a `" + type.name + "`"
-  if type.kind == "maybe"
-    return "a `" + type.name + "` that may be empty"
-  if type.kind == "empty"
+  if kind_of(type) == "record" or kind_of(type) == "enum"
+    return "a `" + name_of(type) + "`"
+  if kind_of(type) == "maybe"
+    return "a `" + name_of(type) + "` that may be empty"
+  if kind_of(type) == "empty"
     return "`none`"
-  return type.kind
+  return kind_of(type)
 
 # Whether a value of type `got` can go where `want` is expected. Reports it if not.
-fn must_fit(c: Checker, e: Expr, want: Type, got: Type) -> bool
-  if want.kind == "maybe" and (got.kind == "empty" or got.kind == "record" and got.name == want.name)
+fn must_fit(c: Checker, e: Expr, want: text, got: text) -> bool
+  if kind_of(want) == "maybe" and (kind_of(got) == "empty" or kind_of(got) == "record" and name_of(got) == name_of(want))
     return true
   if same_type(want, got)
     return true
   let half = divided_in(e)
-  if want.kind == "int" and got.kind == "number" and half
+  if kind_of(want) == "int" and kind_of(got) == "number" and half
     wrong_division(c, half)
     return false
   let hint = ""
-  if want.kind == "number" and got.kind == "int"
+  if kind_of(want) == "number" and kind_of(got) == "int"
     hint = " `number(...)` turns it into one, and `1.0` is a number."
-  else if want.kind == "int" and got.kind == "number"
+  else if kind_of(want) == "int" and kind_of(got) == "number"
     hint = " `int(...)` drops the part after the dot."
-  else if want.kind == "enum" and got.kind == "text"
-    hint = " `" + want.name + "(...)` finds the choice with this name."
-  else if want.kind == "text" and (got.kind == "int" or got.kind == "number" or got.kind == "bool" or got.kind == "enum")
+  else if kind_of(want) == "enum" and kind_of(got) == "text"
+    hint = " `" + name_of(want) + "(...)` finds the choice with this name."
+  else if kind_of(want) == "text" and (kind_of(got) == "int" or kind_of(got) == "number" or kind_of(got) == "bool" or kind_of(got) == "enum")
     hint = " `text(...)` turns it into text."
-  else if want.kind == "record" and got.kind == "maybe"
+  else if kind_of(want) == "record" and kind_of(got) == "maybe"
     hint = " Check it first with `if`."
-  else if want.kind == "text" and is_mistake(got)
+  else if kind_of(want) == "text" and is_mistake(got)
     hint = " Use its `message`, as in `problem.message`."
   wrong_value(c, e, "expected " + described(want) + ", but this is " + described(got) + "." + hint)
   return false
@@ -550,24 +544,24 @@ fn goes_through(path: text, field: text) -> bool
 # Expressions.
 
 # The type of an expression that has to have a value. `want` tells what `[]` is a list of.
-fn value_of(c: Checker, e: Expr, want: Type?) -> Type?
+fn value_of(c: Checker, e: Expr, want: text) -> text
   let type = type_of(c, e, want)
   if is_kind(type, "nothing")
     return wrong_value(c, e, "this function gives no value back.")
   return type
 
-fn wanted(c: Checker, e: Expr, want: Type) -> Type?
+fn wanted(c: Checker, e: Expr, want: text) -> text
   let got = value_of(c, e, want)
-  if not got or not must_fit(c, e, want, got)
-    return none
+  if got == "" or not must_fit(c, e, want, got)
+    return ""
   return got
 
 # A condition is true or false, or a record, which counts as true when it is there. Gives back whether it is one.
 fn check_condition(c: Checker, e: Expr) -> bool
-  let got = value_of(c, e, none)
-  if not got
+  let got = value_of(c, e, "")
+  if got == ""
     return false
-  return got.kind == "record" or got.kind == "maybe" or must_fit(c, e, plain("bool"), got)
+  return kind_of(got) == "record" or kind_of(got) == "maybe" or must_fit(c, e, plain("bool"), got)
 
 fn branch(c: Checker, e: Expr) -> Branch
   let before = c.unsettled
@@ -579,20 +573,20 @@ fn branch(c: Checker, e: Expr) -> Branch
     no = only_names(no)
   return Branch(yes=yes, no=no)
 
-fn type_of(c: Checker, e: Expr, want: Type?) -> Type?
+fn type_of(c: Checker, e: Expr, want: text) -> text
   let type = unchecked_type(c, e, want)
-  if type and type.kind == "maybe" and is_in(c.checked, path_of(e))
-    type = Type(kind="record", name=type.name)
+  if kind_of(type) == "maybe" and is_in(c.checked, path_of(e))
+    type = name_of(type)
   e.type = type
   return type
 
 # The same, but a record that was checked still counts as one that may be empty.
-fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
+fn unchecked_type(c: Checker, e: Expr, want: text) -> text
   let kind = e.kind
   if kind == "int" or kind == "number" or kind == "bool" or kind == "text"
     return plain(kind)
   if kind == "none"
-    if want and want.kind == "maybe"
+    if kind_of(want) == "maybe"
       return want
     return plain("empty")
   if kind == "name"
@@ -626,21 +620,21 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
   if kind == "field"
     return type_of_field(c, e)
   if kind == "index" or kind == "entry"
-    let got = value_of(c, e.args[0], none)
-    if got and got.kind == "dictionary"
+    let got = value_of(c, e.args[0], "")
+    if kind_of(got) == "dictionary"
       return type_of_entry(c, e, got)
-    if not got or not wanted(c, e.args[1], plain("int"))
-      return none
-    if got.kind == "list"
-      return got.item
-    if got.kind == "text"
+    if got == "" or wanted(c, e.args[1], plain("int")) == ""
+      return ""
+    if kind_of(got) == "list"
+      return item_of(got)
+    if kind_of(got) == "text"
       return plain("int")
     return wrong_value(c, e, "only a list, a dictionary or text has items, and this is " + described(got) + ".")
   if kind == "neg"
     let inner = e.args[0]
-    let got = value_of(c, inner, none)
-    if got and got.kind != "int" and not must_fit(c, inner, plain("number"), got)
-      return none
+    let got = value_of(c, inner, "")
+    if got != "" and kind_of(got) != "int" and not must_fit(c, inner, plain("number"), got)
+      return ""
     return got
   if kind == "take"
     return type_of_take(c, e, want)
@@ -649,7 +643,7 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
   if kind == "not"
     if check_condition(c, e.args[0])
       return plain("bool")
-    return none
+    return ""
   if kind == "==" or kind == "!="
     return type_of_equal(c, e)
   if kind == "and" or kind == "or"
@@ -658,26 +652,26 @@ fn unchecked_type(c: Checker, e: Expr, want: Type?) -> Type?
 
 # Whether something of this type belongs to a name, a field or a list, which then has to free it. Texts are counted
 # instead, so nobody has to think about them.
-fn has_owner(type: Type?) -> bool
+fn has_owner(type: text) -> bool
   return is_kind(type, "list") or is_kind(type, "dictionary") or is_kind(type, "record") or is_kind(type, "maybe") or is_kind(type, "bytes")
 
-fn needs_none(type: Type) -> text
-  if type.kind == "text"
+fn needs_none(type: text) -> text
+  if kind_of(type) == "text"
     return "Text never changes, so anybody can keep it."
   return "This is " + described(type) + ", and everybody gets their own."
 
-fn type_of_take(c: Checker, e: Expr, want: Type?) -> Type?
+fn type_of_take(c: Checker, e: Expr, want: text) -> text
   let from = e.args[0]
   if from.kind != "name" and from.kind != "field" and from.kind != "index"
     return wrong_value(c, e, "`take` needs a name, a field or an item of a list. This is new already, so leave out `take`.")
   let type = value_of(c, from, want)
-  if not type
-    return none
+  if type == ""
+    return ""
   if from.kind == "entry"
     return wrong_value(c, e, "`take` would leave a key without a value. Write `remove(" + shown_or(from.args[0], "ages") + ", " + shown_or(from.args[1], "name") + ")`, which also gives back what was there.")
   if not has_owner(type)
     return wrong_value(c, e, "this needs no `take`. " + needs_none(type))
-  if from.kind == "index" and type.kind == "record"
+  if from.kind == "index" and kind_of(type) == "record"
     return wrong_value(c, e, "`take` leaves nothing behind, and an item can't be missing. Use `pop`, or `for take item in list` for all of them.")
   if from.kind == "name"
     forget_name(c, from.name)
@@ -685,37 +679,37 @@ fn type_of_take(c: Checker, e: Expr, want: Type?) -> Type?
     forget_field(c, from.name)
   return type
 
-fn type_of_list(c: Checker, e: Expr, want: Type?) -> Type?
-  let item: Type? = none
-  if want and want.kind == "list"
-    item = want.item
+fn type_of_list(c: Checker, e: Expr, want: text) -> text
+  let item: text = ""
+  if kind_of(want) == "list"
+    item = item_of(want)
   for i in e.args
-    if item
-      if not wanted(c, i, item)
-        return none
+    if item != ""
+      if wanted(c, i, item) == ""
+        return ""
     else
-      item = value_of(c, i, none)
-      if not item
-        return none
-  if not item or item.kind == "empty"
+      item = value_of(c, i, "")
+      if item == ""
+        return ""
+  if item == "" or kind_of(item) == "empty"
     return wrong_value(c, e, "nothing says what is in this list. Write `let items: [int] = []`.")
   return list_of(item)
 
 # Makes `name + " is " + text(age)` of `f"{name} is {age}"`.
-fn type_of_filled(c: Checker, e: Expr) -> Type?
+fn type_of_filled(c: Checker, e: Expr) -> text
   let whole: Expr? = none
   for arg in e.args
-    let type = value_of(c, arg, none)
-    if not type
-      return none
+    let type = value_of(c, arg, "")
+    if type == ""
+      return ""
     let piece = arg
-    if type.kind == "enum"
+    if kind_of(type) == "enum"
       piece = name_of_choice(c, arg, type)
-    else if is_in(["int", "number", "bool"], type.kind)
+    else if is_in(["int", "number", "bool"], kind_of(type))
       piece = Expr(file=arg.file, line=arg.line, col=arg.col, kind="call", name="text", type=plain("text"), args=[arg])
-    else if type.kind != "text"
+    else if kind_of(type) != "text"
       let hint = "Write its fields instead."
-      if type.kind == "list"
+      if kind_of(type) == "list"
         hint = "For a list of texts, `join(names, \", \")` makes one text."
       return wrong_value(c, arg, "a text can hold a text, a number, true, false or a choice, and this is " + described(type) + ". " + hint)
     if whole
@@ -733,7 +727,7 @@ fn type_of_filled(c: Checker, e: Expr) -> Type?
     e.risky = whole.risky
   return plain("text")
 
-fn type_of_new(c: Checker, e: Expr) -> Type?
+fn type_of_new(c: Checker, e: Expr) -> text
   let r = find_record(c.program, e.name)
   if not r
     let choices = find_enum(c.program, e.name)
@@ -747,12 +741,12 @@ fn type_of_new(c: Checker, e: Expr) -> Type?
     if is_in(seen, g.name)
       return wrong_value(c, place, "`" + g.name + "` is already set here.")
     let type = field_type(c, place, r, g.name)
-    if not type or not g.value or not wanted(c, g.value, type)
-      return none
+    if type == "" or not g.value or wanted(c, g.value, type) == ""
+      return ""
     push(seen, g.name)
-  return Type(kind="record", name=e.name)
+  return e.name
 
-fn field_type(c: Checker, place: Expr, r: Record, name: text) -> Type?
+fn field_type(c: Checker, place: Expr, r: Record, name: text) -> text
   let names: [text] = []
   for f in r.fields
     if f.name == name
@@ -769,7 +763,7 @@ fn every_field(r: Record) -> text
     return " It has none."
   return " Its fields are " + join(names, ", ") + "."
 
-fn type_of_field(c: Checker, e: Expr) -> Type?
+fn type_of_field(c: Checker, e: Expr) -> text
   let inner = e.args[0]
   let constant = constant_of_library(c, e)
   if constant
@@ -777,77 +771,77 @@ fn type_of_field(c: Checker, e: Expr) -> Type?
   let wrong = wrong_constant(c, e)
   if wrong != ""
     return wrong_value(c, e, wrong)
-  let got = value_of(c, inner, none)
-  if not got
-    return none
-  if got.kind == "record"
-    let r = find_record(c.program, got.name)
+  let got = value_of(c, inner, "")
+  if got == ""
+    return ""
+  if kind_of(got) == "record"
+    let r = find_record(c.program, name_of(got))
     if r
       return field_type(c, e, r, e.name)
-    return wrong_value(c, inner, "there is no record `" + got.name + "`.")
-  if got.kind != "maybe"
+    return wrong_value(c, inner, "there is no record `" + name_of(got) + "`.")
+  if kind_of(got) != "maybe"
     return wrong_value(c, e, "only a record has fields, and this is " + described(got) + ".")
   let path = path_of(inner)
   if path == ""
     return wrong_value(c, inner, "this may be empty. Give it a name with `let` and check that with `if`.")
   return wrong_value(c, inner, "this may be empty. Check it first with `if " + path + "`.")
 
-fn type_of_equal(c: Checker, e: Expr) -> Type?
+fn type_of_equal(c: Checker, e: Expr) -> text
   # The other side says what is in an empty list.
   let first = 0
   if (e.args[0].kind == "list" or e.args[0].kind == "dictionary") and length(e.args[0].args) == 0
     first = 1
-  let known = value_of(c, e.args[first], none)
-  if not known
-    return none
-  let want: Type? = none
-  if known.kind == "list" or known.kind == "dictionary"
+  let known = value_of(c, e.args[first], "")
+  if known == ""
+    return ""
+  let want: text = ""
+  if kind_of(known) == "list" or kind_of(known) == "dictionary"
     want = known
   let other = value_of(c, e.args[1 - first], want)
-  if not other
-    return none
+  if other == ""
+    return ""
   let left = known
   let right = other
   if first == 1
     left = other
     right = known
-  let a = left.kind == "record" or left.kind == "maybe"
-  let b = right.kind == "record" or right.kind == "maybe"
-  let same = left.kind == right.kind and left.kind != "list" and left.kind != "empty" and left.kind != "bytes"
-  if left.kind == "list"
+  let a = kind_of(left) == "record" or kind_of(left) == "maybe"
+  let b = kind_of(right) == "record" or kind_of(right) == "maybe"
+  let same = kind_of(left) == kind_of(right) and kind_of(left) != "list" and kind_of(left) != "empty" and kind_of(left) != "bytes"
+  if kind_of(left) == "list"
     same = same_type(left, right) and list_layout(left) >= 0
-  if is_newest(c, e.file) and left.kind == right.kind and same_type(left, right) and holds_more(left)
+  if is_newest(c, e.file) and kind_of(left) == kind_of(right) and same_type(left, right) and holds_more(left)
     same = true
   if a and b
-    same = left.name == right.name
+    same = name_of(left) == name_of(right)
   else if a
-    same = right.kind == "empty"
+    same = kind_of(right) == "empty"
   else if b
-    same = left.kind == "empty"
+    same = kind_of(left) == "empty"
   let program = c.program
-  if same and program and (left.kind == "list" or right.kind != "empty" and holds_more(left)) and not is_in(program.extras, "lists.na")
+  if same and program and (kind_of(left) == "list" or kind_of(right) != "empty" and holds_more(left)) and not is_in(program.extras, "lists.na")
     push(program.extras, "lists.na")
   if not same
     return wrong_value(c, e.args[1], "can't compare " + described(left) + " with " + described(right) + ".")
   return plain("bool")
 
 # Whether comparing two of these has to look at what is in a record or bytes. `owner.na` writes a function for that.
-fn holds_more(type: Type) -> bool
-  let inner: Type? = type
-  while inner and inner.kind == "list" and not inner.key
-    inner = inner.item
-  if inner and inner.key
+fn holds_more(type: text) -> bool
+  let inner: text = type
+  while kind_of(inner) == "list" and key_of(inner) == ""
+    inner = item_of(inner)
+  if inner != "" and key_of(inner) != ""
     return true
   return is_kind(inner, "record") or is_kind(inner, "maybe") or is_kind(inner, "bytes")
 
 # What `lists.na` has to know to compare two lists: what is in them, and 8 for each list around that. Or -1 when that can't
 # be compared.
-fn list_layout(type: Type) -> int
+fn list_layout(type: text) -> int
   let out = 0
-  let item: Type? = type.item
-  while item and item.kind == "list"
+  let item: text = item_of(type)
+  while kind_of(item) == "list"
     out += 8
-    item = item.item
+    item = item_of(item)
   let kinds = ["int", "number", "text", "bool", "record", "maybe"]
   if is_kind(item, "enum")
     return out
@@ -856,18 +850,18 @@ fn list_layout(type: Type) -> int
       return out + i
   return -1
 
-fn type_of_logic(c: Checker, e: Expr) -> Type?
+fn type_of_logic(c: Checker, e: Expr) -> text
   let unsettled = c.unsettled
   let before = copy(c.checked)
   if not check_condition(c, e.args[0])
-    return none
+    return ""
   # The right side only counts when the left side didn't settle it.
   let more = found_in(e.args[0], e.kind == "and")
   if c.unsettled > unsettled
     more = only_names(more)
   add_all(c.checked, more)
   if not check_condition(c, e.args[1])
-    return none
+    return ""
   if c.unsettled > unsettled
     before = only_names(before)
   c.checked = before
@@ -903,27 +897,27 @@ fn wrong_division(c: Checker, e: Expr)
   mistake(c, e.file, e.sign_line, e.sign_col, "`/` gives a number, such as 3.5 for `7 / 2`. Write `//` for a whole one.")
   add_fix(c, "/", e.sign_line, e.sign_col)
 
-fn type_of_operation(c: Checker, e: Expr) -> Type?
-  let left = value_of(c, e.args[0], none)
-  if not left
-    return none
-  if left.kind != "int" and left.kind != "number" and (left.kind != "text" or e.kind != "+")
+fn type_of_operation(c: Checker, e: Expr) -> text
+  let left = value_of(c, e.args[0], "")
+  if left == ""
+    return ""
+  if kind_of(left) != "int" and kind_of(left) != "number" and (kind_of(left) != "text" or e.kind != "+")
     return wrong_value(c, e.args[0], "`" + sign_of(e.kind) + "` doesn't work on " + described(left) + ".")
   let half = divided_in(e.args[0])
-  if left.kind == "number" and half
+  if kind_of(left) == "number" and half
     let right = value_of(c, e.args[1], left)
-    if right and right.kind == "int"
+    if kind_of(right) == "int"
       wrong_division(c, half)
       # It could also be the other one that should become a number.
       c.mistakes[length(c.mistakes) - 1].fix = ""
-      return none
-    if not right or not must_fit(c, e.args[1], left, right)
-      return none
-  else if not wanted(c, e.args[1], left)
-    return none
-  if e.kind == "//" and left.kind == "number"
+      return ""
+    if right == "" or not must_fit(c, e.args[1], left, right)
+      return ""
+  else if wanted(c, e.args[1], left) == ""
+    return ""
+  if e.kind == "//" and kind_of(left) == "number"
     return wrong_value(c, e, "`//` is for ints. For numbers, write `floor(a / b)`.")
-  if e.kind == "/" and left.kind == "int" and is_newest(c, e.file)
+  if e.kind == "/" and kind_of(left) == "int" and is_newest(c, e.file)
     e.kind = "over"
     return plain("number")
   if e.kind == "<" or e.kind == "<=" or e.kind == ">" or e.kind == ">="
@@ -942,7 +936,7 @@ fn has_count(c: Checker, e: Expr, takes: int) -> bool
   wrong_value(c, e, "`" + without_mark(e.name) + "` takes " + text(takes) + " value" + s + ", but this gives it " + text(gives) + ".")
   return false
 
-fn type_of_call(c: Checker, e: Expr) -> Type?
+fn type_of_call(c: Checker, e: Expr) -> text
   let b = find_builtin(c, without_mark(e.name))
   let f = find_function(c.program, e.name)
   if b and not (f and is_newer(e.name))
@@ -961,13 +955,13 @@ fn type_of_call(c: Checker, e: Expr) -> Type?
   if length(e.args) == length(f.params)
     look_for_swap(c, e, f)
   if not has_count(c, e, length(f.params))
-    return none
+    return ""
   let gives = f.gives
   let covered = c.covered
   for i in 0..length(e.args)
     let want = f.params[i].type
-    if want and not wanted(c, e.args[i], want)
-      return none
+    if want != "" and wanted(c, e.args[i], want) == ""
+      return ""
   if f.fails
     note_risk(c, e, true, covered)
   # The function may have changed any field.
@@ -981,8 +975,8 @@ fn can_go_wrong(name: text, kind: text) -> bool
     return kind == "text"
   return is_in(["list_folder", "read_file", "rename_file", "run", "write_bytes", "write_file"], name)
 
-fn is_mistake(type: Type) -> bool
-  return type.kind == "record" and type.name == "mistake"
+fn is_mistake(type: text) -> bool
+  return kind_of(type) == "record" and name_of(type) == "mistake"
 
 # The number after `noira` in a file.
 fn rules_in(program: Program, file: int) -> int
@@ -1023,7 +1017,7 @@ fn add_fix(c: Checker, fix: text, line: int, col: int)
   m.fix_line = line
   m.fix_col = col
 
-fn type_of_try(c: Checker, e: Expr, want: Type?) -> Type?
+fn type_of_try(c: Checker, e: Expr, want: text) -> text
   if c.covered
     # It is for everything after it on the line.
     wrong_value(c, e, "leave out this `try`. One `try`, or the `else` at the end, is enough for a line.")
@@ -1033,8 +1027,8 @@ fn type_of_try(c: Checker, e: Expr, want: Type?) -> Type?
   let risky = c.risky
   c.covered = true
   let got = type_of(c, e.args[0], want)
-  if not got
-    return none
+  if got == ""
+    return ""
   if c.risky == risky
     wrong_value(c, e, "nothing here can go wrong, so leave out `try`.")
     add_fix(c, "try ", e.line, e.col)
@@ -1055,19 +1049,20 @@ fn check_leaves(c: Checker, file: int, line: int, col: int, word: text)
   add_fix(c, " or mistake", f.line, 0)
 
 # What comes after `else` at the end of a line. `type` is that of the value before it.
-fn check_other(c: Checker, s: Stmt, type: Type?)
-  if length(s.arms) == 0 or not type
+fn check_other(c: Checker, s: Stmt, type: text)
+  if length(s.arms) == 0 or type == ""
     return
   let arm = s.arms[0]
   c.covered = false
   if c.risky == 0
     mistake(c, s.file, s.line, s.col, "nothing on this line can go wrong, so leave out `else`.")
     return
-  if arm.condition
-    if type.kind == "nothing"
-      wrong_value(c, arm.condition, "there is no value here that this could replace. After `else`, write a name for the mistake and a block under it, such as `print_error(problem.message)`.")
+  let other = arm.condition
+  if other
+    if kind_of(type) == "nothing"
+      wrong_value(c, other, "there is no value here that this could replace. After `else`, write a name for the mistake and a block under it, such as `print_error(problem.message)`.")
     else
-      wanted(c, arm.condition, type)
+      wanted(c, other, type)
     c.covered = false
     return
   let before = copy(c.checked)
@@ -1116,12 +1111,12 @@ fn can_return(body: [Stmt]) -> bool
 fn embedded(program: Program, e: Expr) -> text
   return program.folder + folder_of(program.files[e.file]) + e.name
 
-fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
+fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
   if b.name == "split" and length(e.args) == 1
     # At spaces.
     b = builtin("split:t:T")
   if not has_count(c, e, length(b.takes))
-    return none
+    return ""
   if b.name == "embed"
     let file = e.args[0]
     if file.kind != "text"
@@ -1140,37 +1135,37 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
     let arg = e.args[i]
     let what = many_types(letter)
     if what == ""
-      if not wanted(c, arg, type_of_letter(letter, first))
-        return none
+      if wanted(c, arg, type_of_letter(letter, first)) == ""
+        return ""
     else
-      let got = value_of(c, arg, none)
-      if not got
-        return none
-      if got.kind == "enum" and b.name == "text"
+      let got = value_of(c, arg, "")
+      if got == ""
+        return ""
+      if kind_of(got) == "enum" and b.name == "text"
         let named = name_of_choice(c, arg, got)
         e.name = named.name
         e.args = named.args
         return plain("text")
       first = got
-      if got.kind == "dictionary"
+      if kind_of(got) == "dictionary"
         return type_with_dictionary(c, e, b.name, got)
       if letter == "V" and has_owner(got)
         return wrong_value(c, arg, "`filled` would put the same one in every place, and this is " + described(got) + ". Make each one in a loop with `push`.")
       if letter == "O" and is_records(got)
         if not can_sort_by(c, e, got)
-          return none
+          return ""
         letter = "l"
       else if length(e.given) > 0
         return wrong_value(c, arg, "`by` is for a list of records, but this is " + described(got) + ".")
-      if not is_one_of(letter, got.kind)
+      if not is_one_of(letter, kind_of(got))
         return wrong_value(c, arg, "expected " + what + ", but this is " + described(got) + ".")
-      let item = got.item
-      if item and (letter == "S" and not is_one_of("V", item.kind) or letter == "O" and not is_one_of("C", item.kind))
+      let item = item_of(got)
+      if item != "" and (letter == "S" and not is_one_of("V", kind_of(item)) or letter == "O" and not is_one_of("C", kind_of(item)))
         return wrong_value(c, arg, "expected " + what + ", but this is " + described(got) + ".")
-  if can_go_wrong(b.name, first.kind)
+  if can_go_wrong(b.name, kind_of(first))
     note_risk(c, e, false, covered)
   let program = c.program
-  let extra = extra_file(b.name, first.kind)
+  let extra = extra_file(b.name, kind_of(first))
   if program and extra != "" and not is_in(program.extras, extra)
     push(program.extras, extra)
   if has_builtin(for_lists(), b.name)
@@ -1180,7 +1175,7 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
 
 # When it compares two values that can be printed, it becomes a function that gets both, so that it can say what they were.
 # `expects.na` has those, with `expected` in their names.
-fn type_of_expect(c: Checker, e: Expr) -> Type?
+fn type_of_expect(c: Checker, e: Expr) -> text
   let what = e.args[0]
   add_all(c.checked, branch(c, what).yes)
   let program = c.program
@@ -1191,15 +1186,15 @@ fn type_of_expect(c: Checker, e: Expr) -> Type?
   for i in 0..length(signs)
     if what.kind == signs[i] and is_kind(what.args[0].type, "enum") and is_kind(what.args[1].type, "enum")
       let type = what.args[0].type
-      if type
+      if type != ""
         e.name = "@expect_choice"
         e.args = [name_of_choice(c, what.args[0], type), name_of_choice(c, what.args[1], type), fixed_int(e, i)]
     else if what.kind == signs[i]
       let type = what.args[0].type
-      if type and (is_one_of("V", type.kind) or type.kind == "list" and not (is_newest(c, e.file) and holds_more(type)))
-        e.name = "@expect_" + type.kind
+      if type != "" and (is_one_of("V", kind_of(type)) or kind_of(type) == "list" and not (is_newest(c, e.file) and holds_more(type)))
+        e.name = "@expect_" + kind_of(type)
         e.args = [what.args[0], what.args[1], fixed_int(e, i)]
-        if type.kind == "list"
+        if kind_of(type) == "list"
           push(e.args, fixed_int(e, list_layout(type)))
           if program and not is_in(program.extras, "expect_lists.na")
             push(program.extras, "expect_lists.na")
@@ -1208,15 +1203,15 @@ fn type_of_expect(c: Checker, e: Expr) -> Type?
 fn fixed_int(at: Expr, value: int) -> Expr
   return Expr(file=at.file, line=at.line, col=at.col, kind="int", value=value, type=plain("int"))
 
-fn is_records(type: Type) -> bool
-  return type.kind == "list" and is_kind(type.item, "record")
+fn is_records(type: text) -> bool
+  return kind_of(type) == "list" and is_kind(item_of(type), "record")
 
 # Whether `sort` has a field to sort these records by.
-fn can_sort_by(c: Checker, e: Expr, list: Type) -> bool
-  let item = list.item
-  if not item
+fn can_sort_by(c: Checker, e: Expr, list: text) -> bool
+  let item = item_of(list)
+  if item == ""
     return false
-  let r = find_record(c.program, item.name)
+  let r = find_record(c.program, name_of(item))
   if not r
     return false
   if length(e.given) == 0
@@ -1225,9 +1220,9 @@ fn can_sort_by(c: Checker, e: Expr, list: Type) -> bool
   let by = e.given[0]
   let place = Expr(file=by.file, line=by.line, col=by.col)
   let type = field_type(c, place, r, by.name)
-  if not type
+  if type == ""
     return false
-  if not is_one_of("C", type.kind)
+  if not is_one_of("C", kind_of(type))
     wrong_value(c, place, "`sort` can go by an int, a number or text, but `" + by.name + "` is " + described(type) + ".")
     return false
   return true
@@ -1273,7 +1268,7 @@ fn is_one_of(letter: text, kind: text) -> bool
     return letter == "v"
   return (kind == "int" or kind == "number") and (letter == "v" or letter == "c")
 
-fn type_of_letter(letter: text, first: Type) -> Type
+fn type_of_letter(letter: text, first: text) -> text
   if letter == "i"
     return plain("int")
   if letter == "n"
@@ -1294,15 +1289,15 @@ fn type_of_letter(letter: text, first: Type) -> Type
     return first
   if letter == "L"
     return list_of(first)
-  if letter == "e" and first.kind == "text"
+  if letter == "e" and kind_of(first) == "text"
     return first
-  if letter == "e" and first.item
-    return first.item
+  if letter == "e" and item_of(first) != ""
+    return item_of(first)
   return plain("nothing")
 
 # Statements.
 
-fn add_local(c: Checker, file: int, line: int, col: int, name: text, type: Type)
+fn add_local(c: Checker, file: int, line: int, col: int, name: text, type: text)
   if find_local(c, name)
     let fix = "Leave out `let` to change it, or pick another name."
     mistake(c, file, line, col, "there is already a `" + name + "` here. " + fix)
@@ -1312,7 +1307,7 @@ fn add_local(c: Checker, file: int, line: int, col: int, name: text, type: Type)
   forget_name(c, name)
   push(c.locals, Local(name=name, type=type))
 
-fn add_let(c: Checker, s: Stmt, type: Type)
+fn add_let(c: Checker, s: Stmt, type: text)
   add_local(c, s.file, s.line, s.col, s.name, type)
   let local = c.locals[length(c.locals) - 1]
   local.file = s.file
@@ -1398,7 +1393,7 @@ fn strict(c: Checker, file: int, line: int, col: int, message: text)
 # Whether calling a function may do something, apart from giving a value back. When that isn't sure, it does.
 fn has_effects(c: Checker, f: Function) -> bool
   let gives = f.gives
-  if not gives or gives.kind == "nothing" or length(f.body) == 1 and length(f.body[0].args) == 1 and length(f.body[0].args[0].args) == 0
+  if gives == "" or kind_of(gives) == "nothing" or length(f.body) == 1 and length(f.body[0].args) == 1 and length(f.body[0].args[0].args) == 0
     # Probably somebody will still write it.
     return true
   return does_more(c, f)
@@ -1547,17 +1542,17 @@ fn add_set_names(body: [Stmt], names: [text])
     add_set_names(s.body, names)
 
 # `more` is there at the start of each round. `item` is the type of the loop's own name, if it has one.
-fn check_loop(c: Checker, s: Stmt, more: [text], item: Type?)
+fn check_loop(c: Checker, s: Stmt, more: [text], item: text)
   let checked = copy(c.checked)
   let outer = length(c.locals)
   add_all(c.checked, more)
   if s.first != ""
     let type = s.args[0].type
-    if type and type.key
-      add_local(c, s.file, s.line, s.col, s.first, type.key)
+    if type != "" and key_of(type) != ""
+      add_local(c, s.file, s.line, s.col, s.first, key_of(type))
     else
       add_local(c, s.file, s.line, s.col, s.first, plain("int"))
-  if item
+  if item != ""
     add_local(c, s.file, s.line, s.col, s.name, item)
   c.loops += 1
   check_body(c, s.body)
@@ -1581,37 +1576,37 @@ fn check_stmt(c: Checker, s: Stmt)
   else if kind == "while"
     enter_loop(c, s.body)
     let there = branch(c, s.args[0])
-    check_loop(c, s, there.yes, none)
+    check_loop(c, s, there.yes, "")
   else if kind == "each"
     let list = s.args[0]
-    let got = value_of(c, list, none)
-    if s.op == "take" and got and got.item
-      let each = got.item
-      if each and not has_owner(each)
+    let got = value_of(c, list, "")
+    if s.op == "take" and got != "" and item_of(got) != ""
+      let each = item_of(got)
+      if each != "" and not has_owner(each)
         mistake(c, s.file, s.line, s.col, "`" + s.name + "` needs no `take`. " + needs_none(each))
-    if got and got.kind == "dictionary"
+    if kind_of(got) == "dictionary"
       if s.op == "take"
         wrong_value(c, list, "`for take` is for lists, and this is " + described(got) + ". `remove` gives back what it takes out of one.")
       else if s.first == ""
         wrong_value(c, list, "a loop over " + described(got) + " needs two names: `for " + s.name + ", value in " + shown_or(list, "ages") + "`.")
       else
         enter_loop(c, s.body)
-        check_loop(c, s, [], got.item)
+        check_loop(c, s, [], item_of(got))
         look_for_removes(c, list, s.body)
-    else if got and got.kind != "list"
+    else if got != "" and kind_of(got) != "list"
       wrong_value(c, list, "expected a list, but this is " + described(got) + ".")
-    else if got
-      let item = got.item
+    else if got != ""
+      let item = item_of(got)
       enter_loop(c, s.body)
       check_loop(c, s, [], item)
   else if kind == "range"
     let whole = plain("int")
-    if wanted(c, s.args[0], whole) and wanted(c, s.args[1], whole)
+    if wanted(c, s.args[0], whole) != "" and wanted(c, s.args[1], whole) != ""
       enter_loop(c, s.body)
       check_loop(c, s, [], whole)
   else if kind == "call"
     let e = s.args[0]
-    check_other(c, s, type_of(c, e, none))
+    check_other(c, s, type_of(c, e, ""))
     if e.kind == "try"
       e = e.args[0]
     let name = without_mark(e.name)
@@ -1626,7 +1621,7 @@ fn check_stmt(c: Checker, s: Stmt)
     check_return(c, s)
   else if kind == "fail"
     let got = value_of(c, s.args[0], plain("text"))
-    if got and (is_mistake(got) or must_fit(c, s.args[0], plain("text"), got))
+    if got != "" and (is_mistake(got) or must_fit(c, s.args[0], plain("text"), got))
       check_leaves(c, s.file, s.line, s.col, "fail")
   else if c.loops == 0
     mistake(c, s.file, s.line, s.col, "this only works inside a loop.")
@@ -1637,24 +1632,25 @@ fn check_let(c: Checker, s: Stmt)
     s.name = "_ " + text(length(c.locals))
   let value = s.args[0]
   let type = s.type
-  if not type or type.kind == "nothing"
-    let got = value_of(c, value, none)
-    if not got
+  if type == "" or kind_of(type) == "nothing"
+    let got = value_of(c, value, "")
+    if got == ""
       # Later lines would report the missing name again, so the name exists all the same.
       push(c.locals, Local(name=s.name, type=plain("empty")))
       return
-    if got.kind == "empty"
+    if kind_of(got) == "empty"
       wrong_value(c, value, "nothing says what this is. Write `let node: Node? = none`.")
       return
     s.type = got
     check_other(c, s, got)
     add_let(c, s, got)
     return
-  check_type(c, s.file, s.line, s.col, type)
-  let got = wanted(c, value, type)
-  check_other(c, s, type)
-  add_let(c, s, type)
-  if type.kind == "maybe" and is_kind(got, "record") and length(s.arms) == 0
+  let meant = check_type(c, s.file, s.line, s.col, type)
+  s.type = meant
+  let got = wanted(c, value, meant)
+  check_other(c, s, meant)
+  add_let(c, s, meant)
+  if kind_of(meant) == "maybe" and is_kind(got, "record") and length(s.arms) == 0
     push(c.checked, s.name)
 
 fn shown_path(e: Expr) -> text
@@ -1678,28 +1674,28 @@ fn check_set(c: Checker, s: Stmt)
   if target.kind == "name"
     local = find_local(c, target.name)
   let used = not local or local.used
-  let type = unchecked_type(c, target, none)
+  let type = unchecked_type(c, target, "")
   if local
     # Setting it doesn't use it.
     local.used = used
-  if not type
+  if type == ""
     return
   target.type = type
   if target.kind == "index" and is_kind(target.args[0].type, "text")
     wrong_value(c, target, "text can't be changed. Make a new one with `slice` and `+`.")
     return
-  if s.op != "=" and type.kind != "int" and type.kind != "number" and (type.kind != "text" or s.op != "+=")
+  if s.op != "=" and kind_of(type) != "int" and kind_of(type) != "number" and (kind_of(type) != "text" or s.op != "+=")
     wrong_value(c, target, "`" + s.op + "` doesn't work on " + described(type) + ".")
     return
-  if s.op == "/=" and type.kind == "int" and is_newest(c, s.file)
+  if s.op == "/=" and kind_of(type) == "int" and is_newest(c, s.file)
     mistake(c, s.file, s.sign_line, s.sign_col, "`/=` gives a number, and `" + shown_path(target) + "` is an int. Write `//=` for a whole one.")
     add_fix(c, "/", s.sign_line, s.sign_col)
     return
-  if s.op == "//=" and type.kind == "number"
+  if s.op == "//=" and kind_of(type) == "number"
     wrong_value(c, target, "`//=` is for ints. For numbers, use `floor`.")
     return
   let got = wanted(c, value, type)
-  if not got
+  if got == ""
     return
   check_other(c, s, type)
   if length(s.arms) > 0
@@ -1709,7 +1705,7 @@ fn check_set(c: Checker, s: Stmt)
   else if target.kind == "field"
     forget_field(c, target.name)
   let path = path_of(target)
-  if type.kind == "maybe" and got.kind == "record" and path != ""
+  if kind_of(type) == "maybe" and kind_of(got) == "record" and path != ""
     push(c.checked, path)
 
 fn check_if(c: Checker, s: Stmt)
@@ -1747,15 +1743,15 @@ fn check_if(c: Checker, s: Stmt)
 
 fn check_return(c: Checker, s: Stmt)
   let gives = c.gives
-  if not gives
+  if gives == ""
     return
   if length(s.args) == 0
-    if gives.kind != "nothing"
+    if kind_of(gives) != "nothing"
       mistake(c, s.file, s.line, s.col, "this function has to return " + described(gives) + ".")
-  else if gives.kind == "nothing"
+  else if kind_of(gives) == "nothing"
     let message = "this function gives nothing back. Write `-> int` or another type after its `)`."
     mistake(c, s.file, s.line, s.col, message)
-  else if wanted(c, s.args[0], gives)
+  else if wanted(c, s.args[0], gives) != ""
     check_other(c, s, gives)
 
 # Whether every path through a block returns, or with `leaves` also ends in `break` or `continue`.
@@ -1792,9 +1788,9 @@ fn check_export(c: Checker, f: Function)
   for p in f.params
     if p.taken
       mistake(c, p.file, p.line, p.col, "whoever calls this keeps `" + p.name + "`, so leave out `take`.")
-    if p.type and not is_in(["int", "number", "bool", "bytes"], p.type.kind)
+    if p.type != "" and not is_in(["int", "number", "bool", "bytes"], kind_of(p.type))
       mistake(c, p.file, p.line, p.col, "a function with `export` can take int, int32, number, bool and bytes, and not " + written(p.type) + ".")
   if f.fails
     mistake(c, f.file, f.line, f.col, "whoever calls a function with `export` gets no mistakes. Leave out `or mistake`, and use `else` in it.")
-  if f.gives and not is_in(["int", "number", "bool", "nothing"], f.gives.kind)
+  if f.gives != "" and not is_in(["int", "number", "bool", "nothing"], kind_of(f.gives))
     mistake(c, f.file, f.line, f.col, "a function with `export` can give back int, int32, number and bool, and not " + written(f.gives) + ". For more, let it take `bytes` and write into them.")

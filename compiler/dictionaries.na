@@ -5,50 +5,47 @@ noira 1
 use parse
 use check
 
-fn dictionary_of(key: Type, item: Type) -> Type
-  return Type(kind="dictionary", key=key, item=item)
-
 fn use_dictionaries(c: Checker)
   let program = c.program
   if program and not is_in(program.extras, "dictionary.na")
     push(program.extras, "dictionary.na")
 
-fn can_be_key(type: Type) -> bool
-  return type.kind == "int" or type.kind == "text" or type.kind == "enum"
+fn can_be_key(type: text) -> bool
+  return kind_of(type) == "int" or kind_of(type) == "text" or kind_of(type) == "enum"
 
-fn wrong_key(type: Type) -> text
+fn wrong_key(type: text) -> text
   return "a key is an int, text or an `enum`, and not " + described(type) + "."
 
-fn check_dictionary(c: Checker, file: int, line: int, col: int, type: Type)
+fn check_dictionary(c: Checker, file: int, line: int, col: int, type: text) -> text
   use_dictionaries(c)
-  check_type(c, file, line, col, type.item)
-  check_type(c, file, line, col, type.key)
-  let key = type.key
-  if key and not can_be_key(key) and (key.kind != "record" and key.kind != "maybe" or find_record(c.program, key.name))
+  let item = check_type(c, file, line, col, item_of(type))
+  let key = check_type(c, file, line, col, key_of(type))
+  if key != "" and not can_be_key(key) and (kind_of(key) != "record" and kind_of(key) != "maybe" or find_record(c.program, name_of(key)))
     mistake(c, file, line, col, wrong_key(key))
+  return dictionary_of(key, item)
 
-fn type_of_dictionary(c: Checker, e: Expr, want: Type?) -> Type?
+fn type_of_dictionary(c: Checker, e: Expr, want: text) -> text
   use_dictionaries(c)
-  let key: Type? = none
-  let item: Type? = none
-  if want and want.kind == "dictionary"
-    key = want.key
-    item = want.item
+  let key: text = ""
+  let item: text = ""
+  if kind_of(want) == "dictionary"
+    key = key_of(want)
+    item = item_of(want)
   let keys: [text] = []
   for i in 0..length(e.args)
     let arg = e.args[i]
     let known = item
     if i % 2 == 0
       known = key
-    let got: Type? = none
-    if known
+    let got: text = ""
+    if known != ""
       got = wanted(c, arg, known)
     else
-      got = value_of(c, arg, none)
-    if not got
-      return none
+      got = value_of(c, arg, "")
+    if got == ""
+      return ""
     if i % 2 == 1
-      if not known
+      if known == ""
         item = got
     else
       if not can_be_key(got)
@@ -58,7 +55,7 @@ fn type_of_dictionary(c: Checker, e: Expr, want: Type?) -> Type?
       if shown != "" and is_in(keys, shown)
         return wrong_value(c, arg, "the key " + shown + " is there twice.")
       push(keys, shown)
-  if not key or not item or item.kind == "empty"
+  if key == "" or item == "" or kind_of(item) == "empty"
     return wrong_value(c, e, "nothing says what is in this dictionary. Write `let ages: {text: int} = {}`.")
   return dictionary_of(key, item)
 
@@ -73,12 +70,12 @@ fn fixed_key(e: Expr) -> text
   return ""
 
 # `ages["An"]`.
-fn type_of_entry(c: Checker, e: Expr, got: Type) -> Type?
-  let key = got.key
-  if not key or not wanted(c, e.args[1], key)
-    return none
+fn type_of_entry(c: Checker, e: Expr, got: text) -> text
+  let key = key_of(got)
+  if key == "" or wanted(c, e.args[1], key) == ""
+    return ""
   e.kind = "entry"
-  return got.item
+  return item_of(got)
 
 # A name or field as it is written, for messages, or `other`.
 fn shown_or(e: Expr, other: text) -> text
@@ -92,8 +89,8 @@ fn shown_or(e: Expr, other: text) -> text
   return out
 
 # A built-in function that got a dictionary first. The number of its values is right already.
-fn type_with_dictionary(c: Checker, e: Expr, name: text, got: Type) -> Type?
-  let key = got.key
+fn type_with_dictionary(c: Checker, e: Expr, name: text, got: text) -> text
+  let key = key_of(got)
   let list = shown_or(e.args[0], "ages")
   if name == "copy" or name == "@copy"
     return got
@@ -103,12 +100,12 @@ fn type_with_dictionary(c: Checker, e: Expr, name: text, got: Type) -> Type?
   if name == "length"
     e.name = "@count_entries"
     return plain("int")
-  if (name == "contains" or name == "remove") and key
-    if not wanted(c, e.args[1], key)
-      return none
+  if (name == "contains" or name == "remove") and key != ""
+    if wanted(c, e.args[1], key) == ""
+      return ""
     if name == "remove"
       e.name = "@remove"
-      return got.item
+      return item_of(got)
     e.name = "@has_entry"
     return plain("bool")
   if name == "push" or name == "insert"
@@ -130,38 +127,38 @@ fn shown_builtin(name: text) -> text
   return name
 
 # `get(ages, "An", 0)`.
-fn type_of_get(c: Checker, e: Expr) -> Type?
-  let got = value_of(c, e.args[0], none)
-  if not got
-    return none
-  if got.kind == "list"
+fn type_of_get(c: Checker, e: Expr) -> text
+  let got = value_of(c, e.args[0], "")
+  if got == ""
+    return ""
+  if kind_of(got) == "list"
     return wrong_value(c, e.args[0], "`get` is for dictionaries. In a list, write `list[i]`.")
-  let key = got.key
-  let item = got.item
-  if got.kind != "dictionary" or not key or not item
+  let key = key_of(got)
+  let item = item_of(got)
+  if kind_of(got) != "dictionary" or key == "" or item == ""
     return wrong_value(c, e.args[0], "expected a dictionary, but this is " + described(got) + ".")
-  if not wanted(c, e.args[1], key)
-    return none
+  if wanted(c, e.args[1], key) == ""
+    return ""
   let other = e.args[2]
-  if item.kind == "record" or item.kind == "maybe"
+  if kind_of(item) == "record" or kind_of(item) == "maybe"
     # This only lends it, so what comes in its place can't be something new.
     if other.kind != "none"
       return wrong_value(c, other, "write `none` here, and then `if` to see whether it is there: `get` only lends what is in the dictionary, so nobody would own something new.")
     e.kind = "entry"
     e.name = "maybe"
     e.args = [e.args[0], e.args[1]]
-    return Type(kind="maybe", name=item.name)
+    return name_of(item) + "?"
   if has_owner(item)
     let list = shown_or(e.args[0], "groups")
     let word = shown_or(e.args[1], "key")
     let empty = "[]"
-    if item.kind == "dictionary"
+    if kind_of(item) == "dictionary"
       empty = "{}"
-    else if item.kind == "bytes"
+    else if kind_of(item) == "bytes"
       empty = "bytes(0)"
     return wrong_value(c, e, "`get` can't give back " + described(item) + ", because nobody would own the other one. Write `if not contains(" + list + ", " + word + ")` with `" + list + "[" + word + "] = " + empty + "` in it, and use `" + list + "[" + word + "]` after that.")
-  if not wanted(c, other, item)
-    return none
+  if wanted(c, other, item) == ""
+    return ""
   e.name = "@get_entry"
   return item
 
@@ -188,23 +185,25 @@ fn take_dictionaries_out(program: Program)
     return
   for r in program.records
     for f in r.fields
-      make_list_of(f.type)
+      f.type = made_list(f.type)
   for f in program.functions
-    make_list_of(f.gives)
+    f.gives = made_list(f.gives)
     for p in f.params
-      make_list_of(p.type)
+      p.type = made_list(p.type)
     make_lists(f.body)
     f.body = without_entry_loops(Unrolled(), f.body)
 
-fn make_list_of(type: Type?)
-  if type
-    if type.kind == "dictionary"
-      type.kind = "list"
-    make_list_of(type.item)
+fn made_list(type: text) -> text
+  if type == "" or type[0] != 91 and type[0] != 123
+    return type
+  let item = made_list(item_of(type))
+  if key_of(type) == ""
+    return list_of(item)
+  return "[" + key_of(type) + ": " + item + "]"
 
 fn make_lists(body: [Stmt])
   for s in body
-    make_list_of(s.type)
+    s.type = made_list(s.type)
     for e in s.args
       make_lists_in(e)
     for arm in s.arms
@@ -215,7 +214,7 @@ fn make_lists(body: [Stmt])
     make_lists(s.body)
 
 fn make_lists_in(e: Expr)
-  make_list_of(e.type)
+  e.type = made_list(e.type)
   if e.name == "@has_entry" or e.name == "@get_entry"
     e.name = runtime_name(e)
   for arg in e.args
@@ -234,8 +233,8 @@ fn runtime_name(e: Expr) -> text
     return "@get_text_by_" + by
   return "@get_by_" + by
 
-fn key_kind(type: Type?) -> text
-  if type and is_kind(type.key, "text")
+fn key_kind(type: text) -> text
+  if type != "" and is_kind(key_of(type), "text")
     return "text"
   return "int"
 
@@ -259,7 +258,7 @@ fn without_entry_loops(u: Unrolled, body: [Stmt]) -> [Stmt]
     push(out, s)
     if s.kind == "each"
       let type = s.args[0].type
-      if type and type.key
+      if type != "" and key_of(type) != ""
         pop(out)
         unroll(u, s, type, out)
   return out
@@ -317,7 +316,7 @@ fn copied(e: Expr) -> Expr
     push(out.args, copied(arg))
   return out
 
-fn unroll(u: Unrolled, s: Stmt, type: Type, out: [Stmt])
+fn unroll(u: Unrolled, s: Stmt, type: text, out: [Stmt])
   let at = s.args[0]
   let whole = plain("int")
   u.count += 1
@@ -330,11 +329,11 @@ fn unroll(u: Unrolled, s: Stmt, type: Type, out: [Stmt])
   let lines: [Stmt] = []
   for name in [s.first, s.name]
     let part = "value"
-    let of = type.item
+    let of = item_of(type)
     if length(lines) == 0
       part = "key"
-      of = type.key
-    if of
+      of = key_of(type)
+    if of != ""
       let value = Expr(file=at.file, line=at.line, col=at.col, kind="entry", name=part, type=of, args=[named_at(at, list, type), named_at(at, place, whole)])
       push(lines, let_at(at, name, value, of))
   for line in s.body
@@ -343,13 +342,13 @@ fn unroll(u: Unrolled, s: Stmt, type: Type, out: [Stmt])
   let zero = Expr(file=at.file, line=at.line, col=at.col, kind="int", type=whole)
   push(out, Stmt(file=s.file, line=s.line, col=s.col, kind="range", name=place, args=[zero, runtime_call(at, "@places_of", [named_at(at, list, type)], whole)], body=[inside]))
 
-fn let_at(at: Expr, name: text, value: Expr, type: Type) -> Stmt
+fn let_at(at: Expr, name: text, value: Expr, type: text) -> Stmt
   return Stmt(file=at.file, line=at.line, col=at.col, kind="let", name=name, type=type, args=[value])
 
-fn named_at(at: Expr, name: text, type: Type) -> Expr
+fn named_at(at: Expr, name: text, type: text) -> Expr
   return Expr(file=at.file, line=at.line, col=at.col, kind="name", name=name, type=type)
 
-fn runtime_call(at: Expr, name: text, args: [Expr], type: Type) -> Expr
+fn runtime_call(at: Expr, name: text, args: [Expr], type: text) -> Expr
   return Expr(file=at.file, line=at.line, col=at.col, kind="call", name=name, args=args, type=type)
 
 # The place of `at` as one int, as the runtime wants it.

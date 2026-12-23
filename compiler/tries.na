@@ -21,7 +21,7 @@ use check
 
 # `gives` is what the function gives back, and `stops` whether nobody is there to hand a mistake to. `leaves` is true
 # in a line with `else`: a mistake then goes to the end of a loop around it, which only runs once.
-record Tries gives:Type stops=false leaves=false count=0
+record Tries gives="" stops=false leaves=false count=0
 
 # What a program sees of a mistake. `choices.na` has its kinds. A record of its own can't have this name, because those start with a capital letter.
 fn mistake_record() -> Record
@@ -29,11 +29,11 @@ fn mistake_record() -> Record
   let line = Field(name="line", type=plain("int"), default=Expr(kind="int", type=plain("int")))
   # The file, the line and the column in one number, for `fail problem`. No program can write this name.
   let place = Field(name="the place", type=plain("int"), default=Expr(kind="int", type=plain("int")))
-  let kind = Field(name="kind", type=Type(kind="enum", name="Mistake"), default=Expr(kind="choice", name="Mistake.failed"))
+  let kind = Field(name="kind", type="#" + "Mistake", default=Expr(kind="choice", name="Mistake.failed"))
   return Record(name="mistake", fields=[message, line, place, kind])
 
-fn mistake_type() -> Type
-  return Type(kind="record", name="mistake")
+fn mistake_type() -> text
+  return "mistake"
 
 fn take_tries_out(program: Program)
   for f in program.functions
@@ -195,14 +195,8 @@ fn is_worked_out(e: Expr) -> bool
   if e.kind == "int" or e.kind == "number" or e.kind == "bool" or e.kind == "text" or e.kind == "none" or e.kind == "name"
     return false
   if e.kind == "field" or e.kind == "index" or e.kind == "entry"
-    return is_one_of("V", kind_of(e)) and kind_of(e) != "text" or has_call(e)
+    return is_one_of("V", kind_of(e.type)) and kind_of(e.type) != "text" or has_call(e)
   return true
-
-fn kind_of(e: Expr) -> text
-  let type = e.type
-  if type
-    return type.kind
-  return ""
 
 fn has_call(e: Expr) -> bool
   if e.kind == "call"
@@ -224,7 +218,7 @@ fn give_name(t: Tries, e: Expr, out: [Stmt])
   become(e, handed(e, line.name, e.type))
 
 # The name hands over what it has, as the call itself would have done.
-fn handed(at: Expr, name: text, type: Type?) -> Expr
+fn handed(at: Expr, name: text, type: text) -> Expr
   let out = name_at(at, name, type)
   if not has_owner(type)
     return out
@@ -254,7 +248,7 @@ fn copy_place(e: Expr) -> Expr
 fn stmt_at(e: Expr, kind: text) -> Stmt
   return Stmt(file=e.file, line=e.line, col=e.col, kind=kind)
 
-fn name_at(at: Expr, name: text, type: Type?) -> Expr
+fn name_at(at: Expr, name: text, type: text) -> Expr
   let out = Expr(file=at.file, line=at.line, col=at.col, kind="name", name=name)
   out.type = type
   return out
@@ -285,14 +279,14 @@ fn call_line(at: Expr, call: Expr) -> Stmt
   return out
 
 # Something of this type that takes no memory. Nobody looks at it.
-fn empty_value(at: Expr, type: Type?) -> Expr
+fn empty_value(at: Expr, type: text) -> Expr
   let out = Expr(file=at.file, line=at.line, col=at.col, kind="none")
   out.type = type
-  if type and is_one_of("V", type.kind)
-    out.kind = type.kind
-  else if type and type.kind == "list"
+  if type != "" and is_one_of("V", kind_of(type))
+    out.kind = kind_of(type)
+  else if kind_of(type) == "list"
     out.kind = "list"
-    if type.key
+    if key_of(type) != ""
       out.kind = "dictionary"
     out.meaning = "nothing"
   return out
@@ -328,7 +322,7 @@ fn add_with_other(t: Tries, s: Stmt, out: [Stmt])
   let value = s.args[length(s.args) - 1]
   let at = Expr(file=s.file, line=s.line, col=s.col)
   let type = value.type
-  if s.type and s.kind == "let"
+  if s.type != "" and s.kind == "let"
     type = s.type
   let name = ""
   let once = stmt_at(at, "while")
@@ -376,7 +370,7 @@ fn add_with_other(t: Tries, s: Stmt, out: [Stmt])
     become(value, handed(at, name, type))
     push(out, s)
 
-fn set_line(at: Expr, name: text, type: Type?, value: Expr) -> Stmt
+fn set_line(at: Expr, name: text, type: text, value: Expr) -> Stmt
   let out = stmt_at(at, "set")
   out.op = "="
   push(out.args, name_at(at, name, type))

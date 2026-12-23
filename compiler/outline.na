@@ -245,10 +245,10 @@ fn is_constant(o: Outline, e: Expr) -> bool
     return e.args[0].kind == "name" and e.args[0].name + "." + e.name == o.name
   return e.kind == "name" and full_name(program, e.file, e.name) == o.name
 
-fn names_type(type: Type?, name: text) -> bool
-  if not type
+fn names_type(type: text, name: text) -> bool
+  if type == ""
     return false
-  return type.name == name or names_type(type.item, name) or names_type(type.key, name)
+  return name_of(type) == name or names_type(item_of(type), name) or names_type(key_of(type), name)
 
 # A line that uses it more than once is printed once.
 fn print_use(o: Outline, file: int, line: int)

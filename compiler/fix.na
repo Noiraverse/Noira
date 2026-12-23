@@ -165,10 +165,10 @@ fn find_old_in(e: Expr, counts: [text], signs: [int], doubts: [Doubt], same: [Do
     if g.value
       find_old_in(g.value, counts, signs, doubts, same)
 
-fn holds_records(type: Type?) -> bool
+fn holds_records(type: text) -> bool
   let inner = type
-  while inner and inner.kind == "list"
-    inner = inner.item
+  while kind_of(inner) == "list"
+    inner = item_of(inner)
   return is_kind(inner, "record") or is_kind(inner, "maybe")
 
 fn sign_place(file: int, line: int, col: int) -> int

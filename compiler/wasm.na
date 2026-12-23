@@ -291,8 +291,8 @@ fn web_event(event: int, start: int) -> [int]
 
 fn gives_value(f: Function) -> bool
   let type = f.gives
-  if type
-    return type.kind != "" and type.kind != "nothing"
+  if type != ""
+    return kind_of(type) != "" and kind_of(type) != "nothing"
   return false
 
 fn web_name(i: int) -> text

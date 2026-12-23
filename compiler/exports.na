@@ -20,11 +20,11 @@ fn exports_of(program: Program) -> [text]
         at -= 1
   return out
 
-fn export_kind(type: Type?) -> text
-  if type and type.what == "int32"
+fn export_kind(type: text) -> text
+  if type == "@int32"
     return "int32"
-  if type
-    return type.kind
+  if type != ""
+    return kind_of(type)
   return "nothing"
 
 # The functions of `exported.na`, as `check.na` writes built-in ones.

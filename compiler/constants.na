@@ -40,8 +40,8 @@ fn check_constants(c: Checker, program: Program)
       mistake(c, k.file, k.line, k.col, "there is already a function `" + k.name + "`.")
     push(names, k.name)
     let type = k.type
-    if type and type.kind != "nothing"
-      check_type(c, k.file, k.line, k.col, type)
+    if type != "" and kind_of(type) != "nothing"
+      k.type = check_type(c, k.file, k.line, k.col, type)
   for k in program.constants
     type_of_constant(c, k)
 
@@ -55,14 +55,14 @@ fn small(name: text) -> text
   return from_bytes(out)
 
 # Works it out the first time that somebody asks. `state` is 1 meanwhile and then 2.
-fn type_of_constant(c: Checker, k: Fixed) -> Type?
+fn type_of_constant(c: Checker, k: Fixed) -> text
   let value = k.value
   if not value
-    return none
+    return ""
   if k.state == 1
     mistake(c, k.file, k.line, k.col, "`" + short_name(k.name) + "` needs itself to be worked out.")
     k.state = 2
-    k.type = none
+    k.type = ""
   if k.state == 2
     return k.type
   k.state = 1
@@ -77,16 +77,16 @@ fn type_of_constant(c: Checker, k: Fixed) -> Type?
   c.covered = false
   c.constant = true
   let want = k.type
-  let got: Type? = none
-  if want and want.kind != "nothing"
+  let got: text = ""
+  if want != "" and kind_of(want) != "nothing"
     got = wanted(c, value, want)
-    if got
+    if got != ""
       got = want
   else
-    got = value_of(c, value, none)
-  if got and not is_in(["int", "number", "bool", "text", "enum"], got.kind)
+    got = value_of(c, value, "")
+  if got != "" and not is_in(["int", "number", "bool", "text", "enum"], kind_of(got))
     wrong_value(c, value, "a constant is a number, a text, true, false or a choice, and this is " + described(got) + ". Write a function that gives it instead.")
-    got = none
+    got = ""
   c.locals = locals
   c.checked = checked
   c.inside = inside
@@ -110,12 +110,12 @@ fn join_texts(e: Expr)
       e.args = []
 
 # Makes `e` what the constant stands for.
-fn use_constant(c: Checker, e: Expr, k: Fixed) -> Type?
+fn use_constant(c: Checker, e: Expr, k: Fixed) -> text
   k.used = true
   let type = type_of_constant(c, k)
   let value = k.value
-  if not type or not value
-    return none
+  if type == "" or not value
+    return ""
   e.args = []
   e.name = k.name
   e.kind = "call"

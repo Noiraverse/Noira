@@ -94,7 +94,7 @@ fn one_at_a_time(u: Unrolled, s: Stmt, out: [Stmt])
 fn int_at(at: Expr, value: int) -> Expr
   return Expr(file=at.file, line=at.line, col=at.col, kind="int", type=plain("int"), value=value)
 
-fn two_at(at: Expr, sign: text, left: Expr, right: Expr, type: Type) -> Expr
+fn two_at(at: Expr, sign: text, left: Expr, right: Expr, type: text) -> Expr
   return Expr(file=at.file, line=at.line, col=at.col, kind=sign, type=type, args=[left, right])
 
 fn set_at(at: Expr, name: Expr, value: Expr) -> Stmt

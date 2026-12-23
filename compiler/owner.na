@@ -25,7 +25,7 @@ use check
 # `path` has them in order when `exact` is true. `gone` says why it can't be used now. `fresh` is for what this function
 # made itself, so nothing else can be inside it. `at` is the line that can mark a text as `dup`. `given` is for one that gave
 # what it had to a field or a list in `given_line`, and says how deep in blocks that was.
-record Held name="" how="" type:Type roots:[int] edges:[text] path:[text] exact=true gone="" fresh=false at:Stmt number=0 given=0 given_line=0 cause:Drop
+record Held name="" how="" type="" roots:[int] edges:[text] path:[text] exact=true gone="" fresh=false at:Stmt number=0 given=0 given_line=0 cause:Drop
 
 # A line that frees something of a field or a list. `edge` says which, and `inside` is the function with that line.
 record Drop edge="" file=0 line=0 inside=""
@@ -47,10 +47,10 @@ record Moment held:[Held] reached=true
 record Round outer=0 depth=0 ends:[Moment] nexts:[Moment]
 
 # `frees` has for each function what it can free.
-record Owner program:Program names:[text] frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Mistake] kinds:[Type] gives:Type fresh_names=0 lendings:[Lending] function:Function lending:Lending depth=0 sets:[text] more=false
+record Owner program:Program names:[text] frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Mistake] kinds:[text] gives="" fresh_names=0 lendings:[Lending] function:Function lending:Lending depth=0 sets:[text] more=false
 
 # Everything that breaks the rules. `kinds` are the types that something frees, and more of them are added.
-fn check_owners(program: Program, kinds: [Type]) -> [Mistake]
+fn check_owners(program: Program, kinds: [text]) -> [Mistake]
   let o = Owner(program=program, kinds=kinds)
   find_drops(o, program)
   let looked_at: [int] = []
@@ -98,9 +98,9 @@ fn write_owners(o: Owner, f: Function)
   for p in reversed(f.params)
     # A text that this function puts something else into needs an owner.
     if is_kind(p.type, "text") and is_in(sets, p.name)
-      let mine = name_of(p.name, p.type, p.file, p.line)
+      let mine = called(p.name, p.type, p.file, p.line)
       mine.own = "dup"
-      body = with_first(Stmt(file=p.file, line=p.line, col=p.col, kind="set", op="=", args=[name_of(p.name, p.type, p.file, p.line), mine]), body)
+      body = with_first(Stmt(file=p.file, line=p.line, col=p.col, kind="set", op="=", args=[called(p.name, p.type, p.file, p.line), mine]), body)
   f.body = body
 
 # Marks the calls that lend something. `lent` are names of `tries.na` for those, which have nothing to hand over then.
@@ -160,7 +160,7 @@ fn begin_function(o: Owner, f: Function, sets: [text])
     let how = "lend"
     if p.taken
       how = "own"
-    if not p.type or not needs_care(p.type)
+    if p.type == "" or not needs_care(p.type)
       how = "plain"
     if is_kind(p.type, "text") and is_in(sets, p.name)
       how = "own"
@@ -180,35 +180,35 @@ fn with_first(first: Stmt, body: [Stmt]) -> [Stmt]
     push(out, s)
   return out
 
-fn name_of(name: text, type: Type?, file: int, line: int) -> Expr
+fn called(name: text, type: text, file: int, line: int) -> Expr
   let out = Expr(file=file, line=line, col=1, kind="name", name=name)
   out.type = type
   return out
 
 # Types.
 
-fn needs_care(type: Type?) -> bool
+fn needs_care(type: text) -> bool
   return has_owner(type) or is_kind(type, "text")
 
-fn is_text(type: Type?) -> bool
+fn is_text(type: text) -> bool
   return is_kind(type, "text")
 
 # The number of a type in `kinds`. One that may be missing is freed like one that can't.
-fn kind_number(kinds: [Type], type: Type) -> int
+fn kind_number(kinds: [text], type: text) -> int
   for i in 0..length(kinds)
     if same_kind(kinds[i], type)
       return i
   push(kinds, type)
   return length(kinds) - 1
 
-fn same_kind(a: Type, b: Type) -> bool
-  if (a.kind == "record" or a.kind == "maybe") and (b.kind == "record" or b.kind == "maybe")
-    return a.name == b.name
+fn same_kind(a: text, b: text) -> bool
+  if (kind_of(a) == "record" or kind_of(a) == "maybe") and (kind_of(b) == "record" or kind_of(b) == "maybe")
+    return name_of(a) == name_of(b)
   return same_type(a, b)
 
 # The function that frees something of this type.
-fn freeing(o: Owner, type: Type?) -> text
-  if not type or type.kind == "text" or type.kind == "bytes"
+fn freeing(o: Owner, type: text) -> text
+  if type == "" or kind_of(type) == "text" or kind_of(type) == "bytes"
     return "@drop_text"
   return "@drop_" + text(kind_number(o.kinds, type))
 
@@ -285,23 +285,23 @@ fn add_value_drops(inside: text, e: Expr, out: Frees, calls: [text])
       # With a dictionary, this can also be a key.
       add_drop(out, drop_at(inside, e, "[" + item_name(e.args[0].type) + "]"))
 
-fn item_name(type: Type?) -> text
-  if type and type.item
-    if type.item.kind == "maybe"
-      return type.item.name
-    return written(type.item)
+fn item_name(type: text) -> text
+  if type != "" and item_of(type) != ""
+    if kind_of(item_of(type)) == "maybe"
+      return name_of(item_of(type))
+    return written(item_of(type))
   return ""
 
 # The last step to a field or an item.
 fn edge_of(e: Expr) -> text
   let type = e.args[0].type
-  if e.kind == "field" and type
-    return type.name + "." + e.name
+  if e.kind == "field" and type != ""
+    return name_of(type) + "." + e.name
   return "[" + item_name(type) + "]"
 
 # Names.
 
-fn add_held(o: Owner, name: text, how: text, type: Type?) -> Held
+fn add_held(o: Owner, name: text, how: text, type: text) -> Held
   let h = Held(name=name, how=how, number=o.count)
   h.type = type
   o.count += 1
@@ -567,7 +567,7 @@ fn use_value_owned(o: Owner, e: Expr) -> Lent?
   return from
 
 # Keeps something borrowed in mind while the values after it are worked out.
-fn keep_lent(o: Owner, from: Lent?, type: Type?) -> Held
+fn keep_lent(o: Owner, from: Lent?, type: text) -> Held
   let h = add_held(o, "", "plain", type)
   if from
     h.how = "lend"
@@ -857,7 +857,7 @@ fn forget_given(o: Owner, out: [Stmt], count: int, depth: int, file: int, line: 
     if h.given >= depth
       let nothing = Expr(file=file, line=line, col=1, kind="none")
       nothing.type = h.type
-      push(out, Stmt(file=file, line=line, col=1, kind="set", op="=", args=[name_of(h.name, h.type, file, line), nothing]))
+      push(out, Stmt(file=file, line=line, col=1, kind="set", op="=", args=[called(h.name, h.type, file, line), nothing]))
       h.how = "own"
       h.gone = "line " + text(h.given_line) + " gave it away"
       h.given = 0
@@ -893,34 +893,34 @@ fn look_builtin(o: Owner, e: Expr)
   if not o.sure
     return
   let type = e.type
-  if (e.name == "copy" or e.name == "@copy") and type and needs_care(type)
-    if type.kind == "text"
+  if (e.name == "copy" or e.name == "@copy") and type != "" and needs_care(type)
+    if kind_of(type) == "text"
       e.name = "@dup_text"
-    else if type.kind == "bytes"
+    else if kind_of(type) == "bytes"
       e.name = "@copy_bytes"
     else
       e.name = "@copy_" + text(kind_number(o.kinds, type))
-  if e.name == "slice" and type and type.kind == "list" and needs_care(type.item)
+  if e.name == "slice" and kind_of(type) == "list" and needs_care(item_of(type))
     use_own_slice(o.kinds, e, type)
   let list = e.args
   if e.name == "@clear" and length(list) == 1 and holds_care(list[0].type)
     let what = list[0].type
-    if what
+    if what != ""
       # `lower.na` calls the function with this number first.
       push(list, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=kind_number(o.kinds, what)))
 
 # Whether a list has items that have to be freed.
-fn holds_care(type: Type?) -> bool
-  if type and type.item
-    return needs_care(type.item) or has_text_keys(type)
+fn holds_care(type: text) -> bool
+  if type != "" and item_of(type) != ""
+    return needs_care(item_of(type)) or has_text_keys(type)
   return false
 
-fn has_text_keys(type: Type?) -> bool
-  if type
-    return is_kind(type.key, "text")
+fn has_text_keys(type: text) -> bool
+  if type != ""
+    return is_kind(key_of(type), "text")
   return false
 
-fn use_own_slice(kinds: [Type], e: Expr, type: Type)
+fn use_own_slice(kinds: [text], e: Expr, type: text)
   e.name = "@slice_" + text(kind_number(kinds, type))
   push(e.args, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=shift_left(e.file, 48) + shift_left(e.line, 24) + e.col))
 
@@ -960,7 +960,7 @@ fn add_drops(o: Owner, out: [Stmt], outer: int, file: int, line: int)
     i -= 1
     let h = o.held[i]
     if h.how == "own" and h.name != ""
-      let call = Expr(file=file, line=line, col=1, kind="call", name=freeing(o, h.type), args=[name_of(h.name, h.type, file, line)])
+      let call = Expr(file=file, line=line, col=1, kind="call", name=freeing(o, h.type), args=[called(h.name, h.type, file, line)])
       call.type = plain("nothing")
       push(out, Stmt(file=file, line=line, col=1, kind="call", args=[call]))
 
@@ -1216,9 +1216,9 @@ fn put_body(o: Owner, arm: Arm, body: [Stmt])
 fn walk_each(o: Owner, s: Stmt, out: [Stmt])
   let list = s.args[0]
   let type = list.type
-  let item: Type? = none
-  if type
-    item = type.item
+  let item: text = ""
+  if type != ""
+    item = item_of(type)
   let outer = length(o.held)
   let from = look(o, list)
   list.after = ""
@@ -1235,7 +1235,7 @@ fn walk_each(o: Owner, s: Stmt, out: [Stmt])
       let first = Stmt(file=s.file, line=s.line, col=s.col, kind="let", name=name, args=[s.args[0]])
       first.type = type
       push(out, first)
-      s.args = [name_of(name, type, s.file, s.line)]
+      s.args = [called(name, type, s.file, s.line)]
     from = lent_by(h)
   else
     keep_lent(o, from, type)
@@ -1368,20 +1368,20 @@ fn owner_source(program: Program, runtime: Program, compares: bool) -> text
   let i = 0
   while i < length(kinds)
     let type = kinds[i]
-    let circle = type.kind != "list" and reaches_itself(program, runtime, type)
+    let circle = kind_of(type) != "list" and reaches_itself(program, runtime, type)
     push(circles, circle)
-    if type.key
+    if key_of(type) != ""
       write_dictionary_functions(out, kinds, i, type)
-    else if type.kind == "list"
+    else if kind_of(type) == "list"
       write_list_functions(out, kinds, i, type)
     else
       write_record_functions(out, program, runtime, i, type, circle)
-    if compares and type.key
+    if compares and key_of(type) != ""
       write_same_dictionary(out, kinds, i, type)
-    else if compares and type.kind == "list"
+    else if compares and kind_of(type) == "list"
       write_same_list(out, kinds, i, type)
     else if compares
-      write_same_record(out, kinds, i, type, record_named(program, runtime, type.name))
+      write_same_record(out, kinds, i, type, record_named(program, runtime, name_of(type)))
     i += 1
   if compares
     push(out, "fn same_filled(a: int, b: int) -> bool")
@@ -1399,14 +1399,14 @@ fn owner_source(program: Program, runtime: Program, compares: bool) -> text
       push(out, "      drop_inside_" + text(k) + "(at)")
   return join(out, "\n") + "\n"
 
-fn write_list_functions(out: [text], kinds: [Type], i: int, type: Type)
-  let item = type.item
-  if not item
+fn write_list_functions(out: [text], kinds: [text], i: int, type: text)
+  let item = item_of(type)
+  if item == ""
     return
   let size = 8
-  if item.kind == "number"
+  if kind_of(item) == "number"
     size = 4
-  else if item.kind == "bool"
+  else if kind_of(item) == "bool"
     size = 1
   let care = needs_care(item)
   let id = text(i)
@@ -1440,9 +1440,9 @@ fn write_list_functions(out: [text], kinds: [Type], i: int, type: Type)
     push(out, "    store(items + i * 8, " + copy_call(kinds, item, "load(items + i * 8)") + ")")
     push(out, "  return out")
 
-fn write_dictionary_functions(out: [text], kinds: [Type], i: int, type: Type)
-  let item = type.item
-  if not item
+fn write_dictionary_functions(out: [text], kinds: [text], i: int, type: text)
+  let item = item_of(type)
+  if item == ""
     return
   let care = needs_care(item)
   let texts = has_text_keys(type)
@@ -1476,9 +1476,9 @@ fn yes_or_no(what: bool) -> text
     return "true"
   return "false"
 
-fn write_record_functions(out: [text], program: Program, runtime: Program, i: int, type: Type, circle: bool)
+fn write_record_functions(out: [text], program: Program, runtime: Program, i: int, type: text, circle: bool)
   let id = text(i)
-  let r = record_named(program, runtime, type.name)
+  let r = record_named(program, runtime, name_of(type))
   let size = text(length(r.fields) * 8)
   push(out, "fn drop_" + id + "(at: int)")
   push(out, "  if at == 0")
@@ -1489,7 +1489,7 @@ fn write_record_functions(out: [text], program: Program, runtime: Program, i: in
     push(out, "fn drop_inside_" + id + "(at: int)")
   for k in 0..length(r.fields)
     let field = r.fields[k].type
-    if field and needs_care(field)
+    if field != "" and needs_care(field)
       push(out, "  " + drop_call(program.kinds, field, "load(at + " + text(k * 8) + ")"))
   push(out, "  free(at, " + size + ")")
   push(out, "fn copy_" + id + "(at: int) -> int")
@@ -1500,16 +1500,16 @@ fn write_record_functions(out: [text], program: Program, runtime: Program, i: in
     let place = text(k * 8)
     let value = "load(at + " + place + ")"
     let field = r.fields[k].type
-    if field and needs_care(field)
+    if field != "" and needs_care(field)
       value = copy_call(program.kinds, field, value)
     push(out, "  store(out + " + place + ", " + value + ")")
   push(out, "  return out")
 
 # Comparing what is in two lists. Lists of plain values have `same_list` for that.
-fn write_same_list(out: [text], kinds: [Type], i: int, type: Type)
-  let item = type.item
+fn write_same_list(out: [text], kinds: [text], i: int, type: text)
+  let item = item_of(type)
   push(out, "fn same_" + text(i) + "(a: int, b: int) -> bool")
-  if not item or not holds_more(type)
+  if item == "" or not holds_more(type)
     push(out, "  return same_list(a, b, " + text(list_layout(type)) + ")")
     return
   push(out, "  if load(a) != load(b)")
@@ -1522,9 +1522,9 @@ fn write_same_list(out: [text], kinds: [Type], i: int, type: Type)
   push(out, "  return true")
 
 # The same keys with the same values, in any order.
-fn write_same_dictionary(out: [text], kinds: [Type], i: int, type: Type)
-  let item = type.item
-  if not item
+fn write_same_dictionary(out: [text], kinds: [text], i: int, type: text)
+  let item = item_of(type)
+  if item == ""
     return
   push(out, "fn same_" + text(i) + "(a: int, b: int) -> bool")
   push(out, "  if count_entries(a) != count_entries(b)")
@@ -1540,7 +1540,7 @@ fn write_same_dictionary(out: [text], kinds: [Type], i: int, type: Type)
 
 # Every field has to be the same. A last field with another one of its kind is the next round, so that a long chain of
 # records doesn't need as many calls. Nothing can be inside itself, because everything has one owner, so this ends.
-fn write_same_record(out: [text], kinds: [Type], i: int, type: Type, r: Record)
+fn write_same_record(out: [text], kinds: [text], i: int, type: text, r: Record)
   push(out, "fn same_" + text(i) + "(first: int, second: int) -> bool")
   push(out, "  let a = first")
   push(out, "  let b = second")
@@ -1553,11 +1553,11 @@ fn write_same_record(out: [text], kinds: [Type], i: int, type: Type, r: Record)
   let chain = false
   if count > 0
     let last = r.fields[count - 1].type
-    chain = is_kind(last, "maybe") and same_type(plain_record(type.name), plain_record(record_name(last)))
+    chain = is_kind(last, "maybe") and name_of(type) == name_of(last)
   for k in 0..count
     let field = r.fields[k].type
     let place = text(k * 8)
-    if field and not (chain and k == count - 1)
+    if field != "" and not (chain and k == count - 1)
       push(out, "    if not " + same_call(kinds, field, "load(a + " + place + ")", "load(b + " + place + ")"))
       push(out, "      return false")
   if chain
@@ -1567,27 +1567,22 @@ fn write_same_record(out: [text], kinds: [Type], i: int, type: Type, r: Record)
     push(out, "    return true")
   push(out, "  return true")
 
-fn plain_record(name: text) -> Type
-  return Type(kind="record", name=name)
+fn record_name(type: text) -> text
+  return name_of(type)
 
-fn record_name(type: Type?) -> text
-  if type
-    return type.name
-  return ""
-
-fn same_call(kinds: [Type], type: Type, a: text, b: text) -> text
-  if type.kind == "text"
+fn same_call(kinds: [text], type: text, a: text, b: text) -> text
+  if kind_of(type) == "text"
     return "same_text(" + a + ", " + b + ")"
-  if type.kind == "bytes"
+  if kind_of(type) == "bytes"
     return "same_filled(" + a + ", " + b + ")"
-  if type.kind == "number"
+  if kind_of(type) == "number"
     return "(number_at(" + a + ") == number_at(" + b + "))"
   if has_owner(type)
     return "same_" + text(kind_number(kinds, type)) + "(" + a + ", " + b + ")"
   return "(" + a + " == " + b + ")"
 
 # Writes into each `==` between records which function compares them. Gives back whether there is one.
-fn mark_same(kinds: [Type], body: [Stmt]) -> bool
+fn mark_same(kinds: [text], body: [Stmt]) -> bool
   let found = false
   for s in body
     for e in s.args
@@ -1599,7 +1594,7 @@ fn mark_same(kinds: [Type], body: [Stmt]) -> bool
     found = mark_same(kinds, s.body) or found
   return found
 
-fn mark_same_in(kinds: [Type], e: Expr) -> bool
+fn mark_same_in(kinds: [text], e: Expr) -> bool
   let found = false
   for arg in e.args
     found = mark_same_in(kinds, arg) or found
@@ -1610,22 +1605,22 @@ fn mark_same_in(kinds: [Type], e: Expr) -> bool
     return found
   let left = e.args[0].type
   let right = e.args[1].type
-  if not left or not right or left.kind == "empty" or right.kind == "empty" or not holds_more(left)
+  if left == "" or right == "" or kind_of(left) == "empty" or kind_of(right) == "empty" or not holds_more(left)
     return found
   e.value = -1
-  if left.kind != "bytes"
+  if kind_of(left) != "bytes"
     e.value = kind_number(kinds, left) + 1
   return true
 
-fn drop_call(kinds: [Type], type: Type, value: text) -> text
-  if type.kind == "text" or type.kind == "bytes"
+fn drop_call(kinds: [text], type: text, value: text) -> text
+  if kind_of(type) == "text" or kind_of(type) == "bytes"
     return "drop_text(" + value + ")"
   return "drop_" + text(kind_number(kinds, type)) + "(" + value + ")"
 
-fn copy_call(kinds: [Type], type: Type, value: text) -> text
-  if type.kind == "text"
+fn copy_call(kinds: [text], type: text, value: text) -> text
+  if kind_of(type) == "text"
     return "dup_text(" + value + ")"
-  if type.kind == "bytes"
+  if kind_of(type) == "bytes"
     return "copy_bytes(" + value + ")"
   return "copy_" + text(kind_number(kinds, type)) + "(" + value + ")"
 
@@ -1639,19 +1634,19 @@ fn record_named(program: Program, runtime: Program, name: text) -> Record
   return Record()
 
 # Whether a record can have another one of its kind inside.
-fn reaches_itself(program: Program, runtime: Program, type: Type) -> bool
-  let names = [type.name]
+fn reaches_itself(program: Program, runtime: Program, type: text) -> bool
+  let names = [name_of(type)]
   let i = 0
   while i < length(names)
     let r = record_named(program, runtime, names[i])
     for f in r.fields
       let inner = f.type
-      while inner and inner.kind == "list"
-        inner = inner.item
-      if inner and inner.name == type.name
+      while kind_of(inner) == "list"
+        inner = item_of(inner)
+      if inner != "" and name_of(inner) == name_of(type)
         return true
-      if inner and inner.name != ""
-        add_once(names, inner.name)
+      if inner != "" and name_of(inner) != ""
+        add_once(names, name_of(inner))
     i += 1
   return false
 
@@ -1697,7 +1692,7 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Mis
 
 # What a library with `noira 2` needs in a program with `noira 1`. There, `take` and `copy` do the same, and nothing is
 # freed.
-fn take_in_body(kinds: [Type], body: [Stmt])
+fn take_in_body(kinds: [text], body: [Stmt])
   for s in body
     for e in s.args
       take_in_value(kinds, e)
@@ -1713,22 +1708,22 @@ fn take_in_body(kinds: [Type], body: [Stmt])
       take_in_body(kinds, arm.body)
     take_in_body(kinds, s.body)
 
-fn take_in_value(kinds: [Type], e: Expr)
+fn take_in_value(kinds: [text], e: Expr)
   for arg in e.args
     take_in_value(kinds, arg)
   for g in e.given
     if g.value
       take_in_value(kinds, g.value)
   let type = e.type
-  if e.kind != "call" or not type
+  if e.kind != "call" or type == ""
     return
-  if e.name == "@copy" and type.kind == "text"
+  if e.name == "@copy" and kind_of(type) == "text"
     e.name = "@dup_text"
-  else if e.name == "@copy" and type.kind == "bytes"
+  else if e.name == "@copy" and kind_of(type) == "bytes"
     e.name = "@copy_bytes"
   else if e.name == "@copy"
     e.name = "@copy_" + text(kind_number(kinds, type))
-  else if e.name == "slice" and type.kind == "list" and needs_care(type.item)
+  else if e.name == "slice" and kind_of(type) == "list" and needs_care(item_of(type))
     use_own_slice(kinds, e, type)
 
 # The functions of the runtime that `memory.na` has too are taken out, and only its own stay.
