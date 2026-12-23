@@ -163,6 +163,10 @@ fn finish_all(m: Manager)
 
 ## Versions
 
+### 0.1.48
+
+- **Changed in programs with `noira 2`:** adding to a text again and again with `+=` no longer copies all of it each time. Making a text of 400,000 letters one by one took 1.7 seconds, and now 2 milliseconds.
+
 ### 0.1.47
 
 - **Fixed:** programs for Windows can use the functions for text and lists that are new in 0.1.46. Before, they didn't build.

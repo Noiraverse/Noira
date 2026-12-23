@@ -558,3 +558,88 @@ exit 1
 $ noira check cleared.na
 cleared.na:7:9: `first` can't be used here, because line 6 can free it.
 exit 1
+@ grow.na
+|noira 2
+|record Box log="" more:[text]
+|fn add(b: Box, what: text) -> text
+|  b.log += what
+|  b.log += b.log
+|  return what + b.log
+|fn main()
+|  let b = Box(log="x" + text(1), more=["a"])
+|  print(add(b, b.log))
+|  let a = "k" + text(2)
+|  let c = a
+|  a += "1"
+|  a += a
+|  c += a
+|  b.more[0] += c
+|  b.more[0] += b.more[0]
+|  let old = b.more[0]
+|  b.more[0] += "!"
+|  let long = ""
+|  for i in 0..3000
+|    let before = long
+|    long += text(i)
+|    if i % 700 == 0
+|      print(text(length(before)) + " " + text(length(long)))
+|  let half = long
+|  long += "end"
+|  print(a + " " + c + " " + b.more[0] + " " + old + " " + b.log)
+|  print(text(length(half)) + slice(long, length(long) - 7, length(long)) + slice(half, length(half) - 4, length(half)))
+$ noira build grow.na --out grow.exe --careful
+exit 0
+$ grow.exe
+x1x1x1x1x1
+0 1
+1990 1993
+4490 4494
+7290 7294
+10090 10094
+k21k21 k2k21k21 ak2k21k21ak2k21k21! ak2k21k21ak2k21k21 x1x1x1x1
+108902999end2999
+exit 0
+@ length.na
+|noira 2
+|record Box log=""
+|fn f(b: Box, k: int) -> int
+|  let n = length(b.log)
+|  b.log += "abc"
+|  return n * k
+|fn main()
+|  let bad = 0
+|  let long = "s" + text(1)
+|  for i in 0..400
+|    let n = length(long)
+|    let last = long[length(long) - 1]
+|    let old = length(long)
+|    long += text(i % 10)
+|    if length(long) != n + 1 or old != n
+|      bad += 1
+|    if i > 0 and last != 48 + (i - 1) % 10
+|      bad += 1
+|    if i % 3 == 0
+|      long += long + "-"
+|      long = slice(long, 0, n + 1)
+|  let b = Box(log="q" + text(5))
+|  for i in 0..500
+|    let n = length(b.log)
+|    if f(b, 2) != n * 2
+|      bad += 1
+|    let m = length(b.log)
+|    b.log += "z"
+|    if m != n + 3 or length(b.log) != m + 1
+|      bad += 1
+|  let size = 0
+|  let t = "a" + text(3)
+|  while length(t) < 3000
+|    size = length(t)
+|    t += t
+|    if length(t) != size * 2
+|      bad += 1
+|  print(text(bad) + " bad")
+$ noira build length.na --out length.exe --careful
+exit 0
+$ length.exe
+0 bad
+exit 0

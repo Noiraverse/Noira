@@ -28,9 +28,10 @@ fn main()
   make_folder(words[1])
   let t = Tests(compiler=words[0], folder=words[1], write=write)
   # Programs run in the folder, because some write files.
-  for name in ["language", "stops", "bytes", "math", "texts"]
+  for name in ["language", "stops", "bytes", "math", "texts", "everywhere"]
     let program = built(t, "tests/programs/" + name + ".na", name)
     compare(t, "tests/programs/" + name + ".out", [program], t.folder)
+  test_everywhere(t)
   # These start themselves and leave files, so each has a folder of its own. `ME` is the path of the program
   # from there, because the path that this got may count from another folder.
   for name in ["folders", "watch", "tied", "system", "linux"]
@@ -104,6 +105,20 @@ fn ending(t: Tests) -> text
   return ".exe"
 
 # Runs everything in a test. When it has several programs, the first word says which one.
+# Two files of the runtime can't have a function with the same name, and each system gets others. Building is enough to see
+# that, so this needs none of the systems.
+fn test_everywhere(t: Tests)
+  let said = t.folder + "/everywhere.said"
+  for system in ["windows", "linux", "linux-arm", "mac", "mac-intel", "web"]
+    for as_library in [false, true]
+      let words = ["build", "tests/programs/everywhere.na", "--out", t.folder + "/everywhere-" + system, "--for", system]
+      if as_library
+        words = ["build", "tests/programs/everywhere.na", "--library", "--out", t.folder + "/everywhere-library-" + system, "--for", system]
+      let code = exit_code(start(t.compiler, words, "", said))
+      t.count += 1
+      if code != 0
+        fail(t, join(words, " "), "", read_file(said) + "exit " + text(code))
+
 fn compare(t: Tests, file: text, programs: [text], folder: text)
   let lines = lines_of(read_file(file))
   let recorded: [text] = []

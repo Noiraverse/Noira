@@ -486,6 +486,10 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   end_loop(m, loop, sets)
   land(m, end)
 
+# Whether this adds to a text that nothing needs any more afterwards. `memory.na` can write behind it then.
+fn grows(s: Stmt) -> bool
+  return s.op == "+=" and s.name == "@drop_text"
+
 # First the record or list, then the index, then the new value, and only then the old one.
 fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   let target = s.args[0]
@@ -497,6 +501,10 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
     let at = variable(m, p, target.name)
     let outer = length(m.used_up)
     let v = value(w, m, p, right)
+    if grows(s)
+      m.values[at] = call_named(w, m, p, "grow_text", [m.values[at], v], right)
+      free_used(w, m, p, outer)
+      return
     if op != ""
       v = operation(w, m, p, op, target, right, m.values[at], v)
     free_used(w, m, p, outer)
@@ -512,14 +520,16 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
     let place = place_in_record(w.records[r], target.name)
     let v = value(w, m, p, right)
     let old = -1
-    if s.name != ""
+    if s.name != "" and not grows(s)
       old = read_field(w, m, holder, r, place)
-    if op != ""
+    if grows(s)
+      v = call_named(w, m, p, "grow_text", [read_field(w, m, holder, r, place), v], right)
+    else if op != ""
       v = operation(w, m, p, op, target, right, read_field(w, m, holder, r, place), v)
     let args = [holder, v]
     add_op(m, Op(kind="set_field", args=args, n=place * 8))
     wrote(w, m, p, w.firsts[r] + place)
-    if s.name != ""
+    if s.name != "" and not grows(s)
       free_with(w, m, p, s.name, old)
     free_used(w, m, p, outer)
     return

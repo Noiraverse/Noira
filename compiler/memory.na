@@ -157,6 +157,26 @@ fn dup_text(at: int) -> int
     store(at - 8, used + 1)
   return at
 
+# `a` with `b` behind it, instead of `a`. When nobody else uses `a` and there is room, it stays where it is. Long texts get
+# more room than they need, so that adding to them again and again doesn't copy them each time.
+fn grow_text(a: int, b: int) -> int
+  let used = load(a - 8)
+  let size = load(a)
+  let more = load(b)
+  if bit_and(used, 281474976710655) == 1 and size + more + 16 <= size_of_class(shift_right(used, 48))
+    copy(b + 8, a + 8 + size, more)
+    store(a, size + more)
+    return a
+  let room = size + more
+  if room > 256
+    room += shift_right(room, 1)
+  let out = new_text(room)
+  store(out, size + more)
+  copy(a + 8, out + 8, size)
+  copy(b + 8, out + 8 + size, more)
+  drop_text(a)
+  return out
+
 fn share_text(at: int, more: int)
   let used = load(at - 8)
   if used != 0
