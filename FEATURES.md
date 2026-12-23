@@ -8,15 +8,15 @@ A test fails when a word or function is missing here.
 
 | Area | What there is |
 |---|---|
-| Files | `noira 1` on the first line, or `noira 2` to give memory back. `use lex` adds the file `lex` from the same folder, with the same ending |
+| Files | Their names end in `.na`. `use lex` adds the file `lex.na` from the same folder |
 | Libraries of Noira | `use physics` also finds `libraries/physics.na`, and then its names are `physics.load()` and `physics.Body` |
 | Libraries in C | `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use |
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)` |
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
-| Mistakes, with `noira 2` | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
-| Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
-| Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\t`, `\"` and `\\` work inside quotes |
+| Mistakes | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
+| Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `if`, `else`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
+| Operators | `+ - * / // %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\t`, `\"` and `\\` work inside quotes |
 | Lists | `push`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
 | Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
@@ -25,10 +25,10 @@ A test fails when a word or function is missing here.
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
-| Memory, with `noira 2` | `take`, `copy` |
-| Can't be names | `all`, `component`, `match`, `on`, `spawn`, `test`, `wait`, `within` |
+| Memory | `take`, `copy` |
+| Can't be names | `const`, `enum`, `match`, and the words in this table that begin a line or stand between values |
 
-`embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. `hypot` works with 32 bits like everything else, so its last digit can differ from what another language gets with 64. A bad index, a division by 0 and the like stop the program with the file, line and column.
+`embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large starts again at the other end. `7 / 2` is the number 3.5, and `7 // 2` is the int 3. `//` and `%` round down, also below 0: `-7 // 2` is -4, and `-7 % 3` is 2. So `i % n` is never below 0 when `n` is above it. `hypot` works with 32 bits like everything else, so its last digit can differ from what another language gets with 64. A bad index, a division by 0 and the like stop the program with the file, line and column.
 
 ### Lists and text
 
@@ -45,7 +45,7 @@ These change a list:
 | `sort(jobs, by=name)` | Puts records in the order of their field `name`, which has an int, a number or text. Records with the same value stay in the order they had |
 | `reverse(names)` | Turns the list around, so the last item comes first. After `sort`, that gives the largest first |
 
-`==` compares what is in two lists, in the same order, also with lists in them: `split("a b") == ["a", "b"]` is `true`. Two records are only equal when they are the same one, not when their fields are, and that goes for records in a list too.
+`==` compares what is in two lists or two records, down to the last list or record inside of them: `split("a b") == ["a", "b"]` is `true`, and so is `Node(value=1) == Node(value=1)`. Nothing can contain itself, because everything has one owner, so this always comes to an end.
 
 These give something back:
 
@@ -95,10 +95,9 @@ Programs for browsers can't rename files or list folders yet.
 
 ### When something goes wrong
 
-Some calls can go wrong: `int` and `number` of a text, `read_file`, `write_file`, `write_bytes`, `rename_file`, `list_folder`, `run`, and every function of your own that says `or mistake`. In a file with `noira 2`, each line with such a call has to say what happens then.
+Some calls can go wrong: `int` and `number` of a text, `read_file`, `write_file`, `write_bytes`, `rename_file`, `list_folder`, `run`, and every function of your own that says `or mistake`. Each line with such a call has to say what happens then.
 
 ```
-noira 2
 fn load_size(path: text) -> int or mistake
   let size = try int(read_file(path))
   if size < 1
@@ -129,13 +128,11 @@ fn main()
 - A bad index or a division by 0 is a mistake in the program itself, so that always stops it.
 - `noira check` names every line that is missing one of these, and `noira fix main.na` writes `try` and `or mistake` there.
 
-In a file with `noira 1`, the calls of Noira stop the program as they always did.
-
 ### Programs for an older Noira
 
-The language still changes. `noira fix main.na` rewrites a program for the Noira you have: the file, and the files that it uses from its own folder. It only changes the lines that need it, prints each of them, and keeps comments and spaces. What it can't do safely, it lists instead of guessing. Libraries stay as they are, because they belong to somebody else.
+The language still changes, and Noira only reads the newest one. `noira fix main.na` rewrites a program for the Noira you have: the file, and the files that it uses from its own folder. It only changes the lines that need it, prints each of them, and keeps comments and spaces. What it can't do safely, it lists instead of guessing. Libraries stay as they are, because they belong to somebody else. For one of your own, name its file: `noira fix libraries/physics.na`.
 
-A program with `noira 1` becomes one with `noira 2`, when all of it can. Otherwise nothing is changed, and you see which lines are in the way.
+Files used to begin with `noira 1` or `noira 2`, and that line is how `noira fix` knows them. It takes the line out, and writes `//` where two ints were divided with `/`. Then it lists the lines where `//` or `%` could get a value below 0, because those rounded towards 0 before, and the lines that compare records.
 
 ### Finding your way in a program
 
@@ -170,8 +167,6 @@ while true
 ### Tests
 
 ```
-noira 2
-
 fn add(a: int, b: int) -> int
   return a + b
 
@@ -212,7 +207,7 @@ libraries/noice/pixel.na
 - A library can be one file, or a folder with a file of the same name. Programs can use what is in that file. The others in the folder are for the library itself.
 - Nothing in a library can see the names of the program. Inside of it, its own names have nothing in front.
 - A library can `use` others from `libraries`. The program doesn't see those unless it uses them too. Two libraries can't use each other.
-- Games in NoirEngine can use the same libraries, when they only use what games have too. [Its guide](https://github.com/Noiraverse/NoirEngine/blob/main/docs/noira.md) says what that is. Begin a library with `noira 2`, because that works everywhere.
+- Games in NoirEngine can use the same libraries, when they only use what games have too. [Its guide](https://github.com/Noiraverse/NoirEngine/blob/main/docs/noira.md) says what that is.
 - When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
 
 ### Libraries in C
@@ -255,7 +250,6 @@ The program looks for the file next to itself first, and then where the system k
 Programs in other languages, such as an engine written in Rust, can call functions written in Noira. Write `export` in front of those:
 
 ```
-noira 2
 export fn count_walls(walls: bytes, kind: int) -> int
   let found = 0
   for i in 0..length(walls)
@@ -270,19 +264,16 @@ export fn count_walls(walls: bytes, kind: int) -> int
 - The caller calls it with the address of a table: the memory to use, a place for the result, and then what the function takes. `compiler/exported.na` says what is where, and [tests/calls.py](tests/calls.py) is a small program that does it.
 - With `--out walls.s`, `noira build` writes assembly text and no library file, for every system except the web. A Rust program can have that inside of it with `global_asm!(include_str!("walls.s"), options(raw))`, so there is no second file to hand out. The functions are then called `walls_count_walls` and so on, after the file and the function. [tests/calls.rs](tests/calls.rs) shows all of it.
 - The compiler finds out which `bytes` a function only reads. The caller says which ones nobody may write to, as `exported.na` describes. In Rust, those are a `&[u8]`. If the function could write into them, the call gives back a mistake and nothing else happens. So a new version of a function that starts to write can't damage anything. All other `bytes` need memory that the function may write to.
-- The caller lends the memory, 1 MB or more. Every call starts with all of it empty, so nothing stays from one call to the next. Begin the file with `noira 2`, which clears less between calls.
+- The caller lends the memory, 1 MB or more. Every call starts with all of it empty, so nothing stays from one call to the next.
 - After a mistake the function gives back something other than 0, and the table has the message with its line. The program that called it goes on. On the web, the call ends in a trap that the page has to catch.
 - One library can only run one call at a time, so calls from several threads have to wait for each other.
 - These functions can't use files, other programs or the clock, and what they `print` goes nowhere.
 
-### Memory with `noira 2`
+### Memory
 
-A program that begins with `noira 1` keeps everything it ever made until it ends. That is fine for a program that runs for a moment. One that stays open for hours can begin with `noira 2`. Then everything is freed as soon as nobody owns it. All files of a program need the same first line. For a game, both are the same.
-
-A library with `noira 2` works in both kinds of programs. In one with `noira 1`, `take` and `copy` do the same, and nothing is freed. A library with `noira 1` only works in programs with `noira 1`. So begin a new library with `noira 2`.
+Everything is freed as soon as nobody owns it, so a program can stay open for hours. Nothing has to be freed by hand.
 
 ```
-noira 2
 record Job name=""
 record Manager jobs:[Job] last:Job
 
@@ -311,6 +302,15 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.2.3
+
+- **There is one kind of program now, and its files need no first line any more.** Every program gives memory back. Files that begin with `noira 1` or `noira 2` aren't read, and `noira fix` brings them up to date.
+- **`7 / 2` is 3.5, and `7 // 2` is 3.** `//` and `%` round down, also below 0, as they do in Python. Before, `/` between two ints gave an int, and both rounded towards 0. When an int is needed, the message says to write `//`.
+- **`==` compares what is in two records**, as it already did for lists. Before, two records were only equal when they were the same one. It works for bytes too.
+- `all`, `component`, `on`, `spawn`, `test`, `wait` and `within` can be names. `const` and `enum` can't any more, because they become part of the language soon.
+- Only files whose names end in `.na` are read. `.noi` and `.noira` worked before too.
+- `noira fix` can also bring a library up to date when you name its file.
 
 ### 0.2.1
 

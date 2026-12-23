@@ -15,7 +15,7 @@ fn outline(words: [text]) -> int
   let name = ""
   let named = false
   for word in words
-    if file == "" and name == "" and (exists(word) or has([".na", ".noi", ".noira"], ending_of(word)))
+    if file == "" and name == "" and (exists(word) or ending_of(word) == ".na")
       file = word
       named = true
     else if name == ""
@@ -80,10 +80,10 @@ fn with_comment(what: text) -> text
     return ""
   return "  # " + what
 
-# What stands under the first line of a file, unless it is about the function or record right below it.
+# The comment at the top of a file, unless it is about the function or record right below it.
 fn comment_of_file(source: [text]) -> text
   let out: [text] = []
-  for i in 1..length(source)
+  for i in 0..length(source)
     let line = trim(source[i])
     if starts_with(line, "#")
       push(out, trim(slice(line, 1, length(line))))
@@ -96,7 +96,7 @@ fn comment_of_file(source: [text]) -> text
 # The comment right above a line.
 fn comment_above(source: [text], line: int) -> text
   let from = line - 1
-  while from > 1 and starts_with(source[from - 1], "#")
+  while from > 0 and starts_with(source[from - 1], "#")
     from -= 1
   let out: [text] = []
   for i in from..line - 1

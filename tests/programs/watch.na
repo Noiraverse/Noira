@@ -1,4 +1,3 @@
-noira 1
 # Starts itself, looks at what it does and stops it. `ME` in `watch.out` is this program.
 fn main()
   let words = args()
@@ -15,15 +14,15 @@ fn main()
   else if words[0] == "output"
     exit_code(start(words[1], ["say"], "", "no/such/file"))
   else
-    watch(words[0])
+    try watch(words[0])
     print(text(exit_code(-4)))
 
-fn watch(me: text)
-  write_file("mark", "")
+fn watch(me: text) or mistake
+  try write_file("mark", "")
   let a = start(me, ["say"], "", "said")
   let b = start(me, ["say"], "..", "said there")
   print(text(a) + text(b) + " " + text(exit_code(b)) + text(exit_code(a)) + text(exit_code(a)) + text(finished(a)))
-  print(read_file("said") + read_file("said there"))
+  print(try read_file("said") + read_file("said there"))
   print(text(exit_code(start(me, ["say"], "", ""))))
   # Stopping it again does nothing.
   let c = start(me, ["stay"], "", "")
@@ -42,7 +41,7 @@ fn watch(me: text)
   let first = changed_at("said")
   sleep(50000)
   print(text(first > 0) + text(changed_at("said") == first) + text(changed_at("no such file")))
-  write_file("said", "more")
+  try write_file("said", "more")
   print(text(changed_at("said") != first))
   print(text(can_read("said")) + text(can_read("no such file")) + text(can_read(".")) + text(can_read("")))
   print(text(exit_code(start(own_path(), ["say"], "..", ""))))

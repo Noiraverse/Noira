@@ -10,7 +10,7 @@ use lex
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
 # after `noira`, and `extras` are the files of the runtime that only some programs need, such as `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
-record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function] exports:[text] broken=false warnings:[Mistake]
+record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function] exports:[text] broken=false warnings:[Mistake]
 
 # A file with functions that somebody else made, and what they are called in there. `name` is what the file is called on
 # Windows, `linux` on Linux and `mac` on Macs. The ones that the program doesn't say are empty.
@@ -49,7 +49,7 @@ record Type kind="" name="" item:Type what="" var=0
 # break and continue have nothing else.
 # let, set, call and return can also have one arm: what comes after `else`. Its condition is the other value, or it has a
 # body, and maybe a name for the text of the mistake. `tries.na` takes these, `fail` and `try` out.
-record Stmt file=0 line=0 col=0 kind="" name="" op="" type:Type args:[Expr] arms:[Arm] body:[Stmt]
+record Stmt file=0 line=0 col=0 kind="" name="" op="" type:Type args:[Expr] arms:[Arm] body:[Stmt] sign_col=0 sign_line=0
 
 record Arm condition:Expr body:[Stmt] name=""
 
@@ -65,12 +65,13 @@ record Arm condition:Expr body:[Stmt] name=""
 # neg, not             args: one
 # take                 args: a name, a field or an item, which is empty after that
 # try                  args: one, and everything in it that goes wrong is for the caller
-# Everything else is an operator, such as `+` or `and`, with two args.
+# over, mod            args: two. What `/` between ints and `%` are called here, because older files mean something else by those
+# Everything else is an operator, such as `+` or `and`, with two args. `sign_line` and `sign_col` say where its sign is.
 # The checker fills in the type. `meaning` is for the checker of another notation.
 # `own` and `after` are what `owner.na` finds out: `own` is `dup` for one more user of a text and `move` for a name that
 # hands over what it has, and `after` is the function that frees this once it was used. `risky` marks a call that can go
 # wrong when the program does something about it.
-record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given] meaning="" own="" after="" risky=false lent=false
+record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given] meaning="" own="" after="" risky=false lent=false sign_col=0 sign_line=0
 
 record Given file=0 line=0 col=0 name="" value:Expr
 
@@ -106,7 +107,9 @@ fn parse_all(lines: [Line], file: int, program: Program) -> [Mistake]
   if wrong
     program.broken = true
     return [wrong]
-  let p = Parser(lines=lines, file=file, any_length=program.runtime_functions, rules=lines[0].tokens[1].value)
+  let p = Parser(lines=lines, file=file, any_length=program.runtime_functions, rules=rules_of(lines))
+  if p.rules == newest_rules()
+    p.line = 0
   let lost = false
   while p.line < length(lines)
     p.at = 0
@@ -133,24 +136,46 @@ fn is_other_start(p: Parser) -> bool
       return true
   return false
 
+# How Noira's rules are numbered. A file doesn't say it any more. Older ones began with `noira 1` or `noira 2`.
+fn newest_rules() -> int
+  return 3
+
+fn rules_of(lines: [Line]) -> int
+  if length(lines) > 0
+    let words = lines[0].tokens
+    if length(words) == 2 and words[0].kind == "word" and words[0].text == "noira" and words[1].kind == "int"
+      # A number that never was.
+      if words[1].value >= newest_rules()
+        return newest_rules() + 1
+      return words[1].value
+  return newest_rules()
+
+fn how_to_bring_up(program: Program, file: int) -> text
+  if file >= length(program.files)
+    return ""
+  if file < length(program.homes) and program.homes[file] != ""
+    return " Get a newer version of this library, or run `noira fix " + program.folder + program.files[file] + "`."
+  return " `noira fix " + program.folder + program.files[0] + "` brings it up to date."
+
 fn wrong_header(lines: [Line], file: int, program: Program) -> Mistake?
-  if length(lines) == 0
-    return Mistake(file=file, line=1, col=1, message="this file is empty. Its first line must be `noira 1`.")
-  let first = lines[0]
-  let words = first.tokens
-  let says = length(words) == 2 and words[0].kind == "word" and words[0].text == "noira" and words[1].kind == "int"
-  if says and words[1].value > 2
-    return Mistake(file=file, line=first.line, col=1, message="this file is for `noira " + text(words[1].value) + "`, but this version only reads `noira 1` and `noira 2`.")
-  if not says or words[1].value < 1
-    return Mistake(file=file, line=first.line, col=1, message="the first line must be `noira 1`, or `noira 2` to give memory back.")
-  let rules = words[1].value
+  let rules = rules_of(lines)
+  let first = Line(line=1)
+  if length(lines) > 0
+    first = lines[0]
+  if rules < 1 or rules > newest_rules()
+    return Mistake(file=file, line=first.line, col=1, message="files don't begin with a number any more, so leave out this line.")
+  if rules < newest_rules() and not program.older and not program.runtime_functions
+    return Mistake(file=file, line=first.line, col=1, message="this file is for an older Noira." + how_to_bring_up(program, file))
   if program.rules == 0
     program.rules = rules
   let library = file < length(program.homes) and program.homes[file] != ""
   if library and program.rules > rules
-    return Mistake(file=file, line=first.line, col=1, message="this program begins with `noira 2`, so this library has to begin with it too. Programs with `noira 1` can still use it then.")
-  if not library and program.rules != rules
-    return Mistake(file=file, line=first.line, col=1, message="all files of a program need the same first line, and the first file has `noira " + text(program.rules) + "`.")
+    return Mistake(file=file, line=first.line, col=1, message="this library is older than the program that uses it." + how_to_bring_up(program, file))
+  if not library and program.rules != rules and program.older
+    if rules < program.rules
+      program.rules = rules
+  else if not library and program.rules != rules
+    return Mistake(file=file, line=first.line, col=1, message="this file is for another version of Noira than the first one. `noira fix` brings both up to date.")
   return none
 
 # One thing at the left edge, with the block under it.
@@ -277,8 +302,18 @@ fn need(p: Parser, what: text)
   if not eat(p, what)
     fail(p, peek(p), "expected `" + what + "`" + found(p) + ".")
 
-# Words that can't be names. Some belong to games, or don't do anything yet.
-fn is_keyword(word: text) -> bool
+# Words that can't be names. `const` and `enum` don't do anything yet.
+fn is_keyword(word: text, rules: int) -> bool
+  if rules < newest_rules()
+    return was_keyword(word)
+  for part in [["and", "break", "const", "continue", "else", "enum", "false", "fn", "for"], ["if", "in", "let", "match", "none", "not", "or", "record", "return", "true", "use", "while"]]
+    for keyword in part
+      if keyword == word
+        return true
+  return false
+
+# Older files also kept the words of games free.
+fn was_keyword(word: text) -> bool
   for part in [["all", "and", "break", "component", "continue", "else", "false", "fn", "for"], ["if", "in", "let", "match", "noira", "none", "not", "on", "or", "record", "return"], ["spawn", "test", "true", "use", "wait", "while", "within"]]
     for keyword in part
       if keyword == word
@@ -289,7 +324,7 @@ fn read_name(p: Parser) -> Token
   let token = peek(p)
   if token.kind != "word"
     fail(p, token, "expected a name" + found(p) + ".")
-  else if is_keyword(token.text)
+  else if is_keyword(token.text, p.rules)
     fail(p, token, "`" + token.text + "` is a word Noira uses itself; pick another name.")
   p.at += 1
   return token
@@ -654,8 +689,11 @@ fn read_line_of(p: Parser, start: Token, out: Stmt)
     let target = read_expr(p)
     push(out.args, target)
     let kind = target.kind
-    for sign in ["=", "+=", "-=", "*=", "/="]
+    let place = peek(p)
+    for sign in ["=", "+=", "-=", "*=", "//=", "/="]
       if eat(p, sign)
+        out.sign_line = place.line
+        out.sign_col = place.col
         if kind != "name" and kind != "field" and kind != "index"
           fail(p, start, "only a name, a field or an item of a list can be set.")
         out.kind = "set"
@@ -695,7 +733,7 @@ fn operators(level: int) -> [text]
     return ["==", "!=", "<=", ">=", "<", ">"]
   if level == 3
     return ["+", "-"]
-  return ["*", "/", "%"]
+  return ["*", "//", "/", "%"]
 
 fn eat_operator(p: Parser, level: int) -> text
   for sign in operators(level)
@@ -724,10 +762,15 @@ fn read_binary(p: Parser, level: int) -> Expr
     return out
   let left = read_binary(p, level + 1)
   for i in 0..longest(p)
+    let place = peek(p)
     let sign = eat_operator(p, level)
     if sign == ""
       return left
+    if sign == "%" and p.rules == newest_rules()
+      sign = "mod"
     let both = new_expr(p, start, sign)
+    both.sign_line = place.line
+    both.sign_col = place.col
     push(both.args, left)
     push(both.args, read_binary(p, level + 1))
     left = both

@@ -59,7 +59,7 @@ fn stop_with_start(again: Program, mistake: Mistake?, more: [text])
   let wrong = settle_names(again)
   if length(wrong) == 0
     wrong = check_with(again, more)
-  if length(wrong) == 0 and again.rules == 2
+  if length(wrong) == 0 and again.rules >= 2
     wrong = check_owners(again, again.kinds)
   stop_made(again, wrong)
 
@@ -232,7 +232,7 @@ fn all_mistakes(loaded: Loaded) -> [Mistake]
   for m in names
     push(wrong, m)
   sorted(wrong)
-  if length(wrong) == 0 and program.rules == 2
+  if length(wrong) == 0 and program.rules >= 2
     return check_owners(program, program.kinds)
   if length(wrong) == 0 and has_newer(program)
     # Nothing is freed in this program, but its library also has to work where it is. That writes into the program, so
@@ -268,7 +268,7 @@ fn shown(path: text, whole: bool) -> text
     return said(lexed.mistake)
   if not whole
     return tokens_of(lexed.lines)
-  let program = Program()
+  let program = Program(older=true)
   let mistake = parse(lexed.lines, 0, program)
   if mistake
     return said(mistake)

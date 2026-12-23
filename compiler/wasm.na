@@ -131,7 +131,7 @@ fn same_ints(a: [int], b: [int]) -> bool
 # trap, which the page has to catch.
 
 fn wasm(program: Program, inside: bool) -> [int]
-  let runtime = Program()
+  let runtime = Program(older=true)
   add_runtime(program, runtime, "runtime.na", embed("runtime.na"))
   add_runtime(program, runtime, "web_lanes.na", embed("web_lanes.na"))
   let more = machine()
@@ -148,17 +148,17 @@ fn wasm(program: Program, inside: bool) -> [int]
     push(more, "more_pages:i:i")
   for f in wants
     push(more, f)
-  if program.rules == 2
+  if program.rules >= 2
     add_runtime(program, runtime, "memory.na", embed("memory.na"))
     use_new_memory(program, runtime)
   add_extras(program, runtime)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
-  if program.rules == 2 or has_newer(program)
+  if program.rules >= 2 or has_newer(program)
     for m in add_owner_functions(program, runtime, more)
       runtime_mistake(program, m)
   let whole = new_whole(program, runtime)
-  let a = Code(counted=program.rules == 2)
+  let a = Code(counted=program.rules >= 2)
   let types: [[int]] = []
   let asked: [int] = []
   if inside

@@ -1,14 +1,14 @@
 @ empty.na
 $ noira check empty.na
-empty.na:1:1: this file is empty. Its first line must be `noira 1`.
+empty.na:1:1: a program starts at `fn main()`, and this one has none. To check a library, check a program that uses it, or give it a `fn test_...()`.
 exit 1
 @ first.na
 |on tick
 $ noira check first.na
-first.na:1:1: the first line must be `noira 1`, or `noira 2` to give memory back.
+first.na:1:1: only games have this, and a file with `fn main()` or `export fn` is a program.
 exit 1
 @ later.na
 |noira 3
 $ noira check later.na
-later.na:1:1: this file is for `noira 3`, but this version only reads `noira 1` and `noira 2`.
+later.na:1:1: files don't begin with a number any more, so leave out this line.
 exit 1

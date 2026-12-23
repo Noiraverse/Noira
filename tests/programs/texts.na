@@ -1,11 +1,10 @@
-noira 1
 # The functions for text and lists that came with 0.1.46. `memory.out` has them with `noira 2`.
 
 record Job name="" size=0
 
 # A program's own function wins.
 fn trim(n: int) -> int
-  return n / 10 * 10
+  return n // 10 * 10
 
 fn show(words: [text])
   print(text(length(words)) + " [" + join(words, "|") + "]")
@@ -67,12 +66,12 @@ fn main()
   print(text(length(jobs)))
   for what in ["12", "-7", "+7", "", "-", "1.5", " 1", "9223372036854775807", "9223372036854775808", "-9223372036854775808", "-9223372036854775809"]
     if is_int(what)
-      print(what + " is the int " + text(int(what)))
+      print(what + " is the int " + text(try int(what)))
     else
       print(what + " isn't an int")
   for what in ["2", "-0.5", ".5", "5.", "1.5e3", "1E-3", "-0", "1e", "e1", ".", "0x1", "inf", "3.4028235e38", "3.5e38", "1e-45", "1e-46", "16777217", "16777217.0000000000000000000000001", "0.1", "1e99999999999999999999"]
     if is_number(what)
-      print(what + " is the number " + text(number(what)))
+      print(what + " is the number " + text(try number(what)))
     else
       print(what + " isn't a number")
   # Longer lists take another way.

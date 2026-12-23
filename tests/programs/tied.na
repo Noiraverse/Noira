@@ -1,4 +1,3 @@
-noira 1
 # A started program ends together with the one that started it, even when that one is stopped from outside. One that was
 # started alone goes on. `ME` in `tied.out` is this program.
 fn main()
@@ -6,22 +5,22 @@ fn main()
   if words[0] == "late"
     print("late")
     sleep(700000)
-    write_file("late", "it went on")
+    try write_file("late", "it went on")
   else if words[0] == "alone"
     print("nobody sees this")
     sleep(700000)
-    write_file("alone", "it went on")
+    try write_file("alone", "it went on")
   else if words[0] == "middle"
-    write_file("alone", text(start_alone(words[1], ["alone"], "")))
+    try write_file("alone", text(start_alone(words[1], ["alone"], "")))
     start(words[1], ["late"], "", "started")
     sleep(60000000)
   else
-    write_file("late", "it ended")
-    write_file("started", "")
+    try write_file("late", "it ended")
+    try write_file("started", "")
     let middle = start(words[0], ["middle", words[0]], "", "")
-    while read_file("started") == ""
+    while try read_file("started") == ""
       sleep(5000)
     kill(middle)
     sleep(1000000)
-    print(read_file("late"))
-    print(read_file("alone"))
+    print(try read_file("late"))
+    print(try read_file("alone"))

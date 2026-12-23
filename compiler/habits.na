@@ -37,7 +37,9 @@ fn answer_habits(loaded: Loaded, mistakes: [Mistake]) -> [Mistake]
       lines = lines_in(read_file(loaded.paths[file]))
     let answer = ""
     if m.line >= 1 and m.line <= length(lines)
-      answer = habit_answer(lines[m.line - 1], own, libraries)
+      answer = habit_answer(without_comment(lines[m.line - 1], m.col), own, libraries)
+      if answer == "" and without_comment(lines[m.line - 1], m.col) != lines[m.line - 1]
+        answer = "a comment begins with `#`, and `//` divides."
     if answer == ""
       push(out, m)
     else
@@ -60,6 +62,29 @@ fn lines_in(source: text) -> [text]
       push(out, slice(source, from, i))
       from = i + 1
   return out
+
+# `//` divides, but others write comments with it. It is one when something is wrong behind it, or when the line only makes
+# sense without it. `col` is where the mistake was. A comment at the start of a line stays, because `plain_ends` knows it.
+fn without_comment(line: text, col: int) -> text
+  let quoted = false
+  let i = first_col(line) + 1
+  while i + 1 < length(line)
+    if line[i] == 92 and quoted
+      i += 1
+    else if line[i] == 34
+      quoted = not quoted
+    else if line[i] == 35 and not quoted
+      return line
+    else if line[i] == 47 and line[i + 1] == 47 and not quoted
+      let before = slice(line, 0, i)
+      while length(before) > 0 and is_blank(before[length(before) - 1])
+        before = slice(before, 0, length(before) - 1)
+      let start = first_col(line) - 1
+      if col > i + 2 or not is_line(slice(line, start, length(line))) and is_line(slice(before, start, length(before)))
+        return before
+      return line
+    i += 1
+  return line
 
 fn first_col(line: text) -> int
   let i = 0
@@ -127,7 +152,7 @@ fn has_choice(h: Habit) -> bool
 
 # Whether Noira can read a line. Whatever its names stand for isn't looked at.
 fn is_line(line: text) -> bool
-  let source = "noira 2\n"
+  let source = ""
   if starts_with(line, "fn ")
     source += line + "\n  return\n"
   else if starts_with(line, "else")
@@ -257,17 +282,9 @@ fn put_pieces(h: Habit, from: int, to: int, new: [Scrap])
 # The start and end of lines.
 
 fn plain_ends(h: Habit)
-  # What `//` starts is mostly a comment. With one short value after it, it's a division.
-  for i in 0..length(h.pieces)
-    if at_piece(h.pieces, i) == "//"
-      if i > 0 and i + 2 == length(h.pieces)
-        h.pieces[i].text = "/"
-      else if i > 0
-        h.pieces = part_of_pieces(h.pieces, 0, i)
-      else
-        h.pieces[i].text = "#"
-      h.changed = true
-      break
+  if at_piece(h.pieces, 0) == "//"
+    h.pieces[0].text = "#"
+    h.changed = true
   if at_piece(h.pieces, 0) == "#"
     return
   let going = true

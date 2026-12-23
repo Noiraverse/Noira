@@ -1,0 +1,73 @@
+record Point x=0 y=0.0
+record Task name="" done=false at:Point tags:[text] marks:[bool] sizes:[number] data:bytes subs:[Task] next:Task
+record Link value=0 next:Link
+
+fn make(name: text) -> Task
+  let t = Task(name=name)
+  t.at = Point(x=1, y=2.5)
+  push(t.tags, "a" + name)
+  push(t.marks, true)
+  push(t.sizes, 1.5)
+  t.data = bytes(4)
+  put_byte(t.data, 2, 7)
+  push(t.subs, Task(name="sub"))
+  return t
+
+fn chain(count: int) -> Link
+  let first = Link()
+  for i in 0..count
+    let new = Link(value=i)
+    new.next = take first
+    first = new
+  return first
+
+fn differs(what: text, a: Task, b: Task)
+  if a == b or not (a != b)
+    print(what + " should differ")
+    exit(1)
+
+fn main()
+  let a = make("tea")
+  expect(a == make("tea"))
+  let b = copy(a)
+  expect(a == b)
+  push(b.tags, "z")
+  differs("tags", a, b)
+  b = copy(a)
+  b.marks[0] = false
+  differs("marks", a, b)
+  b = copy(a)
+  b.sizes[0] = 2.0
+  differs("sizes", a, b)
+  b = copy(a)
+  put_byte(b.data, 0, 1)
+  differs("data", a, b)
+  b = copy(a)
+  b.subs[0].done = true
+  differs("subs", a, b)
+  b = copy(a)
+  b.at = none
+  differs("at", a, b)
+  b = copy(a)
+  b.next = make("n")
+  differs("next", a, b)
+  a.next = make("n")
+  expect(a == b)
+  let one = [make("a"), make("b")]
+  let two = [make("a"), make("b")]
+  expect(one == two)
+  expect([copy(one)] == [copy(two)])
+  two[1].name = "q"
+  expect(one != two)
+  let empty: [Task] = []
+  expect(empty == [])
+  let none_a: Task? = none
+  let none_b: Task? = none
+  expect(none_a == none_b)
+  none_b = make("a")
+  expect(none_a != none_b)
+  expect(none_b == one[0])
+  expect(a.data == copy(a.data))
+  expect(chain(50000) == chain(50000))
+  expect(chain(50000) != chain(49999))
+  print("fine")

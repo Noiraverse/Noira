@@ -8,9 +8,20 @@ use parse
 record Loaded program:Program paths:[text] mistake:Mistake mistakes:[Mistake] unreadable=""
 
 fn load(path: text) -> Loaded
+  return load_any(path, is_older_part(folder_of(path)))
+
+# This compiler and the tools that share its files are still written for an older Noira, so those can be read.
+fn is_older_part(folder: text) -> bool
+  return exists(folder + "version.txt") and exists(folder + "parse.na") and exists(folder + "lex.na")
+
+# `older` is whether files for an older Noira can be read too. `fix.na` needs that.
+fn load_any(path: text, older: bool) -> Loaded
   let folder = home_of(folder_of(path))
-  let program = Program(folder=folder, homes=[""], fronts=[0])
+  let program = Program(folder=folder, older=older, homes=[""], fronts=[0])
   let out = Loaded(program=program, paths=[path])
+  if ending_of(path) != ".na" and exists(path)
+    out.unreadable = path + " has to end in `.na`, so rename it."
+    return out
   # Files that are found on the way are added to the end.
   for i in 0..1000000
     if i == length(out.paths)
@@ -30,10 +41,7 @@ fn load(path: text) -> Loaded
       # Whatever keeps the first line from being read was said already.
       if begins == length(out.mistakes) or out.mistakes[begins].line != m.line
         push(out.mistakes, m)
-    let rules = 1
-    if length(lexed.lines) > 0 and length(lexed.lines[0].tokens) == 2
-      rules = lexed.lines[0].tokens[1].value
-    push(program.newer, rules)
+    push(program.newer, rules_of(lexed.lines))
     for u in program.uses
       if u.file == i
         find_used(out, program, u)
@@ -52,12 +60,12 @@ fn keep_found(out: Loaded, mistake: Mistake?)
 fn find_used(out: Loaded, program: Program, u: Use)
   let file = out.paths[u.file]
   let libraries = program.folder + "libraries/"
-  let own = folder_of(file) + u.name + ending_of(file)
+  let own = folder_of(file) + u.name + ".na"
   let there = ""
   let home = program.homes[u.file]
   # The file is a library that is a single file.
   let alone = is_same_path(folder_of(file), libraries)
-  for ending in [ending_of(file), ".na", ".noi", ".noira"]
+  for ending in [".na"]
     for place in [libraries + u.name + ending, libraries + u.name + "/" + u.name + ending]
       if exists(place) and place != there
         if there != ""
@@ -70,7 +78,7 @@ fn find_used(out: Loaded, program: Program, u: Use)
   u.library = there != "" and (alone or not exists(own))
   if not u.library and alone
     # There is no file of its own to ask for.
-    own = libraries + u.name + ending_of(file)
+    own = libraries + u.name + ".na"
   let used = own
   if u.library
     used = there
@@ -147,7 +155,7 @@ fn folder_of(path: text) -> text
     end -= 1
   return slice(path, 0, end)
 
-# What the name of a file ends in, with the dot: `.na`, `.noi` or `.noira`. The files after `use` end like the first one.
+# What the name of a file ends in, with the dot, such as `.na`.
 fn ending_of(path: text) -> text
   let start = length(folder_of(path))
   let at = length(path)
@@ -165,6 +173,6 @@ fn in_libraries(file: text, first: text) -> text
 # Says which line asked for a file.
 fn line_that_asked(program: Program, paths: [text], file: text) -> text
   for u in program.uses
-    if folder_of(paths[u.file]) + u.name + ending_of(paths[u.file]) == file
+    if folder_of(paths[u.file]) + u.name + ".na" == file
       return paths[u.file] + ":" + text(u.line) + ":" + text(u.col) + ": can't use this file. "
   return ""

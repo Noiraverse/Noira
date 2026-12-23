@@ -52,10 +52,10 @@ fn given_to() -> int
 
 # The whole program, for "windows", "linux", "linux-arm", "mac", or one of the kinds that `library.na` makes. It starts at the first byte of the code.
 fn compile(program: Program, system: text) -> Code
-  let runtime = Program()
+  let runtime = Program(older=true)
   add_runtime(program, runtime, "runtime.na", embed("runtime.na"))
   let more = machine()
-  let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm", windows=system == "windows", counted=program.rules == 2, names=exported(program))
+  let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm", windows=system == "windows", counted=program.rules >= 2, names=exported(program))
   let inside = starts_with(system, "library")
   if inside
     add_runtime(program, runtime, "inside.na", embed("inside.na"))
@@ -80,13 +80,13 @@ fn compile(program: Program, system: text) -> Code
     add_runtime(program, runtime, "windows.na", embed("windows.na"))
     for f in windows()
       push(more, f)
-  if program.rules == 2
+  if program.rules >= 2
     add_runtime(program, runtime, "memory.na", embed("memory.na"))
     use_new_memory(program, runtime)
   add_extras(program, runtime)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
-  if program.rules == 2 or has_newer(program)
+  if program.rules >= 2 or has_newer(program)
     for m in add_owner_functions(program, runtime, more)
       runtime_mistake(program, m)
   let whole = new_whole(program, runtime)

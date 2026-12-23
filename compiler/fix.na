@@ -3,56 +3,195 @@ noira 1
 # so this only writes it there and looks again, until nothing is left that it can do. It never guesses.
 use programs
 
-record Mended path="" was:[text] lines:[text]
+# `skip` is how many lines at the start are left out: `noira 2`, and an empty one after it.
+record Mended path="" was:[text] lines:[text] skip=0
 
-# Gives back the exit code. A program with `noira 1` becomes one with `noira 2`, but only when all of it can.
+# A line where something means something else now, and where nobody knows if that matters.
+record Doubt file=0 line=0
+
+# Gives back the exit code. A program for an older Noira becomes one for this one. When some of it
+# can't, that is listed, and the rest waits until somebody has changed it.
 fn fix_program(path: text) -> int
   if is_game(path)
     print_error(about_games(path))
     return 1
   let files: [Mended] = []
-  let left = mend(path, files)
-  let loaded = load(path)
-  let program = loaded.program
-  if length(left) == 0 and program and program.rules == 1
-    let sure = [path]
-    for i in 1..length(program.files)
-      if program.homes[i] == ""
-        push(sure, loaded.paths[i])
-    for name in sure
-      let m = mended(files, name)
-      for i in 0..length(m.lines)
-        if starts_with(m.lines[i], "noira 1")
-          m.lines[i] = "noira 2" + slice(m.lines[i], 7, length(m.lines[i]))
-          write_file(name, join(m.lines, "\n"))
-          break
-    left = mend(path, files)
+  let first = load_to_fix(path)
+  if first.unreadable != ""
+    print_error(first.unreadable)
+    return 2
+  let old = first.program
+  let divided: [text] = []
+  let compared: [text] = []
+  if old and old.rules < newest_rules()
+    if old.rules < 2
+      for file in own_files(path)
+        let m = mended(files, file)
+        for i in 0..length(m.lines)
+          if starts_with(m.lines[i], "noira 1")
+            m.lines[i] = "noira 2" + slice(m.lines[i], 7, length(m.lines[i]))
+            save(m)
+            break
+    let left = mend(path, files)
     if length(left) > 0
-      for m in files
-        write_file(m.path, join(m.was, "\n"))
-      print_error("This program can't go from `noira 1` to `noira 2` by itself, so nothing was changed. These lines need somebody to look at them:")
+      print_error("This program is for an older Noira, and somebody has to look at these lines. Then run `noira fix " + path + "` again.")
       print_mistakes(left)
       return 1
+    renew(path, files, divided, compared)
+  let left = mend(path, files)
   let count = 0
   for m in files
-    for i in 0..length(m.lines)
+    for i in m.skip..length(m.lines)
       if m.lines[i] != m.was[i]
-        print(m.path + ":" + text(i + 1) + ": " + trim(m.lines[i]))
+        print(m.path + ":" + text(i + 1 - m.skip) + ": " + trim(m.lines[i]))
         count += 1
+    if m.skip > 0
+      print(m.path + ": without its first line, `" + trim(m.was[0]) + "`")
+      count += 1
   if count == 1
     print("1 line changed.")
   else
     print(text(count) + " lines changed.")
+  if length(divided) > 0
+    print("`//` and `%` round down now, so `-7 // 2` is -4 and `-7 % 3` is 2. They gave -3 and -1. Look at these if the left side can be below 0:")
+    print_mistakes(divided)
+  if length(compared) > 0
+    print("`==` between records compares what is in them now, and not whether they are the same one:")
+    print_mistakes(compared)
   if length(left) > 0
     print_error("These are left:")
     print_mistakes(left)
     return 1
   return 0
 
+fn load_to_fix(path: text) -> Loaded
+  let loaded = load_any(path, true)
+  let program = loaded.program
+  if program
+    # A library has no `fn main()`.
+    program.loose = true
+  return loaded
+
+fn own_files(path: text) -> [text]
+  let loaded = load_to_fix(path)
+  let program = loaded.program
+  let out: [text] = []
+  if program
+    for i in 0..length(program.files)
+      if program.homes[i] == ""
+        push(out, loaded.paths[i])
+  return out
+
+fn save(m: Mended)
+  write_file(m.path, join(slice(m.lines, m.skip, length(m.lines)), "\n"))
+
+# Writes a program without mistakes the way this Noira reads it: `/` between ints becomes `//`, and the first line goes.
+fn renew(path: text, files: [Mended], divided: [text], compared: [text])
+  let loaded = load_to_fix(path)
+  if length(all_mistakes(loaded)) > 0
+    return
+  let program = loaded.program
+  if not program
+    return
+  # Each one as its file, line and column, so that the later ones on a line come first.
+  let signs: [int] = []
+  let doubts: [Doubt] = []
+  let same: [Doubt] = []
+  for f in program.functions
+    if program.homes[f.file] == "" and program.newer[f.file] < newest_rules()
+      find_old(f.body, [], signs, doubts, same)
+  sort(signs)
+  let last = -1
+  reverse(signs)
+  for sign in signs
+    if sign != last
+      last = sign
+      let m = mended(files, loaded.paths[last / 1000000000000])
+      let line = last / 100000 % 10000000 - 1
+      m.lines[line] = with_fix(m.lines[line], Mistake(fix="/", fix_col=last % 100000))
+  for i in 0..length(program.files)
+    if program.homes[i] == ""
+      let m = mended(files, loaded.paths[i])
+      if length(m.lines) > 0 and starts_with(m.lines[0], "noira ")
+        m.skip = 1
+        if length(m.lines) > 1 and trim(m.lines[1]) == ""
+          m.skip = 2
+        save(m)
+  add_doubts(divided, loaded, files, doubts)
+  add_doubts(compared, loaded, files, same)
+
+fn add_doubts(out: [text], loaded: Loaded, files: [Mended], doubts: [Doubt])
+  for d in doubts
+    let m = mended(files, loaded.paths[d.file])
+    let line = m.path + ":" + text(d.line - m.skip) + ": " + trim(m.lines[d.line - 1])
+    if not has(out, line)
+      push(out, line)
+
+fn find_old(body: [Stmt], counts: [text], signs: [int], doubts: [Doubt], same: [Doubt])
+  for s in body
+    if s.op == "/=" and is_kind(s.args[0].type, "int")
+      push(signs, sign_place(s.file, s.sign_line, s.sign_col))
+      push(doubts, Doubt(file=s.file, line=s.line))
+    for e in s.args
+      find_old_in(e, counts, signs, doubts, same)
+    for arm in s.arms
+      if arm.condition
+        find_old_in(arm.condition, counts, signs, doubts, same)
+      find_old(arm.body, counts, signs, doubts, same)
+    let safe = s.kind == "range" and is_never_below_0(s.args[0], counts)
+    if safe
+      let changed: [text] = []
+      add_set_names(s.body, changed)
+      safe = not has(changed, s.name)
+    if safe
+      push(counts, s.name)
+    find_old(s.body, counts, signs, doubts, same)
+    if safe
+      pop(counts)
+
+fn find_old_in(e: Expr, counts: [text], signs: [int], doubts: [Doubt], same: [Doubt])
+  if (e.kind == "/" or e.kind == "%") and is_kind(e.args[0].type, "int")
+    if e.kind == "/"
+      push(signs, sign_place(e.file, e.sign_line, e.sign_col))
+    if not is_never_below_0(e.args[0], counts) or not is_never_below_0(e.args[1], counts)
+      push(doubts, Doubt(file=e.file, line=e.line))
+  else if e.kind == "%"
+    push(doubts, Doubt(file=e.file, line=e.line))
+  if (e.kind == "==" or e.kind == "!=") and holds_records(e.args[0].type) and holds_records(e.args[1].type)
+    push(same, Doubt(file=e.file, line=e.line))
+  for arg in e.args
+    find_old_in(arg, counts, signs, doubts, same)
+  for g in e.given
+    if g.value
+      find_old_in(g.value, counts, signs, doubts, same)
+
+fn holds_records(type: Type?) -> bool
+  let inner = type
+  while inner and inner.kind == "list"
+    inner = inner.item
+  return is_kind(inner, "record") or is_kind(inner, "maybe")
+
+fn sign_place(file: int, line: int, col: int) -> int
+  return (file * 10000000 + line) * 100000 + col
+
+# Only what is certain from the line itself. `counts` are the names of loops that start at 0 or above.
+fn is_never_below_0(e: Expr, counts: [text]) -> bool
+  if e.kind == "int"
+    return true
+  if e.kind == "name"
+    return has(counts, e.name)
+  if e.kind == "index"
+    return is_kind(e.args[0].type, "text")
+  if e.kind == "call"
+    return has(["length", "clock", "get_byte"], without_mark(e.name))
+  if e.kind == "+" or e.kind == "*" or e.kind == "/" or e.kind == "%"
+    return is_never_below_0(e.args[0], counts) and is_never_below_0(e.args[1], counts)
+  return false
+
 # Writes every fix there is, and gives back the mistakes that have none.
 fn mend(path: text, files: [Mended]) -> [text]
   while true
-    let loaded = load(path)
+    let loaded = load_to_fix(path)
     let mistakes = answer_habits(loaded, all_mistakes(loaded))
     if loaded.unreadable != ""
       print_error(loaded.unreadable)
@@ -64,14 +203,15 @@ fn mend(path: text, files: [Mended]) -> [text]
     let done: [text] = []
     for m in first_ones(loaded, mistakes)
       let file = mended(files, loaded.paths[m.file])
-      file.lines[m.fix_line - 1] = with_fix(file.lines[m.fix_line - 1], m)
+      let at = m.fix_line - 1 + file.skip
+      file.lines[at] = with_fix(file.lines[at], m)
       changed = true
       if not has(done, file.path)
         push(done, file.path)
     if not changed
       return left
     for name in done
-      write_file(name, join(mended(files, name).lines, "\n"))
+      save(mended(files, name))
 
 # The first one of each line, because the others may not be needed after that. Libraries stay as they are.
 fn first_ones(loaded: Loaded, mistakes: [Mistake]) -> [Mistake]

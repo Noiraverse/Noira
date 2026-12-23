@@ -32,7 +32,6 @@ exit 2
 |[player]
 |Position
 @ main.na
-|noira 1
 |on tick
 |  player.x += 1
 |  add(score, 1)
@@ -63,7 +62,6 @@ $ noira build main.na --out nowhere/game.exe
 can't write nowhere/game.exe, because there is no folder nowhere/
 exit 2
 @ hello.na
-|noira 1
 |fn main()
 |  print(join(args(), " and "))
 |  exit(length(args()))
@@ -83,7 +81,6 @@ $ hello.exe a b
 a and b
 exit 2
 @ tests.na
-|noira 2
 |use even
 |
 |record Node value=0 next:Node
@@ -116,7 +113,6 @@ exit 2
 |fn test_plain()
 |  expect(is_even(3))
 @ even.na
-|noira 2
 |fn is_even(x: int) -> bool
 |  return x % 2 == 0
 |fn test_b()
@@ -124,14 +120,14 @@ exit 2
 |  expect(is_even(4) == true)
 $ noira test tests.na
 FAILED test_add
-tests.na:11:3: expected 4, but got 3.
+tests.na:10:3: expected 4, but got 3.
 FAILED test_words
-tests.na:16:3: expected "a-b\n\"c", but got "a-b-c".
+tests.na:15:3: expected "a-b\n\"c", but got "a-b-c".
 FAILED test_crash
 before
-tests.na:29:16: this list has 1 item, counted from 0, and none at 1.
+tests.na:28:16: this list has 1 item, counted from 0, and none at 1.
 FAILED test_plain
-tests.na:32:3: expected this to be true.
+tests.na:31:3: expected this to be true.
 4 of 6 tests failed.
 exit 1
 $ noira test tests.na maybe b
@@ -159,7 +155,6 @@ $ noira run hello.na --frames 3 x
 --frames and 3 and x
 exit 3
 @ tests.na
-|noira 1
 |fn main()
 |  print("main")
 |fn test_one()
@@ -169,10 +164,9 @@ exit 3
 |fn test_two_and(a: int)
 |  expect(a = 1)
 $ noira test tests.na
-tests.na:9:12: expected `,` or `)`, not `=`.
+tests.na:8:12: expected `,` or `)`, not `=`.
 exit 1
 @ tests.na
-|noira 1
 |fn main()
 |  print("main")
 |fn test_one()
@@ -184,10 +178,9 @@ exit 1
 |fn test_three()
 |  expect(1 == "a")
 $ noira test tests.na
-tests.na:11:15: can't compare an int with text.
+tests.na:10:15: can't compare an int with text.
 exit 1
 @ tests.na
-|noira 1
 |fn main()
 |  print("main")
 |fn test_one()
@@ -202,16 +195,15 @@ $ noira test tests.na
 FAILED test_one
 It ended with the exit code 7.
 FAILED test_two
-tests.na:9:3: expected <= 2, but got 2.5.
+tests.na:8:3: expected <= 2, but got 2.5.
 FAILED test_three
-tests.na:11:3: expected not false, but got false.
+tests.na:10:3: expected not false, but got false.
 3 of 3 tests failed.
 exit 1
 $ noira run tests.na
 main
 exit 0
 @ tests.na
-|noira 2
 |fn test_all()
 |  expect(true)
 |fn test_early()
@@ -273,7 +265,6 @@ exit 2
 @ blocked/build
 |
 @ blocked/tests.na
-|noira 2
 |fn main()
 |  print("a")
 |fn test_a()
@@ -312,24 +303,21 @@ exit 2
 |fn save(name: text, size: int)
 |  write_file("saved.txt", name + text(size))
 $ noira check old/main.na
-old/main.na:9:17: `read_file` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
-old/main.na:17:20: `int` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
-old/main.na:17:32: `int` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
-old/main.na:18:11: nothing here can go wrong, so leave out `try`.
-old/save.na:3:3: `write_file` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
-`noira fix old/main.na` can put 5 of these right. With Noi it's `noi fix`.
+old/main.na:1:1: this file is for an older Noira. `noira fix old/main.na` brings it up to date.
 exit 1
 $ noira fix old/main.na
-old/main.na:6: fn size_of(path: text) -> int or mistake  # in bytes
-old/main.na:9: return length(try read_file(path))
-old/main.na:11: fn add(s: Shop, path: text) or mistake
-old/main.na:12: push(s.sizes, try size_of(path)) # "é", and so on
-old/main.na:16: try add(s, "main.na")
-old/main.na:17: try save("é " + text(int("12")), int("3") + size_of("main.na"))
-old/main.na:18: let _ = length(s.name)
-old/save.na:2: fn save(name: text, size: int) or mistake
-old/save.na:3: try write_file("saved.txt", name + text(size))
-9 lines changed.
+old/main.na:5: fn size_of(path: text) -> int or mistake  # in bytes
+old/main.na:8: return length(try read_file(path))
+old/main.na:10: fn add(s: Shop, path: text) or mistake
+old/main.na:11: push(s.sizes, try size_of(path)) # "é", and so on
+old/main.na:15: try add(s, "main.na")
+old/main.na:16: try save("é " + text(int("12")), int("3") + size_of("main.na"))
+old/main.na:17: let _ = length(s.name)
+old/main.na: without its first line, `noira 2`
+old/save.na:1: fn save(name: text, size: int) or mistake
+old/save.na:2: try write_file("saved.txt", name + text(size))
+old/save.na: without its first line, `noira 2`
+11 lines changed.
 exit 0
 $ noira check old/main.na
 old/main.na: ok
@@ -344,8 +332,8 @@ exit 0
 |  let j = Job(name=read_file("saved.txt"))
 |  print(j.name)
 $ noira fix old/one.na
-old/one.na:1: noira 2
-old/one.na:4: let j = Job(name=try read_file("saved.txt"))
+old/one.na:3: let j = Job(name=try read_file("saved.txt"))
+old/one.na: without its first line, `noira 1`
 2 lines changed.
 exit 0
 $ noira check old/one.na
@@ -360,12 +348,12 @@ exit 0
 |fn main()
 |  keep(Shop(), Job(name=read_file("saved.txt")))
 $ noira fix old/one.na
-This program can't go from `noira 1` to `noira 2` by itself, so nothing was changed. These lines need somebody to look at them:
+This program is for an older Noira, and somebody has to look at these lines. Then run `noira fix old/one.na` again.
 old/one.na:5:12: `j` is only borrowed, so it can't be kept in `s.best`. `copy(j)` makes a second one that changes on its own, and `take j` where the function says what it gets hands it over.
 exit 1
 $ noira check old/one.na
-old/one.na: ok
-exit 0
+old/one.na:1:1: this file is for an older Noira. `noira fix old/one.na` brings it up to date.
+exit 1
 @ old/engine.na
 |noira 2
 |export fn size_of(limit: int) -> int
@@ -373,8 +361,7 @@ exit 0
 |export fn twice(n: int) -> int
 |  return n * 2
 $ noira fix old/engine.na
-0 lines changed.
-These are left:
+This program is for an older Noira, and somebody has to look at these lines. Then run `noira fix old/engine.na` again.
 old/engine.na:3:28: `read_file` can go wrong, and whoever calls a function with `export` gets no mistakes. Write `else` and what to do then at the end of the line.
 exit 1
 $ noira fix old/nothing.na

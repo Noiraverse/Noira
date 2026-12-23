@@ -1,5 +1,4 @@
 @ main.na
-|noira 1
 |use physics
 |use draw
 |use level
@@ -23,12 +22,10 @@
 |  print(text(physics + 1))
 |  draw.fall(3)
 @ level.na
-|noira 1
 |use physics
 |fn load(file: text) -> text
 |  return "level " + file + text(physics.weight(physics.load("")))
 @ libraries/physics.na
-|noira 1
 |record Body mass=2 next:Body
 |record World bodies:[Body]
 |fn load(file: text) -> World
@@ -43,7 +40,6 @@
 |fn unused() -> Body?
 |  return none
 @ libraries/draw/draw.na
-|noira 1
 |use pixel
 |use physics
 |fn letters() -> text
@@ -53,7 +49,6 @@
 |fn fall(at: int)
 |  drop(at)
 @ libraries/draw/pixel.na
-|noira 1
 |use draw
 |fn load(count: int) -> [int]
 |  let out: [int] = []
@@ -77,10 +72,9 @@ abc
 2
 5
 5
-libraries/draw/pixel.na:9:21: this list has 2 items, counted from 0, and none at 3.
+libraries/draw/pixel.na:8:21: this list has 2 items, counted from 0, and none at 3.
 exit 1
 @ bad.na
-|noira 1
 |use physics
 |fn main()
 |  physics.lod("")
@@ -88,12 +82,11 @@ exit 1
 |  let body: physics.Bod? = none
 |  physics.weight(3)
 $ noira check bad.na
-bad.na:4:3: `physics` has no function `lod`. Did you mean `load`?
-bad.na:5:9: there is no library `phys` here. Libraries need a `use` line.
-bad.na:6:3: `physics` has no record `Bod`. Did you mean `Body`?
+bad.na:3:3: `physics` has no function `lod`. Did you mean `load`?
+bad.na:4:9: there is no library `phys` here. Libraries need a `use` line.
+bad.na:5:3: `physics` has no record `Bod`. Did you mean `Body`?
 exit 1
 @ bad.na
-|noira 1
 |use draw
 |use level
 |fn main()
@@ -102,38 +95,34 @@ exit 1
 |  let a: draw.Thing? = none
 |  print(draw.letters)
 $ noira check bad.na
-bad.na:5:3: `drop` is in another file of `draw`, and only that library can use it.
-bad.na:6:3: `level` is a file of your own, so leave out the `level.` here.
-bad.na:7:3: `draw` has no record `Thing`.
+bad.na:4:3: `drop` is in another file of `draw`, and only that library can use it.
+bad.na:5:3: `level` is a file of your own, so leave out the `level.` here.
+bad.na:6:3: `draw` has no record `Thing`.
 exit 1
 @ bad.na
-|noira 1
 |use draw
 |fn main()
 |  physics.load("")
 $ noira check bad.na
-bad.na:4:3: there is no library `physics` here. Libraries need a `use` line.
+bad.na:3:3: there is no library `physics` here. Libraries need a `use` line.
 exit 1
 @ bad.na
-|noira 1
 |use nothing
 |fn main()
 |  print("")
 $ noira check bad.na
-bad.na:2:5: can't use this file. can't read nothing.na, and there is none in `libraries` either
+bad.na:1:5: can't use this file. can't read nothing.na, and there is none in `libraries` either
 exit 2
 @ bad.na
-|noira 1
 |fn main()
 |  let list = [1]
 |  list.add(2)
 |  list.items[0](2)
 $ noira check bad.na
-bad.na:4:3: there is no library `list` here. Libraries need a `use` line.
-bad.na:5:16: expected the end of the line, not `(`.
+bad.na:3:3: there is no library `list` here. Libraries need a `use` line.
+bad.na:4:16: expected the end of the line, not `(`.
 exit 1
 @ libraries/wrong.na
-|noira 1
 |fn run(a: Thing)
 |  help()
 |  mian()
@@ -141,99 +130,86 @@ exit 1
 |  print("")
 |record small a=1
 @ bad.na
-|noira 1
 |use wrong
 |fn help()
 |  print("")
 |fn main()
 |  help()
 $ noira check bad.na
-libraries/wrong.na:2:8: there is no record `Thing` in this library.
-libraries/wrong.na:3:3: there is no function `help` in this library.
-libraries/wrong.na:4:3: there is no function `mian` in this library.
+libraries/wrong.na:1:8: there is no record `Thing` in this library.
+libraries/wrong.na:2:3: there is no function `help` in this library.
+libraries/wrong.na:3:3: there is no function `mian` in this library.
 exit 1
 @ libraries/wrong.na
-|noira 1
 |fn run()
 |  print("")
 |fn Big()
 |  print("")
 |record small a=1
 $ noira check bad.na
-libraries/wrong.na:2:1: `run` is a built-in function; pick another name.
-libraries/wrong.na:4:1: function names start with a small letter: write `big`, not `Big`.
-libraries/wrong.na:6:1: record names start with a capital letter, and `small` doesn't.
+libraries/wrong.na:1:1: `run` is a built-in function; pick another name.
+libraries/wrong.na:3:1: function names start with a small letter: write `big`, not `Big`.
+libraries/wrong.na:5:1: record names start with a capital letter, and `small` doesn't.
 exit 1
 @ libraries/one.na
-|noira 1
 |use two
 |fn a()
 |  two.a()
 @ libraries/two.na
-|noira 1
 |use one
 |fn a()
 |  one.a()
 @ bad.na
-|noira 1
 |use one
 |fn main()
 |  one.a()
 $ noira check bad.na
-libraries/one.na:2:5: `one` and `two` use each other. One of them has to work without the other.
+libraries/one.na:1:5: `one` and `two` use each other. One of them has to work without the other.
 exit 1
 @ libraries/one.na
-|noira 1
 |use one
 |fn a()
 |  one.a()
 $ noira check bad.na
-libraries/one.na:2:5: a library can't use itself.
+libraries/one.na:1:5: a library can't use itself.
 exit 1
 @ libraries/one.na
-|noira 1
 |use level
 |fn a()
 |  level.load("")
 $ noira check bad.na
-libraries/one.na:2:5: can't use this file. can't read libraries/level.na
+libraries/one.na:1:5: can't use this file. can't read libraries/level.na
 exit 2
 @ physics.na
-|noira 1
 |fn load()
 |  print("")
 $ noira check main.na
-main.na:2:5: this can be physics.na or libraries/physics.na. Rename or delete one of them.
-level.na:2:5: this can be physics.na or libraries/physics.na. Rename or delete one of them.
+main.na:1:5: this can be physics.na or libraries/physics.na. Rename or delete one of them.
+level.na:1:5: this can be physics.na or libraries/physics.na. Rename or delete one of them.
 exit 1
 @ libraries/two/two.na
-|noira 1
 |fn a()
 |  print("")
 @ bad.na
-|noira 1
 |use two
 |fn main()
 |  two.a()
 $ noira check bad.na
-bad.na:2:5: this can be libraries/two.na or libraries/two/two.na. Rename or delete one of them.
+bad.na:1:5: this can be libraries/two.na or libraries/two/two.na. Rename or delete one of them.
 exit 1
 @ libraries/own/own.na
-|noira 1
 |use physics
 |fn a()
 |  print(weight() + embed("gone.txt"))
 @ libraries/own/physics.na
-|noira 1
 |fn weight() -> text
 |  return "own"
 @ bad.na
-|noira 1
 |use own
 |fn main()
 |  own.a()
 $ noira check bad.na
-libraries/own/own.na:4:26: can't read `gone.txt`.
+libraries/own/own.na:3:26: can't read `gone.txt`.
 exit 1
 @ libraries/own/gone.txt
 |there
@@ -245,7 +221,6 @@ ownthere
 
 exit 0
 @ game/libraries/typed.na
-|noira 2
 |fn abs(x: number) -> number
 |  if x < 0.0
 |    return -x
@@ -260,7 +235,6 @@ exit 0
 |fn name_of(a: text) -> text
 |  return a
 @ game/program.na
-|noira 2
 |use typed
 |fn main()
 |  print(text(typed.total([1.0, -2.0], true)))
@@ -271,7 +245,6 @@ $ typed.exe
 6
 exit 0
 @ game/libraries/typed.na
-|noira 2
 |fn second(take list: [number]) -> [number]
 |  let mine = copy(list)
 |  let all_of_it = take mine
@@ -282,7 +255,6 @@ exit 0
 |    sum += x
 |  return sum
 @ game/program.na
-|noira 1
 |use typed
 |fn main()
 |  print(text(typed.sum(typed.second([1.0, 2.0]))))
@@ -293,7 +265,6 @@ $ typed.exe
 3
 exit 0
 @ game/program.na
-|noira 2
 |use typed
 |fn main()
 |  print(text(typed.sum(typed.second([1.0, 2.0]))))
@@ -304,11 +275,9 @@ $ typed.exe
 3
 exit 0
 @ game/libraries/typed.na
-|noira 2
 |fn far(x: number, y: number) -> number
 |  return max(hypot(x, y), floor(1.5)) + sin(min(x, 0.0))
 @ game/program.na
-|noira 2
 |use typed
 |# The library still means the one of Noira.
 |fn min(a: number, b: number) -> number
@@ -322,57 +291,50 @@ $ typed.exe
 5 1000
 exit 0
 @ game/libraries/typed.na
-|noira 2
 |fn far(x: number) -> number
 |  return min(x)
 $ noira check game/program.na
-game/program.na:7:14: `typed.far` takes 1 value, but this gives it 2.
-game/libraries/typed.na:3:10: `min` takes 2 values, but this gives it 1.
+game/program.na:6:14: `typed.far` takes 1 value, but this gives it 2.
+game/libraries/typed.na:2:10: `min` takes 2 values, but this gives it 1.
 exit 1
 @ calls.na
-|noira 2
 |record Thing size=0
 |export fn a(what: text, things: [Thing], take room: bytes) -> text
 |  return what
 |export fn b(x: number) -> bytes
 |  return bytes(4)
 $ noira check calls.na
-calls.na:3:1: a function with `export` can give back int, int32, number and bool, and not text. For more, let it take `bytes` and write into them.
-calls.na:3:13: a function with `export` can take int, int32, number, bool and bytes, and not text.
-calls.na:3:25: a function with `export` can take int, int32, number, bool and bytes, and not [Thing].
-calls.na:3:47: whoever calls this keeps `room`, so leave out `take`.
-calls.na:5:1: a function with `export` can give back int, int32, number and bool, and not bytes. For more, let it take `bytes` and write into them.
+calls.na:2:1: a function with `export` can give back int, int32, number and bool, and not text. For more, let it take `bytes` and write into them.
+calls.na:2:13: a function with `export` can take int, int32, number, bool and bytes, and not text.
+calls.na:2:25: a function with `export` can take int, int32, number, bool and bytes, and not [Thing].
+calls.na:2:47: whoever calls this keeps `room`, so leave out `take`.
+calls.na:4:1: a function with `export` can give back int, int32, number and bool, and not bytes. For more, let it take `bytes` and write into them.
 exit 1
 @ calls.na
-|noira 2
 |export fn main(n: int32)
 |  return
 $ noira check calls.na
-calls.na:2:1: `main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.
+calls.na:1:1: `main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.
 exit 1
 @ calls.na
-|noira 2
 |use near
 |export fn twice(n: int32) -> int32
 |  return near.half(n) * 4
 @ libraries/near.na
-|noira 2
 |export fn half(n: int) -> int
-|  return n / 2
+|  return n // 2
 $ noira check calls.na
-libraries/near.na:2:1: only the files of the program itself can have this. Leave out `export` here.
+libraries/near.na:1:1: only the files of the program itself can have this. Leave out `export` here.
 exit 1
 @ libraries/near.na
-|noira 2
 |fn half(n: int32) -> int
-|  return n / 2
+|  return n // 2
 $ noira check calls.na
-libraries/near.na:2:1: in Noira this line is `fn half(n: int) -> int`.
+libraries/near.na:1:1: in Noira this line is `fn half(n: int) -> int`.
 exit 1
 @ libraries/near.na
-|noira 2
 |fn half(n: int) -> int
-|  return n / 2
+|  return n // 2
 $ noira check calls.na
 calls.na: ok
 exit 0
@@ -383,16 +345,14 @@ $ noira build calls.na
 calls.na has no `fn main()`, so it can't run. `noira build calls.na --library` makes a library of it.
 exit 1
 @ calls.na
-|noira 2
 |export fn twice(n: int) -> int
 |  return n * 2
 |on tick
 |  twice(2)
 $ noira check calls.na
-calls.na:4:1: only games have this, and a file with `fn main()` or `export fn` is a program.
+calls.na:3:1: only games have this, and a file with `fn main()` or `export fn` is a program.
 exit 1
 @ calls.na
-|noira 2
 |export fn twice(n: int) -> int
 |  return n * 2
 |fn main()
@@ -401,29 +361,27 @@ $ noira run calls.na
 8
 exit 0
 @ calls.na
-|noira 1
 |library "kernel32.dll"
 |  fn tick() -> int = "GetTickCount64"
 |export fn now() -> int
 |  return tick()
 $ noira build calls.na --library
-calls.na:2:1: only programs can have `library` so far, so this can't be a library itself.
+calls.na:1:1: only programs can have `library` so far, so this can't be a library itself.
 exit 1
 @ ints/libraries/calc.na
-|noira 2
 |fn middle(items: [number]) -> number
-|  return items[length(items) / 2]
+|  return items[length(items) // 2]
 |fn rest(a: int, b: int) -> int
 |  return a % b
 |fn share(a: int, b: int) -> int
-|  return a / b
+|  return a // b
 |fn sum_to(n: int) -> int
 |  let sum = 0
 |  for i in 0..n
 |    if i == 5
 |      continue
 |    sum += i * 2 - 1
-|    sum -= -i / 2
+|    sum -= -i // 2
 |  return sum
 |fn mixed(a: int, b: number) -> number
 |  let c = number(a) / 2.0 + b
@@ -434,7 +392,7 @@ exit 1
 |fn large(a: int) -> int
 |  let b = a * 1000000007
 |  b *= 1000000009
-|  b /= 3
+|  b //= 3
 |  return b % 1000003
 |fn picked(items: [int], i: int) -> int
 |  let best = items[i]
@@ -454,7 +412,6 @@ exit 1
 |fn huge() -> int
 |  return 5000000000
 @ ints/program.na
-|noira 2
 |use calc
 |fn main()
 |  let xs = [1.5, 2.5, 3.5]
@@ -477,9 +434,9 @@ ints/program
 exit 0
 $ ints/program
 2.5
--1
--3
-139
+2
+-4
+144
 7.125
 1.5
 425767
@@ -491,27 +448,23 @@ true
 9
 exit 0
 @ libraries/vectors.na
-|noira 2
 |fn add(a: int, b: int) -> int
 |  return a + b
 @ libraries/physics.na
-|noira 2
 |use vectors
 |fn test_add()
 |  expect(vectors.add(1, 2) == 4)
 @ libraries/deep/inner.na
-|noira 2
 |fn three() -> int
 |  return 3
 @ libraries/deep/deep.na
-|noira 2
 |use vectors
 |use inner
 |fn test_add()
 |  expect(vectors.add(1, 2) == three())
 $ noira test libraries/physics.na
 FAILED test_add
-libraries/physics.na:4:3: expected 4, but got 3.
+libraries/physics.na:3:3: expected 4, but got 3.
 1 of 1 tests failed.
 exit 1
 $ noira test ./libraries/deep/deep.na

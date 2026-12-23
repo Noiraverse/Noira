@@ -1,4 +1,3 @@
-noira 1
 # Calls what Windows has in its own files.
 library "ucrtbase.dll"
   fn absolute(n: int32) -> int32 = "abs"
@@ -29,7 +28,7 @@ fn main()
   let at = copy_text(b, "written")
   let place = bytes(8)
   put_int32(place, 0, at % 4294967296)
-  put_int32(place, 4, at / 4294967296)
+  put_int32(place, 4, at // 4294967296)
   print(get_text(place, 0))
   # Copies of texts don't take memory for good.
   let sum = 0

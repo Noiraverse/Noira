@@ -83,7 +83,8 @@ fn could_change(program: Program, known: [text], e: Expr?, name: text) -> bool
 
 # `changed` is what `changed_bytes` found.
 fn start_source(program: Program, changed: [text]) -> text
-  let out = ["noira " + text(program.rules), "fn start()"]
+  let out = first_lines(program.rules)
+  push(out, "fn start()")
   let names = exports_of(program)
   for i in 0..length(names)
     push(out, "  if table.given_event() == " + text(first_export() + i))
@@ -122,8 +123,16 @@ fn add_start(program: Program, changed: [text]) -> Mistake?
 fn end_of_test() -> int
   return 86
 
+fn first_lines(rules: int) -> [text]
+  let out: [text] = []
+  if rules < newest_rules()
+    push(out, "noira " + text(rules))
+  return out
+
 fn tests_source(rules: int, names: [text]) -> text
-  let out = ["noira " + text(rules), "fn start()", "  let given = args()", "  if length(given) == 0"]
+  let out = first_lines(rules)
+  for line in ["fn start()", "  let given = args()", "  if length(given) == 0"]
+    push(out, line)
   for name in names
     push(out, "    print(\"" + name + "\")")
   for name in names

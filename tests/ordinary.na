@@ -1,4 +1,3 @@
-noira 2
 # Looks for mistakes in Noira's compiler with random programs that aren't games. `NOIRA` is the one to test:
 #
 #   noira build tests/ordinary.na --out build/ordinary.exe
@@ -72,7 +71,7 @@ fn too_long() -> text
 
 fn roll(dice: Dice, below: int) -> int
   dice.state = dice.state * 48271 % 2147483647
-  return dice.state / 8 % below
+  return dice.state // 8 % below
 
 fn pick(dice: Dice, words: [text]) -> text
   return words[roll(dice, length(words))]
@@ -95,7 +94,7 @@ fn an_int(d: Dice, m: Making, deep: int) -> Pair
     let by = pick(d, ["1", "2", "3", "4", "7", "8", "10", "64", "1000", "4294967296"])
     # Besides this, only `int_by` in `start_of_all` divides ints.
     let kind = 3 + roll(d, 2)
-    return int_by(kind, ["/", "%"][kind - 3], an_int(d, m, deep - 1), same(by))
+    return int_by(kind, ["//", "%"][kind - 3], an_int(d, m, deep - 1), same(by))
   if what < 15
     let kind = roll(d, 3)
     return int_call(5 + kind, ["bit_and", "bit_or", "bit_xor"][kind], an_int(d, m, deep - 1), an_int(d, m, deep - 1))
@@ -318,10 +317,10 @@ fn random_program(d: Dice, functions: int) -> text
   return join(out, "\n")
 
 fn start_of_all() -> text
-  let out = ["noira 2", "record Kept n=0", "record State n=0 h=0.0 l:[int] v:[number] u:[number] items:[int] words=\"\"", ""]
+  let out = ["record Kept n=0", "record State n=0 h=0.0 l:[int] v:[number] u:[number] items:[int] words=\"\"", ""]
   push(out, "fn keep(k: Kept)\n  k.n += 1\n")
   # They call themselves, so that they never end up inside of another function.
-  push(out, "fn int_by(k: Kept, kind: int, a: int, b: int) -> int\n  if kind > 20\n    return int_by(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return a + b\n  if kind == 1\n    return a - b\n  if kind == 2\n    return a * b\n  if kind == 3\n    return a / b\n  if kind == 4\n    return a % b")
+  push(out, "fn int_by(k: Kept, kind: int, a: int, b: int) -> int\n  if kind > 20\n    return int_by(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return a + b\n  if kind == 1\n    return a - b\n  if kind == 2\n    return a * b\n  if kind == 3\n    return a // b\n  if kind == 4\n    return a % b")
   push(out, "  if kind == 5\n    return bit_and(a, b)\n  if kind == 6\n    return bit_or(a, b)\n  if kind == 7\n    return bit_xor(a, b)\n  if kind == 8\n    return shift_left(a, b)\n  return shift_right(a, b)\n")
   push(out, "fn number_by(k: Kept, kind: int, a: number, b: number) -> number\n  if kind > 20\n    return number_by(k, kind - 20, b, a)\n  keep(k)\n  if kind == 0\n    return a + b\n  if kind == 1\n    return a - b\n  if kind == 2\n    return a * b\n  if kind == 3\n    return a / b\n  return sqrt(a)\n")
   for type in ["int", "number"]

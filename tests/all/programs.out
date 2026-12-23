@@ -1,128 +1,115 @@
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  print(5)
 $ noira check main.na
-main.na:6:9: expected text, but this is an int. `text(...)` turns it into text.
+main.na:5:9: expected text, but this is an int. `text(...)` turns it into text.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = 1 + 1.5
 $ noira check main.na
-main.na:6:15: expected an int, but this is a number. `int(...)` drops the part after the dot.
+main.na:5:15: expected an int, but this is a number. `int(...)` drops the part after the dot.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = 1.5 + 1
 $ noira check main.na
-main.na:6:17: expected a number, but this is an int. `number(...)` turns it into one, and `1.0` is a number.
+main.na:5:17: expected a number, but this is an int. `number(...)` turns it into one, and `1.0` is a number.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = "a" - "b"
 $ noira check main.na
-main.na:6:11: `-` doesn't work on text.
+main.na:5:11: `-` doesn't work on text.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = [1] == [1]
 $ noira check main.na
-main.na:3:1: warning: `give` is never called.
-main.na:6:3: warning: `a` is never used.
+main.na:2:1: warning: `give` is never called.
+main.na:5:3: warning: `a` is never used.
 main.na: ok
 exit 0
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = []
 $ noira check main.na
-main.na:6:11: nothing says what is in this list. Write `let items: [int] = []`.
+main.na:5:11: nothing says what is in this list. Write `let items: [int] = []`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = none
 $ noira check main.na
-main.na:6:11: nothing says what this is. Write `let node: Node? = none`.
+main.na:5:11: nothing says what this is. Write `let node: Node? = none`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a: Nod = 1
 $ noira check main.na
-main.na:6:3: there is no type `Nod`. Did you mean `Node`?
-main.na:6:16: expected a `Nod`, but this is an int.
+main.na:5:3: there is no type `Nod`. Did you mean `Node`?
+main.na:5:16: expected a `Nod`, but this is an int.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = [1, "b"]
 $ noira check main.na
-main.na:6:15: expected an int, but this is text.
+main.na:5:15: expected an int, but this is text.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = Node(valu=1)
 $ noira check main.na
-main.na:6:16: `Node` has no field `valu`. Did you mean `value`? Its fields are value, next, items.
+main.na:5:16: `Node` has no field `valu`. Did you mean `value`? Its fields are value, next, items.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = Node(value=1, value=2)
 $ noira check main.na
-main.na:6:25: `value` is already set here.
+main.na:5:25: `value` is already set here.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = Node().next.value
 $ noira check main.na
-main.na:6:18: this may be empty. Give it a name with `let` and check that with `if`.
+main.na:5:18: this may be empty. Give it a name with `let` and check that with `if`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
@@ -130,34 +117,31 @@ exit 1
 |  let a = Node()
 |  print(text(a.next.value))
 $ noira check main.na
-main.na:7:16: this may be empty. Check it first with `if a.next`.
+main.na:6:16: this may be empty. Check it first with `if a.next`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = Node()
-|  give(a.next)
+|  let _ = give(a.next)
 $ noira check main.na
-main.na:7:10: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
+main.na:6:18: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = Node()
 |  if a.next
-|    give(a)
-|    give(a.next)
+|    let _ = give(a)
+|    let _ = give(a.next)
 $ noira check main.na
-main.na:9:12: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
+main.na:8:20: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
@@ -166,75 +150,68 @@ exit 1
 |  let b = a
 |  if a.next
 |    b.next = none
-|    give(a.next)
+|    let _ = give(a.next)
 $ noira check main.na
-main.na:10:12: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
+main.na:9:20: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a: Node? = Node()
 |  while true
-|    give(a)
+|    let _ = give(a)
 |    a = none
 $ noira check main.na
-main.na:8:10: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
+main.na:7:18: expected a `Node`, but this is a `Node` that may be empty. Check it first with `if`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  push([1], "a")
 $ noira check main.na
-main.na:6:13: expected an int, but this is text.
+main.na:5:13: expected an int, but this is text.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  print("a", "b")
 $ noira check main.na
-main.na:6:3: in Noira this line is `print("a" + " " + "b")`.
+main.na:5:3: in Noira this line is `print("a" + " " + "b")`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  prnt("a")
 $ noira check main.na
-main.na:6:3: there is no function `prnt`. Did you mean `print`?
+main.na:5:3: there is no function `prnt`. Did you mean `print`?
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = print("a")
 $ noira check main.na
-main.na:6:11: this function gives no value back.
+main.na:5:11: this function gives no value back.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  a = 1
 $ noira check main.na
-main.na:6:3: there is no `a` yet. Write `let a = ...` to make it.
+main.na:5:3: there is no `a` yet. Write `let a = ...` to make it.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
@@ -242,10 +219,9 @@ exit 1
 |  let a = "abc"
 |  a[0] = 1
 $ noira check main.na
-main.na:7:3: text can't be changed. Make a new one with `slice` and `+`.
+main.na:6:3: text can't be changed. Make a new one with `slice` and `+`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
@@ -253,30 +229,27 @@ exit 1
 |  let a = 1
 |  let a = 2
 $ noira check main.na
-main.na:7:3: there is already a `a` here. Leave out `let` to change it, or pick another name.
+main.na:6:3: there is already a `a` here. Leave out `let` to change it, or pick another name.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  break
 $ noira check main.na
-main.na:6:3: this only works inside a loop.
+main.na:5:3: this only works inside a loop.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  return 1
 $ noira check main.na
-main.na:6:3: this function gives nothing back. Write `-> int` or another type after its `)`.
+main.na:5:3: this function gives nothing back. Write `-> int` or another type after its `)`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
@@ -284,11 +257,10 @@ exit 1
 |  if 1
 |    break
 $ noira check main.na
-main.na:6:6: expected true or false, but this is an int.
-main.na:7:5: this only works inside a loop.
+main.na:5:6: expected true or false, but this is an int.
+main.na:6:5: this only works inside a loop.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
@@ -296,182 +268,162 @@ exit 1
 |  let a = "b"
 |  print(embed(a))
 $ noira check main.na
-main.na:7:15: `embed` needs the name of a file, written here in quotes.
+main.na:6:15: `embed` needs the name of a file, written here in quotes.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  print(embed("none.txt"))
 $ noira check main.na
-main.na:6:15: can't read `none.txt`.
+main.na:5:15: can't read `none.txt`.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
-|  spawn
+|  enum
 $ noira check main.na
-main.na:6:3: `spawn` is a word Noira uses itself; pick another name.
+main.na:5:3: `enum` is a word Noira uses itself; pick another name.
 exit 1
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a = #ff8800
 $ noira check main.na
-main.na:6:11: expected a value, not a color.
+main.na:5:11: expected a value, not a color.
 exit 1
 @ main.na
-|noira 1
 |fn main()
 |  main()
 |fn f(n: Nod) -> int
 |  return n.value
 $ noira check main.na
-main.na:4:6: there is no type `Nod`.
-main.na:5:10: there is no record `Nod`.
+main.na:3:6: there is no type `Nod`.
+main.na:4:10: there is no record `Nod`.
 exit 1
 @ main.na
-|noira 1
 |record A b=1 b=2
 |fn main()
 |  main()
 $ noira check main.na
-main.na:2:14: `A` already has a field `b`.
+main.na:1:14: `A` already has a field `b`.
 exit 1
 @ main.na
-|noira 1
 |record A b=1
 |record A c=1
 |fn main()
 |  let a = A(b=1)
 $ noira check main.na
-main.na:3:1: there is already a record `A`.
-main.na:5:13: `A` has no field `b`. Its fields are c.
+main.na:2:1: there is already a record `A`.
+main.na:4:13: `A` has no field `b`. Its fields are c.
 exit 1
 @ main.na
-|noira 1
 |fn main()
 |  main()
 |fn f() -> int
 |  return
 $ noira check main.na
-main.na:5:3: this function has to return an int.
+main.na:4:3: this function has to return an int.
 exit 1
 @ main.na
-|noira 1
 |fn main()
-|  f()
+|  let _ = f()
 |fn f() -> int
 |  if 1 < 2
 |    return 1
 $ noira check main.na
-main.na:4:1: `f` has to return a value, and can end without one.
+main.na:3:1: `f` has to return a value, and can end without one.
 exit 1
 @ main.na
-|noira 1
 |on tick
 |  f()
 |fn main()
 |  f()
 $ noira check main.na
-main.na:2:1: only games have this, and a file with `fn main()` or `export fn` is a program.
+main.na:1:1: only games have this, and a file with `fn main()` or `export fn` is a program.
 exit 1
 @ main.na
-|noira 1
 |record A n:int
 |fn main()
 |  print("")
 $ noira check main.na
-main.na:2:12: give `n` a starting value instead, such as `n=0`.
+main.na:1:12: give `n` a starting value instead, such as `n=0`.
 exit 1
 @ main.na
-|noira 1
 |fn push()
 |  main()
 |fn main()
 |  push()
 $ noira check main.na
-main.na:2:1: `push` is a built-in function; pick another name.
-main.na:5:3: `push` takes 2 values, but this gives it 0.
+main.na:1:1: `push` is a built-in function; pick another name.
+main.na:4:3: `push` takes 2 values, but this gives it 0.
 exit 1
 @ main.na
-|noira 1
 |fn main(a: int)
 |  main(1)
 $ noira check main.na
-main.na:2:1: `main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.
+main.na:1:1: `main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.
 exit 1
 @ main.na
-|noira 1
 |use nowhere
 |fn main()
 |  print("")
 $ noira check main.na
-main.na:2:5: can't use this file. can't read nowhere.na, and there is none in `libraries` either
+main.na:1:5: can't use this file. can't read nowhere.na, and there is none in `libraries` either
 exit 2
 @ main.na
-|noira 1
 |record Node value=0 next:Node items:[int]
 |fn give(n: Node) -> int
 |  return n.value
 |fn main()
 |  let a: Node? = Node()
 |  if a and a.next
-|    give(a.next)
+|    let _ = give(a.next)
 |  if not a or not a.next
 |    return
-|  give(a.next)
+|  let _ = give(a.next)
 |  a.next = Node()
 |  let b = a.next
-|  give(a.next)
-|  give(a)
-|  give(b)
+|  let _ = give(a.next)
+|  let _ = give(a)
+|  let _ = give(b)
 $ noira check main.na
-main.na:8:5: warning: `give` changes nothing and only gives something back, and this line does nothing with that.
-main.na:11:3: warning: `give` changes nothing and only gives something back, and this line does nothing with that.
-main.na:14:3: warning: `give` changes nothing and only gives something back, and this line does nothing with that.
-main.na:15:3: warning: `give` changes nothing and only gives something back, and this line does nothing with that.
-main.na:16:3: warning: `give` changes nothing and only gives something back, and this line does nothing with that.
 main.na: ok
 exit 0
 @ uses/main.noi
-|noira 1
+|fn main()
+|  print("a")
+$ noira check uses/main.noi
+uses/main.noi has to end in `.na`, so rename it.
+exit 2
+$ noira build uses/main.noi --out uses.exe
+uses/main.noi has to end in `.na`, so rename it.
+exit 2
+@ uses/main.na
 |use used
 |fn main()
 |  b()
-$ noira check uses/main.noi
-uses/main.noi:2:5: can't use this file. can't read uses/used.noi, and there is none in `libraries` either
-exit 2
-@ uses/used.na
-|noira 1
-|fn b()
-|  print("b")
-$ noira check uses/main.noi
-uses/main.noi:2:5: can't use this file. can't read uses/used.noi, and there is none in `libraries` either
-exit 2
 @ uses/used.noi
-|noira 1
 |fn b()
 |  print("used")
-$ noira check uses/main.noi
-uses/main.noi: ok
-exit 0
-$ noira build uses/main.noi --out uses.exe
+$ noira check uses/main.na
+uses/main.na:1:5: can't use this file. can't read uses/used.na, and there is none in `libraries` either
+exit 2
+@ uses/used.na
+|fn b()
+|  print("used")
+$ noira build uses/main.na --out uses.exe
 uses.exe
 exit 0
 $ uses.exe
 used
 exit 0
 @ library.na
-|noira 1
 |library "a.dll"
 |  fn one(a: int32) -> bool = "One"
 |fn main()
@@ -480,97 +432,86 @@ $ noira check library.na
 library.na: ok
 exit 0
 @ library.na
-|noira 1
 |library "a.txt"
 |  fn one() = "One"
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:2:9: expected the name of a file that ends with `.dll`, `.so` or `.dylib`, such as `library "SDL3.dll"`, not `"a.txt"`.
+library.na:1:9: expected the name of a file that ends with `.dll`, `.so` or `.dylib`, such as `library "SDL3.dll"`, not `"a.txt"`.
 exit 1
 @ library.na
-|noira 1
 |library "C:/a.dll"
 |  fn one() = "One"
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:2:9: write only the name of the file. The system looks for it next to the program.
+library.na:1:9: write only the name of the file. The system looks for it next to the program.
 exit 1
 @ library.na
-|noira 1
 |library a.dll
 |  fn one() = "One"
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:2:9: expected the name of a file that ends with `.dll`, `.so` or `.dylib`, such as `library "SDL3.dll"`, not `a`.
+library.na:1:9: expected the name of a file that ends with `.dll`, `.so` or `.dylib`, such as `library "SDL3.dll"`, not `a`.
 exit 1
 @ library.na
-|noira 1
 |library "a.dll"
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:2:1: this line needs the functions of the library under it, further to the right.
+library.na:1:1: this line needs the functions of the library under it, further to the right.
 exit 1
 @ library.na
-|noira 1
 |library "a.dll"
 |  let a = 1
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:3:3: a line in a library is a function, such as `fn quit() = "SDL_Quit"`.
+library.na:2:3: a line in a library is a function, such as `fn quit() = "SDL_Quit"`.
 exit 1
 @ library.na
-|noira 1
 |library "a.dll"
 |  fn one()
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:3:11: expected `=`, but the line ends here.
+library.na:2:11: expected `=`, but the line ends here.
 exit 1
 @ library.na
-|noira 1
 |library "a.dll"
 |  fn one() = ""
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:3:14: expected what the library calls it, such as `"SDL_Quit"`, not `""`.
+library.na:2:14: expected what the library calls it, such as `"SDL_Quit"`, not `""`.
 exit 1
 @ library.na
-|noira 1
 |library "a.dll"
 |  fn one(a: [int]) = "One"
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:3:13: a library knows `int`, `int32`, `number`, `bool`, `text` and `bytes`.
+library.na:2:13: a library knows `int`, `int32`, `number`, `bool`, `text` and `bytes`.
 exit 1
 @ library.na
-|noira 1
 |library "a.dll"
 |  fn one() -> bytes = "One"
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:3:15: a library can't give bytes back. Give it some to fill, or take their address as an `int`.
+library.na:2:15: a library can't give bytes back. Give it some to fill, or take their address as an `int`.
 exit 1
 @ library.na
-|noira 1
 |library "a.dll"
 |  fn one() = "One"
 |    fn two() = "Two"
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:4:5: a line in a library is a function, such as `fn quit() = "SDL_Quit"`.
+library.na:3:5: a line in a library is a function, such as `fn quit() = "SDL_Quit"`.
 exit 1
 @ library.na
-|noira 1
 |library "a.dll"
 |  fn one(a: int32, b: number, c: bytes) = "One"
 |  fn one() = "Two"
@@ -580,21 +521,19 @@ exit 1
 |  one(1, 2, "x")
 |  let a: int32 = 1
 $ noira check library.na
-library.na:4:3: there is already a function `one`.
-library.na:5:3: function names start with a small letter: write `two`, not `Two`.
-library.na:6:3: `print` is a built-in function; pick another name.
-library.na:8:3: `one` takes 0 values, but this gives it 3.
-library.na:9:3: in Noira this line is `let a: int = 1`.
+library.na:3:3: there is already a function `one`.
+library.na:4:3: function names start with a small letter: write `two`, not `Two`.
+library.na:5:3: `print` is a built-in function; pick another name.
+library.na:7:3: `one` takes 0 values, but this gives it 3.
+library.na:8:3: in Noira this line is `let a: int = 1`.
 exit 1
 @ library.na
-|noira 1
 |library "a.dll"
 |  fn main() = "One"
 $ noira check library.na
-library.na:3:3: `main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.
+library.na:2:3: `main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.
 exit 1
 @ library.na
-|noira 1
 |record Block room:bytes
 |fn main()
 |  let b = bytes(2)
@@ -605,14 +544,12 @@ exit 1
 |  for x in b
 |    print(x)
 $ noira check library.na
-library.na:5:3: only a list or text has items, and this is bytes.
-library.na:6:11: can't compare bytes with bytes.
-library.na:7:11: expected text, but this is bytes.
-library.na:8:20: expected a number, but this is an int. `number(...)` turns it into one, and `1.0` is a number.
-library.na:9:12: expected a list, but this is bytes.
+library.na:4:3: only a list or text has items, and this is bytes.
+library.na:6:11: expected text, but this is bytes.
+library.na:7:20: expected a number, but this is an int. `number(...)` turns it into one, and `1.0` is a number.
+library.na:8:12: expected a list, but this is bytes.
 exit 1
 @ library.na
-|noira 1
 |library "a.dll"
 |  fn one(a: int32) -> bool = "One"
 |fn main()
@@ -621,17 +558,16 @@ $ noira build library.na --for linux
 build/library
 exit 0
 $ noira build library.na --for web
-library.na:2:1: programs for browsers can't use libraries like this one.
+library.na:1:1: programs for browsers can't use libraries like this one.
 exit 1
 @ library.na
-|noira 2
 |library "a.dll", "a.so.1.2", "a.dylib"
 |  fn one(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: number) = "one"
 |  fn two(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int) = "two"
 |fn main()
 |  one(1, 2, 3, 4, 5, 6, 7, 8, 9.0)
 $ noira build library.na --out a.exe --for mac
-library.na:4:3: on Macs with an ARM processor, a function of a library can only take 8 numbers and 8 other values so far.
+library.na:3:3: on Macs with an ARM processor, a function of a library can only take 8 numbers and 8 other values so far.
 exit 1
 $ noira build library.na --out a.exe --for mac-intel
 Noira no longer builds for Macs with an Intel processor. `--for mac` is for those with an Apple chip.
@@ -642,12 +578,12 @@ exit 0
 @ library.na
 |library "a.so", "b.so.1"
 $ noira check library.na
-library.na:1:1: the first line must be `noira 1`, or `noira 2` to give memory back.
+library.na:1:17: this library already has a name for linux: `a.so`.
 exit 1
 @ library.na
 |library "a.so.b"
 $ noira check library.na
-library.na:1:1: the first line must be `noira 1`, or `noira 2` to give memory back.
+library.na:1:9: expected the name of a file that ends with `.dll`, `.so` or `.dylib`, such as `library "SDL3.dll"`, not `"a.so.b"`.
 exit 1
 $ noira build library.na --window --library
 usage: noira check [main.na]
@@ -662,7 +598,6 @@ usage: noira check [main.na]
 `noira help` says what they do.
 exit 2
 @ filled.na
-|noira 1
 |record A a=0
 |fn main()
 |  let a = filled(3, [1])
@@ -675,29 +610,27 @@ exit 2
 |  let h: [number] = filled(3, 1)
 |  let i = filled(3, none)
 $ noira check filled.na
-filled.na:4:21: `filled` would put the same one in every place, and this is a list `[int]`. Make each one in a loop with `push`.
-filled.na:5:21: `filled` would put the same one in every place, and this is a `A`. Make each one in a loop with `push`.
-filled.na:6:18: expected an int, but this is a number. `int(...)` drops the part after the dot.
-filled.na:7:11: `filled` takes 2 values, but this gives it 1.
-filled.na:8:18: expected an int, but this is a number. `int(...)` drops the part after the dot.
-filled.na:9:15: expected an int or a number, but this is text.
-filled.na:10:11: there is no function `flor`. Did you mean `floor`?
-filled.na:11:21: expected a list `[number]`, but this is a list `[int]`.
-filled.na:12:21: expected an int, a number, true or false, or text, but this is `none`.
+filled.na:3:21: `filled` would put the same one in every place, and this is a list `[int]`. Make each one in a loop with `push`.
+filled.na:4:21: `filled` would put the same one in every place, and this is a `A`. Make each one in a loop with `push`.
+filled.na:5:18: expected an int, but this is a number. `int(...)` drops the part after the dot.
+filled.na:6:11: `filled` takes 2 values, but this gives it 1.
+filled.na:7:18: expected an int, but this is a number. `int(...)` drops the part after the dot.
+filled.na:8:15: expected an int or a number, but this is text.
+filled.na:9:11: there is no function `flor`. Did you mean `floor`?
+filled.na:10:21: expected a list `[number]`, but this is a list `[int]`.
+filled.na:11:21: expected an int, a number, true or false, or text, but this is `none`.
 exit 1
 @ filled.na
-|noira 1
 |fn main()
 |  let a = filled(length(args()) - 3, 1)
 $ noira build filled.na --out filled.exe
-filled.na:3:3: warning: `a` is never used.
+filled.na:2:3: warning: `a` is never used.
 filled.exe
 exit 0
 $ filled.exe
-filled.na:3:11: a list can't have -3 items.
+filled.na:2:11: a list can't have -3 items.
 exit 1
 @ sort.na
-|noira 2
 |record Job name="" size=0 done=false
 |fn main()
 |  let jobs = [Job(name="a")]
@@ -710,23 +643,21 @@ exit 1
 |  let by = 1
 |  sort(jobs, by == 1)
 $ noira check sort.na
-sort.na:6:17: `Job` has no field `nam`. Did you mean `name`? Its fields are name, size, done.
-sort.na:7:17: `sort` can go by an int, a number or text, but `done` is true or false.
-sort.na:8:8: `by` is for a list of records, but this is a list `[int]`.
-sort.na:9:8: `by` is for a list of records, but this is text.
-sort.na:10:11: expected a list, but this is text.
-sort.na:12:3: `sort` takes 1 value, but this gives it 2.
+sort.na:5:17: `Job` has no field `nam`. Did you mean `name`? Its fields are name, size, done.
+sort.na:6:17: `sort` can go by an int, a number or text, but `done` is true or false.
+sort.na:7:8: `by` is for a list of records, but this is a list `[int]`.
+sort.na:8:8: `by` is for a list of records, but this is text.
+sort.na:9:11: expected a list, but this is text.
+sort.na:11:3: `sort` takes 1 value, but this gives it 2.
 exit 1
 @ sort.na
-|noira 2
 |record Job name=""
 |fn main()
 |  push([Job()], by=name)
 $ noira check sort.na
-sort.na:4:19: expected `,` or `)`, not `=`.
+sort.na:3:19: expected `,` or `)`, not `=`.
 exit 1
 @ texts.na
-|noira 2
 |record Job name=""
 |fn main()
 |  let jobs = [Job(name="a")]
@@ -747,23 +678,22 @@ exit 1
 |  let h = splt("a")
 |  let k = split()
 $ noira check texts.na
-texts.na:7:3: `sort` needs a field to sort records by, as in `sort(list, by=name)`. Its fields are name.
-texts.na:8:8: expected a list of ints, numbers or texts, but this is a list `[bool]`.
-texts.na:9:16: expected text, or a list of ints, numbers, texts, or true and false, but this is a list `[Job]`.
-texts.na:10:26: expected an int, but this is a number. `int(...)` drops the part after the dot.
-texts.na:11:21: expected text, but this is an int. `text(...)` turns it into text.
-texts.na:12:16: expected an int, but this is a number. `int(...)` drops the part after the dot.
-texts.na:13:19: expected an int, but this is text.
-texts.na:14:18: expected a list, but this is text.
-texts.na:15:9: expected a list, but this is text.
-texts.na:16:11: `split` takes 2 values, but this gives it 3.
-texts.na:17:15: expected an int, a number or text, but this is true or false.
-texts.na:18:18: expected an int, a number or text, but this is a list `[int]`.
-texts.na:19:11: there is no function `splt`. Did you mean `split`?
-texts.na:20:11: `split` takes 2 values, but this gives it 0.
+texts.na:6:3: `sort` needs a field to sort records by, as in `sort(list, by=name)`. Its fields are name.
+texts.na:7:8: expected a list of ints, numbers or texts, but this is a list `[bool]`.
+texts.na:8:16: expected text, or a list of ints, numbers, texts, or true and false, but this is a list `[Job]`.
+texts.na:9:26: expected an int, but this is a number. `int(...)` drops the part after the dot.
+texts.na:10:21: expected text, but this is an int. `text(...)` turns it into text.
+texts.na:11:16: expected an int, but this is a number. `int(...)` drops the part after the dot.
+texts.na:12:19: expected an int, but this is text.
+texts.na:13:18: expected a list, but this is text.
+texts.na:14:9: expected a list, but this is text.
+texts.na:15:11: `split` takes 2 values, but this gives it 3.
+texts.na:16:15: expected an int, a number or text, but this is true or false.
+texts.na:17:18: expected an int, a number or text, but this is a list `[int]`.
+texts.na:18:11: there is no function `splt`. Did you mean `split`?
+texts.na:19:11: `split` takes 2 values, but this gives it 0.
 exit 1
 @ stop.na
-|noira 1
 |fn main()
 |  let l = [1]
 |  insert(l, 2, 1)
@@ -771,66 +701,60 @@ $ noira build stop.na --out stop.exe
 stop.exe
 exit 0
 $ stop.exe
-stop.na:4:3: this list has 1 item, so an item can go to a place from 0 to 1, not to 2.
+stop.na:3:3: this list has 1 item, so an item can go to a place from 0 to 1, not to 2.
 exit 1
 @ stop.na
-|noira 1
 |fn main()
 |  let l = [1.5]
 |  let a = remove(l, 1)
 $ noira build stop.na --out stop.exe
-stop.na:4:3: warning: `a` is never used.
+stop.na:3:3: warning: `a` is never used.
 stop.exe
 exit 0
 $ stop.exe
-stop.na:4:11: this list has 1 item, counted from 0, and none at 1.
+stop.na:3:11: this list has 1 item, counted from 0, and none at 1.
 exit 1
 @ stop.na
-|noira 1
 |fn main()
 |  let l = split("a", "")
 $ noira build stop.na --out stop.exe
-stop.na:3:3: warning: `l` is never used.
+stop.na:2:3: warning: `l` is never used.
 stop.exe
 exit 0
 $ stop.exe
-stop.na:3:11: `split` needs something to split at, and this is an empty text. `split(line)` splits at spaces.
+stop.na:2:11: `split` needs something to split at, and this is an empty text. `split(line)` splits at spaces.
 exit 1
 @ stop.na
-|noira 1
 |fn main()
 |  let l = replace("a", "", "b")
 $ noira build stop.na --out stop.exe
-stop.na:3:3: warning: `l` is never used.
+stop.na:2:3: warning: `l` is never used.
 stop.exe
 exit 0
 $ stop.exe
-stop.na:3:11: `replace` needs something to look for, and this is an empty text.
+stop.na:2:11: `replace` needs something to look for, and this is an empty text.
 exit 1
 @ stop.na
-|noira 1
 |fn main()
-|  let l = int("1x")
+|  let l = try int("1x")
 $ noira build stop.na --out stop.exe
-stop.na:3:3: warning: `l` is never used.
+stop.na:2:3: warning: `l` is never used.
 stop.exe
 exit 0
 $ stop.exe
-stop.na:3:11: `1x` isn't an int. `is_int` says whether a text is one.
+stop.na:2:15: `1x` isn't an int.
 exit 1
 @ stop.na
-|noira 1
 |fn main()
-|  let l = number("")
+|  let l = try number("")
 $ noira build stop.na --out stop.exe
-stop.na:3:3: warning: `l` is never used.
+stop.na:2:3: warning: `l` is never used.
 stop.exe
 exit 0
 $ stop.exe
-stop.na:3:11: `` isn't a number. `is_number` says whether a text is one.
+stop.na:2:15: `` isn't a number.
 exit 1
 @ main.na
-|noira 2
 |use b
 |
 |record Job name="" size=0
@@ -862,45 +786,42 @@ exit 1
 |  two(1)
 |  three()
 @ b.na
-|noira 2
 |fn b_one()
 |  let k = @
 |fn b_two(
 |  print("k")
 $ noira check main.na
-main.na:8:1: use spaces, not tabs. Indent with two spaces per level.
-main.na:9:8: expected the end of the line, not `=`.
-main.na:10:12: expected `,` or `)`, but the line ends here.
-main.na:12:16: expected a value, but the line ends here.
-main.na:16:13: Noira doesn't use `$`.
-main.na:17:11: this text has no closing `"` on its line.
-main.na:18:7: expected a value, but the line ends here.
-b.na:3:11: Noira doesn't use `@`.
-b.na:4:10: expected a name, but the line ends here.
+main.na:7:1: use spaces, not tabs. Indent with two spaces per level.
+main.na:8:8: expected the end of the line, not `=`.
+main.na:9:12: expected `,` or `)`, but the line ends here.
+main.na:11:16: expected a value, but the line ends here.
+main.na:15:13: Noira doesn't use `$`.
+main.na:16:11: this text has no closing `"` on its line.
+main.na:17:7: expected a value, but the line ends here.
+b.na:2:11: Noira doesn't use `@`.
+b.na:3:10: expected a name, but the line ends here.
 exit 1
 @ b.na
-|noira 2
 |fn b_one()
 |  let k = @
 |fn b_two()
 |  print("k")
 $ noira check main.na
-main.na:8:1: use spaces, not tabs. Indent with two spaces per level.
-main.na:9:8: expected the end of the line, not `=`.
-main.na:10:12: expected `,` or `)`, but the line ends here.
-main.na:12:16: expected a value, but the line ends here.
-main.na:16:13: Noira doesn't use `$`.
-main.na:17:11: this text has no closing `"` on its line.
-main.na:18:7: expected a value, but the line ends here.
-main.na:23:3: there is no function `prnt`. Did you mean `print`?
-main.na:24:16: expected an int, but this is text.
-main.na:25:12: expected a list, but this is a number.
-main.na:29:7: expected a `Job`, but this is an int.
-main.na:30:3: `two` takes 0 values, but this gives it 1.
-b.na:3:11: Noira doesn't use `@`.
+main.na:7:1: use spaces, not tabs. Indent with two spaces per level.
+main.na:8:8: expected the end of the line, not `=`.
+main.na:9:12: expected `,` or `)`, but the line ends here.
+main.na:11:16: expected a value, but the line ends here.
+main.na:15:13: Noira doesn't use `$`.
+main.na:16:11: this text has no closing `"` on its line.
+main.na:17:7: expected a value, but the line ends here.
+main.na:22:3: there is no function `prnt`. Did you mean `print`?
+main.na:23:16: expected an int, but this is text.
+main.na:24:12: expected a list, but this is a number.
+main.na:28:7: expected a `Job`, but this is an int.
+main.na:29:3: `two` takes 0 values, but this gives it 1.
+b.na:2:11: Noira doesn't use `@`.
 exit 1
 @ main.na
-|noira 2
 |record Point x=0
 |fn far(p: Point) -> int
 |  return p.y
@@ -908,11 +829,10 @@ exit 1
 |  p.x = "a"
 $ noira check main.na
 main.na:1:1: a program starts at `fn main()`, and this one has none. To check a library, check a program that uses it, or give it a `fn test_...()`.
-main.na:4:12: `Point` has no field `y`. Its fields are x.
-main.na:6:9: expected an int, but this is text.
+main.na:3:12: `Point` has no field `y`. Its fields are x.
+main.na:5:9: expected an int, but this is text.
 exit 1
 @ main.na
-|noira 2
 |fn main()
 |  a()
 |  a()
@@ -948,6 +868,7 @@ exit 1
 |  a()
 |  a()
 $ noira check main.na
+main.na:2:3: there is no function `a`.
 main.na:3:3: there is no function `a`.
 main.na:4:3: there is no function `a`.
 main.na:5:3: there is no function `a`.
@@ -977,11 +898,9 @@ main.na:28:3: there is no function `a`.
 main.na:29:3: there is no function `a`.
 main.na:30:3: there is no function `a`.
 main.na:31:3: there is no function `a`.
-main.na:32:3: there is no function `a`.
 and 3 more.
 exit 1
 @ main.na
-|noira 2
 |record N v=0
 |fn main()
 |  let bad = 0
@@ -1025,28 +944,25 @@ $ main.exe
 true false true true true false
 truefalsefalsetruetrue
 truefalsetrue
-truefalse
+truetrue
 0
 exit 0
 $ noira test main.na
 FAILED test_a
-main.na:17:3: expected ["a", "c"], but got ["a", "b"].
+main.na:16:3: expected ["a", "c"], but got ["a", "b"].
 FAILED test_c
-main.na:24:3: expected 6 at 700, but got 5.
+main.na:23:3: expected 6 at 700, but got 5.
 FAILED test_d
-main.na:28:3: expected 999 items, but got 1000 items. The others are the same.
+main.na:27:3: expected 999 items, but got 1000 items. The others are the same.
 FAILED test_e
-main.na:30:3: expected [[1.5], [2]], but got [[1.5], []].
+main.na:29:3: expected [[1.5], [2]], but got [[1.5], []].
 FAILED test_f
-main.na:32:3: expected another list than [true].
-FAILED test_g
-main.na:34:3: expected another one at 0.
+main.na:31:3: expected another list than [true].
 FAILED test_h
-main.na:37:3: expected ["a"] at 1, but got ["a\"b"].
-7 of 8 tests failed.
+main.na:36:3: expected ["a"] at 1, but got ["a\"b"].
+6 of 8 tests failed.
 exit 1
 @ main.na
-|noira 1
 |record N v=0
 |fn main()
 |  let bad = 0
@@ -1090,11 +1006,10 @@ $ main.exe
 true false true true true false
 truefalsefalsetruetrue
 truefalsetrue
-truefalse
+truetrue
 0
 exit 0
 @ main.na
-|noira 2
 |record N v=0
 |fn main()
 |  let a = [1] == ["a"]
@@ -1103,14 +1018,12 @@ exit 0
 |  let d = [[1]] == [1]
 |  let e = [1] < [2]
 $ noira check main.na
-main.na:4:19: expected an int, but this is text.
-main.na:5:17: nothing says what is in this list. Write `let items: [int] = []`.
-main.na:6:25: can't compare a list `[bytes]` with a list `[bytes]`.
-main.na:7:21: expected a list `[int]`, but this is an int.
-main.na:8:11: `<` doesn't work on a list `[int]`.
+main.na:3:19: expected an int, but this is text.
+main.na:4:17: nothing says what is in this list. Write `let items: [int] = []`.
+main.na:6:21: expected a list `[int]`, but this is an int.
+main.na:7:11: `<` doesn't work on a list `[int]`.
 exit 1
 @ main.na
-|noira 2
 |record Task name="" sizes:[int]
 |fn doubled(l: [int]) -> [int]
 |  let out: [int] = []
@@ -1150,15 +1063,14 @@ exit 1
 |  print("c")
 |  print("d")
 $ noira check main.na
-main.na:27:3: `doubled` changes nothing and only gives something back, and this line does nothing with that.
-main.na:28:3: `area` changes nothing and only gives something back, and this line does nothing with that.
-main.na:29:3: `length` only gives something back, and this line does nothing with it.
-main.na:34:9: this line is never reached, because the line before it never goes on.
-main.na:37:7: this line is never reached, because the line before it never goes on.
-main.na:38:3: this line is never reached, because the line before it never goes on.
+main.na:26:3: `doubled` changes nothing and only gives something back, and this line does nothing with that.
+main.na:27:3: `area` changes nothing and only gives something back, and this line does nothing with that.
+main.na:28:3: `length` only gives something back, and this line does nothing with it.
+main.na:33:9: this line is never reached, because the line before it never goes on.
+main.na:36:7: this line is never reached, because the line before it never goes on.
+main.na:37:3: this line is never reached, because the line before it never goes on.
 exit 1
 @ main.na
-|noira 1
 |record Task name="" sizes:[int]
 |fn doubled(l: [int]) -> [int]
 |  let out: [int] = []
@@ -1198,38 +1110,36 @@ exit 1
 |  print("c")
 |  print("d")
 $ noira check main.na
-main.na:16:1: warning: `spare` is never called.
-main.na:20:3: warning: `never` is never used.
-main.na:21:3: warning: `set` is never used.
-main.na:27:3: warning: `doubled` changes nothing and only gives something back, and this line does nothing with that.
-main.na:28:3: warning: `area` changes nothing and only gives something back, and this line does nothing with that.
-main.na:29:3: warning: `length` only gives something back, and this line does nothing with it.
-main.na:34:9: warning: this line is never reached, because the line before it never goes on.
-main.na:37:7: warning: this line is never reached, because the line before it never goes on.
-main.na:38:3: warning: this line is never reached, because the line before it never goes on.
-main.na: ok
-exit 0
+main.na:26:3: `doubled` changes nothing and only gives something back, and this line does nothing with that.
+main.na:27:3: `area` changes nothing and only gives something back, and this line does nothing with that.
+main.na:28:3: `length` only gives something back, and this line does nothing with it.
+main.na:33:9: this line is never reached, because the line before it never goes on.
+main.na:36:7: this line is never reached, because the line before it never goes on.
+main.na:37:3: this line is never reached, because the line before it never goes on.
+exit 1
 @ main.na
-|noira 2
 |fn helper()
 |  print("a")
 |fn _helper()
 |  let _x = 1
 |fn main()
 |  let never = 5
+|  let set = 1
+|  set = 2
 |  print("b")
 $ noira check main.na
-main.na:2:1: warning: `helper` is never called.
-main.na:7:3: warning: `never` is never used.
+main.na:1:1: warning: `helper` is never called.
+main.na:6:3: warning: `never` is never used.
+main.na:7:3: warning: `set` is never used.
 main.na: ok
 exit 0
 $ noira run main.na
-main.na:2:1: warning: `helper` is never called.
-main.na:7:3: warning: `never` is never used.
+main.na:1:1: warning: `helper` is never called.
+main.na:6:3: warning: `never` is never used.
+main.na:7:3: warning: `set` is never used.
 b
 exit 0
 @ main.na
-|noira 2
 |fn area(width: int, height: int, name: text) -> int
 |  print(name)
 |  return width - height
@@ -1251,11 +1161,10 @@ exit 0
 |  print(text(both(1, 2, 3)))
 |  print(text(area(height, width, "a" + "b")))
 $ noira check main.na
-main.na:21:14: warning: `width` and `height` are swapped here. Write `area(width, height, ...)`, or rename one of them if the swap is meant.
+main.na:20:14: warning: `width` and `height` are swapped here. Write `area(width, height, ...)`, or rename one of them if the swap is meant.
 main.na: ok
 exit 0
 @ main.na
-|noira 2
 |fn load(path: text) -> text
 |  let a = read_file(path)
 |  return try read_file(path)
@@ -1280,55 +1189,51 @@ exit 0
 |  let g = try int(try read_file("a"))
 |  print(a + b + d + e + f + text(g + five()))
 $ noira check main.na
-main.na:3:11: `read_file` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
-main.na:4:10: `try` hands a mistake to whoever calls `load`, so write `or mistake` at the end of line 2.
-main.na:10:3: whoever calls a function with `export` gets no mistakes, so use `else` here instead of `fail`.
-main.na:11:1: leave out `or mistake`. A `try` in here stops the program and says what went wrong.
-main.na:12:3: `save` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
-main.na:13:3: nothing on this line can go wrong, so leave out `else`.
-main.na:14:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.
-main.na:16:3: nothing here can go wrong, so leave out `try`.
-main.na:16:7: `length` only gives something back, and this line does nothing with it.
-main.na:17:31: expected text, but this is an int. `text(...)` turns it into text.
-main.na:18:15: there is no value here that this could replace. After `else`, write a name for the mistake and a block under it, such as `print_error(problem.message)`.
-main.na:20:11: expected text, but this is a `mistake`. Use its `message`, as in `problem.message`.
-main.na:22:11: leave out this `try`. One `try`, or the `else` at the end, is enough for a line.
-main.na:23:19: leave out this `try`. One `try`, or the `else` at the end, is enough for a line.
-main.na:24:13: expected an int, but this is text.
+main.na:2:11: `read_file` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
+main.na:3:10: `try` hands a mistake to whoever calls `load`, so write `or mistake` at the end of line 1.
+main.na:9:3: whoever calls a function with `export` gets no mistakes, so use `else` here instead of `fail`.
+main.na:10:1: leave out `or mistake`. A `try` in here stops the program and says what went wrong.
+main.na:11:3: `save` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
+main.na:12:3: nothing on this line can go wrong, so leave out `else`.
+main.na:13:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.
+main.na:15:3: nothing here can go wrong, so leave out `try`.
+main.na:15:7: `length` only gives something back, and this line does nothing with it.
+main.na:16:31: expected text, but this is an int. `text(...)` turns it into text.
+main.na:17:15: there is no value here that this could replace. After `else`, write a name for the mistake and a block under it, such as `print_error(problem.message)`.
+main.na:19:11: expected text, but this is a `mistake`. Use its `message`, as in `problem.message`.
+main.na:21:11: leave out this `try`. One `try`, or the `else` at the end, is enough for a line.
+main.na:22:19: leave out this `try`. One `try`, or the `else` at the end, is enough for a line.
+main.na:23:13: expected an int, but this is text.
 `noira fix main.na` can put 6 of these right. With Noi it's `noi fix`.
 exit 1
 @ main.na
-|noira 1
 |fn load(path: text) -> text or mistake
 |  return try read_file(path)
 |fn main()
 |  print(load("a"))
 $ noira check main.na
-main.na:2:29: `or mistake` needs `noira 2` in the first line of the file.
+main.na:4:9: `load` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
+`noira fix main.na` can put 1 of these right. With Noi it's `noi fix`.
 exit 1
 @ main.na
-|noira 1
 |fn main()
-|  print(text(int(read_file("size.txt")) + length(args())))
+|  print(text(try int(read_file("size.txt")) + length(args())))
 $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 2
 |fn main()
 |  print("a" + (read_file("a") else ""))
 $ noira check main.na
-main.na:3:31: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
+main.na:2:31: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
 exit 1
 @ main.na
-|noira 1
 |fn main()
 |  fail "a"
 $ noira check main.na
-main.na:3:3: `fail` needs `noira 2` in the first line of the file.
-exit 1
+main.na: ok
+exit 0
 @ main.na
-|noira 1
 |fn try(n: int) -> int
 |  return n
 |fn fail(n: int) -> int
@@ -1340,16 +1245,14 @@ $ noira check main.na
 main.na: ok
 exit 0
 @ main.na
-|noira 2
 |fn main()
 |  let type = "a"
 |  type = 5
 |  print(type)
 $ noira check main.na
-main.na:4:10: expected text, but this is an int. `text(...)` turns it into text.
+main.na:3:10: expected text, but this is an int. `text(...)` turns it into text.
 exit 1
 @ main.na
-|noira 2
 |fn some() -> [int] or mistake
 |  fail "x"
 |fn main()
@@ -1358,11 +1261,10 @@ exit 1
 |  if some() else true
 |    print("a")
 $ noira check main.na
-main.na:5:19: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
-main.na:7:13: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
+main.na:4:19: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
+main.na:6:13: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
 exit 1
 @ main.na
-|noira 2
 |fn some() -> [int] or mistake
 |  fail "x"
 |fn oops()
@@ -1383,11 +1285,10 @@ exit 1
 |  let b = int("1") else problem
 |    half(2)
 $ noira check main.na
-main.na:17:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.
-main.na:19:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.
+main.na:16:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.
+main.na:18:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.
 exit 1
 @ main.na
-|noira 2
 |fn stop_all(why: text)
 |  print_error(why)
 |  if why == "x"
@@ -1421,14 +1322,13 @@ exit 1
 |    return
 |  print(text(a))
 $ noira run main.na
-seen 13
-`k` isn't an int.13
-seen 13
-adds: `w` isn't an int.23
+seen 12
+`k` isn't an int.12
+seen 12
+adds: `w` isn't an int.22
 bye
 exit 2
 @ main.na
-|noira 2
 |# Keeps a list of tasks. It can save them.
 |# More about that.
 |use store
@@ -1444,8 +1344,6 @@ exit 2
 |    save(task)
 |  print(text(physics.load(1)))
 @ store.na
-|noira 2
-|
 |# Puts a task into its file.
 |# It is a text file.
 |fn save(task: Task)
@@ -1459,57 +1357,56 @@ exit 2
 |fn unused()
 |  save(Task())
 @ libraries/physics.na
-|noira 2
 |# Falls.
 |fn load(a: int) -> int
 |  return save(a)
 |fn save(a: int) -> int
 |  return a
 $ noira outline
-main.na, 15 lines  # Keeps a list of tasks.
-store.na, 14 lines
-libraries/physics.na, 6 lines
+main.na, 14 lines  # Keeps a list of tasks.
+store.na, 12 lines
+libraries/physics.na, 5 lines
 
 `noira outline FILE` shows what is in a file, and `noira outline NAME` who uses a function or record.
 exit 0
 $ noira outline main.na
-8 record Task name="" next:Task  # One thing to do.
-10 fn main()
+7 record Task name="" next:Task  # One thing to do.
+9 fn main()
 exit 0
 $ noira outline store.na
-5 fn save(task: Task)  # Puts a task into its file.
-9 fn keeps(task: Task) -> bool
-13 fn unused()
+3 fn save(task: Task)  # Puts a task into its file.
+7 fn keeps(task: Task) -> bool
+11 fn unused()
 exit 0
 $ noira outline save
-store.na:5 fn save(task: Task)  # Puts a task into its file. It is a text file.
+store.na:3 fn save(task: Task)  # Puts a task into its file. It is a text file.
   calls keeps
   used in
-    main.na:12 main: save(task)
-    main.na:14 main: save(task)
-    store.na:14 unused: save(Task())
-libraries/physics.na:5 fn save(a: int) -> int
+    main.na:11 main: save(task)
+    main.na:13 main: save(task)
+    store.na:12 unused: save(Task())
+libraries/physics.na:4 fn save(a: int) -> int
   used in
-    libraries/physics.na:4 physics.load: return save(a)
+    libraries/physics.na:3 physics.load: return save(a)
 exit 0
 $ noira outline physics.load
-libraries/physics.na:3 fn load(a: int) -> int  # Falls.
+libraries/physics.na:2 fn load(a: int) -> int  # Falls.
   calls physics.save
   used in
-    main.na:15 main: print(text(physics.load(1)))
+    main.na:14 main: print(text(physics.load(1)))
 exit 0
 $ noira outline Task
-main.na:8 record Task name="" next:Task  # One thing to do. Not a big one.
+main.na:7 record Task name="" next:Task  # One thing to do. Not a big one.
   used in
-    main.na:8 record Task name="" next:Task
-    main.na:11 main: let task = Task(name="a")
-    store.na:5 fn save(task: Task)
-    store.na:9 fn keeps(task: Task) -> bool
-    store.na:10 keeps: let list: [Task] = []
-    store.na:14 unused: save(Task())
+    main.na:7 record Task name="" next:Task
+    main.na:10 main: let task = Task(name="a")
+    store.na:3 fn save(task: Task)
+    store.na:7 fn keeps(task: Task) -> bool
+    store.na:8 keeps: let list: [Task] = []
+    store.na:12 unused: save(Task())
 exit 0
 $ noira outline unused
-store.na:13 fn unused()
+store.na:11 fn unused()
   calls save
   nothing uses it
 exit 0
@@ -1520,10 +1417,10 @@ $ noira outline push
 `push` belongs to Noira itself. `noira guide` has it.
 exit 1
 $ noira outline main.na keeps
-store.na:9 fn keeps(task: Task) -> bool
+store.na:7 fn keeps(task: Task) -> bool
   used in
-    main.na:13 main: if keeps(task) and keeps(task)
-    store.na:6 save: if not keeps(task)
+    main.na:12 main: if keeps(task) and keeps(task)
+    store.na:4 save: if not keeps(task)
 exit 0
 $ noira outline a b c
 usage: noira check [main.na]
@@ -1553,18 +1450,16 @@ $ noira outline nothere.na
 can't read nothere.na
 exit 2
 @ main.na
-|noira 2
 |fn main(
 |  keeps()
 |fn keeps()
 |  let a = 
 $ noira outline main.na
-2 fn main(
-4 fn keeps()
+1 fn main(
+3 fn keeps()
 Some lines can't be read, so something may be missing here. `noira check main.na` says which.
 exit 0
 @ main.na
-|noira 2
 |fn main()
 |  print "a"
 |  exit 1
@@ -1572,32 +1467,29 @@ exit 0
 |  let a = 1
 |  a = 2 3
 $ noira check main.na
-main.na:3:9: a call needs brackets: `print(...)`.
-main.na:4:8: a call needs brackets: `exit(...)`.
-main.na:5:9: a call needs brackets: `print(...)`.
-main.na:7:9: expected the end of the line, not `3`.
+main.na:2:9: a call needs brackets: `print(...)`.
+main.na:3:8: a call needs brackets: `exit(...)`.
+main.na:4:9: a call needs brackets: `print(...)`.
+main.na:6:9: expected the end of the line, not `3`.
 exit 1
 @ short.na
-|noira 2
 |fn main()
 |  let a = filled(20, 1.0)
 |  let b = filled(12, 1.0)
 |  for i in 0..length(a)
 |    a[i] += b[i]
 $ noira run short.na
-short.na:6:15: this list has 12 items, counted from 0, and none at 12.
+short.na:5:15: this list has 12 items, counted from 0, and none at 12.
 exit 1
 @ short.na
-|noira 2
 |fn main()
 |  let a = filled(20, 1.0)
 |  for i in -1..length(a)
 |    a[i] = 2.0
 $ noira run short.na
-short.na:5:7: this list has 20 items, counted from 0, and none at -1.
+short.na:4:7: this list has 20 items, counted from 0, and none at -1.
 exit 1
 @ short.na
-|noira 2
 |fn add(a: [number], m: [[number]], k: int)
 |  for i in 0..length(a)
 |    a[i] += m[k][i]
@@ -1610,10 +1502,9 @@ exit 1
 |  add(a, m, 1)
 $ noira run short.na
 2
-short.na:4:15: this list has 1 item, counted from 0, and none at 1.
+short.na:3:15: this list has 1 item, counted from 0, and none at 1.
 exit 1
 @ short.na
-|noira 2
 |fn main()
 |  let a = filled(20, 1.0)
 |  let far = shift_left(1, 62)
@@ -1624,10 +1515,9 @@ exit 1
 |  for i in far * 2 - 9..far * 2 - 1
 |    a[i] = 2.0
 $ noira run short.na
-short.na:10:7: this list has 20 items, counted from 0, and none at 9223372036854775799.
+short.na:9:7: this list has 20 items, counted from 0, and none at 9223372036854775799.
 exit 1
 @ main.na
-|noira 2
 |library "kernel32.dll"
 |  fn set_mode(what: int32) -> int32 = "SetConsoleOutputCP"
 |library "libc.so.6"
@@ -1666,7 +1556,6 @@ $ noira build main.na --out one --for windows
 one
 exit 0
 @ main.na
-|noira 2
 |library "kernel32.dll"
 |  fn set_mode(what: int32) -> int32 = "SetConsoleOutputCP"
 |library "libc.so.6"
@@ -1702,5 +1591,143 @@ exit 0
 |    utf8()
 |  print(which() + " " + text(only_there()))
 $ noira build main.na --out one --for linux
-main.na:12:3: `set_mode` is in a library without a name for linux. Put this under `if platform() == ...` for the systems that have it, or add the name in main.na:2.
+main.na:11:3: `set_mode` is in a library without a name for linux. Put this under `if platform() == ...` for the systems that have it, or add the name in main.na:1.
 exit 1
+@ main.na
+|fn half(n: int) -> int
+|  let list = [1, 2]
+|  let x: int = n / 2
+|  let y = list[n / 2]
+|  let z = n / 2 + 1
+|  n /= 2
+|  print(text(7.0 // 2.0))
+|  return n + 1 // what
+|fn main()
+|  // print it
+|  print(text(half(3)))
+$ noira check main.na
+main.na:3:18: `/` gives a number, such as 3.5 for `7 / 2`. Write `//` for a whole one.
+main.na:4:18: `/` gives a number, such as 3.5 for `7 / 2`. Write `//` for a whole one.
+main.na:5:13: `/` gives a number, such as 3.5 for `7 / 2`. Write `//` for a whole one.
+main.na:6:5: `/=` gives a number, and `n` is an int. Write `//=` for a whole one.
+main.na:7:14: `//` is for ints. For numbers, write `floor(a / b)`.
+main.na:8:3: a comment begins with `#`, and `//` divides.
+main.na:10:3: in Noira this line is `# print it`.
+`noira fix main.na` can put 3 of these right. With Noi it's `noi fix`.
+exit 1
+@ main.na
+|record Link value=0 next:Link spawn=0
+|fn component(all: int, within: int) -> int
+|  let wait = all + within
+|  return wait
+|fn test()
+|  print("test")
+|fn main()
+|  let on = Link(spawn=component(1, 2))
+|  test()
+|  print(text(on.spawn))
+$ noira run main.na
+test
+3
+exit 0
+@ main.na
+|record Link value=0 next:Link
+|fn main()
+|  let a = Link()
+|  a.next = take a
+|  let b = Link()
+|  let c = Link()
+|  b.next = c
+|  c.next = b
+|  print(text(b == c))
+$ noira check main.na
+main.na:4:3: `a` may be gone before this is done, because line 4 can free it. It belongs to `a`.
+main.na:8:3: `c` may be gone before this is done, because line 8 can free it. It belongs to `b`.
+main.na:9:14: `b` can't be used here, because line 8 gave it away.
+main.na:9:19: `c` can't be used here, because line 8 can free it. It belongs to `b`.
+exit 1
+@ main.na
+|record Link value=0 next:Link
+|fn main()
+|  let a = Link()
+|  let b = Link(value=1)
+|  a.next = take b
+|  let end = a.next
+|  if end
+|    end.next = take a
+|    print(text(end == a))
+$ noira check main.na
+main.na:8:5: `end` may be gone before this is done, because line 8 can free it. It belongs to `a`.
+main.na:9:16: `end` can't be used here, because line 8 can free it. It belongs to `a`.
+main.na:9:23: `a` can't be used here, because line 8 gave it away.
+exit 1
+@ main.na
+|record Link value=0 next:Link
+|fn test_links()
+|  expect(Link(value=1) == Link())
+|fn main()
+|  print("a")
+$ noira test main.na
+FAILED test_links
+main.na:3:3: expected this to be true.
+1 of 1 tests failed.
+exit 1
+@ libraries/part.na
+|noira 2
+|fn half(n: int) -> int
+|  return n / 2
+|fn last(n: int) -> int
+|  return n % 10
+@ main.na
+|use part
+|fn main()
+|  print(text(part.half(-7)) + text(part.last(-7)))
+$ noira check main.na
+libraries/part.na:1:1: this file is for an older Noira. Get a newer version of this library, or run `noira fix libraries/part.na`.
+exit 1
+$ noira fix libraries/part.na
+libraries/part.na:2: return n // 2
+libraries/part.na: without its first line, `noira 2`
+2 lines changed.
+`//` and `%` round down now, so `-7 // 2` is -4 and `-7 % 3` is 2. They gave -3 and -1. Look at these if the left side can be below 0:
+libraries/part.na:2: return n // 2
+libraries/part.na:4: return n % 10
+exit 0
+$ noira run main.na
+-43
+exit 0
+@ other.na
+|noira 2
+|use main
+|fn main()
+|  print(text(7 / 2) + text(part.half(9)))
+@ libraries/new.na
+|record Spot x=0 y=0
+|fn half(n: int) -> number
+|  let same = Spot(x=n) == Spot(x=7)
+|  if same
+|    return n / 2
+|  return 0.0
+@ main.na
+|use part
+|fn other() -> number
+|  return 5 / 2
+$ noira fix other.na
+other.na:3: print(text(7 // 2) + text(part.half(9)))
+other.na: without its first line, `noira 2`
+2 lines changed.
+exit 0
+$ noira check other.na
+other.na: ok
+exit 0
+@ version.txt
+@ parse.na
+@ lex.na
+@ old.na
+|noira 1
+|use new
+|fn main()
+|  print(text(new.half(7)) + " " + text(new.half(8)) + " " + text(7 / 2))
+$ noira run old.na
+3.5 0 3
+exit 0

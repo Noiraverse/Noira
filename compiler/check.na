@@ -117,7 +117,7 @@ fn builtin(line: text) -> Builtin
 fn has_newer(program: Program) -> bool
   if program.rules == 1
     for rules in program.newer
-      if rules == 2
+      if rules >= 2
         return true
   return false
 
@@ -128,13 +128,13 @@ fn check(program: Program) -> [Mistake]
 # `more` has built-in functions that only this program can use, and then it needs no `main`.
 fn check_with(program: Program, more: [text]) -> [Mistake]
   let c = Checker(program=program, builtins=builtins())
-  if program.rules == 2
+  if program.rules >= 2
     push(c.builtins, builtin("copy:o:="))
   else if has_newer(program)
     push(c.builtins, builtin("@copy:o:="))
   for f in more
     push(c.builtins, builtin(f))
-  if (program.rules == 2 or has_newer(program)) and not find_record(program, "mistake")
+  if (program.rules >= 2 or has_newer(program)) and not find_record(program, "mistake")
     push(program.records, mistake_record())
   check_records(c, program)
   check_signatures(c, program, length(more) == 0)
@@ -208,7 +208,7 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
     if f.exported
       check_export(c, f)
       others = true
-  if starts and not others and not is_in(names, "main")
+  if starts and not others and not program.loose and not is_in(names, "main")
     mistake(c, 0, 1, 1, "a program starts at `fn main()`, and this one has none. To check a library, check a program that uses it, or give it a `fn test_...()`.")
 
 # Finding things by name. When there are two, the last one counts.
@@ -417,6 +417,10 @@ fn must_fit(c: Checker, e: Expr, want: Type, got: Type) -> bool
     return true
   if same_type(want, got)
     return true
+  let half = divided_in(e)
+  if want.kind == "int" and got.kind == "number" and half
+    wrong_division(c, half)
+    return false
   let hint = ""
   if want.kind == "number" and got.kind == "int"
     hint = " `number(...)` turns it into one, and `1.0` is a number."
@@ -715,18 +719,27 @@ fn type_of_equal(c: Checker, e: Expr) -> Type?
   let same = left.kind == right.kind and left.kind != "list" and left.kind != "empty" and left.kind != "bytes"
   if left.kind == "list"
     same = same_type(left, right) and list_layout(left) >= 0
-    let program = c.program
-    if same and program and not is_in(program.extras, "lists.na")
-      push(program.extras, "lists.na")
+  if is_newest(c, e.file) and left.kind == right.kind and same_type(left, right) and holds_more(left)
+    same = true
   if a and b
     same = left.name == right.name
   else if a
     same = right.kind == "empty"
   else if b
     same = left.kind == "empty"
+  let program = c.program
+  if same and program and (left.kind == "list" or right.kind != "empty" and holds_more(left)) and not is_in(program.extras, "lists.na")
+    push(program.extras, "lists.na")
   if not same
     return wrong_value(c, e.args[1], "can't compare " + described(left) + " with " + described(right) + ".")
   return plain("bool")
+
+# Whether comparing two of these has to look at what is in a record or bytes. `owner.na` writes a function for that.
+fn holds_more(type: Type) -> bool
+  let inner: Type? = type
+  while inner and inner.kind == "list"
+    inner = inner.item
+  return is_kind(inner, "record") or is_kind(inner, "maybe") or is_kind(inner, "bytes")
 
 # What `lists.na` has to know to compare two lists: what is in them, and 8 for each list around that. Or -1 when that can't
 # be compared.
@@ -759,14 +772,59 @@ fn type_of_logic(c: Checker, e: Expr) -> Type?
   c.checked = before
   return plain("bool")
 
+# Whether a file is one for this Noira. A library can be, and the program that uses it not.
+fn is_newest(c: Checker, file: int) -> bool
+  let program = c.program
+  if program and file < length(program.newer)
+    return program.newer[file] == newest_rules()
+  return false
+
+# How an operator is written.
+fn sign_of(kind: text) -> text
+  if kind == "mod"
+    return "%"
+  if kind == "over"
+    return "/"
+  return kind
+
+# A division of two ints in there that makes the whole a number.
+fn divided_in(e: Expr) -> Expr?
+  if e.kind == "over"
+    return e
+  if is_in(["+", "-", "*", "/", "neg", "mod"], e.kind)
+    for arg in e.args
+      let found = divided_in(arg)
+      if found
+        return found
+  return none
+
+fn wrong_division(c: Checker, e: Expr)
+  mistake(c, e.file, e.sign_line, e.sign_col, "`/` gives a number, such as 3.5 for `7 / 2`. Write `//` for a whole one.")
+  add_fix(c, "/", e.sign_line, e.sign_col)
+
 fn type_of_operation(c: Checker, e: Expr) -> Type?
   let left = value_of(c, e.args[0], none)
   if not left
     return none
   if left.kind != "int" and left.kind != "number" and (left.kind != "text" or e.kind != "+")
-    return wrong_value(c, e.args[0], "`" + e.kind + "` doesn't work on " + described(left) + ".")
-  if not wanted(c, e.args[1], left)
+    return wrong_value(c, e.args[0], "`" + sign_of(e.kind) + "` doesn't work on " + described(left) + ".")
+  let half = divided_in(e.args[0])
+  if left.kind == "number" and half
+    let right = value_of(c, e.args[1], left)
+    if right and right.kind == "int"
+      wrong_division(c, half)
+      # It could also be the other one that should become a number.
+      c.mistakes[length(c.mistakes) - 1].fix = ""
+      return none
+    if not right or not must_fit(c, e.args[1], left, right)
+      return none
+  else if not wanted(c, e.args[1], left)
     return none
+  if e.kind == "//" and left.kind == "number"
+    return wrong_value(c, e, "`//` is for ints. For numbers, write `floor(a / b)`.")
+  if e.kind == "/" and left.kind == "int" and is_newest(c, e.file)
+    e.kind = "over"
+    return plain("number")
   if e.kind == "<" or e.kind == "<=" or e.kind == ">" or e.kind == ">="
     return plain("bool")
   return left
@@ -825,7 +883,7 @@ fn is_mistake(type: Type) -> bool
 
 # The number after `noira` in a file.
 fn rules_in(program: Program, file: int) -> int
-  if program.rules == 1 and file < length(program.newer)
+  if file < length(program.newer)
     return program.newer[file]
   return program.rules
 
@@ -1018,7 +1076,7 @@ fn type_of_expect(c: Checker, e: Expr) -> Type?
   for i in 0..length(signs)
     if what.kind == signs[i]
       let type = what.args[0].type
-      if type and (is_one_of("V", type.kind) or type.kind == "list")
+      if type and (is_one_of("V", type.kind) or type.kind == "list" and not (is_newest(c, e.file) and holds_more(type)))
         e.name = "@expect_" + type.kind
         e.args = [what.args[0], what.args[1], fixed_int(e, i)]
         if type.kind == "list"
@@ -1449,6 +1507,12 @@ fn check_let(c: Checker, s: Stmt)
   if type.kind == "maybe" and is_kind(got, "record") and length(s.arms) == 0
     push(c.checked, s.name)
 
+fn shown_path(e: Expr) -> text
+  let path = path_of(e)
+  if path == ""
+    return "this"
+  return path
+
 fn check_set(c: Checker, s: Stmt)
   let target = s.args[0]
   let value = s.args[1]
@@ -1473,6 +1537,13 @@ fn check_set(c: Checker, s: Stmt)
     return
   if s.op != "=" and type.kind != "int" and type.kind != "number" and (type.kind != "text" or s.op != "+=")
     wrong_value(c, target, "`" + s.op + "` doesn't work on " + described(type) + ".")
+    return
+  if s.op == "/=" and type.kind == "int" and is_newest(c, s.file)
+    mistake(c, s.file, s.sign_line, s.sign_col, "`/=` gives a number, and `" + shown_path(target) + "` is an int. Write `//=` for a whole one.")
+    add_fix(c, "/", s.sign_line, s.sign_col)
+    return
+  if s.op == "//=" and type.kind == "number"
+    wrong_value(c, target, "`//=` is for ints. For numbers, use `floor`.")
     return
   let got = wanted(c, value, type)
   if not got

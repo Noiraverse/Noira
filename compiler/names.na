@@ -10,7 +10,7 @@ record Names program:Program known:[Builtin] mistakes:[Mistake]
 # Gives back what is wrong with the names. A program without libraries has none of that.
 fn settle_names(program: Program) -> [Mistake]
   let n = Names(program=program, known=builtins())
-  if program.rules == 2
+  if program.rules >= 2
     push(n.known, builtin("copy:o:="))
   for r in program.records
     r.name = full_name(program, r.file, r.name)
@@ -83,7 +83,7 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
   if short == name
     if home == ""
       return name
-    if call and name == "copy" and program.rules == 1 and program.newer[file] == 2
+    if call and name == "copy" and program.rules == 1 and program.newer[file] >= 2
       # The program may have a `copy` of its own.
       return "@copy"
     let full = home + "." + name

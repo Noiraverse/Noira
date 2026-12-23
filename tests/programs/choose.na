@@ -1,4 +1,3 @@
-noira 2
 # When both sides of an `if` are a few ints, both are worked out and one is chosen, without a jump. These do the same with
 # and without that: `keep` is a call that can't be left out, so there is always a jump next to it.
 
@@ -22,7 +21,7 @@ fn larger_slowly(k: Kept, a: int, b: int) -> int
 
 fn step(n: int) -> int
   if n % 2 == 0
-    n = n / 2
+    n = n // 2
   else
     n = 3 * n + 1
   return n
@@ -30,7 +29,7 @@ fn step(n: int) -> int
 fn step_slowly(k: Kept, n: int) -> int
   if n % 2 == 0
     keep(k)
-    n = n / 2
+    n = n // 2
   else
     n = 3 * n + 1
   return n
@@ -68,22 +67,22 @@ fn sorted_slowly(k: Kept, a: int, b: int) -> int
 fn parts(n: int) -> int
   let out = 0
   if n % 8 == 0
-    out = n / 8 + n / 4 * 3 + n % 4 + n / 2 * 5
+    out = n // 8 + n // 4 * 3 + n % 4 + n // 2 * 5
   else
-    out = n / 8 - n % 8
+    out = n // 8 - n % 8
   let same = n == out
   let small = n < 5 or n > 90
   if same or small
     out += 9
-  return out * 5 + n / 2 + n * 9
+  return out * 5 + n // 2 + n * 9
 
 fn parts_slowly(k: Kept, n: int) -> int
   let out = 0
   if n % 8 == 0
     keep(k)
-    out = n / 8 + n / 4 * 3 + n % 4 + n / 2 * 5
+    out = n // 8 + n // 4 * 3 + n % 4 + n // 2 * 5
   else
-    out = n / 8 - n % 8
+    out = n // 8 - n % 8
   let same = false
   if n == out
     keep(k)
@@ -93,9 +92,9 @@ fn parts_slowly(k: Kept, n: int) -> int
     out += 9
   return out * 4 + out + half(n) + n * 8 + n
 
-# `n / 2`, which rounds towards 0.
+# `n // 2`, which rounds down.
 fn half(n: int) -> int
-  return shift_right(n + bit_and(shift_right(n, 63), 1), 1)
+  return shift_right(n, 1)
 
 fn main()
   let k = Kept()

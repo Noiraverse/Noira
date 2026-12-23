@@ -13,8 +13,6 @@ Noira's compiler is written in Noira and builds itself.
 This tool finds everything you still have to do in the files you name:
 
 ```
-noira 2
-
 # Prints each line with TODO in the files you name, and how many there are.
 fn main()
   let found = 0
@@ -91,13 +89,12 @@ The name of a Noira file can end in `.na`, `.noi` or `.noira`, and they all mean
 A file with `fn main()` is a program. It runs once, and has `while`, recursion, records, lists, whole numbers, text and files:
 
 ```
-noira 2
 fn main()
   for name in args()
     print("Hello " + name)
 ```
 
-With `noira 2` on the first line, a program gives memory back as soon as nobody needs it, so it can stay open for hours. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) shows how. With `noira 1`, it keeps everything until it ends.
+A program gives memory back as soon as nobody needs it, so it can stay open for hours. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) shows how. If a program was written for an older Noira, `noira fix` brings it up to date.
 
 `noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system.
 

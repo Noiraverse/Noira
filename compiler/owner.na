@@ -57,7 +57,7 @@ fn check_owners(program: Program, kinds: [Type]) -> [Mistake]
   for i in 0..length(program.functions)
     let f = program.functions[i]
     push(o.lendings, Lending())
-    if f.outside == "" and (program.rules == 2 or not has_newer(program) or program.newer[f.file] == 2)
+    if f.outside == "" and (program.rules >= 2 or not has_newer(program) or program.newer[f.file] >= 2)
       push(looked_at, i)
   # Which functions lend something depends on those that they call, so this goes on until nothing is new.
   o.more = true
@@ -1310,7 +1310,7 @@ fn cut_owned(m: Moment, count: int)
 
 # Functions for each type, as a file of the runtime.
 
-fn owner_source(program: Program, runtime: Program) -> text
+fn owner_source(program: Program, runtime: Program, compares: bool) -> text
   let out = ["noira 1"]
   if program.rules == 1
     # Without `memory.na`, nobody counts who uses a text.
@@ -1344,7 +1344,14 @@ fn owner_source(program: Program, runtime: Program) -> text
       write_list_functions(out, kinds, i, type)
     else
       write_record_functions(out, program, runtime, i, type, circle)
+    if compares and type.kind == "list"
+      write_same_list(out, kinds, i, type)
+    else if compares
+      write_same_record(out, kinds, i, type, record_named(program, runtime, type.name))
     i += 1
+  if compares
+    push(out, "fn same_filled(a: int, b: int) -> bool")
+    push(out, "  return load(a) == load(b) and same_bytes(a + 8, b + 8, load(a))")
   push(out, "fn drop_waiting()")
   push(out, "  while true")
   push(out, "    let next = next_to_drop()")
@@ -1428,6 +1435,101 @@ fn write_record_functions(out: [text], program: Program, runtime: Program, i: in
     push(out, "  store(out + " + place + ", " + value + ")")
   push(out, "  return out")
 
+# Comparing what is in two lists. Lists of plain values have `same_list` for that.
+fn write_same_list(out: [text], kinds: [Type], i: int, type: Type)
+  let item = type.item
+  push(out, "fn same_" + text(i) + "(a: int, b: int) -> bool")
+  if not item or not holds_more(type)
+    push(out, "  return same_list(a, b, " + text(list_layout(type)) + ")")
+    return
+  push(out, "  if load(a) != load(b)")
+  push(out, "    return false")
+  push(out, "  let ours = load(a + 16)")
+  push(out, "  let theirs = load(b + 16)")
+  push(out, "  for i in 0..load(a)")
+  push(out, "    if not " + same_call(kinds, item, "load(ours + i * 8)", "load(theirs + i * 8)"))
+  push(out, "      return false")
+  push(out, "  return true")
+
+# Every field has to be the same. A last field with another one of its kind is the next round, so that a long chain of
+# records doesn't need as many calls. Nothing can be inside itself, because everything has one owner, so this ends.
+fn write_same_record(out: [text], kinds: [Type], i: int, type: Type, r: Record)
+  push(out, "fn same_" + text(i) + "(first: int, second: int) -> bool")
+  push(out, "  let a = first")
+  push(out, "  let b = second")
+  push(out, "  while true")
+  push(out, "    if a == b")
+  push(out, "      return true")
+  push(out, "    if a == 0 or b == 0")
+  push(out, "      return false")
+  let count = length(r.fields)
+  let chain = false
+  if count > 0
+    let last = r.fields[count - 1].type
+    chain = is_kind(last, "maybe") and same_type(plain_record(type.name), plain_record(record_name(last)))
+  for k in 0..count
+    let field = r.fields[k].type
+    let place = text(k * 8)
+    if field and not (chain and k == count - 1)
+      push(out, "    if not " + same_call(kinds, field, "load(a + " + place + ")", "load(b + " + place + ")"))
+      push(out, "      return false")
+  if chain
+    push(out, "    a = load(a + " + text(count * 8 - 8) + ")")
+    push(out, "    b = load(b + " + text(count * 8 - 8) + ")")
+  else
+    push(out, "    return true")
+  push(out, "  return true")
+
+fn plain_record(name: text) -> Type
+  return Type(kind="record", name=name)
+
+fn record_name(type: Type?) -> text
+  if type
+    return type.name
+  return ""
+
+fn same_call(kinds: [Type], type: Type, a: text, b: text) -> text
+  if type.kind == "text"
+    return "same_text(" + a + ", " + b + ")"
+  if type.kind == "bytes"
+    return "same_filled(" + a + ", " + b + ")"
+  if type.kind == "number"
+    return "(number_at(" + a + ") == number_at(" + b + "))"
+  if has_owner(type)
+    return "same_" + text(kind_number(kinds, type)) + "(" + a + ", " + b + ")"
+  return "(" + a + " == " + b + ")"
+
+# Writes into each `==` between records which function compares them. Gives back whether there is one.
+fn mark_same(kinds: [Type], body: [Stmt]) -> bool
+  let found = false
+  for s in body
+    for e in s.args
+      found = mark_same_in(kinds, e) or found
+    for arm in s.arms
+      if arm.condition
+        found = mark_same_in(kinds, arm.condition) or found
+      found = mark_same(kinds, arm.body) or found
+    found = mark_same(kinds, s.body) or found
+  return found
+
+fn mark_same_in(kinds: [Type], e: Expr) -> bool
+  let found = false
+  for arg in e.args
+    found = mark_same_in(kinds, arg) or found
+  for g in e.given
+    if g.value
+      found = mark_same_in(kinds, g.value) or found
+  if e.kind != "==" and e.kind != "!="
+    return found
+  let left = e.args[0].type
+  let right = e.args[1].type
+  if not left or not right or left.kind == "empty" or right.kind == "empty" or not holds_more(left)
+    return found
+  e.value = -1
+  if left.kind != "bytes"
+    e.value = kind_number(kinds, left) + 1
+  return true
+
 fn drop_call(kinds: [Type], type: Type, value: text) -> text
   if type.kind == "text" or type.kind == "bytes"
     return "drop_text(" + value + ")"
@@ -1469,16 +1571,20 @@ fn reaches_itself(program: Program, runtime: Program, type: Type) -> bool
 # Puts everything into the runtime that a program with `noira 2` needs. `runtime` was checked. Gives back what is wrong.
 fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Mistake]
   let mistakes: [Mistake] = []
-  if program.rules == 2
+  if program.rules >= 2
     mistakes = check_owners(runtime, program.kinds)
   else
     for f in program.functions
-      if program.newer[f.file] == 2
+      if program.newer[f.file] >= 2
         take_in_body(program.kinds, f.body)
   if length(mistakes) > 0
     return mistakes
   let made = Program(runtime_functions=true)
-  let lexed = lex(owner_source(program, runtime))
+  let compares = false
+  for f in program.functions
+    if f.file < length(program.newer) and program.newer[f.file] == newest_rules()
+      compares = mark_same(program.kinds, f.body) or compares
+  let lexed = lex(owner_source(program, runtime, compares))
   let mistake = lexed.mistake
   if not mistake
     mistake = parse(lexed.lines, 0, made)
@@ -1487,8 +1593,11 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Mis
   # They call functions of the runtime, which work with addresses here.
   let known = copy(more)
   let called = ["new_text:i:i", "new_list:ii:i", "alloc:i:i", "list_slice:iiiii:i"]
-  if program.rules == 2
+  if program.rules >= 2
     called = ["next_to_drop::i", "drop_items:ii:-", "new_list:ii:i", "list_slice:iiiii:i", "free:ii:-", "new_record:i:i", "wait_to_drop:ii:b", "drop_text:i:-", "dup_text:i:i", "copy_bytes:i:i"]
+  if compares
+    push(called, "same_text:ii:b")
+    push(called, "same_list:iii:b")
   for name in called
     push(known, name)
   mistakes = check_with(made, known)

@@ -292,6 +292,13 @@ fn int_of_number(n: number, at: int) -> int
     stop(at, "this number is too large for an int.")
   return truncated(n)
 
+# `a % b` as programs have it: the result has the sign of `b`.
+fn mod_of_number(a: number, b: number) -> number
+  let out = rest_of_number(a, b)
+  if out < 0.0 and b > 0.0 or out > 0.0 and b < 0.0
+    return out + b
+  return out
+
 # What is left of `a` after taking `b` from it as often as it fits, without any rounding.
 fn rest_of_number(a: number, b: number) -> number
   let sign = bit_and(bits(a), 2147483648)
