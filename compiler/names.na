@@ -56,7 +56,7 @@ fn settle_expr(n: Names, e: Expr)
   if n.own and e.kind == "call" and is_in(n.renamed, e.name)
     e.name = "main." + e.name
   # Components have no full names, because the scene uses them too.
-  if not n.own and (e.kind == "call" or e.kind == "new" and not n.game)
+  if not n.own and (e.kind == "call" and length(e.given) == 0 or e.kind == "new" and not n.game)
     e.name = settled_name(n, e.file, e.line, e.col, e.name, e.kind == "call")
   for arg in e.args
     settle_expr(n, arg)

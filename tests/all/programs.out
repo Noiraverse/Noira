@@ -690,6 +690,35 @@ exit 0
 $ filled.exe
 filled.na:3:11: a list can't have -3 items.
 exit 1
+@ sort.na
+|noira 2
+|record Job name="" size=0 done=false
+|fn main()
+|  let jobs = [Job(name="a")]
+|  let ints = [1]
+|  sort(jobs, by=nam)
+|  sort(jobs, by=done)
+|  sort(ints, by=name)
+|  sort("a", by=name)
+|  reverse("a")
+|  let by = 1
+|  sort(jobs, by == 1)
+$ noira check sort.na
+sort.na:6:17: `Job` has no field `nam`. Did you mean `name`? Its fields are name, size, done.
+sort.na:7:17: `sort` can go by an int, a number or text, but `done` is true or false.
+sort.na:8:8: `by` is for a list of records, but this is a list `[int]`.
+sort.na:9:8: `by` is for a list of records, but this is text.
+sort.na:10:11: expected a list, but this is text.
+sort.na:12:3: `sort` takes 1 value, but this gives it 2.
+exit 1
+@ sort.na
+|noira 2
+|record Job name=""
+|fn main()
+|  push([Job()], by=name)
+$ noira check sort.na
+sort.na:4:19: expected `,` or `)`, not `=`.
+exit 1
 @ texts.na
 |noira 2
 |record Job name=""
@@ -712,7 +741,7 @@ exit 1
 |  let h = splt("a")
 |  let k = split()
 $ noira check texts.na
-texts.na:7:8: expected a list of ints, numbers or texts, but this is a list `[Job]`.
+texts.na:7:3: `sort` needs a field to sort records by, as in `sort(list, by=name)`. Its fields are name.
 texts.na:8:8: expected a list of ints, numbers or texts, but this is a list `[bool]`.
 texts.na:9:16: expected text, or a list of ints, numbers, texts, or true and false, but this is a list `[Job]`.
 texts.na:10:26: expected an int, but this is a number. `int(...)` drops the part after the dot.

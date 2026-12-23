@@ -57,13 +57,13 @@ fn newer() -> [text]
 # Those in `texts.na`. `find` and `contains` also work on lists.
 fn for_texts() -> [text]
   let out = ["contains:Se:b", "ends_with:tt:b", "find:Se:i", "is_int:t:b", "is_number:t:b", "lines:t:T", "lower:t:t"]
-  for f in ["replace:ttt:t", "split:tt:T", "starts_with:tt:b", "trim:t:t", "upper:t:t"]
+  for f in ["replace:ttt:t", "split:tt:T", "starts_with:tt:b", "trim:t:t", "upper:t:t", "without_accents:t:t"]
     push(out, f)
   return out
 
 # Those in `lists.na`.
 fn for_lists() -> [text]
-  return ["clear:l:-", "insert:lie:-", "remove:li:e", "sort:O:-"]
+  return ["clear:l:-", "insert:lie:-", "remove:li:e", "reverse:l:-", "sort:O:-"]
 
 fn has_builtin(lines: [text], name: text) -> bool
   for f in lines
@@ -629,11 +629,16 @@ fn field_type(c: Checker, place: Expr, r: Record, name: text) -> Type?
     if f.name == name
       return f.type
     push(names, f.name)
-  let every = " It has none."
-  if length(names) > 0
-    every = " Its fields are " + join(names, ", ") + "."
-  let message = "`" + r.name + "` has no field `" + name + "`." + did_you_mean(name, names) + every
+  let message = "`" + r.name + "` has no field `" + name + "`." + did_you_mean(name, names) + every_field(r)
   return wrong_value(c, place, message)
+
+fn every_field(r: Record) -> text
+  let names: [text] = []
+  for f in r.fields
+    push(names, f.name)
+  if length(names) == 0
+    return " It has none."
+  return " Its fields are " + join(names, ", ") + "."
 
 fn type_of_field(c: Checker, e: Expr) -> Type?
   let inner = e.args[0]
@@ -771,6 +776,12 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
       first = got
       if letter == "V" and has_owner(got)
         return wrong_value(c, arg, "`filled` would put the same one in every place, and this is " + described(got) + ". Make each one in a loop with `push`.")
+      if letter == "O" and is_records(got)
+        if not can_sort_by(c, e, got)
+          return none
+        letter = "l"
+      else if length(e.given) > 0
+        return wrong_value(c, arg, "`by` is for a list of records, but this is " + described(got) + ".")
       if not is_one_of(letter, got.kind)
         return wrong_value(c, arg, "expected " + what + ", but this is " + described(got) + ".")
       let item = got.item
@@ -784,6 +795,30 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> Type?
     # From here on, no function of the program can be meant.
     e.name = "@" + b.name
   return type_of_letter(b.gives, first)
+
+fn is_records(type: Type) -> bool
+  return type.kind == "list" and is_kind(type.item, "record")
+
+# Whether `sort` has a field to sort these records by.
+fn can_sort_by(c: Checker, e: Expr, list: Type) -> bool
+  let item = list.item
+  if not item
+    return false
+  let r = find_record(c.program, item.name)
+  if not r
+    return false
+  if length(e.given) == 0
+    wrong_value(c, e, "`sort` needs a field to sort records by, as in `sort(list, by=name)`." + every_field(r))
+    return false
+  let by = e.given[0]
+  let place = Expr(file=by.file, line=by.line, col=by.col)
+  let type = field_type(c, place, r, by.name)
+  if not type
+    return false
+  if not is_one_of("C", type.kind)
+    wrong_value(c, place, "`sort` can go by an int, a number or text, but `" + by.name + "` is " + described(type) + ".")
+    return false
+  return true
 
 # What the letters stand for that take values of more than one type.
 fn many_types(letter: text) -> text

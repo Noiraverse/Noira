@@ -91,3 +91,31 @@ fn main()
   for item in many
     total -= item
   print(text(wrong) + " wrong, " + text(total) + " lost")
+  # Records go by one of their fields, and equal ones stay as they were.
+  let pets = [Pet(name="Tí", age=3, weight=-0.5), Pet(name="An", age=3, weight=-2.25), Pet(name="Bi", age=-1, weight=0.0), Pet(age=7, weight=1000.0)]
+  sort(pets, by=name)
+  print(names_of(pets))
+  sort(pets, by=age)
+  print(names_of(pets))
+  sort(pets, by=weight)
+  print(names_of(pets))
+  reverse(pets)
+  print(names_of(pets))
+  let few = [true, false, false]
+  reverse(few)
+  let numbers = [1.5, 2.5, 3.5]
+  reverse(numbers)
+  let none_left: [text] = []
+  reverse(none_left)
+  print(text(few[0]) + " " + text(few[2]) + " " + text(numbers[0]) + " " + text(numbers[1]) + " " + text(length(none_left)))
+  print(without_accents("Đường Nguyễn Huệ, ĐÀ NẴNG, đặng, Łódź, Ærø, Привет, 🐱"))
+  # The accents of the first word come after its letters, as macOS has them in names of files.
+  print(without_accents("ế ợ ́"))
+
+record Pet name="" age=0 weight=0.0
+
+fn names_of(pets: [Pet]) -> text
+  let out: [text] = []
+  for pet in pets
+    push(out, pet.name + "/" + text(pet.age) + "/" + text(pet.weight))
+  return join(out, " ")

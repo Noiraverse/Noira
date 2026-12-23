@@ -56,6 +56,16 @@ fn set_item_of(at: int, item: int, size: int)
   else
     store_byte(at, item)
 
+fn reverse_list(list: int, size: int)
+  let low = load(list + 16)
+  let high = low + (load(list) - 1) * size
+  while low < high
+    let item = item_of(low, size)
+    set_item_of(low, item_of(high, size), size)
+    set_item_of(high, item, size)
+    low += size
+    high -= size
+
 # Finding.
 
 fn find_int(items: [int], item: int) -> int
@@ -97,23 +107,22 @@ fn has_in_texts(items: [text], item: text) -> bool
 # Sorting. Two halves that are sorted are put together, from small ones to the whole list.
 
 fn sort_ints(items: [int])
-  sort_places(load(address(items) + 16), length(items), false)
+  sort_places(load(address(items) + 16), length(items), 0)
 
 fn sort_texts(items: [text])
-  sort_places(load(address(items) + 16), length(items), true)
+  sort_places(load(address(items) + 16), length(items), 1)
+
+# `by` is where the field is in each record. `way` is 0 for ints, 1 for texts and 2 for numbers.
+fn sort_records(list: int, by: int, way: int)
+  sort_places(load(list + 16), load(list), by + 8 + way)
 
 # As ints in the same order: -0 comes before 0, and what isn't a number at the end.
 fn sort_numbers(items: [number])
   let count = length(items)
   let keys = alloc(count * 8)
   for i in 0..count
-    let b = bits(items[i])
-    if b >= 2147483648
-      b = 4294967295 - b
-    else
-      b += 4294967296
-    store(keys + i * 8, b)
-  sort_places(keys, count, false)
+    store(keys + i * 8, in_order(bits(items[i])))
+  sort_places(keys, count, 0)
   for i in 0..count
     let b = load(keys + i * 8)
     if b >= 4294967296
@@ -122,8 +131,13 @@ fn sort_numbers(items: [number])
       b = 4294967295 - b
     items[i] = number_at(b)
 
-# `at` has `count` ints, or addresses of texts.
-fn sort_places(at: int, count: int, texts: bool)
+fn in_order(b: int) -> int
+  if b >= 2147483648
+    return 4294967295 - b
+  return b + 4294967296
+
+# `at` has `count` ints, addresses of texts when `way` is 1, or those of records from 8 on. What is equal keeps its order.
+fn sort_places(at: int, count: int, way: int)
   # Short stretches are quicker this way.
   let start = 0
   while start < count
@@ -131,7 +145,7 @@ fn sort_places(at: int, count: int, texts: bool)
     for i in start + 1..end
       let item = load(at + i * 8)
       let k = i
-      while k > start and comes_first(item, load(at + k * 8 - 8), texts)
+      while k > start and comes_first(item, load(at + k * 8 - 8), way)
         store(at + k * 8, load(at + k * 8 - 8))
         k -= 1
       store(at + k * 8, item)
@@ -146,7 +160,7 @@ fn sort_places(at: int, count: int, texts: bool)
     while low < count
       let middle = smaller_count(low + size, count)
       let high = smaller_count(middle + size, count)
-      put_together(from, to, low, middle, high, texts)
+      put_together(from, to, low, middle, high, way)
       low = high
     let other = from
     from = to
@@ -155,11 +169,11 @@ fn sort_places(at: int, count: int, texts: bool)
   if from != at
     copy(from, at, count * 8)
 
-fn put_together(from: int, to: int, low: int, middle: int, high: int, texts: bool)
+fn put_together(from: int, to: int, low: int, middle: int, high: int, way: int)
   let a = low
   let b = middle
   for i in low..high
-    if b >= high or a < middle and not comes_first(load(from + b * 8), load(from + a * 8), texts)
+    if b >= high or a < middle and not comes_first(load(from + b * 8), load(from + a * 8), way)
       store(to + i * 8, load(from + a * 8))
       a += 1
     else
@@ -171,9 +185,20 @@ fn smaller_count(a: int, b: int) -> int
     return a
   return b
 
-fn comes_first(a: int, b: int, texts: bool) -> bool
-  if not texts
+fn comes_first(a: int, b: int, way: int) -> bool
+  if way == 0
     return a < b
+  if way >= 8
+    # Fields take 8 bytes each, so the rest says how to compare them.
+    let by = way / 8 * 8 - 8
+    way = way % 8
+    a = load(a + by)
+    b = load(b + by)
+    if way == 2
+      a = in_order(bit_and(a, 4294967295))
+      b = in_order(bit_and(b, 4294967295))
+    if way != 1
+      return a < b
   let size = smaller_count(load(a), load(b))
   for i in 8..size + 8
     let one = load_byte(a + i)

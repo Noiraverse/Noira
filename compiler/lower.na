@@ -219,7 +219,7 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
   if callee >= 0
     push(callees, callee)
     return size + 1
-  if is_in(["push", "pop", "@insert", "@remove", "@clear", "@sort"], e.name)
+  if is_in(["push", "pop", "@insert", "@remove", "@clear", "@reverse", "@sort"], e.name)
     let tag = tag_of_list(w, e.args[0].type)
     writes[tag] = true
     writes[tag + 1] = true
@@ -1103,6 +1103,15 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     let type = e.args[0].type
     if type and type.item
       kind = "list of " + type.item.kind
+  if name == "sort" and length(e.given) > 0
+    let type = e.args[0].type
+    if type
+      let r = w.records[record_index(w, type.item)]
+      let by = place_in_record(r, e.given[0].name)
+      push(args, whole_number(m, by * 8))
+      push(args, whole_number(m, way_to_sort(r.fields[by].type)))
+  if name == "reverse"
+    push(args, whole_number(m, size_of_item(e.args[0].type)))
   if name == "slice" and kind == "list"
     push(args, whole_number(m, size_of_item(e.args[0].type)))
   if name == "filled"
@@ -1124,11 +1133,19 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let out = call_named(w, m, p, twin, args, e)
   if scratch and m.at >= 0
     call_named(w, m, p, "give_back", [from, end], e)
-  if name == "sort"
+  if name == "sort" or name == "reverse"
     wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)
   if m.at >= 0 and is_number(e.type) and not m.ops[out].number
     return one(m, "number_at", true, out)
   return out
+
+# How `lists.na` compares the fields of records: 0 for ints, 1 for texts and 2 for numbers.
+fn way_to_sort(type: Type?) -> int
+  if is_kind(type, "text")
+    return 1
+  if is_number(type)
+    return 2
+  return 0
 
 # Whether a function of the runtime uses `alloc`, itself or through others. All of that can go when it is done.
 fn needs_scratch(w: Whole, index: int) -> bool

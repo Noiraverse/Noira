@@ -160,6 +160,13 @@ fn is(p: Parser, what: text) -> bool
   let token = peek(p)
   return (token.kind == "word" or token.kind == "sign") and token.text == what
 
+# Whether this sign comes after the next word.
+fn is_next(p: Parser, what: text) -> bool
+  p.at += 1
+  let yes = is(p, what)
+  p.at -= 1
+  return yes
+
 fn eat(p: Parser, what: text) -> bool
   let yes = is(p, what)
   if yes
@@ -595,6 +602,14 @@ fn read_given(p: Parser, out: Expr, own: text) -> Expr
   if own[0] < 65 or own[0] > 90
     out.kind = "call"
     while another(p, ")", length(out.args))
+      if own == "sort" and length(out.args) == 1 and is(p, "by") and is_next(p, "=")
+        # `by=name` stands for a field. Only the built-in function takes it.
+        p.at += 2
+        let field = read_name(p)
+        push(out.given, Given(file=p.file, line=field.line, col=field.col, name=field.text))
+        out.name = "@sort"
+        need(p, ")")
+        return out
       push(out.args, read_expr(p))
     return out
   out.kind = "new"

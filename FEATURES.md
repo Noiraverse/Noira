@@ -34,8 +34,8 @@ A test fails when a word or function is missing here.
 | Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\"` and `\\` work inside quotes |
-| Lists | `push`, `pop`, `insert`, `remove`, `clear`, `sort`, `find`, `contains`, `filled`, `length`, `slice` |
-| Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `length`, `slice`, `from_bytes` |
+| Lists | `push`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
+| Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
 | Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results as in games. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
 | Conversion | `int`, `number`, `text`, `is_int`, `is_number` |
 | Bits | `bit_and`, `bit_or`, `shift_left`, `shift_right` |
@@ -58,6 +58,8 @@ These change a list:
 | `remove(names, 0)` | Takes the item at a place out and gives it back |
 | `clear(names)` | Takes all items out |
 | `sort(names)` | Puts ints, numbers or texts in order, the smallest first. Texts go by their bytes, so `Z` comes before `a` |
+| `sort(jobs, by=name)` | Puts records in the order of their field `name`, which has an int, a number or text. Records with the same value stay in the order they had |
+| `reverse(names)` | Turns the list around, so the last item comes first. After `sort`, that gives the largest first |
 
 These give something back:
 
@@ -73,11 +75,14 @@ These give something back:
 | `replace("a-b-c", "-", "+")` | `"a+b+c"` |
 | `trim("  hi ")` | `"hi"` |
 | `lower("ĐÀ NẴNG")`, `upper("phở")` | `"đà nẵng"`, `"PHỞ"`. Latin, Greek and Cyrillic letters, apart from rare ones |
+| `without_accents("Đặng Huệ")` | `"Dang Hue"`. For Latin letters, so that a search for `hue` can find `Huệ` |
 | `slice("banana", 1, 3)` | `"an"`, from byte 1 up to byte 3. `slice(names, 0, 2)` has the first two items |
 | `int("-12")`, `number("1.5e3")` | `-12`, `1500.0`. Anything else stops the program, so ask first |
 | `is_int("12a")`, `is_number("1.5")` | `false`, `true` |
 
-`find` and `contains` look for ints, numbers, texts, `true` or `false` in a list. If your program has a function with one of the names that came in 0.1.46, that one is used.
+`find` and `contains` look for ints, numbers, texts, `true` or `false` in a list. If your program has a function with one of the names that came in 0.1.46 or later, that one is used.
+
+In `sort`, capital letters come before small ones, and letters with accents come after `z`. To sort names as people expect, give each record another field for it, such as `key=lower(without_accents(name))`, and sort by that one.
 
 ### Libraries of Noira
 
@@ -162,6 +167,10 @@ fn finish_all(m: Manager)
 - `noira check` says where something is kept that was only borrowed, or used after it may be gone, and what to write instead. A program that passes can't use memory that was freed.
 
 ## Versions
+
+### 0.1.49
+
+- **New in programs:** `sort(jobs, by=name)` puts records in the order of a field, `reverse` turns a list around, and `without_accents` gives `Hue` for `Huệ`.
 
 ### 0.1.48
 
