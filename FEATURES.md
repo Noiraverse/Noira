@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.100
+
+- **New:** the compiler in `compiler/` also builds programs, games and libraries for Macs with an Intel processor, with `--for mac-intel`, and runs there without Rust.
+
 ### 0.0.99
 
 - **New:** `noira build --library --scenes FILE` tells the checker what the things in a game's levels and prefabs have, so that rules can use it. `FILE` has them all, written as one scene.

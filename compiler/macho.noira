@@ -1,5 +1,5 @@
 noira 1
-# Writes a program or a library for Macs with an ARM processor: https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h
+# Writes a program or a library for Macs, with an ARM or an Intel processor: https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h
 # There is no time and no folder in it, so the same program always gives the same bytes.
 use x64
 use pe
@@ -15,8 +15,8 @@ fn mac_start() -> int
   return 4294967296
 
 # Every part is as far from the start of the file as it is from the start in memory.
-fn macho(program: Program) -> [int]
-  return mac_file(compile(program, "mac"), false)
+fn macho(program: Program, system: text) -> [int]
+  return mac_file(compile(program, system), false)
 
 # A library gets nothing from macOS, but gives the functions in `exported`.
 fn mac_file(a: Code, library: bool) -> [int]
@@ -32,16 +32,20 @@ fn mac_file(a: Code, library: bool) -> [int]
     names = mac_exports(a, code_at)
     start = 0
   else
-    names = mac_names()
+    names = mac_names(a.arm)
   let named = length(names)
   let names_size = round_up(named, 16)
   let signed = last_at + names_size + 16
   let whole = signed + signature_size(signed)
   let out: [int] = []
-  # 64 bits, ARM, a program with 13 commands or a library with 11. It can be anywhere in memory.
+  # 64 bits, the processor, a program with 13 commands or a library with 11. It can be anywhere in memory.
   add(out, 4277009103, 4)
-  add(out, 16777228, 4)
-  add(out, 0, 4)
+  if a.arm
+    add(out, 16777228, 4)
+    add(out, 0, 4)
+  else
+    add(out, 16777223, 4)
+    add(out, 3, 4)
   if library
     add(out, 6, 4)
     add(out, 11, 4)
@@ -181,7 +185,7 @@ fn mac_path(out: [int], kind: int, at: int, path: text)
   add_zeros(out, size - at - length(path))
 
 # Says for each function where its address goes, one after another.
-fn mac_names() -> [int]
+fn mac_names(arm: bool) -> [int]
   # From the first library, as addresses, into the third part, after the globals.
   let out = [17, 81, 114]
   let rest = globals_size()
@@ -195,6 +199,11 @@ fn mac_names() -> [int]
     push(out, 95)
     for i in 4..length(name)
       push(out, name[i])
+    if not arm and (name == "mac_stat" or name == "mac_fstat")
+      # On Intel, the names without this give an older and smaller answer.
+      let newer = "$INODE64"
+      for i in 0..length(newer)
+        push(out, newer[i])
     push(out, 0)
     push(out, 144)
   push(out, 0)

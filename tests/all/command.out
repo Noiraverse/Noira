@@ -1,7 +1,7 @@
 $ noira
 usage: noira check [main.na]
        noira run [main.na] [--frames N] [--replay FILE] [--hashes]
-       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
                                 [--engine FILE] [--scenes FILE]
 
 check  Looks for mistakes in a Noira file and the `main.scene` next to it.
@@ -17,7 +17,8 @@ build  Makes a program of the game in `build` next to it, and prints where it is
        A file with `fn main()` isn't a game but a program that runs once. `build` and `check` take those too.
 
   --out FILE     put the program there instead
-  --for SYSTEM   make it for `windows`, `linux`, `linux-arm`, `mac` or `web`, and not for the system this runs on
+  --for SYSTEM   make it for `windows`, `linux`, `linux-arm`, `mac`, `mac-intel` or `web`, and not for the system
+                 this runs on
   --library      make a library of a game's rules, for an engine that has the things and shows them.
   --engine FILE  with `--library`, the components that only the engine has, declared as in a game. The rules can use
                  them, and the engine checks every change to them
@@ -29,10 +30,10 @@ A Noira file can end in .na, .noi or .noira. Without a name, these look for `mai
 Exits with 0 when all went well, 1 when the game has a mistake, 2 when a file can't be read.
 exit 2
 $ noira help
-lines 28 hash 626adb441257d677
+lines 29 hash b7eaccc0a50b14b1
 exit 0
 $ noira frobnicate
-lines 28 hash 626adb441257d677
+lines 29 hash b7eaccc0a50b14b1
 exit 2
 $ noira check
 There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
@@ -94,10 +95,10 @@ $ noira check main.noira
 main.noira: ok
 exit 0
 $ noira check main.na main.noi
-lines 28 hash 626adb441257d677
+lines 29 hash b7eaccc0a50b14b1
 exit 2
 $ noira check -x
-lines 28 hash 626adb441257d677
+lines 29 hash b7eaccc0a50b14b1
 exit 2
 $ noira check gone.na
 can't read gone.na
@@ -120,13 +121,13 @@ the game stopped in frame 3:
 main.na:6:17: this list has 1 item, counted from 0, and none at 1.
 exit 1
 $ noira run --hashes
-lines 28 hash 626adb441257d677
+lines 29 hash b7eaccc0a50b14b1
 exit 2
 $ noira run --frames
-lines 28 hash 626adb441257d677
+lines 29 hash b7eaccc0a50b14b1
 exit 2
 $ noira run --frames x
-lines 28 hash 626adb441257d677
+lines 29 hash b7eaccc0a50b14b1
 exit 2
 $ noira run gone.na --frames 1
 can't read gone.na
@@ -156,10 +157,10 @@ $ game.exe --frames
 This game has no window yet. Play it with `--frames N` or `--replay FILE`.
 exit 2
 $ noira build --out
-lines 28 hash 626adb441257d677
+lines 29 hash b7eaccc0a50b14b1
 exit 2
 $ noira build main.na --for toaster
-lines 28 hash 626adb441257d677
+lines 29 hash b7eaccc0a50b14b1
 exit 2
 $ noira build gone.na
 can't read gone.na

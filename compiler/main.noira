@@ -85,6 +85,9 @@ fn build_file(words: [text])
   let file = named_file(named)
   if system == ""
     system = this_system()
+    if system == "mac" and read_file(own_path())[4] == 7
+      # This compiler is one for Intel processors.
+      system = "mac-intel"
   # Before anything is made next to a file that isn't there.
   if out == "" and can_read(file)
     out = usual_place(file, system, library)
@@ -126,7 +129,7 @@ fn usual_place(file: text, system: text, library: bool) -> text
       return program + ".dll"
     if system == "web"
       return program + ".wasm"
-    if system == "mac"
+    if starts_with(system, "mac")
       return program + ".dylib"
     return program + ".so"
   if system == "windows"

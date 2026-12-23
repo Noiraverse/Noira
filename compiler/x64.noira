@@ -49,12 +49,12 @@ fn given_from() -> int
 fn given_to() -> int
   return 2000000
 
-# The whole program, for "windows", "linux", "linux-arm", "mac", or one of the kinds that `library.noira` makes. It starts at the first byte of the code.
+# The whole program, for "windows", "linux", "linux-arm", "mac", "mac-intel", or one of the kinds that `library.noira` makes. It starts at the first byte of the code.
 fn compile(program: Program, system: text) -> Code
   let runtime = Program()
   add_runtime(program, runtime, "runtime.noira", embed("runtime.noira"))
   let more = machine()
-  let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm")
+  let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm", mac=starts_with(system, "mac"))
   let inside = starts_with(system, "library")
   if inside
     add_runtime(program, runtime, "inside.noira", embed("inside.noira"))
@@ -64,7 +64,7 @@ fn compile(program: Program, system: text) -> Code
   else if system != "windows"
     add_runtime(program, runtime, "linux.noira", embed("linux.noira"))
     push(more, "system:iiiiiii:i")
-    if system == "mac"
+    if starts_with(system, "mac")
       add_runtime(program, runtime, "mac.noira", embed("mac.noira"))
       for f in mac()
         push(more, f)
@@ -92,6 +92,8 @@ fn compile(program: Program, system: text) -> Code
     add_arm_start(a)
   else if inside
     add_library_start(a, system == "library-windows")
+  else if system == "mac-intel"
+    add_mac_intel_start(a)
   else if system == "linux"
     add_linux_start(a)
     # push rax, so that the stack is as if this had been called
@@ -153,6 +155,20 @@ fn add_linux_start(a: Code)
   put(a, "41 ba 22 40 00 00 49 c7 c0 ff ff ff ff 45 31 c9 0f 05")
   # lea rcx, [rax + 1 GB]; test rax, rax; cmovns rsp, rcx
   put(a, "48 8d 88 00 00 00 40 48 85 c0 48 0f 49 e1")
+
+# The same for Macs with an Intel processor. They call a program like a function, with the address of its words in rsi. The
+# number of words is just before that, as on Linux.
+fn add_mac_intel_start(a: Code)
+  # lea rcx, [rsi - 8]; mov [globals + 40], rcx
+  put(a, "48 8d 4e f8 48 89 0d")
+  fix(a, "global", 40)
+  # sub rsp, 8; xor edi, edi; mov esi, 1 GB; mov edx, 3; mov ecx, 4098; mov r8, -1; xor r9d, r9d
+  put(a, "48 83 ec 08 31 ff be 00 00 00 40 ba 03 00 00 00 b9 02 10 00 00 49 c7 c0 ff ff ff ff 45 31 c9")
+  # The first function in `mac()` is `mmap`. call [mmap]
+  put(a, "ff 15")
+  fix(a, "windows", 0)
+  # lea rcx, [rax + 1 GB]; cmp rax, -1; cmovne rsp, rcx; push rax, so that the stack is as if this had been called
+  put(a, "48 8d 88 00 00 00 40 48 83 f8 ff 48 0f 45 e1 50")
 
 # The functions that an engine calls, as C calls them on this system: the first value is the address of the table. Each
 # keeps every register that belongs to the engine, says which event it is, and goes on in the code of the program.
@@ -804,6 +820,8 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     write_leave(f, a, o)
   else if kind == "system"
     write_system(f, a, o)
+  else if kind == "windows" and a.mac
+    write_mac(f, a, o)
   else if kind == "windows"
     write_windows(f, a, o)
   else if is_compare(o)
@@ -1230,6 +1248,36 @@ fn write_system(f: Fast, a: Code, o: Op)
   move_all(f, a, moves)
   # mov rdx, rcx; movq rax, xmm1; syscall
   put(a, "48 89 ca 66 48 0f 7e c8 0f 05")
+  write_saves(f, a, o, false)
+  move(f, a, o.place, 0)
+
+# One of the functions in `mac()`. It wants its values in rdi, rsi, rdx, rcx, r8 and r9, and gives one back in rax.
+fn write_mac(f: Fast, a: Code, o: Op)
+  write_saves(f, a, o, true)
+  let moves: [Move] = []
+  for i in 0..length(o.args)
+    if i == 0
+      push(moves, new_move(f, 7, o.args[0]))
+    else if i == 1
+      push(moves, new_move(f, 6, o.args[1]))
+    else if i == 2
+      bring(f, a, 2, o.args[2])
+    else if i == 3
+      bring(f, a, 1, o.args[3])
+    else
+      push(moves, new_move(f, 4 + i, o.args[i]))
+  move_all(f, a, moves)
+  # Our own functions leave xmm8 to xmm15 as they are, and those of macOS don't. sub rsp, 64; movsd [rsp + i * 8], xmm
+  put(a, "48 83 ec 40")
+  for i in 0..8
+    op_spot(a, 242, false, 3857, 8 + i, Spot(base=4, more=i * 8), 0)
+  # xor eax, eax, because `open` and `fcntl` look there for how many numbers they got. call [name]
+  put(a, "31 c0 ff 15")
+  fix(a, "windows", o.n)
+  for i in 0..8
+    op_spot(a, 242, false, 3856, 8 + i, Spot(base=4, more=i * 8), 0)
+  # add rsp, 64
+  put(a, "48 83 c4 40")
   write_saves(f, a, o, false)
   move(f, a, o.place, 0)
 

@@ -14,7 +14,7 @@ noira 1
 # `@ main.na base.na` makes a changed copy: `|-12` leaves line 12 of the other file out, and `|+12 x` puts `x` before it.
 
 # `web` says that programs are built for browsers now, and run with Node.
-record Tests compiler="" folder="" write=false web=false count=0 failed:[text]
+record Tests compiler="" folder="" write=false web=false system="" count=0 failed:[text]
 
 fn main()
   let words = args()
@@ -71,6 +71,9 @@ fn built(t: Tests, file: text, name: text) -> text
   if t.web
     push(words, "--for")
     push(words, "web")
+  else if t.system != ""
+    push(words, "--for")
+    push(words, t.system)
   let code = exit_code(start(t.compiler, words, "", said))
   if code == 0
     return program
@@ -286,6 +289,9 @@ fn test_runtime(t: Tests)
   if not right or open == ""
     return
   t.compiler = open
+  if exists("/usr/lib/dyld") and read_file(own_path())[4] == 7
+    # `first.noira` can't find out that this Mac has an Intel processor.
+    t.system = "mac-intel"
   let programs: [text] = []
   for name in ["numbers", "playing", "crowd", "stopping", "angles"]
     let own = t.folder + "/runtime"
@@ -296,6 +302,7 @@ fn test_runtime(t: Tests)
     let program = built(t, own + "/" + name + ".noira", "runtime-" + name)
     push(programs, program)
   t.compiler = given
+  t.system = ""
   compare(t, "tests/all/runtime.out", programs, t.folder + "/runtime")
 
 # Rules as a library, in the small engines of `tests/library.py` and `tests/library.mjs`. They have to do the same as in a
