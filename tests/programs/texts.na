@@ -115,11 +115,14 @@ fn main()
 
   # Copies of every length, from and to places at every distance from a multiple of 16.
   let letters = ""
-  for i in 0..150
+  for i in 0..400
     letters += from_bytes([33 + i * 7 % 90])
   let bad = 0
-  for size in 0..130
-    for from in 0..17
+  for size in 0..330
+    let starts = 17
+    if size > 130
+      starts = 3
+    for from in 0..starts
       let part = "<" + slice(letters, from, from + size) + ">"
       if length(part) != size + 2 or part[0] != 60 or part[size + 1] != 62
         bad += 1

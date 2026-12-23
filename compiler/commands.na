@@ -115,7 +115,7 @@ fn build_library(path: text, out: text, system: text, engine: text, scenes: text
     if engine != "" or scenes != ""
       print_error("`--engine` and `--scenes` are for the rules of a game, and " + path + " is a program.")
       exit(1)
-    write_bytes(out, library(program, library_kind(system)))
+    write_library_to(out, path, program, system)
     print(out)
     return
   let game = read_game_for(path, engine, scenes)

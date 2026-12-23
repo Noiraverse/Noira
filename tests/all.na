@@ -386,6 +386,20 @@ fn test_library(t: Tests)
   if is_command(t, "node")
     play_library(t, "node", "tests/library.mjs", ["--for", "web"])
     call_library(t, "node", "tests/calls.mjs", "web", "tests/library/calls-web.out")
+  inside_rust(t)
+
+# A Rust program that has the code of a library inside of it.
+fn inside_rust(t: Tests)
+  if not is_command(t, "rustc") or not on_windows() and not is_command(t, "cc")
+    print("There is no Rust here, so no library was built into a program.")
+    return
+  let folder = t.folder + "/rust"
+  make_folder(folder)
+  write_file(folder + "/calls.rs", read_file("tests/calls.rs"))
+  let wrong = output_of(t, t.compiler, ["build", "tests/library/calls.na", "--library", "--out", folder + "/calls.s"], "", false)
+  let built = output_of(t, "rustc", ["--edition", "2024", "-O", folder + "/calls.rs", "-o", folder + "/calls.exe"], "", false)
+  let got = join(output_of(t, folder + "/calls.exe", [], "", false), "\n")
+  check_that(t, "a library inside a Rust program", got + "\n" == read_file("tests/library/calls-rust.out"), join(wrong, "\n") + join(built, "\n") + got)
 
 # Other programs call functions with `export`, in both kinds of programs.
 fn call_library(t: Tests, program: text, script: text, system: text, file: text)

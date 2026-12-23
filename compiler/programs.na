@@ -11,6 +11,7 @@ use systems
 use x64
 use pe
 use library
+use assembly
 use elf
 use macho
 use wasm
@@ -140,7 +141,7 @@ fn build_listed(list: text, out: text, system: text, for_others: bool)
     exit(1)
   let program = with_runtime_functions(sources, names)
   if for_others
-    write_bytes(out, library(program, library_kind(system)))
+    write_library_to(out, list, program, system)
   else
     if not find_function(program, "main")
       print_error("the files of " + list + " have no `fn main()`, so this can't run.")

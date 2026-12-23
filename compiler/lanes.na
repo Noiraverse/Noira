@@ -34,12 +34,18 @@ fn add_copy(a: Code)
   put(a, "48 8b 06 48 8b 54 0e f8 48 89 07 48 89 54 0f f8 c3 0f 10 06")
   # movups xmm1, [rsi+rcx-16]; movups [rdi], xmm0; movups [rdi+rcx-16], xmm1; ret; movups xmm2, [rsi+rcx-32]
   put(a, "0f 10 4c 0e f0 0f 11 07 0f 11 4c 0f f0 c3 0f 10 54 0e e0")
-  # movups xmm3, [rsi+rcx-16]; lea rdx, [rdi+rcx-32]; movups xmm0, [rsi]; movups xmm1, [rsi+16]; movups [rdi], xmm0
-  put(a, "0f 10 5c 0e f0 48 8d 54 0f e0 0f 10 06 0f 10 4e 10 0f 11 07")
-  # movups [rdi+16], xmm1; add rsi, 32; add rdi, 32; sub rcx, 32; cmp rcx, 32; ja 116; movups [rdx], xmm2
-  put(a, "0f 11 4f 10 48 83 c6 20 48 83 c7 20 48 83 e9 20 48 83 f9 20 77 e0 0f 11 12")
-  # movups [rdx+16], xmm3; ret
-  put(a, "0f 11 5a 10 c3")
+  # movups xmm3, [rsi+rcx-16]; lea rdx, [rdi+rcx-32]; cmp rcx, 128; jb 192; lea rax, [rsi+rcx-64]; sub rdi, rsi
+  put(a, "0f 10 5c 0e f0 48 8d 54 0f e0 48 81 f9 80 00 00 00 72 43 48 8d 44 0e c0 48 29 f7")
+  # movups xmm0, [rsi]; movups xmm1, [rsi+16]; movups xmm4, [rsi+32]; movups xmm5, [rsi+48]; movups [rdi+rsi], xmm0
+  put(a, "0f 10 06 0f 10 4e 10 0f 10 66 20 0f 10 6e 30 0f 11 04 37")
+  # movups [rdi+rsi+16], xmm1; movups [rdi+rsi+32], xmm4; movups [rdi+rsi+48], xmm5; add rsi, 64; cmp rsi, rax
+  put(a, "0f 11 4c 37 10 0f 11 64 37 20 0f 11 6c 37 30 48 83 c6 40 48 39 c6")
+  # jb 133; add rdi, rsi; lea rcx, [rax+64]; sub rcx, rsi; cmp rcx, 32; jbe 224; movups xmm0, [rsi]
+  put(a, "72 d5 48 01 f7 48 8d 48 40 48 29 f1 48 83 f9 20 76 20 0f 10 06")
+  # movups xmm1, [rsi+16]; movups [rdi], xmm0; movups [rdi+16], xmm1; add rsi, 32; add rdi, 32; sub rcx, 32
+  put(a, "0f 10 4e 10 0f 11 07 0f 11 4f 10 48 83 c6 20 48 83 c7 20 48 83 e9 20")
+  # cmp rcx, 32; ja 192; movups [rdx], xmm2; movups [rdx+16], xmm3; ret
+  put(a, "48 83 f9 20 77 e0 0f 11 12 0f 11 5a 10 c3")
 
 # `near_places(starts, xs, ys, rows, found, sizes, x, y, limit, reach, scale)`: a whole search in the squares of
 # `game_runtime.na`. It puts the rows of everything nearer to x and y than the root of `limit` into `found`, and gives

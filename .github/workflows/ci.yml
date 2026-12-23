@@ -67,6 +67,9 @@ jobs:
           - system: mac-intel
             os: macos-15-intel
     runs-on: ${{ matrix.os }}
+    # GitHub has few Macs. While one version waits for them, only the newest of those behind it stays in line.
+    concurrency:
+      group: ${{ matrix.system }}-${{ github.event_name }}-${{ github.ref }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
