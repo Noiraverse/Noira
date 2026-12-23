@@ -31,7 +31,8 @@ fn main()
   for name in ["language", "stops"]
     let program = built(t, "tests/programs/" + name + ".noira", name)
     compare(t, "tests/programs/" + name + ".out", [program], t.folder)
-  # These start themselves and leave files, so each has a folder of its own. `ME` is the path of the program.
+  # These start themselves and leave files, so each has a folder of its own. `ME` is the path of the program
+  # from there, because the path that this got may count from another folder.
   for name in ["watch", "tied", "system", "linux"]
     if name != "linux" or exists("/proc/self/exe")
       let folder = t.folder + "/" + name
@@ -140,7 +141,7 @@ fn compare(t: Tests, file: text, programs: [text], folder: text)
     let given: [text] = []
     for j in first..length(words)
       if words[j] == "ME"
-        push(given, program)
+        push(given, path_from(program, folder))
       else
         push(given, words[j])
     # When it couldn't be built, that has failed already.
@@ -197,13 +198,20 @@ fn output_of(t: Tests, program: text, given: [text], folder: text, short: bool) 
     program = "node"
   let code = exit_code(start(program, words, folder, said))
   let out = lines_of(read_file(said))
-  if has(given, program)
+  let me = path_from(program, folder)
+  if has(given, me)
     for i in 0..length(out)
-      out[i] = join(split_at(out[i], program), "ME")
+      out[i] = join(split_at(out[i], me), "ME")
   if short
     out = ["lines " + text(length(out)) + " hash " + hash_of(join(out, "\n"))]
   push(out, "exit " + text(code))
   return out
+
+# The path of a program from the folder that it is in.
+fn path_from(program: text, folder: text) -> text
+  if begins(program, folder + "/")
+    return "." + slice(program, length(folder), length(program))
+  return program
 
 fn last_slash(path: text) -> int
   let end = length(path)
