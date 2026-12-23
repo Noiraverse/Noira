@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.106
+
+- **Fixed:** in games built without Rust, a loop over `near` things could miss one that moved during the loop. It only happened to things that got new components in an engine or in a change to a running game.
+
 ### 0.0.105
 
 - **Fixed:** a library tells its engine about every change to a `Move`, with its line and column. NoirEngine only takes some names for actions, and had no way to refuse the others.

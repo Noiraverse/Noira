@@ -546,3 +546,348 @@ exit 0
 $ noira run main.na --frames 300
 300 frames, hash 25adbd24c035f00c
 exit 0
+@ main.scene
+|noir-scene 1
+|view 320 180
+@ main.na
+|noira 1
+|component Rock hits=0
+|component Tree hits=0
+|component Ball
+|on start
+|  for i in 0..400
+|    spawn
+|      Position x=i % 20 * 8 y=floor(i / 20) * 8
+|      Rock
+|    spawn
+|      Position x=i % 20 * 8 + 300 y=floor(i / 20) * 8 + 100
+|      Tree
+|    spawn
+|      Position x=i % 20 * 23 y=floor(i / 20) * 13
+|      Ball
+|on tick
+|  for ball in all Ball
+|    for rock in all Rock near ball within 30
+|      rock.hits += 1
+|    for tree in all Tree near ball within 2
+|      tree.hits += 1
+|  for ball in all Ball
+|    for rock in all Rock near ball within 1
+|      rock.hits += 0.5
+|    for rock in all Rock near ball within 40
+|      rock.hits += 0.25
+$ noira run main.na --frames 4 --hashes
+0 4cc49cc79f5aa302
+1 2be66543e5b64486
+2 6885d64160d66a6c
+3 00d4aacefb6d9ef9
+exit 0
+@ main.na
+|noira 1
+|component Rock hits=0
+|on start
+|  for i in 0..100
+|    spawn
+|      Position x=5 y=5
+|      Rock
+|on tick
+|  let first = pick(all Rock)
+|  for i in 0..20
+|    for rock in all Rock near first within [0 / 0, 3][floor(i / 10)]
+|      rock.hits += 1
+$ noira run main.na --frames 4 --hashes
+0 067b008770e6986c
+1 40552274a8a93914
+2 23925dc01f968f93
+3 cc6b59a8e99fd3df
+exit 0
+@ main.scene
+|noir-scene 1
+|[log]
+|Log
+@ main.na
+|noira 1
+|component Item n=0 hits=0
+|component Log sum=0
+|fn make(n)
+|  spawn
+|    Position x=random(-60, 60) y=random(-40, 40)
+|    Velocity x=random(-90, 90) y=random(-90, 90)
+|    Item n=n
+|fn reach(a)
+|  let chance = random(0, 60)
+|  if chance < 2
+|    make(a.n)
+|    a.x += 2
+|  else if chance < 4
+|    for other in all Item near a within 3
+|      other.hits += 1
+|    pick(all Item).x = a.x + 1
+|  else if chance < 5
+|    a.x = [0 / 0, 1 / 0, 100000000, -0][floor(random(0, 4))]
+|  return [0, 2, 5, -9, 14, 200, 1 / 0, 0 / 0, 0.001][floor(random(0, 9))]
+|fn act(e, a)
+|  log.sum = log.sum * 0.7 + e.n
+|  e.hits += 1
+|  let chance = random(0, 90)
+|  if chance < 2
+|    destroy(pick(all Item))
+|  else if chance < 3
+|    make(e.n + 1)
+|  else if chance < 5
+|    for other in all Item near e within 4
+|      log.sum += other.n
+|  return chance > 88
+|fn look(a)
+|  for e in all Item near a within reach(a)
+|    if act(e, a)
+|      return
+|on tick
+|  for i in 0..100 - count(all Item)
+|    make(i)
+|  for a in all Item
+|    look(a)
+$ noira run main.na --frames 60 --hashes
+0 d4b153d2864b2cb0
+1 d3bdc876e9b07d0d
+2 c6f9dc5550c1c7fd
+3 0066aadad63bc2f0
+4 76fce9e6ce168faa
+5 9b80626b3cd7472d
+6 8814b2ef5b727b28
+7 23759d6c23b88258
+8 75057938947ccb1b
+9 cd6e9b1f08d8c3ad
+10 d1b68cfda54ebb28
+11 96159365a86c47f5
+12 00185fd601b006df
+13 ccce5ad03b3a6856
+14 f1f706c13c91ce74
+15 a9f958f188fe0220
+16 307c76348ca91847
+17 c25199d8e4284377
+18 a8b05bf096fe32ec
+19 994d1abdc377fb2d
+20 9f544504ce5a2858
+21 ee00d9480111b9bf
+22 4faee7402eca611a
+23 6a60df0bcb23ea00
+24 710c8f4277da40be
+25 bb251922f722a01c
+26 c760867018f9bb7a
+27 4bb0e6f91b7efb8a
+28 3ee8ff1dbacc26e8
+29 f31c72f3abd6f4a0
+30 96286a97a68f7189
+31 3d098683ccca31a1
+32 114de6440b3910c8
+33 55f2437bbd71283e
+34 a918efeea9189b0d
+35 816884cc056d251d
+36 deb6faf519a6a3e6
+37 8ba99d40429aa320
+38 1773b432baf0d3af
+39 c79aa3e476f6119d
+40 af00e42693cbf3a1
+41 70c4baea0303353e
+42 7d83d8760a7b1dc7
+43 384bda0578a22db4
+44 ba6d1813c17ffa23
+45 61ead565292d270d
+46 de46cd2893686f93
+47 b3850d2bf2c17864
+48 110090e427093814
+49 fa8549b714532113
+50 fc964ccee93a2151
+51 b47865ecd2f10750
+52 eff707a04ecc212c
+53 55ad60a6c65b86eb
+54 31b3c8ffe97eac83
+55 0f03ad89dbf437a6
+56 1c750d3a195eaae2
+57 1d06e1e419b8e5f5
+58 7bb33bd7869b9320
+59 c75e4a904fdcae25
+exit 0
+@ main.na
+|noira 1
+|component Item n=0 hits=0
+|component Log sum=0
+|fn make(n)
+|  spawn
+|    Position x=random(-60, 60) y=random(-40, 40)
+|    Velocity x=random(-90, 90) y=random(-90, 90)
+|    Item n=n
+|fn reach(a)
+|  let chance = random(0, 60)
+|  if chance < 2
+|    make(a.n)
+|    a.x += 2
+|  else if chance < 4
+|    for other in all Item near a within 3
+|      other.hits += 1
+|    pick(all Item).x = a.x + 1
+|  else if chance < 5
+|    a.x = [0 / 0, 1 / 0, 100000000, -0][floor(random(0, 4))]
+|  return [0, 2, 5, -9, 14, 200, 1 / 0, 0 / 0, 0.001][floor(random(0, 9))]
+|fn act(e, a)
+|  log.sum = log.sum * 0.7 + e.n
+|  e.hits += 1
+|  let chance = random(0, 90)
+|  if chance < 2
+|    destroy(pick(all Item))
+|  else if chance < 3
+|    make(e.n + 1)
+|  else if chance < 5
+|    for other in all Item near e within 4
+|      log.sum += other.n
+|  return chance > 88
+|fn look(a)
+|  let items = all Item
+|  let far = reach(a)
+|  let x = a.x
+|  let y = a.y
+|  for e in items
+|    let dx = e.x - x
+|    let dy = e.y - y
+|    if dx * dx + dy * dy < far * far and act(e, a)
+|      return
+|on tick
+|  for i in 0..100 - count(all Item)
+|    make(i)
+|  for a in all Item
+|    look(a)
+$ noira run main.na --frames 60 --hashes
+0 d4b153d2864b2cb0
+1 d3bdc876e9b07d0d
+2 c6f9dc5550c1c7fd
+3 0066aadad63bc2f0
+4 76fce9e6ce168faa
+5 9b80626b3cd7472d
+6 8814b2ef5b727b28
+7 23759d6c23b88258
+8 75057938947ccb1b
+9 cd6e9b1f08d8c3ad
+10 d1b68cfda54ebb28
+11 96159365a86c47f5
+12 00185fd601b006df
+13 ccce5ad03b3a6856
+14 f1f706c13c91ce74
+15 a9f958f188fe0220
+16 307c76348ca91847
+17 c25199d8e4284377
+18 a8b05bf096fe32ec
+19 994d1abdc377fb2d
+20 9f544504ce5a2858
+21 ee00d9480111b9bf
+22 4faee7402eca611a
+23 6a60df0bcb23ea00
+24 710c8f4277da40be
+25 bb251922f722a01c
+26 c760867018f9bb7a
+27 4bb0e6f91b7efb8a
+28 3ee8ff1dbacc26e8
+29 f31c72f3abd6f4a0
+30 96286a97a68f7189
+31 3d098683ccca31a1
+32 114de6440b3910c8
+33 55f2437bbd71283e
+34 a918efeea9189b0d
+35 816884cc056d251d
+36 deb6faf519a6a3e6
+37 8ba99d40429aa320
+38 1773b432baf0d3af
+39 c79aa3e476f6119d
+40 af00e42693cbf3a1
+41 70c4baea0303353e
+42 7d83d8760a7b1dc7
+43 384bda0578a22db4
+44 ba6d1813c17ffa23
+45 61ead565292d270d
+46 de46cd2893686f93
+47 b3850d2bf2c17864
+48 110090e427093814
+49 fa8549b714532113
+50 fc964ccee93a2151
+51 b47865ecd2f10750
+52 eff707a04ecc212c
+53 55ad60a6c65b86eb
+54 31b3c8ffe97eac83
+55 0f03ad89dbf437a6
+56 1c750d3a195eaae2
+57 1d06e1e419b8e5f5
+58 7bb33bd7869b9320
+59 c75e4a904fdcae25
+exit 0
+@ main.scene
+|noir-scene 1
+|[orc]
+|Position
+@ main.na
+|noira 1
+|on tick
+|  let l = [[1, 2], [3]]
+|  if not (l[0][1] == 2 and l == [[1, 2], [3]] and l != [[1]])
+|    destroy(pick([orc]))
+|    orc.x = 1
+$ noira run main.na --frames 1
+1 frame, hash 0ef84226d3c0a171
+exit 0
+@ disk0/main.na
+|noira 1
+|on tick
+|  player.x += 1
+@ disk0/main.scene
+|[player]
+|Position
+$ noira check disk0/main.na
+disk0/main.na: ok
+exit 0
+@ disk1/main.na
+|noira 1
+|on tick
+|  player.x += 1
+$ noira check disk1/main.na
+note: no disk1/main.scene here, so no scene ids are known.
+disk1/main.na:3:3: there is no `player` here or in the scene.
+exit 1
+@ disk2/main.na
+|noira 1
+|on tick
+|  player.x += true
+|  a()
+@ disk2/main.scene
+|[player]
+|Position
+$ noira check disk2/main.na
+disk2/main.na:3:15: expected a number, but this is true or false.
+disk2/main.na:4:3: there is no function `a`.
+exit 1
+@ disk3/main.na
+|noira 1
+|on tick
+|  player.x += 1
+@ disk3/main.scene
+|[player]
+|Position x=a y=b
+$ noira check disk3/main.na
+disk3/main.scene:2:1: expected a number, not `a`.
+disk3/main.scene:2:1: expected a number, not `b`.
+exit 1
+@ disk4/main.na
+|noira 1
+|on tick
+|  player.x += 1
+@ disk4/main.scene
+|[player
+$ noira check disk4/main.na
+disk4/main.scene:1:1: `[player` needs a closing `]`.
+exit 1
+@ disk5/main.na
+|noira 1
+|on tick
+|  let a = 1
+$ noira check disk5/main.na
+note: no disk5/main.scene here, so no scene ids are known.
+disk5/main.na: ok
+exit 0

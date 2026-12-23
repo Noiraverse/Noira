@@ -155,9 +155,7 @@ fn wide_numbers_are_exact() {
         expected.push([a + b, a - b, a * b].map(show).join(" "));
         #[allow(clippy::float_cmp)]
         expected.push(format!("{} {} {}", show(a / b), a < b, a == b));
-        // The processor gives the smallest int for everything that is too large.
-        let fits = (-2f64.powi(63)..2f64.powi(63)).contains(&a);
-        let int = if fits { a as i64 } else { i64::MIN };
+        let int = if a.abs() < 2f64.powi(63) { (a as i64).to_string() } else { "large".into() };
         expected.push(format!("{} {} {int}", show(a.to_bits().cast_signed() as f64), a as f32));
         let n = a as f32;
         expected.push(format!("{} {} {}", show(n.into()), n.sqrt(), (i as f32).sqrt()));

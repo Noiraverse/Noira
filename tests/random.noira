@@ -2,22 +2,25 @@ noira 1
 # Looks for mistakes in Noira's compiler with random games, without a second compiler. `NOIRA` is the one to test:
 #
 #   noira build tests/random.noira --out build/random.exe
-#   build/random.exe NOIRA FOLDER COUNT SEED
+#   build/random.exe NOIRA FOLDER COUNT SEED [OTHER]
 #
-# `NOIRA` and `FOLDER` have to be whole paths, because the programs run in the folder.
+# `NOIRA`, `FOLDER` and `OTHER` have to be whole paths, because the programs run in the folder.
 #
 # It first builds a compiler whose games have no fast searches and loops, only the plain ones that browsers use for that.
 # Then it changes the games in `tests/all/random_games.out` at random, and each one has to play the same from both. A
-# mistake in what both share doesn't show here, only in the records in `tests/all`. The last line is the same for the same
-# count and seed on every system, so compare it to test the machine code of other processors.
+# mistake in what both share only shows in the records in `tests/all`, or with `OTHER`. That is a `noira` which was made in
+# another way, such as the last one in Rust. It has to play and refuse every game the same with `run`.
+#
+# The last line is the same for the same count and seed on every system, so compare it to test the machine code of other
+# processors.
 
 record Game source="" scene="" replay="" frames=""
 record Dice state=1
 
 fn main()
   let words = args()
-  if length(words) != 4
-    print_error("usage: random NOIRA FOLDER COUNT SEED")
+  if length(words) != 4 and length(words) != 5
+    print_error("usage: random NOIRA FOLDER COUNT SEED [OTHER]")
     exit(2)
   let folder = words[1]
   if exists(folder + "/plain/main.noira")
@@ -42,19 +45,29 @@ fn main()
     # Both work at the same time, in files of their own.
     let builds = both(folder, words[0], plain, ["build", "main.na", "--out", "fast.exe"], ["build", "main.na", "--out", "plain.exe"])
     let said = builds[0]
+    let play = ["--replay", "exam.replay", "--frames", game.frames, "--hashes"]
+    let other = ""
+    if length(words) == 5
+      let run_it = ["run", "main.na"]
+      for word in play
+        push(run_it, word)
+      other = "exit " + text(exit_code(start(words[4], run_it, folder, folder + "/other.txt"))) + "\n" + read_file(folder + "/other.txt")
     # The first line has the name of the program.
     if begins(builds[0], "exit 0") != begins(builds[1], "exit 0") or not begins(said, "exit 0") and said != builds[1]
       differs(folder, count, builds)
     if not begins(said, "exit 0")
+      if other != "" and not begins(other, "exit 1")
+        differs(folder, count, [said, other])
       refused += 1
       if refused > 1000 + count * 20
         print_error("nearly every game is refused:\n" + said)
         exit(1)
       continue
-    let play = ["--replay", "exam.replay", "--frames", game.frames, "--hashes"]
     let plays = both(folder, folder + "/fast.exe", folder + "/plain.exe", play, play)
     if plays[0] != plays[1]
       differs(folder, count, plays)
+    if other != "" and plays[0] != other
+      differs(folder, count, [plays[0], other])
     if not begins(plays[0], "exit 0")
       stopped += 1
     hash = more_hash(hash, plays[0])
@@ -65,8 +78,8 @@ fn main()
 
 fn differs(folder: text, count: int, said: [text])
   write_file(folder + "/fast.txt", said[0])
-  write_file(folder + "/plain.txt", said[1])
-  print_error("After " + text(count) + " games, this one differs: " + folder + "/main.na. Compare fast.txt with plain.txt there.")
+  write_file(folder + "/other.txt", said[1])
+  print_error("After " + text(count) + " games, this one differs: " + folder + "/main.na. Compare fast.txt with other.txt there.")
   exit(1)
 
 # What two programs say, each with its exit code in front.
@@ -134,7 +147,7 @@ fn guarded(source: text) -> text
   let rest = join(slice(parts, 1, length(parts)), mark)
   return parts[0] + mark + "  if count(all Position) > 1500\n    let full = [0][9]\n" + rest
 
-# Changes a few lines, as `tests/games/mod.rs` does. Many results are refused.
+# Changes a few lines. Many results are refused.
 fn changed(dice: Dice, source: text) -> text
   let numbers = ["0", "1", "2", "3", "0.5", "-1", "1.5", "7", "100"]
   let swaps = [" + ", " - ", " - ", " * ", " * ", " / ", " / ", " % ", " < ", " >= ", " > ", " <= ", " == ", " != ", " and ", " or ", " += ", " -= ", "min(", "max(", "sin(", "sqrt(", "floor(", "abs(", "continue", "break", "if ", "if not "]

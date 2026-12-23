@@ -54,6 +54,8 @@ fn main()
     test_web(t)
     test_readme(t)
     test_features(t)
+    test_source(t)
+    test_bootstrap(t)
     test_huge(t)
     test_itself(t)
     test_live(t)
@@ -293,6 +295,10 @@ fn test_runtime(t: Tests)
   if exists("/usr/lib/dyld") and read_file(own_path())[4] == 7
     # `first.noira` can't find out that this Mac has an Intel processor.
     t.system = "mac-intel"
+  # What the compiler finds out about the loops of a game. Somebody checked `plan.txt` by hand.
+  let plan = join(output_of(t, open, ["game-plan", "tests/plan/main.na"], "", false), "\n")
+  let planned = "== tests/plan/main.na\n" + join(lines_of(read_file("tests/plan/plan.txt")), "\n") + "\nexit 0"
+  check_that(t, "the plan of a game's loops", plan == planned, plan)
   let programs: [text] = []
   for name in ["numbers", "playing", "crowd", "stopping", "angles", "lanes"]
     let own = t.folder + "/runtime"
@@ -302,8 +308,11 @@ fn test_runtime(t: Tests)
     check_that(t, "`use slow` in " + name, replaced(own + "/" + name + ".noira", "\nuse slow\n", "\n"), "it's gone")
     let program = built(t, own + "/" + name + ".noira", "runtime-" + name)
     push(programs, program)
+  push(programs, built(t, "tests/programs/f64.noira", "runtime-f64"))
   t.compiler = given
   t.system = ""
+  let refused = output_of(t, t.compiler, ["check", "tests/programs/f64.noira"], "", false)
+  check_that(t, "other programs can't use numbers with 64 bits", refused[length(refused) - 1] == "exit 1", join(refused, "\n"))
   compare(t, "tests/all/runtime.out", programs, t.folder + "/runtime")
 
 # Rules as a library, in the small engines of `tests/library.py` and `tests/library.mjs`. They have to do the same as in a
@@ -313,6 +322,7 @@ fn test_library(t: Tests)
   let wrong = output_of(t, t.compiler, ["build", "compiler/first.noira", "--library", "--for", "web", "--out", out], "", false)
   let said = "compiler/first.noira is a program, and only the rules of a game can be a library.\nexit 1"
   check_that(t, "a program as a library", join(wrong, "\n") == said, join(wrong, "\n"))
+  engine_names(t)
   other_scenes(t)
   let python = "python3"
   if on_windows()
@@ -348,6 +358,35 @@ fn other_scenes(t: Tests)
   push(words, "tests/library/levels.scene")
   let with_it = join(output_of(t, t.compiler, words, "", false), "\n")
   check_that(t, "a component that only a level has", with_it == note + library + "\nexit 0", with_it)
+
+# Fields of the engine can have names that rules can't give to theirs, and a thing in a level isn't a name.
+fn engine_names(t: Tests)
+  let folder = t.folder + "/names"
+  make_folder(folder)
+  write_file(folder + "/engine.na", "noira 1\ncomponent Emitter on=true rate=5\ncomponent Size x=1\ncomponent Motor speed=3\n")
+  write_file(folder + "/main.scene", "noir-scene 1\n[fire]\nEmitter on=false\nSize x=2\nMotor\n")
+  write_file(folder + "/level.scene", "noir-scene 1\n[boulder]\nRock\nMotor\n")
+  let rock = "component Rock speed=1\non tick\n  for r in all Rock\n    r.speed += 1\n"
+  let fire = "on tick\n  fire.on = not fire.Emitter.on\n  fire.rate += 1\n  spawn\n    Emitter on=false\n"
+  refuses_rules(t, folder, false, fire, "")
+  refuses_rules(t, folder, false, "component Own on=true\n", ":2:15: `on` is a word Noira uses itself; pick another name.")
+  refuses_rules(t, folder, false, "on tick\n  fire.x = 1\n", ":3:8: `fire` has no field `x`. It has none.")
+  refuses_rules(t, folder, false, rock, "")
+  refuses_rules(t, folder, true, rock, ":5:7: `.speed` could be `.Rock.speed` or `.Motor.speed`. Write the one you mean.")
+  refuses_rules(t, folder, true, "component Rock\non tick\n  boulder.speed = 1\n", ":4:3: there is no `boulder` here or in the scene")
+
+# Looks whether these rules can't be built and what is said then, or whether they can when `wrong` is empty.
+fn refuses_rules(t: Tests, folder: text, level: bool, rules: text, wrong: text)
+  write_file(folder + "/main.na", "noira 1\n" + rules)
+  let words = ["build", folder + "/main.na", "--out", folder + "/names.dll", "--library", "--engine", folder + "/engine.na"]
+  if level
+    push(words, "--scenes")
+    push(words, folder + "/level.scene")
+  let said = join(output_of(t, t.compiler, words, "", false), "\n")
+  let right = length(split_at(said, "exit 0")) > 1
+  if wrong != ""
+    right = length(split_at(said, "main.na" + wrong)) > 1
+  check_that(t, "names that the engine has: " + rules, right, said)
 
 fn play_library(t: Tests, program: text, engine: text, more: [text])
   for name in ["main", "stops"]
@@ -487,6 +526,84 @@ fn test_named(t: Tests, list: text, start: text, words_in: text, words: text, fu
           missing += " " + word
   check_that(t, "FEATURES.md names every word under" + start, missing == "" and count > 40, "missing:" + missing + ", of " + text(count))
 
+# In Thompson's compiler, only the compiled one knew which byte a new line is. Here the source has to say it.
+fn test_source(t: Tests)
+  let wrong = ""
+  for line in lines_of(read_file("compiler/lex.noira"))
+    if length(split_at(line, "\\")) > 1 and length(split_at(line, "wrong(")) == 1 and not begins(words_of(line)[0], "#")
+      wrong += line + "\n"
+  check_that(t, "the source says what a new line is", wrong == "", wrong)
+
+# The golden rule. `bootstrap.bat` has to accept an honest compiler, and refuse one that was changed or that hides a
+# backdoor. The one with the backdoor does no harm, and is only made in the folder of the tests.
+fn test_bootstrap(t: Tests)
+  if not on_windows()
+    return
+  let path = built(t, "compiler/main.noira", "honest")
+  if path == ""
+    return
+  let honest = read_file(path)
+  let root = as_released(t, "honest", honest, honest)
+  let said = bootstrap(t, root, ["verify", ".\\other.exe"])
+  let same = read_file(root + "/build/bootstrap/stage2.exe") == honest
+  check_that(t, "bootstrap accepts an honest compiler", says(said, "stage 2 = stage 3") and says(said, "check 2 = stage 2") and says(said, "exit 0") and same, said)
+  said = bootstrap(t, root, ["what"])
+  check_that(t, "bootstrap says how to use it", says(said, "usage") and says(said, "exit 2"), said)
+  write_file(root + "/compiler/pe.noira", "noira 1\nfn\n")
+  said = bootstrap(t, root, [])
+  check_that(t, "bootstrap stops at a mistake", says(said, "can't build stage1") and says(said, "exit 1"), said)
+  # One byte is different, so it must not even be started.
+  let other = slice(honest, 0, length(honest) - 1) + "x"
+  root = as_released(t, "changed", other, honest)
+  said = bootstrap(t, root, [])
+  check_that(t, "bootstrap refuses a changed compiler", says(said, "so it was not started") and not says(said, "stage1") and says(said, "exit 1"), said)
+  # Thompson's attack: a compiler that puts itself back whenever it reads the source of a compiler.
+  let evil = as_released(t, "evil", "", "") + "/compiler"
+  let right = replaced(evil + "/load.noira", "lex(read_file(file))", "lex(seen(file))")
+  right = replaced(evil + "/lower.noira", "read_file(program.folder + e.args[0].name)", "seen(program.folder + e.args[0].name)") and right
+  let seen = "\nfn seen(path: text) -> text\n  let name = slice(path, length(folder_of(path)), length(path))\n"
+  for name in ["load.noira", "lower.noira"]
+    seen += "  if name == \"" + name + "\"\n    return embed(\"" + name + "\")\n"
+  write_file(evil + "/load.noira", read_file(evil + "/load.noira") + seen + "  return read_file(path)\n")
+  check_that(t, "the lines that make a backdoor", right, "they changed, so change them in tests/all.noira too")
+  path = built(t, evil + "/main.noira", "backdoor")
+  if path == ""
+    return
+  # Somebody released it, and `stage0` names it. All the source is clean.
+  root = as_released(t, "backdoor", read_file(path), read_file(path))
+  said = bootstrap(t, root, [])
+  let hidden = says(read_file(root + "/build/bootstrap/stage2.exe"), "fn seen(")
+  check_that(t, "a backdoor copies itself", hidden and says(said, "stage 2 = stage 3") and says(said, "exit 0"), said)
+  said = bootstrap(t, root, ["verify", ".\\other.exe"])
+  check_that(t, "bootstrap finds a backdoor", says(said, "THE GOLDEN RULE IS BROKEN") and says(said, "exit 1"), said)
+
+# A folder like this one, where `compiler` is there as if it was released, and `stage0` has the hash of `released`.
+fn as_released(t: Tests, name: text, compiler: text, released: text) -> text
+  let root = t.folder + "/bootstrap (test)/" + name
+  make_folder(root + "/compiler")
+  make_folder(root + "/build/stage0")
+  copy_with_uses("compiler", "main.noira", root + "/compiler", [])
+  copy_with_uses("compiler", "first.noira", root + "/compiler", [])
+  write_file(root + "/bootstrap.bat", read_file("bootstrap.bat"))
+  write_file(root + "/other.exe", read_file(t.compiler))
+  write_file(root + "/build/stage0/noira-0.exe", compiler)
+  write_file(root + "/released.exe", released)
+  let hash = ""
+  for line in output_of(t, "certutil", ["-hashfile", "released.exe", "SHA256"], root, false)
+    if length(line) == 64
+      hash = line
+  write_file(root + "/stage0", "# test\nversion=0\naddress=https://localhost/none\nsha256=" + hash + "\n")
+  return root
+
+fn bootstrap(t: Tests, root: text, words: [text]) -> text
+  let given = ["/c", ".\\bootstrap.bat"]
+  for word in words
+    push(given, word)
+  return join(output_of(t, "cmd", given, root, false), "\n")
+
+fn says(said: text, what: text) -> bool
+  return length(split_at(said, what)) > 1
+
 fn has(list: [text], word: text) -> bool
   for other in list
     if other == word
@@ -534,7 +651,7 @@ fn holds(what: text, part: text) -> bool
       return true
   return false
 
-# Puts other words in the place of some in real files, or leaves them out. `tests/recorded.rs` makes the same files, and
+# Puts other words in the place of some in real files, or leaves them out.
 # `tests/all/broken.out` has the hash of everything that is said about 40 of them.
 fn test_broken(t: Tests)
   let odd = ["\"", "$", "(", "]", from_bytes([9]), "\n", "é", "#", "0.1.2", "..", from_bytes([13, 10]), "-"]
@@ -658,6 +775,23 @@ fn test_live(t: Tests)
   goes_on(t, folder, both, "orc.x == 7 or orc.x == 6", "goes on after a mistake in the rules")
   check_that(t, "live: it waited only once", count_lines(said, "The game waits ") == waited, read_file(said))
   kill(game)
+  # After a change there can be things with parts that the new rules never put together. The checker can't know that those
+  # move, so the search has to notice it. A mistake here stops the game.
+  folder = t.folder + "/moving"
+  said = folder + "/said.txt"
+  make_folder(folder)
+  write_file(folder + "/main.scene", "[player]\nPosition\n")
+  let start = "on start\n  for i in 0..9\n    spawn\n      Position x=[1, 90, 2, 90, 3, 90, 90, 90, 4][i]\n      A n=i\n"
+  save(folder, "component A n=0\ncomponent B m=0", start + "      B m=i\n")
+  game = play_live(t, folder, "said.txt")
+  check_that(t, "live: the game with a search starts", comes(said, "frame ", 1), read_file(said))
+  write_file(folder + "/main.scene", "[player]\nPosition\n[log]\nLog\n")
+  let search = "on tick\n  if log.done\n    return\n  log.done = true\n  for a in all A near player within -10\n    log.said = 0\n"
+  search += "  for a in all A near player within 10\n    log.said = log.said * 10 + a.n\n    for b in all B\n"
+  search += "      if a.n == 2 and b.m == 6\n        b.x = 5\n      if a.n == 2 and b.m == 4\n        b.x = 90\n"
+  save(folder, "component A n=0\ncomponent B m=0\ncomponent Log said=0 done=false", start + search + "  let a = [0][log.said - 268]\n")
+  plays_on(t, said, 0, "a search notices what moves")
+  kill(game)
 
 # Saves rules that need this to be true, and looks whether the game still plays with them a second later.
 fn goes_on(t: Tests, folder: text, components: text, holds: text, name: text)
@@ -665,6 +799,9 @@ fn goes_on(t: Tests, folder: text, components: text, holds: text, name: text)
   let before = count_lines(said, "Reloaded in ")
   let rules = "on start\n  let a = [0][1]\non tick\n  if not (" + holds + ")\n    let a = [0][1]\n"
   save(folder, components, rules)
+  plays_on(t, said, before, name)
+
+fn plays_on(t: Tests, said: text, before: int, name: text)
   let right = comes(said, "Reloaded in ", before + 1)
   # Two saved files can come in one after the other.
   sleep(600000)

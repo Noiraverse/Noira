@@ -15,7 +15,7 @@ noira 1
 # things at once, and `both_bits` gives a bit for each place in a list where something is true. `lowest_bit` says which place comes first.
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 
-record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text]
+record World frame=0 random=0 file="" ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text] births=0 born:[int]
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -488,6 +488,14 @@ fn new_row(w: World) -> int
     push(has, false)
   return row
 
+# Remembers which thing this is, counted from the first one that the rules made. For those that an engine made it is 0, or
+# old. Only games with a loop that needs it for `look_again` do this.
+fn set_born(w: World, row: int)
+  w.births += 1
+  while length(w.born) <= row
+    push(w.born, 0)
+  w.born[row] = w.births
+
 # A free row keeps how often it was used in the high half of its id. No thing has such an id.
 fn destroy_thing(w: World, thing: int)
   if not is_here(w, thing)
@@ -634,7 +642,7 @@ fn play_sound(w: World, name: text, volume: number)
 # `placed` says whether `places` is up to date, because most of the time nothing needs it. `gone` has rows that still have
 # to leave, for the same reason. The `listed` ones are where everything was before it got sorted, and take turns with the
 # others.
-record Squares ready=false ordered=false side=1.0 scale=1.0 sizes:[int] starts:[number] rows:[number] xs:[number] ys:[number] places:[int] squares:[number] found:[int] counts:[number] asking:[int] asked:[int] placed=false gone:[int] listed:[number] listed_xs:[number] listed_ys:[number]
+record Squares ready=false ordered=false side=1.0 scale=1.0 sizes:[int] starts:[number] rows:[number] xs:[number] ys:[number] places:[int] squares:[number] found:[int] counts:[number] asking:[int] asked:[int] placed=false gone:[int] listed:[number] listed_xs:[number] listed_ys:[number] moves=0
 
 # Say this once everything has moved.
 fn all_moved(w: World)
@@ -649,6 +657,7 @@ fn moved(w: World, row: int)
   for kind in 0..length(w.squares)
     let s = w.squares[kind]
     if s.ready and w.has[kind][row]
+      s.moves += 1
       settle(s)
       leave_squares(s, row)
       let place = s.sizes[2]
@@ -797,6 +806,24 @@ fn near_things(w: World, kind: int, x: number, y: number, far: number) -> [int]
   for i in 0..length(out)
     out[i] = w.ids[out[i]]
   return out
+
+# For a loop over near things in which one of them moved. The checker lets no rule do that, but after a change to the rules,
+# or in an engine, things can have components together that it never saw. The first `at` of `list` had their turn. After
+# them come those that are near now, without the ones that came after `births`.
+fn look_again(w: World, list: [int], at: int, kind: int, x: number, y: number, far: number, births: int)
+  let last = row_in(list[at - 1])
+  while length(list) > at
+    pop(list)
+  let rows = near_rows(w, kind, x, y, far)
+  for row in rows
+    if row > last and born_at(w, row) <= births
+      push(list, w.ids[row])
+  done(w, rows)
+
+fn born_at(w: World, row: int) -> int
+  if row < length(w.born)
+    return w.born[row]
+  return 0
 
 # Whether a thing is nearer to a place than `far`.
 fn is_near(w: World, thing: int, x: number, y: number, far: number) -> bool

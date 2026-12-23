@@ -1,5 +1,5 @@
 noira 1
-# Prints what the runtime's own functions give for many random bits. `tests/program.rs` works out the same.
+# Prints what the runtime's own functions give for many random bits.
 fn show(n: int) -> text
   # There are many ways to write what isn't a number.
   if not f64_same(n, n)
@@ -30,6 +30,10 @@ fn main()
     let b = pair[1]
     print(show(f64_add(a, b)) + " " + show(f64_subtract(a, b)) + " " + show(f64_multiply(a, b)))
     print(show(f64_divide(a, b)) + " " + text(f64_less(a, b)) + " " + text(f64_same(a, b)))
-    print(show(f64_of_int(a)) + " " + text(f64_to_number(a)) + " " + text(f64_to_int(a)))
+    # Processors differ in what they make of a number that is too large for an int.
+    let whole = "large"
+    if bit_and(shift_right(a, 52), 2047) < 1086
+      whole = text(f64_to_int(a))
+    print(show(f64_of_int(a)) + " " + text(f64_to_number(a)) + " " + whole)
     let n = f64_to_number(a)
     print(show(f64_of_number(n)) + " " + text(root(n)) + " " + text(root(number(i))))
