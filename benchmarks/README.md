@@ -11,26 +11,33 @@ The four rules are in thirteen other languages:
 - `hits`: 1,000 moving shots look for enemies within 8 pixels, out of 10,000.
 - `spray`: a gun fires 100 shots a frame, and each disappears after one or two seconds. About 9,500 are alive at once.
 
-Lower is better in all of these. They were measured with Noira 0.1.3 on Windows 11 and a Core i7-14700K with microcode 0x137, BIOS 1.C0 and four 16 GB modules of DDR5 at 6000 MT/s. **★** marks the best in each row:
+Lower is better in all of these. They were measured with Noira 0.1.15 on Windows 11 and a Core i7-14700K with microcode 0x137, BIOS 1.C0 and four 16 GB modules of DDR5 at 6000 MT/s. **★** marks the best in each row:
 
 | ms per frame, ↓ lower is better | Noira | C | C++ (AVX2) | Rust | Zig | Odin | C# | TypeScript | GDScript |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Whole game, tuned by hand | 0.203 | 0.135 | **0.078 ★** | 0.135 | 0.137 | 0.144 |  |  |  |
-| Whole game, plain code | **0.203 ★** | 0.584 | 0.571 | 0.657 | 0.586 | 0.605 |  |  |  |
-| 10,000 enemies walk to the player, tuned by hand | 0.0063 | **0.0057 ★** | 0.0061 | 0.0059 | 0.0058 | 0.006 | 0.029 | 0.04 | 0.903 |
-| 10,000 enemies walk to the player, plain code | **0.0063 ★** | 0.017 | 0.01 | 0.017 | 0.016 | 0.016 | 0.042 | 0.041 | 3.51 |
-| 10,000 enemies walk to each other, tuned by hand | 0.014 | **0.0067 ★** | 0.0073 | 0.0071 | 0.0068 | 0.0074 | 0.038 | 0.039 | 1.08 |
-| 10,000 enemies walk to each other, plain code | **0.014 ★** | 0.015 | 0.015 | 0.015 | 0.015 | 0.015 | 0.041 | 0.041 | 4.78 |
-| 1,000 shots look for enemies, tuned by hand | 0.07 | 0.043 | **0.041 ★** | 0.053 | 0.042 | 0.042 | 0.066 | 0.067 | 1.35 |
-| 1,000 shots look for enemies, plain code | **0.07 ★** | 3.27 | 5.61 | 3.2 | 3.49 | 3.26 | 7.19 | 8.31 | 771 |
-| 100 new shots a frame, tuned by hand | 0.0072 | 0.0052 | 0.0063 | 0.0072 | **0.0046 ★** | 0.0069 | 0.019 | 0.021 | 0.562 |
-| 100 new shots a frame, plain code | **0.0072 ★** | 0.01 | 0.036 | 0.035 | 0.0073 | 0.011 | 0.065 | 0.077 | 2.54 |
+| Whole game, tuned by hand | 0.129 | 0.135 | **0.079 ★** | 0.135 | 0.137 | 0.144 |  |  |  |
+| Whole game, plain code | **0.129 ★** | 0.583 | 0.577 | 0.659 | 0.584 | 0.605 |  |  |  |
+| 10,000 enemies walk to the player, tuned by hand | 0.0059 | **0.0058 ★** | 0.006 | 0.0059 | **0.0058 ★** | 0.006 | 0.029 | 0.04 | 0.902 |
+| 10,000 enemies walk to the player, plain code | **0.0059 ★** | 0.017 | 0.01 | 0.017 | 0.016 | 0.016 | 0.041 | 0.041 | 3.5 |
+| 10,000 enemies walk to each other, tuned by hand | 0.0078 | **0.0067 ★** | 0.0074 | 0.0072 | 0.0068 | 0.0074 | 0.038 | 0.039 | 1.08 |
+| 10,000 enemies walk to each other, plain code | **0.0078 ★** | 0.015 | 0.015 | 0.015 | 0.015 | 0.015 | 0.041 | 0.042 | 4.74 |
+| 1,000 shots look for enemies, tuned by hand | 0.043 | 0.043 | **0.042 ★** | 0.053 | 0.043 | **0.042 ★** | 0.067 | 0.068 | 1.35 |
+| 1,000 shots look for enemies, plain code | **0.043 ★** | 3.27 | 5.65 | 3.2 | 3.48 | 3.26 | 7.2 | 8.38 | 792 |
+| 100 new shots a frame, tuned by hand | 0.0067 | 0.0051 | 0.0063 | 0.0072 | **0.0046 ★** | 0.0069 | 0.019 | 0.02 | 0.564 |
+| 100 new shots a frame, plain code | **0.0067 ★** | 0.01 | 0.036 | 0.036 | 0.0073 | 0.011 | 0.064 | 0.081 | 2.56 |
 
 "Plain code" is what most people would write first, and "tuned by hand" is what an expert would write for speed. Noira has only one version, because its compiler does the tuning, so it has the same number in both rows. C++ (AVX2) is built for only this processor. An empty cell means that nobody has written the game in that language yet.
 
-In plain code, Noira has the fastest game: 0.20 ms, where C++ needs 0.57 and Rust 0.66. It's also first in all four rules, narrowly in two of them: C++ is 4% behind when enemies walk to each other, and Zig 1% behind with new shots. The compiler lays out the data, builds a grid and works on eight entities at a time without being asked.
+In plain code, Noira has the fastest game: 0.13 ms, where C++ needs 0.58 and Rust 0.66. It's also first in all four rules. The closest is Zig with new shots, which needs 9% more time. The compiler lays out the data, builds a grid and works on eight entities at a time without being asked.
 
-Tuned by hand, other languages are still faster. The gap is largest in the whole game: 0.08 ms in C++ with AVX2, which is 2.6 times as fast as Noira, and about 0.14 in C, C++, Rust, Zig and Odin without it. In the rules, the best tuned version is between 1.1 and 2.1 times as fast.
+Tuned by hand, C++ with AVX2 is still ahead in the whole game. It needs 0.08 ms, so it's 1.6 times as fast as Noira. The tuned versions without AVX2 need 0.13 to 0.15 ms, slightly more than Noira, which does use AVX2.
+
+In each rule, at least one tuned version is still faster than Noira:
+
+- Enemies walk to the player: C, Zig and D by 2%, which is nearly a tie.
+- Enemies walk to each other: C by 16%.
+- Shots look for enemies: D, C++ and Odin by 2 to 5%.
+- New shots: Zig by 46%, D by 34% and C by 31%.
 
 ## Charts
 
@@ -38,11 +45,11 @@ Noira is orange, and the best result is on top with a gold band. An axis is loga
 
 ### Whole game
 
-![Whole game, plain code: Noira is first with 0.203 ms](charts/game_plain.svg)
+![Whole game, plain code: Noira is first with 0.129 ms](charts/game_plain.svg)
 
-![Whole game, tuned by hand: C++ with AVX2 is first with 0.078 ms, and Noira last with 0.203](charts/game_tuned.svg)
+![Whole game, tuned by hand: C++ with AVX2 is first with 0.079 ms, and Noira second with 0.129](charts/game_tuned.svg)
 
-Noira took 1.46 ms here in version 0.0.12, 0.54 in 0.0.15 and 0.22 in 0.0.24, when Rust still wrote its machine code. Now its own compiler does. C++ with AVX2 has gone from 0.09 to 0.08 since 0.0.24, because it now [keeps the enemies sorted](cpp/kept.h). The other tuned versions haven't changed since 0.0.15.
+Noira took 1.46 ms here in version 0.0.12, 0.54 in 0.0.15 and 0.22 in 0.0.24, when Rust still wrote its machine code. With its own compiler it took 0.20 in 0.1.3. It takes 0.13 in 0.1.15, mostly because it now keeps the enemies sorted from frame to frame too. C++ with AVX2 has gone from 0.09 to 0.08 since 0.0.24, because it now [keeps the enemies sorted](cpp/kept.h). The other tuned versions haven't changed since 0.0.15.
 
 ### Plain code
 
@@ -66,7 +73,7 @@ Noira's lead in the third one comes from its grid. The others compare every shot
 
 ![100 new shots a frame, tuned by hand](charts/spray_tuned.svg)
 
-[The results for 0.1.3](results/i7-14700k-noira-0.1.3.md) have every number. There are also some for [0.0.24](results/i7-14700k-noira-0.0.24.md), for [0.0.15](results/i7-14700k-noira-0.0.15.md), for [0.0.14](results/i7-14700k-noira-0.0.14.md), with the same compiler and slower tuned versions, and for [0.0.12](results/i7-14700k-noira-0.0.12.md), [0.0.11](results/i7-14700k-noira-0.0.11.md) and [0.0.10](results/i7-14700k-noira-0.0.10.md). `hits` took 0.088 ms in 0.0.12, 0.097 in 0.0.15, 0.071 in 0.0.24 and 0.07 in 0.1.3.
+[The results for 0.1.15](results/i7-14700k-noira-0.1.15.md) have every number. There are also some for [0.1.3](results/i7-14700k-noira-0.1.3.md), for [0.0.24](results/i7-14700k-noira-0.0.24.md), for [0.0.15](results/i7-14700k-noira-0.0.15.md), for [0.0.14](results/i7-14700k-noira-0.0.14.md), with the same compiler and slower tuned versions, and for [0.0.12](results/i7-14700k-noira-0.0.12.md), [0.0.11](results/i7-14700k-noira-0.0.11.md) and [0.0.10](results/i7-14700k-noira-0.0.10.md). `hits` took 0.088 ms in 0.0.12, 0.097 in 0.0.15, 0.071 in 0.0.24, 0.07 in 0.1.3 and 0.043 in 0.1.15.
 
 ## Run them yourself
 

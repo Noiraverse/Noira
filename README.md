@@ -126,28 +126,32 @@ A compiler that builds itself could have a hidden backdoor that it copies into e
 
 One small game with 10,000 enemies, written in six languages and timed on one PC. Noira is the orange bar and the best result is on top with a gold band.
 
-![Whole game, plain code: Noira is first with 0.203 ms](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/game_plain.svg)
+![Whole game, plain code: Noira is first with 0.129 ms](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/game_plain.svg)
 
-![Whole game, tuned by hand: C++ with AVX2 is first with 0.078 ms, and Noira last with 0.203](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/game_tuned.svg)
+![Whole game, tuned by hand: C++ with AVX2 is first with 0.079 ms, and Noira second with 0.129](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/game_tuned.svg)
 
-![1,000 shots look for enemies, plain code: Noira is first with 0.07 ms](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/hits_plain.svg)
+![1,000 shots look for enemies, plain code: Noira is first with 0.043 ms](https://raw.githubusercontent.com/kynthesis/Noira/main/benchmarks/charts/hits_plain.svg)
 
 **★** marks the best in each row. The four rules below the game are in more languages.
 
 | ms per frame, ↓ lower is better | Noira | C | C++ (AVX2) | Rust | Zig | Odin | C# | TypeScript | GDScript |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Whole game, tuned by hand | 0.203 | 0.135 | **0.078 ★** | 0.135 | 0.137 | 0.144 |  |  |  |
-| Whole game, plain code | **0.203 ★** | 0.584 | 0.571 | 0.657 | 0.586 | 0.605 |  |  |  |
-| 10,000 enemies walk to the player, tuned by hand | 0.0063 | **0.0057 ★** | 0.0061 | 0.0059 | 0.0058 | 0.006 | 0.029 | 0.04 | 0.903 |
-| 10,000 enemies walk to the player, plain code | **0.0063 ★** | 0.017 | 0.01 | 0.017 | 0.016 | 0.016 | 0.042 | 0.041 | 3.51 |
-| 10,000 enemies walk to each other, tuned by hand | 0.014 | **0.0067 ★** | 0.0073 | 0.0071 | 0.0068 | 0.0074 | 0.038 | 0.039 | 1.08 |
-| 10,000 enemies walk to each other, plain code | **0.014 ★** | 0.015 | 0.015 | 0.015 | 0.015 | 0.015 | 0.041 | 0.041 | 4.78 |
-| 1,000 shots look for enemies, tuned by hand | 0.07 | 0.043 | **0.041 ★** | 0.053 | 0.042 | 0.042 | 0.066 | 0.067 | 1.35 |
-| 1,000 shots look for enemies, plain code | **0.07 ★** | 3.27 | 5.61 | 3.2 | 3.49 | 3.26 | 7.19 | 8.31 | 771 |
-| 100 new shots a frame, tuned by hand | 0.0072 | 0.0052 | 0.0063 | 0.0072 | **0.0046 ★** | 0.0069 | 0.019 | 0.021 | 0.562 |
-| 100 new shots a frame, plain code | **0.0072 ★** | 0.01 | 0.036 | 0.035 | 0.0073 | 0.011 | 0.065 | 0.077 | 2.54 |
+| Whole game, tuned by hand | 0.129 | 0.135 | **0.079 ★** | 0.135 | 0.137 | 0.144 |  |  |  |
+| Whole game, plain code | **0.129 ★** | 0.583 | 0.577 | 0.659 | 0.584 | 0.605 |  |  |  |
+| 10,000 enemies walk to the player, tuned by hand | 0.0059 | **0.0058 ★** | 0.006 | 0.0059 | **0.0058 ★** | 0.006 | 0.029 | 0.04 | 0.902 |
+| 10,000 enemies walk to the player, plain code | **0.0059 ★** | 0.017 | 0.01 | 0.017 | 0.016 | 0.016 | 0.041 | 0.041 | 3.5 |
+| 10,000 enemies walk to each other, tuned by hand | 0.0078 | **0.0067 ★** | 0.0074 | 0.0072 | 0.0068 | 0.0074 | 0.038 | 0.039 | 1.08 |
+| 10,000 enemies walk to each other, plain code | **0.0078 ★** | 0.015 | 0.015 | 0.015 | 0.015 | 0.015 | 0.041 | 0.042 | 4.74 |
+| 1,000 shots look for enemies, tuned by hand | 0.043 | 0.043 | **0.042 ★** | 0.053 | 0.043 | **0.042 ★** | 0.067 | 0.068 | 1.35 |
+| 1,000 shots look for enemies, plain code | **0.043 ★** | 3.27 | 5.65 | 3.2 | 3.48 | 3.26 | 7.2 | 8.38 | 792 |
+| 100 new shots a frame, tuned by hand | 0.0067 | 0.0051 | 0.0063 | 0.0072 | **0.0046 ★** | 0.0069 | 0.019 | 0.02 | 0.564 |
+| 100 new shots a frame, plain code | **0.0067 ★** | 0.01 | 0.036 | 0.036 | 0.0073 | 0.011 | 0.064 | 0.081 | 2.56 |
 
-Written the way most people would, the game is fastest in Noira, about 2.8 times as fast as in C++. The four rules are fastest in Noira too, though Zig is only 1% behind in the one with new shots. Tuned by hand, C++ is still faster: 2.6 times in the whole game when it uses AVX2, and about 1.5 times without it, like C, Rust and Zig. Noira has the same number in both rows, because its compiler does the tuning. All of this was measured with Noira 0.1.3, which writes its machine code itself. [The benchmarks](https://github.com/kynthesis/Noira/tree/main/benchmarks) have ten charts, all the languages and how everything was measured.
+Written the way most people would, the game is fastest in Noira, about 4.5 times as fast as in C++. The four rules are fastest in Noira too.
+
+C++ tuned by hand is still ahead when it uses AVX2: it plays the whole game 1.6 times as fast as Noira. The tuned C, Rust, Zig and Odin take slightly longer than Noira there, but they do without AVX2, which Noira uses. In all four rules, at least one tuned version is faster than Noira. The lead is 2% when enemies walk to the player and 46% with new shots, where Zig is first.
+
+Noira has the same number in both rows, because its compiler does the tuning. All of this was measured with Noira 0.1.15. [The benchmarks](https://github.com/kynthesis/Noira/tree/main/benchmarks) have ten charts, all the languages and how everything was measured.
 
 On processors without AVX2, games play the same but large ones are slower.
 
