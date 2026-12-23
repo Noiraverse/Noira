@@ -41,7 +41,6 @@ jobs:
       - run: build\bootstrap\stage2.exe build compiler/main.na --out build/noira-linux --for linux
       - run: build\bootstrap\stage2.exe build compiler/main.na --out build/noira-linux-arm --for linux-arm
       - run: build\bootstrap\stage2.exe build compiler/main.na --out build/noira-mac --for mac
-      - run: build\bootstrap\stage2.exe build compiler/main.na --out build/noira-mac-intel --for mac-intel
       - uses: actions/upload-artifact@v7
         with:
           name: noira
@@ -64,8 +63,6 @@ jobs:
             os: ubuntu-24.04-arm
           - system: mac
             os: macos-latest
-          - system: mac-intel
-            os: macos-15-intel
     runs-on: ${{ matrix.os }}
     # GitHub has few Macs. While one version waits for them, only the newest of those behind it stays in line.
     concurrency:
@@ -79,7 +76,7 @@ jobs:
           path: build
       - run: chmod +x build/noira-${{ matrix.system }}
       - name: Look at the Mac program
-        if: startsWith(matrix.system, 'mac')
+        if: matrix.system == 'mac'
         run: |
           codesign -dvvv build/noira-${{ matrix.system }}
           codesign --verify --verbose build/noira-${{ matrix.system }}
@@ -109,7 +106,7 @@ jobs:
           merge-multiple: true
       - run: |
           tail -qn 1 random-*.txt | tr -d '\r' | tee last.txt
-          test "$(wc -l < last.txt)" = 5
+          test "$(wc -l < last.txt)" = 4
           test "$(sort -u last.txt | wc -l)" = 1
 
   # A compiler could have a backdoor that it copies into every compiler it builds, and no test would see it. So a second

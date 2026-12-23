@@ -1,5 +1,5 @@
 noira 1
-# Writes a program or a library for Macs, with an ARM or an Intel processor: https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h
+# Writes a program or a library for Macs with an ARM processor: https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h
 # There is no time and no folder in it, so the same program always gives the same bytes.
 use x64
 use pe
@@ -33,7 +33,7 @@ fn mac_file(a: Code, library: bool, libraries: [Library]) -> [int]
     names = mac_exports(a, code_at)
     start = 0
   else
-    names = mac_names(a.arm, libraries)
+    names = mac_names(libraries)
   let named = length(names)
   let names_size = round_up(named, 16)
   let signed = last_at + names_size + 16
@@ -41,12 +41,8 @@ fn mac_file(a: Code, library: bool, libraries: [Library]) -> [int]
   let out: [int] = []
   # 64 bits, the processor, a program with 13 commands or a library with 11. A program has more when it asks for libraries. It can be anywhere in memory.
   add(out, 4277009103, 4)
-  if a.arm
-    add(out, 16777228, 4)
-    add(out, 0, 4)
-  else
-    add(out, 16777223, 4)
-    add(out, 3, 4)
+  add(out, 16777228, 4)
+  add(out, 0, 4)
   if library
     add(out, 6, 4)
     add(out, 11, 4)
@@ -196,7 +192,7 @@ fn mac_path(out: [int], kind: int, at: int, path: text)
   add_zeros(out, size - at - length(path))
 
 # Says for each function where its address goes, one after another.
-fn mac_names(arm: bool, libraries: [Library]) -> [int]
+fn mac_names(libraries: [Library]) -> [int]
   # From the first library, as addresses, into the third part, after the globals.
   let out = [17, 81, 114]
   add_leb(out, globals_size(), false)
@@ -206,11 +202,6 @@ fn mac_names(arm: bool, libraries: [Library]) -> [int]
     push(out, 95)
     for i in 4..length(name)
       push(out, name[i])
-    if not arm and (name == "mac_stat" or name == "mac_fstat" or name == "mac_readdir")
-      # On Intel, the names without this give an older and smaller answer.
-      let newer = "$INODE64"
-      for i in 0..length(newer)
-        push(out, newer[i])
     push(out, 0)
     push(out, 144)
   let slot = before_libraries()
@@ -261,7 +252,7 @@ fn mac_exports(a: Code, code_at: int) -> [int]
     push(out, 0)
   return out
 
-# The signature. Macs with an ARM processor only run programs that have one. This one names nobody, as when a compiler
+# The signature. Macs only run programs that have one. This one names nobody, as when a compiler
 # makes it: it only has a hash of every 4096 bytes. Its numbers have the highest byte first.
 # https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/cs_blobs.h
 

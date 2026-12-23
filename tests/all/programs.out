@@ -634,8 +634,8 @@ $ noira build library.na --out a.exe --for mac
 library.na:4:3: on Macs with an ARM processor, a function of a library can only take 8 numbers and 8 other values so far.
 exit 1
 $ noira build library.na --out a.exe --for mac-intel
-a.exe
-exit 0
+Noira no longer builds for Macs with an Intel processor. `--for mac` is for those with an Apple chip.
+exit 2
 $ noira build library.na --out a.exe --for linux-arm
 a.exe
 exit 0
@@ -655,7 +655,7 @@ usage: noira check [--speed] [main.na]
        noira run main.na [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
-       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|mac-intel|web] [--library]
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE
        noira guide

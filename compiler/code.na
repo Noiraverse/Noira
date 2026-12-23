@@ -5,9 +5,9 @@ use parse
 use check
 
 # `labels` has places in the code, or -1 before they are known. `fixes` are the places that need one. `fixed` has what
-# never changes, such as `texts`. `arm` says that it is for ARM processors and not for x64, and `mac` that it is for Macs. `windows` says that it is for Windows.
+# never changes, such as `texts`. `arm` says that it is for ARM processors and not for x64. `windows` says that it is for Windows.
 # With `counted`, a text has a 0 in front, because it is never freed.
-record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false mac=false windows=false leave=-1 exports:[int] names:[text] counted=false
+record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false windows=false leave=-1 exports:[int] names:[text] counted=false
 
 # The 4 bytes at `at` become the distance to a label, or to a place in `fixed`, among the addresses of the functions of
 # Windows, or among the globals.

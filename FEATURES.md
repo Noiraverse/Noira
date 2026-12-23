@@ -100,7 +100,7 @@ In `sort`, capital letters come before small ones, and letters with accents come
 | `exists("levels")`, `is_folder("levels")` | Whether something with this name is there, and whether it is a folder |
 | `can_read("notes.txt")` | Whether `read_file` would work right now |
 | `delete_file("a.txt")`, `create_folder("a/b")` | `true` when the file was there and is gone, and when the folder is there |
-| `platform()` | The system the program was built for, as `--for` calls it: `"windows"`, `"linux"`, `"linux-arm"`, `"mac"`, `"mac-intel"` or `"web"`. Empty in a library |
+| `platform()` | The system the program was built for, as `--for` calls it: `"windows"`, `"linux"`, `"linux-arm"`, `"mac"` or `"web"`. Empty in a library |
 
 The first four can go wrong, as the next part explains. A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
 
@@ -300,6 +300,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.71
+
+- **Changed:** Noira no longer builds for Macs with an Intel processor, and new releases have no file for them. Apple stopped selling those in 2023. `--for mac` still builds for Macs with an Apple chip, and `--for mac-intel` says that it's gone. The releases up to 0.1.53 stay where they are.
 
 ### 0.1.70
 

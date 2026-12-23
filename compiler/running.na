@@ -51,17 +51,10 @@ fn wait_for(r: Run, running: int, limit: int) -> int
 fn seconds_for_test() -> int
   return 60
 
-# The system of the programs that can run here.
-fn own_system() -> text
-  if this_system() == "mac" and read_file(own_path())[4] == 7
-    # This compiler is one for Intel processors.
-    return "mac-intel"
-  return this_system()
-
 # Runs every function `test_...()` of a program, or those with one of the words of `only` in their names. Each has a process
 # of its own, so that one that stops doesn't stop the others. It only says what went wrong.
 fn test_program(file: text, only: [text]) -> int
-  let r = new_run(file, ["--tests", own_system()])
+  let r = new_run(file, ["--tests", this_system()])
   let place = first_place(r)
   if place == ""
     return r.code

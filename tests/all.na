@@ -14,7 +14,7 @@ noira 1
 # `@ main.na base.na` makes a changed copy: `|-12` leaves line 12 of the other file out, and `|+12 x` puts `x` before it.
 
 # `web` says that programs are built for browsers now, and run with Node.
-record Tests compiler="" folder="" write=false web=false system="" count=0 failed:[text]
+record Tests compiler="" folder="" write=false web=false count=0 failed:[text]
 
 fn main()
   let words = args()
@@ -93,9 +93,6 @@ fn built(t: Tests, file: text, name: text) -> text
   if t.web
     push(words, "--for")
     push(words, "web")
-  else if t.system != ""
-    push(words, "--for")
-    push(words, t.system)
   let code = exit_code(start(t.compiler, words, "", said))
   if code == 0
     return program
@@ -113,7 +110,7 @@ fn ending(t: Tests) -> text
 # that, so this needs none of the systems.
 fn test_everywhere(t: Tests)
   let said = t.folder + "/everywhere.said"
-  for system in ["windows", "linux", "linux-arm", "mac", "mac-intel", "web"]
+  for system in ["windows", "linux", "linux-arm", "mac", "web"]
     for as_library in [false, true]
       let words = ["build", "tests/programs/everywhere.na", "--out", t.folder + "/everywhere-" + system, "--for", system]
       if as_library
@@ -338,9 +335,6 @@ fn test_runtime(t: Tests)
   if not right or open == ""
     return
   t.compiler = open
-  if exists("/usr/lib/dyld") and read_file(own_path())[4] == 7
-    # `first.na` can't find out that this Mac has an Intel processor.
-    t.system = "mac-intel"
   # What the compiler finds out about the loops of a game. Somebody checked `plan.txt` by hand.
   let plan = join(output_of(t, open, ["game-plan", "tests/plan/main.na"], "", false), "\n")
   let planned = "== tests/plan/main.na\n" + join(lines_of(read_file("tests/plan/plan.txt")), "\n") + "\nexit 0"
@@ -360,7 +354,6 @@ fn test_runtime(t: Tests)
     push(programs, program)
   push(programs, built(t, "tests/programs/f64.na", "runtime-f64"))
   t.compiler = given
-  t.system = ""
   let refused = output_of(t, t.compiler, ["check", "tests/programs/f64.na"], "", false)
   check_that(t, "other programs can't use numbers with 64 bits", refused[length(refused) - 1] == "exit 1", join(refused, "\n"))
   compare(t, "tests/all/runtime.out", programs, t.folder + "/runtime")

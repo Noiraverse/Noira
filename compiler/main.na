@@ -139,6 +139,9 @@ fn build_file(words: [text])
     else if word == "--for" and system == "" and has(systems(), next)
       system = next
       i += 2
+    else if word == "--for" and next == "mac-intel"
+      print_error("Noira no longer builds for Macs with an Intel processor. `--for mac` is for those with an Apple chip.")
+      exit(2)
     else if word == "--library" and not library
       library = true
       i += 1
@@ -173,7 +176,7 @@ fn build_file(words: [text])
     print_error("`--window` is for a program with `fn main()`, and " + file + " is a game.")
     exit(2)
   if system == ""
-    system = own_system()
+    system = this_system()
   # Before anything is made next to a file that isn't there.
   if out == "" and can_read(file)
     out = usual_place(file, system, library)
@@ -224,7 +227,7 @@ fn usual_place(file: text, system: text, library: bool) -> text
       return program + ".dll"
     if system == "web"
       return program + ".wasm"
-    if starts_with(system, "mac")
+    if system == "mac"
       return program + ".dylib"
     return program + ".so"
   if system == "windows"

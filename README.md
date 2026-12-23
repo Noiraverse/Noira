@@ -81,7 +81,6 @@ Download one file. Noira needs nothing else, no other compiler and no linker.
 | Linux | [noira](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira) |
 | Linux on ARM | [noira-linux-arm](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira-linux-arm) |
 | Mac with an Apple processor | [noira-mac](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira-mac) |
-| Mac with an Intel processor | [noira-mac-intel](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.1.53/noira-mac-intel) |
 
 Rename it to `noira` and put it into a folder on your `PATH`. On Linux and Macs, run `chmod +x noira` first. `noira version` then prints `noira 0.1.53`.
 

@@ -26,12 +26,10 @@ fn front_name(source: text) -> text
   return from_bytes(out)
 
 fn assembly(program: Program, front: text, system: text) -> text
-  let mac = starts_with(system, "mac")
+  let mac = system == "mac"
   let kind = library_kind(system)
-  if system == "mac"
+  if mac
     kind = "library-arm"
-  if system == "mac-intel"
-    kind = "library"
   let a = compile(program, kind)
   place_labels(a, 0, 0, 0, 0)
   # Names that begin like this stay inside of the file.

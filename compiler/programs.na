@@ -26,8 +26,6 @@ fn library_kind(system: text) -> text
     kind = "library-arm"
   if system == "mac"
     kind = "library-mac"
-  if system == "mac-intel"
-    kind = "library-mac-intel"
   if system == "web"
     kind = "library-web"
   return kind
@@ -102,7 +100,7 @@ fn write_program(out: text, program: Program, system: text)
     if this_system() == "mac"
       # A Mac remembers the signature of a file that it ran, so new bytes in the same file would not run.
       run("rm", ["-f", out])
-    if starts_with(system, "mac")
+    if system == "mac"
       write_bytes(out, macho(program, system))
     else
       write_bytes(out, elf(program, system))

@@ -12,8 +12,6 @@ fn library(program: Program, system: text) -> [int]
     return wasm(program, true)
   if system == "library-mac"
     return mac_file(compile(program, "library-arm"), true, [])
-  if system == "library-mac-intel"
-    return mac_file(compile(program, "library"), true, [])
   let a = compile(program, system)
   if system == "library-windows"
     return dll(a)
