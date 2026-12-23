@@ -1,0 +1,1010 @@
+noira 1
+# Answers habits from other languages. A line with a mistake that looks like Python, Rust, Go, C or JavaScript is written
+# again the way Noira does it, so the message can show the right line. `habit_words` and the lists after it say what
+# becomes what, and `tests/habits.txt` has a line for each.
+use lex
+use parse
+use load
+
+# A line in pieces. `gap` is whether there was a space in front. The kind is word, number, text or sign.
+record Scrap kind="" text="" gap=false
+
+# `own` are the functions and records of the program and what it uses, because those are no habits. Every step makes a new `pieces`.
+# `changed` is whether something was, and `hint` what else to say.
+record Habit pieces:[Scrap] own:[text] libraries:[text] changed=false hint=""
+
+# Goes through what is wrong with a program, and gives back at most one mistake for a line that is a habit.
+fn answer_habits(loaded: Loaded, mistakes: [Mistake]) -> [Mistake]
+  let out: [Mistake] = []
+  let program = loaded.program
+  if not program or length(mistakes) == 0
+    return mistakes
+  let own: [text] = []
+  for f in program.functions
+    push(own, f.name)
+  let libraries: [text] = []
+  for u in program.uses
+    push(libraries, u.name)
+  let file = -1
+  let lines: [text] = []
+  let last_file = -1
+  let last_line = -1
+  for m in mistakes
+    if m.file == last_file and m.line == last_line
+      continue
+    if m.file != file
+      file = m.file
+      lines = lines_in(read_file(loaded.paths[file]))
+    let answer = ""
+    if m.line >= 1 and m.line <= length(lines)
+      answer = habit_answer(lines[m.line - 1], own, libraries)
+    if answer == ""
+      push(out, m)
+    else
+      last_file = m.file
+      last_line = m.line
+      # Whatever was said about this line before is answered by this too.
+      let kept: [Mistake] = []
+      for other in out
+        if other.file != m.file or other.line != m.line
+          push(kept, other)
+      out = kept
+      push(out, Mistake(file=m.file, line=m.line, col=first_col(lines[m.line - 1]), message=answer))
+  return out
+
+fn lines_in(source: text) -> [text]
+  let out: [text] = []
+  let from = 0
+  for i in 0..length(source) + 1
+    if i == length(source) or source[i] == 10
+      push(out, slice(source, from, i))
+      from = i + 1
+  return out
+
+fn first_col(line: text) -> int
+  let i = 0
+  while i < length(line) and is_blank(line[i])
+    i += 1
+  return i + 1
+
+# What to say about a line, or "" when it's no habit that this knows.
+fn habit_answer(line: text, own: [text], libraries: [text]) -> text
+  let h = Habit(own=own, libraries=libraries)
+  h.pieces = pieces_of(h, line)
+  if length(h.pieces) == 0 or length(h.pieces) > 200
+    return ""
+  let first = h.pieces[0].text
+  if length(h.pieces) == 1 and (first == "{" or first == "}" or first == "};")
+    return "leave this line out. Noira has no `{` and `}`: a block is what is indented under a line."
+  if first == "pass" and length(h.pieces) == 1
+    return "Noira has no `pass`. Leave this block out, or write `return` or `continue`."
+  if first == "import" or first == "#include" or first == "using" or first == "from" and has_piece(h, "import")
+    return "`use shapes` adds the file `shapes.na`. What Noira has itself needs no line for it."
+  if first == "class" or first == "struct" or first == "interface" or first == "type" and (has_piece(h, "struct") or has_piece(h, "="))
+    return "a record is one line with a start value for each field: `record Task name=\"\" minutes=0`. Its functions stand on their own."
+  if has_piece(h, "lambda") or has_piece(h, "=>")
+    return "Noira has no functions as values. Write a `for` loop."
+  if has_choice(h)
+    return "Noira has no `a ? b : c`. Use `if` and `else` on lines of their own."
+  if first == "pub" or first == "async" or first == "static" or first == "public" or first == "private"
+    h.pieces = part_of_pieces(h.pieces, 1, length(h.pieces))
+    h.changed = true
+  plain_ends(h)
+  plain_records(h)
+  plain_words(h)
+  plain_types(h)
+  plain_start(h)
+  plain_signs(h)
+  for i in 0..20
+    if not plain_dot(h)
+      # One more look for what the last step made.
+      if not plain_call(h)
+        let right = line_of(h.pieces)
+        if not h.changed or right == "" or not is_line(right)
+          return ""
+        return "in Noira this line is `" + right + "`." + h.hint
+  return ""
+
+fn has_piece(h: Habit, what: text) -> bool
+  for p in h.pieces
+    if p.kind != "text" and p.text == what
+      return true
+  return false
+
+# `a ? b : c`, but not `Task?`.
+fn has_choice(h: Habit) -> bool
+  let asked = false
+  for p in h.pieces
+    if p.kind == "sign" and p.text == "?" and p.gap
+      asked = true
+    if p.kind == "sign" and p.text == ":" and asked
+      return true
+  return false
+
+# Whether Noira can read a line. Whatever its names stand for isn't looked at.
+fn is_line(line: text) -> bool
+  let source = "noira 2\n"
+  if starts_with(line, "fn ")
+    source += line + "\n  return\n"
+  else if starts_with(line, "else")
+    source += "fn main()\n  if true\n    return\n  " + line + "\n    return\n"
+  else if starts_with(line, "if ") or starts_with(line, "for ") or starts_with(line, "while ")
+    source += "fn main()\n  " + line + "\n    return\n"
+  else if starts_with(line, "#")
+    return true
+  else
+    source += "fn main()\n  " + line + "\n"
+  let lexed = lex(source)
+  if lexed.mistake
+    return false
+  let mistake = parse(lexed.lines, 0, Program())
+  return not mistake
+
+# Scraps.
+
+fn long_signs() -> [text]
+  return ["===", "!==", "..=", "...", "&&", "||", "++", "--", "**", "//", "/*", "*/", "->", "=>", "::", ":=", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "..", "};"]
+
+fn pieces_of(h: Habit, line: text) -> [Scrap]
+  let out: [Scrap] = []
+  let i = 0
+  let gap = false
+  while i < length(line)
+    let c = line[i]
+    if is_blank(c)
+      gap = true
+      i += 1
+      continue
+    let from = i
+    let kind = "sign"
+    let what = ""
+    if is_letter(c) or c == 95 or c == 35 and slice(line + "        ", i, i + 8) == "#include"
+      kind = "word"
+      i += 1
+      while i < length(line) and is_in_word(line[i])
+        i += 1
+    else if is_digit(c)
+      kind = "number"
+      while i < length(line) and (is_in_word(line[i]) or line[i] == 46 and i + 1 < length(line) and is_digit(line[i + 1]))
+        i += 1
+    else if c == 34 or c == 39
+      kind = "text"
+      i += 1
+      while i < length(line) and line[i] != c
+        if line[i] == 92
+          i += 1
+        i += 1
+      i += 1
+      if i > length(line)
+        return []
+      if c == 39
+        what = double_quoted(slice(line, from, i))
+        h.changed = true
+    else if c == 35
+      # A comment of Noira. A color would start here too, and then this is no habit.
+      return out
+    else
+      i += sign_size(line, i)
+    if what == ""
+      what = slice(line, from, i)
+    push(out, Scrap(kind=kind, text=what, gap=gap))
+    gap = false
+  return out
+
+fn sign_size(line: text, at: int) -> int
+  for sign in long_signs()
+    if at + length(sign) <= length(line) and slice(line, at, at + length(sign)) == sign
+      return length(sign)
+  return 1
+
+# `'a"b'` as `"a\"b"`.
+fn double_quoted(what: text) -> text
+  let out = "\""
+  let i = 1
+  while i < length(what) - 1
+    if what[i] == 92 and i + 2 < length(what) and what[i + 1] == 39
+      out += "'"
+      i += 1
+    else if what[i] == 34
+      out += "\\\""
+    else
+      out += slice(what, i, i + 1)
+    i += 1
+  return out + "\""
+
+fn line_of(pieces: [Scrap]) -> text
+  let out = ""
+  for p in pieces
+    if p.gap and out != ""
+      out += " "
+    out += p.text
+  return out
+
+fn part_of_pieces(pieces: [Scrap], from: int, to: int) -> [Scrap]
+  let out: [Scrap] = []
+  for i in from..to
+    push(out, pieces[i])
+  return out
+
+fn add_pieces(out: [Scrap], more: [Scrap])
+  for p in more
+    push(out, p)
+
+fn word_piece(what: text, gap: bool) -> Scrap
+  return Scrap(kind="word", text=what, gap=gap)
+
+fn sign_piece(what: text, gap: bool) -> Scrap
+  return Scrap(kind="sign", text=what, gap=gap)
+
+# The piece at a place, or an empty one.
+fn at_piece(pieces: [Scrap], i: int) -> text
+  if i < 0 or i >= length(pieces) or pieces[i].kind == "text"
+    return ""
+  return pieces[i].text
+
+# Takes the place of the pieces from `from` up to `to`.
+fn put_pieces(h: Habit, from: int, to: int, new: [Scrap])
+  let out = part_of_pieces(h.pieces, 0, from)
+  add_pieces(out, new)
+  add_pieces(out, part_of_pieces(h.pieces, to, length(h.pieces)))
+  h.pieces = out
+  h.changed = true
+
+# The start and end of lines.
+
+fn plain_ends(h: Habit)
+  # What `//` starts is mostly a comment. With one short value after it, it's a division.
+  for i in 0..length(h.pieces)
+    if at_piece(h.pieces, i) == "//"
+      if i > 0 and i + 2 == length(h.pieces)
+        h.pieces[i].text = "/"
+      else if i > 0
+        h.pieces = part_of_pieces(h.pieces, 0, i)
+      else
+        h.pieces[i].text = "#"
+      h.changed = true
+      break
+  if at_piece(h.pieces, 0) == "#"
+    return
+  let going = true
+  while going and length(h.pieces) > 1
+    let last = at_piece(h.pieces, length(h.pieces) - 1)
+    going = last == ";" or last == "{" or last == ":" or last == "};"
+    if going
+      put_pieces(h, length(h.pieces) - 1, length(h.pieces), [])
+  if at_piece(h.pieces, 0) == "}" and length(h.pieces) > 1
+    put_pieces(h, 0, 1, [])
+
+# `Task { name: a }`, and the empty lists and texts of Rust.
+fn plain_records(h: Habit)
+  let i = 0
+  while i < length(h.pieces)
+    let p = h.pieces[i]
+    if p.kind == "word" and is_capital(p.text) and at_piece(h.pieces, i + 1) == "{"
+      let end = i + 1
+      while end < length(h.pieces) and at_piece(h.pieces, end) != "}"
+        end += 1
+      if end < length(h.pieces)
+        let new = [sign_piece("(", false)]
+        for at in i + 2..end
+          let q = h.pieces[at]
+          if at_piece(h.pieces, at) == ":"
+            push(new, sign_piece("=", false))
+          else
+            push(new, q)
+            q.gap = q.gap and at > i + 2 and at_piece(h.pieces, at - 1) != ":"
+        push(new, sign_piece(")", false))
+        put_pieces(h, i + 1, end + 1, new)
+    else if at_piece(h.pieces, i + 1) == "::" and at_piece(h.pieces, i + 2) == "new" and at_piece(h.pieces, i + 3) == "(" and at_piece(h.pieces, i + 4) == ")"
+      if p.text == "Vec"
+        put_pieces(h, i, i + 5, [sign_piece("[", p.gap), sign_piece("]", false)])
+      else if p.text == "String"
+        put_pieces(h, i, i + 5, [Scrap(kind="text", text="\"\"", gap=p.gap)])
+      else
+        put_pieces(h, i + 1, i + 3, [])
+    else if p.text == "vec" and at_piece(h.pieces, i + 1) == "!" and at_piece(h.pieces, i + 2) == "["
+      h.pieces[i + 2].gap = p.gap
+      put_pieces(h, i, i + 2, [])
+    i += 1
+
+# What becomes what, two by two.
+fn habit_words() -> [text]
+  let out = ["null", "none", "nil", "none", "None", "none", "undefined", "none", "nullptr", "none", "NULL", "none", "True", "true", "False", "false", "TRUE", "true", "FALSE", "false"]
+  for word in ["&&", "and", "||", "or", "===", "==", "!==", "!="]
+    push(out, word)
+  return out
+
+fn plain_words(h: Habit)
+  let words = habit_words()
+  let i = 0
+  while i < length(h.pieces)
+    let p = h.pieces[i]
+    if p.kind != "text"
+      for w in 0..length(words) / 2
+        if p.text == words[w * 2]
+          p.text = words[w * 2 + 1]
+          p.gap = p.gap or p.kind == "sign"
+          h.changed = true
+          if p.kind == "sign" and i + 1 < length(h.pieces)
+            h.pieces[i + 1].gap = true
+          break
+      if p.text == "new" and i + 1 < length(h.pieces) and h.pieces[i + 1].kind == "word"
+        h.pieces[i + 1].gap = p.gap
+        put_pieces(h, i, i + 1, [])
+      if p.text == "!" and i > 0 and h.pieces[i - 1].kind == "word" and not p.gap
+        # A macro of Rust.
+        put_pieces(h, i, i + 1, [])
+      else if p.text == "!"
+        p.text = "not"
+        h.changed = true
+        if i + 1 < length(h.pieces)
+          h.pieces[i + 1].gap = true
+      if p.text == "&" and i + 1 < length(h.pieces) and not h.pieces[i + 1].gap
+        h.pieces[i + 1].gap = p.gap
+        put_pieces(h, i, i + 1, [])
+        if at_piece(h.pieces, i) == "mut" and i + 1 < length(h.pieces)
+          put_pieces(h, i, i + 1, [])
+    i += 1
+
+# The types of others, two by two.
+fn habit_types() -> [text]
+  let out = ["str", "text", "string", "text", "String", "text", "char", "text", "float", "number", "double", "number", "f32", "number", "f64", "number", "Number", "number"]
+  for word in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "isize", "int32", "int64", "uint", "long", "Integer", "Int"]
+    push(out, word)
+    push(out, "int")
+  for word in ["boolean", "Bool", "Boolean"]
+    push(out, word)
+    push(out, "bool")
+  return out
+
+fn type_for(what: text) -> text
+  let types = habit_types()
+  for i in 0..length(types) / 2
+    if types[i * 2] == what
+      return types[i * 2 + 1]
+  return ""
+
+fn is_plain_type(what: text) -> bool
+  return what == "int" or what == "number" or what == "text" or what == "bool"
+
+# After a `:` or `->`, and everywhere in the first line of a function.
+fn plain_types(h: Habit)
+  let i = 0
+  while i < length(h.pieces)
+    let before = at_piece(h.pieces, i - 1)
+    let head = at_piece(h.pieces, 0)
+    let place = before == ":" and head != "if" and head != "while" and head != "for" or before == "->"
+    if place
+      let end = type_end(h.pieces, i)
+      let new = type_pieces(h.pieces, i, end)
+      let old = line_of(part_of_pieces(h.pieces, i, end))
+      let same = line_of(new)
+      if before == "->" and (old == "void" or old == "none" or old == "()")
+        put_pieces(h, i - 1, end, [])
+      else if same != "" and same != old
+        put_pieces(h, i, end, new)
+    i += 1
+
+# Where a type ends that starts here.
+fn type_end(pieces: [Scrap], from: int) -> int
+  let i = from
+  let deep = 0
+  while i < length(pieces)
+    let p = at_piece(pieces, i)
+    if p == "<" or p == "[" or p == "("
+      deep += 1
+    else if p == ">" or p == "]" or p == ")"
+      if deep == 0
+        return i
+      deep -= 1
+    else if deep == 0 and (p == "," or p == "=" or p == "")
+      return i
+    i += 1
+  return i
+
+fn type_pieces(pieces: [Scrap], from: int, to: int) -> [Scrap]
+  let none_of_it: [Scrap] = []
+  if from >= to
+    return none_of_it
+  let gap = pieces[from].gap
+  let first = at_piece(pieces, from)
+  let last = at_piece(pieces, to - 1)
+  if first == "[" and at_piece(pieces, from + 1) == "]"
+    # `[]int`
+    return in_list(type_pieces(pieces, from + 2, to), gap)
+  if last == "]" and at_piece(pieces, to - 2) == "[" and to - from > 2
+    # `int[]`
+    return in_list(type_pieces(pieces, from, to - 2), gap)
+  if first == "[" and last == "]"
+    return in_list(type_pieces(pieces, from + 1, to - 1), gap)
+  let opens = ""
+  if from + 1 < to
+    opens = at_piece(pieces, from + 1)
+  if opens == "<" or opens == "["
+    let inner = type_pieces(pieces, from + 2, to - 1)
+    if length(inner) == 0
+      return inner
+    if has(["Vec", "List", "list", "Array", "ArrayList", "Sequence", "vector"], first)
+      return in_list(inner, gap)
+    if first == "Option" or first == "Optional"
+      push(inner, sign_piece("?", false))
+      inner[0].gap = gap
+      return inner
+    return none_of_it
+  let out: [Scrap] = []
+  for i in from..to
+    let type = type_for(at_piece(pieces, i))
+    if type != ""
+      push(out, word_piece(type, pieces[i].gap))
+    else
+      push(out, pieces[i])
+  return out
+
+fn in_list(inner: [Scrap], gap: bool) -> [Scrap]
+  let out: [Scrap] = []
+  if length(inner) == 0
+    return out
+  push(out, sign_piece("[", gap))
+  inner[0].gap = false
+  add_pieces(out, inner)
+  push(out, sign_piece("]", false))
+  return out
+
+# The first words.
+fn plain_start(h: Habit)
+  let first = at_piece(h.pieces, 0)
+  let second = at_piece(h.pieces, 1)
+  if first == "elif" or first == "elsif" or first == "elseif"
+    put_pieces(h, 0, 1, [word_piece("else", false), word_piece("if", true)])
+  else if first == "loop" and length(h.pieces) == 1
+    put_pieces(h, 0, 1, [word_piece("while", false), word_piece("true", true)])
+  else if has(["def", "func", "function", "fun"], first)
+    h.pieces[0].text = "fn"
+    h.changed = true
+  else if has(["var", "val", "const", "auto"], first)
+    h.pieces[0].text = "let"
+    h.changed = true
+  else if first == "let" and second == "mut"
+    put_pieces(h, 1, 2, [])
+  else if (type_for(first) != "" or is_plain_type(first)) and at_piece(h.pieces, 2) == "="
+    # `int x = 5`
+    h.pieces[0].text = "let"
+    h.changed = true
+  if at_piece(h.pieces, 0) == "fn"
+    plain_function(h)
+  if at_piece(h.pieces, 0) == "for" or at_piece(h.pieces, 0) == "foreach"
+    plain_for(h)
+  if at_piece(h.pieces, 1) == ":="
+    # Go.
+    h.pieces[1].text = "="
+    let start = [word_piece("let", false)]
+    h.pieces[0].gap = true
+    put_pieces(h, 0, 0, start)
+  for i in 0..length(h.pieces)
+    let sign = at_piece(h.pieces, i)
+    if (sign == "++" or sign == "--") and i + 1 == length(h.pieces) and i > 0
+      put_pieces(h, i, i + 1, [sign_piece(slice(sign, 0, 1) + "=", true), Scrap(kind="number", text="1", gap=true)])
+      return
+  if at_piece(h.pieces, 0) == "assert"
+    # `assert a == b`, and what it says after a comma.
+    let end = length(h.pieces)
+    let deep = 0
+    for i in 0..length(h.pieces)
+      deep += depth_of(at_piece(h.pieces, i))
+      if at_piece(h.pieces, i) == "," and deep == 0
+        end = i
+        break
+    if at_piece(h.pieces, 1) != "("
+      let inner = part_of_pieces(h.pieces, 1, end)
+      if length(inner) > 0
+        inner[0].gap = false
+      let new = [word_piece("expect", false), sign_piece("(", false)]
+      add_pieces(new, inner)
+      push(new, sign_piece(")", false))
+      put_pieces(h, 0, length(h.pieces), new)
+
+fn depth_of(sign: text) -> int
+  if sign == "(" or sign == "["
+    return 1
+  if sign == ")" or sign == "]"
+    return -1
+  return 0
+
+# Every parameter needs a type, and `->` stands before what comes back.
+fn plain_function(h: Habit)
+  let i = 3
+  let guessed = false
+  if at_piece(h.pieces, 2) != "("
+    return
+  let end = closing(h.pieces, 2)
+  if end < 0
+    return
+  while i < end
+    let after = at_piece(h.pieces, i + 1)
+    if h.pieces[i].kind == "word" and (at_piece(h.pieces, i - 1) == "(" or at_piece(h.pieces, i - 1) == ",") and h.pieces[i].text != "take"
+      if after == "," or after == ")"
+        put_pieces(h, i + 1, i + 1, [sign_piece(":", false), word_piece("int", true)])
+        guessed = true
+        end += 2
+      else if after != ":" and i + 1 < end and h.pieces[i + 1].kind == "word"
+        # `a int` of Go, or `int a` of C.
+        let type = after
+        let name = h.pieces[i].text
+        if type_for(name) != "" or is_plain_type(name)
+          type = name
+          name = after
+        if type_for(type) != ""
+          type = type_for(type)
+        put_pieces(h, i, i + 2, [word_piece(name, h.pieces[i].gap), sign_piece(":", false), word_piece(type, true)])
+        end += 1
+    i += 1
+  if guessed
+    h.hint = " Give each value the type it has."
+  # `func add(a int) int`
+  let gives = end + 1
+  if gives < length(h.pieces) and at_piece(h.pieces, gives) != "->"
+    if at_piece(h.pieces, gives) == ":"
+      put_pieces(h, gives, gives + 1, [])
+    let type = type_pieces(h.pieces, gives, length(h.pieces))
+    if length(type) > 0
+      type[0].gap = true
+      let new = [sign_piece("->", true)]
+      add_pieces(new, type)
+      put_pieces(h, gives, length(h.pieces), new)
+
+# Where the bracket closes that opens here, or -1.
+fn closing(pieces: [Scrap], open: int) -> int
+  let deep = 0
+  for i in open..length(pieces)
+    deep += depth_of(at_piece(pieces, i))
+    if deep == 0
+      return i
+  return -1
+
+fn opening(pieces: [Scrap], close: int) -> int
+  let deep = 0
+  let i = close
+  while i >= 0
+    deep += depth_of(at_piece(pieces, i))
+    if deep == 0
+      return i
+    i -= 1
+  return -1
+
+fn plain_for(h: Habit)
+  if at_piece(h.pieces, 0) == "foreach"
+    h.pieces[0].text = "for"
+    h.changed = true
+  if at_piece(h.pieces, 1) == "(" and closing(h.pieces, 1) == length(h.pieces) - 1
+    put_pieces(h, length(h.pieces) - 1, length(h.pieces), [])
+    put_pieces(h, 1, 2, [])
+    h.pieces[1].gap = true
+  let name = 1
+  if has(["let", "const", "var", "auto", "int", "mut"], at_piece(h.pieces, 1))
+    put_pieces(h, 1, 2, [])
+    h.pieces[1].gap = true
+  if at_piece(h.pieces, 1) == "_" and at_piece(h.pieces, 2) == ","
+    # `for _, x := range list` of Go.
+    put_pieces(h, 1, 3, [])
+  let sign = at_piece(h.pieces, 2)
+  if (sign == ":=" or sign == "=") and at_piece(h.pieces, 3) == "range"
+    put_pieces(h, 2, 4, [word_piece("in", true)])
+  else if (sign == "=" or sign == ":=") and at_piece(h.pieces, 4) == ";"
+    # `i = 0; i < n; i++`
+    let end = 5
+    while end < length(h.pieces) and at_piece(h.pieces, end) != ";"
+      end += 1
+    let compare = at_piece(h.pieces, 6)
+    let step = line_of(part_of_pieces(h.pieces, smaller_int(end + 1, length(h.pieces)), length(h.pieces)))
+    let who = at_piece(h.pieces, 1)
+    let ones = step == who + "++" or step == "++" + who or step == who + " += 1"
+    if ones and (compare == "<" or compare == "<=") and end > 7
+      let to = part_of_pieces(h.pieces, 7, end)
+      to[0].gap = false
+      let new = [word_piece("in", true), h.pieces[3], sign_piece("..", false)]
+      add_pieces(new, to)
+      if compare == "<="
+        push(new, sign_piece("+", true))
+        push(new, Scrap(kind="number", text="1", gap=true))
+      put_pieces(h, 2, length(h.pieces), new)
+  else if sign == "of" or sign == ":"
+    put_pieces(h, 2, 3, [word_piece("in", true)])
+    h.pieces[3].gap = true
+  # `range(a, b)`
+  if at_piece(h.pieces, 3) == "range" and at_piece(h.pieces, 4) == "(" and closing(h.pieces, 4) == length(h.pieces) - 1
+    let parts = values_in(h.pieces, 4)
+    if length(parts) == 1 or length(parts) == 2
+      let from = [Scrap(kind="number", text="0", gap=true)]
+      let to = parts[0].pieces
+      if length(parts) == 2
+        from = parts[0].pieces
+        to = parts[1].pieces
+      if length(from) == 0 or length(to) == 0
+        return
+      from[0].gap = true
+      to[0].gap = false
+      push(from, sign_piece("..", false))
+      add_pieces(from, to)
+      put_pieces(h, 3, length(h.pieces), from)
+  for i in 0..length(h.pieces)
+    if at_piece(h.pieces, i) == "..="
+      h.pieces[i].text = ".."
+      let more = [sign_piece("+", true), Scrap(kind="number", text="1", gap=true)]
+      put_pieces(h, length(h.pieces), length(h.pieces), more)
+      return
+
+fn smaller_int(a: int, b: int) -> int
+  if a < b
+    return a
+  return b
+
+record Scraps pieces:[Scrap]
+
+# What stands between the commas of the brackets that open here.
+fn values_in(pieces: [Scrap], open: int) -> [Scraps]
+  let out: [Scraps] = []
+  let end = closing(pieces, open)
+  if end <= open + 1
+    return out
+  let deep = 0
+  let now = Scraps()
+  for i in open + 1..end
+    deep += depth_of(at_piece(pieces, i))
+    if deep == 0 and at_piece(pieces, i) == ","
+      push(out, now)
+      now = Scraps()
+    else
+      push(now.pieces, pieces[i])
+  push(out, now)
+  return out
+
+# Operators.
+fn plain_signs(h: Habit)
+  let i = 0
+  while i < length(h.pieces)
+    let sign = at_piece(h.pieces, i)
+    # `is None`, `== null` and the opposite.
+    let not_it = sign == "!=" or sign == "is" and at_piece(h.pieces, i + 1) == "not"
+    let end = i + 1
+    if sign == "is" and not_it
+      end += 1
+    if (sign == "is" or sign == "==" or sign == "!=") and at_piece(h.pieces, end) == "none"
+      let from = chain_start(h.pieces, i)
+      if from >= 0
+        let value = part_of_pieces(h.pieces, from, i)
+        if not not_it
+          let new = [word_piece("not", value[0].gap)]
+          value[0].gap = true
+          add_pieces(new, value)
+          value = new
+        put_pieces(h, from, end + 1, value)
+        i = from
+    else if sign == "in" and at_piece(h.pieces, 0) != "for"
+      let end_left = i
+      let turned = at_piece(h.pieces, i - 1) == "not"
+      if turned
+        end_left -= 1
+      let from = chain_start(h.pieces, end_left)
+      let to = chain_end(h.pieces, i + 1)
+      if from >= 0 and to > i + 1
+        let left = part_of_pieces(h.pieces, from, end_left)
+        let right = part_of_pieces(h.pieces, i + 1, to)
+        let new: [Scrap] = []
+        let gap = left[0].gap
+        if turned
+          push(new, word_piece("not", gap))
+          gap = true
+        push(new, word_piece("contains", gap))
+        push(new, sign_piece("(", false))
+        right[0].gap = false
+        add_pieces(new, right)
+        push(new, sign_piece(",", false))
+        left[0].gap = true
+        add_pieces(new, left)
+        push(new, sign_piece(")", false))
+        put_pieces(h, from, to, new)
+        i = from
+    else if sign == "["
+      plain_slice(h, i)
+    i += 1
+
+# `l[a:b]` of Python and Go.
+fn plain_slice(h: Habit, open: int)
+  let end = closing(h.pieces, open)
+  let from = chain_start(h.pieces, open)
+  if end < 0 or from < 0
+    return
+  let middle = -1
+  let deep = 0
+  for i in open..end
+    deep += depth_of(at_piece(h.pieces, i))
+    if deep == 1 and (at_piece(h.pieces, i) == ":" or at_piece(h.pieces, i) == "..")
+      middle = i
+  if middle < 0
+    return
+  let whole = part_of_pieces(h.pieces, from, open)
+  let new = [word_piece("slice", whole[0].gap), sign_piece("(", false)]
+  let place = length(new)
+  add_pieces(new, copies_of(whole))
+  new[place].gap = false
+  push(new, sign_piece(",", false))
+  if middle == open + 1
+    push(new, Scrap(kind="number", text="0", gap=true))
+  else
+    let start = copies_of(part_of_pieces(h.pieces, open + 1, middle))
+    start[0].gap = true
+    add_pieces(new, start)
+  push(new, sign_piece(",", false))
+  if middle + 1 == end
+    push(new, word_piece("length", true))
+    push(new, sign_piece("(", false))
+    let again = copies_of(whole)
+    again[0].gap = false
+    add_pieces(new, again)
+    push(new, sign_piece(")", false))
+  else
+    let stop = copies_of(part_of_pieces(h.pieces, middle + 1, end))
+    stop[0].gap = true
+    add_pieces(new, stop)
+  push(new, sign_piece(")", false))
+  put_pieces(h, from, end + 1, new)
+
+fn copies_of(pieces: [Scrap]) -> [Scrap]
+  let out: [Scrap] = []
+  for p in pieces
+    push(out, Scrap(kind=p.kind, text=p.text, gap=p.gap))
+  return out
+
+# Where the value starts that ends just before `end`, such as `a.b[1].c(d)`, or -1.
+fn chain_start(pieces: [Scrap], end: int) -> int
+  let i = end - 1
+  while i >= 0
+    let p = at_piece(pieces, i)
+    if p == ")" or p == "]"
+      let open = opening(pieces, i)
+      if open < 0
+        return -1
+      i = open
+      if i > 0 and not pieces[i].gap and (pieces[i - 1].kind == "word" or at_piece(pieces, i - 1) == ")" or at_piece(pieces, i - 1) == "]")
+        i -= 1
+        continue
+      return i
+    if pieces[i].kind == "sign"
+      return -1
+    if i >= 2 and at_piece(pieces, i - 1) == "." and not pieces[i - 1].gap
+      i -= 2
+    else
+      return i
+  return -1
+
+fn chain_end(pieces: [Scrap], from: int) -> int
+  let i = from
+  if i < length(pieces) and at_piece(pieces, i) == "["
+    return closing(pieces, i) + 1
+  if i >= length(pieces) or pieces[i].kind == "sign"
+    return i
+  i += 1
+  while i < length(pieces)
+    let p = at_piece(pieces, i)
+    if p == "." and i + 1 < length(pieces)
+      i += 2
+    else if (p == "(" or p == "[") and not pieces[i].gap
+      let end = closing(pieces, i)
+      if end < 0
+        return i
+      i = end + 1
+    else
+      return i
+  return i
+
+# Calls. Each has its name in Noira behind it.
+
+fn habit_calls() -> [text]
+  let out = ["len", "length", "size", "length", "str", "text", "String", "text", "repr", "text", "float", "number", "println", "print", "printf", "print", "echo", "print", "puts", "print", "eprintln", "print_error"]
+  for word in ["console.log", "print", "console.error", "print_error", "fmt.Println", "print", "fmt.Printf", "print", "System.out.println", "print", "os.Exit", "exit", "sys.exit", "exit", "process.exit", "exit", "input", "read_line"]
+    push(out, word)
+  for word in ["strconv.Itoa", "text", "strconv.Atoi", "int", "parseInt", "int", "parseFloat", "number", "Number", "number", "assert", "expect", "strings.Split", "split", "strings.Contains", "contains", "strings.Join", "join", "strings.TrimSpace", "trim"]
+    push(out, word)
+  for word in ["os.listdir", "list_folder", "os.path.exists", "exists", "os.path.isdir", "is_folder", "os.rename", "rename_file", "os.remove", "delete_file", "os.Getenv", "environment", "os.getenv", "environment", "fs.existsSync", "exists"]
+    push(out, word)
+  return out
+
+fn habit_methods() -> [text]
+  let out = ["append", "push", "push_back", "push", "Add", "push", "len", "length", "size", "length", "length", "length", "strip", "trim", "toLowerCase", "lower", "to_lowercase", "lower", "ToLower", "lower", "toUpperCase", "upper", "to_uppercase", "upper"]
+  for word in ["startswith", "starts_with", "startsWith", "starts_with", "endswith", "ends_with", "endsWith", "ends_with", "replaceAll", "replace", "includes", "contains", "indexOf", "find", "index", "find", "toString", "text", "to_string", "text", "clone", "copy", "splitlines", "lines", "substring", "slice"]
+    push(out, word)
+  for word in ["push", "pop", "insert", "sort", "reverse", "clear", "split", "trim", "lower", "upper", "starts_with", "ends_with", "replace", "contains", "find", "lines", "slice", "abs", "floor", "round", "sqrt", "sin", "cos", "min", "max", "clamp", "copy"]
+    push(out, word)
+    push(out, word)
+  return out
+
+fn second_of(pairs: [text], what: text) -> text
+  for i in 0..length(pairs) / 2
+    if pairs[i * 2] == what
+      return pairs[i * 2 + 1]
+  return ""
+
+# Changes one `a.f(b)` into `f(a, b)`, or gives back false when there is none.
+fn plain_dot(h: Habit) -> bool
+  for i in 1..length(h.pieces)
+    if at_piece(h.pieces, i) != "." or i + 1 >= length(h.pieces)
+      continue
+    let from = chain_start(h.pieces, i)
+    if from < 0
+      continue
+    let name = at_piece(h.pieces, i + 1)
+    let called = at_piece(h.pieces, i + 2) == "("
+    let first = at_piece(h.pieces, from)
+    if from + 1 == i and has(h.libraries, first)
+      continue
+    if called and i == from + 1 and (first == "math" or first == "Math") and second_of(habit_methods(), name) != ""
+      put_pieces(h, from, i + 2, [word_piece(second_of(habit_methods(), name), h.pieces[from].gap)])
+      return true
+    let whole = line_of(part_of_pieces(h.pieces, from, i + 2))
+    if whole == "sys.argv" or whole == "os.Args" or whole == "process.argv"
+      put_pieces(h, from, i + 2, [word_piece("args", h.pieces[from].gap), sign_piece("(", false), sign_piece(")", false)])
+      return true
+    if called and second_of(habit_calls(), whole) != ""
+      put_pieces(h, from, i + 2, [word_piece(second_of(habit_calls(), whole), h.pieces[from].gap)])
+      return true
+    let value = copies_of(part_of_pieces(h.pieces, from, i))
+    let gap = value[0].gap
+    if not called and (name == "length" or name == "Length" or name == "Count")
+      value[0].gap = false
+      let new = [word_piece("length", gap), sign_piece("(", false)]
+      add_pieces(new, value)
+      push(new, sign_piece(")", false))
+      put_pieces(h, from, i + 2, new)
+      return true
+    if not called
+      continue
+    let parts = values_in(h.pieces, i + 2)
+    let end = closing(h.pieces, i + 2) + 1
+    if end == 0
+      return false
+    if name == "unwrap" or name == "collect" or name == "iter" or name == "as_str"
+      put_pieces(h, i, end, [])
+      return true
+    if (name == "is_empty" or name == "isEmpty") and length(parts) == 0
+      value[0].gap = false
+      let new = [word_piece("length", gap), sign_piece("(", false)]
+      add_pieces(new, value)
+      add_pieces(new, [sign_piece(")", false), sign_piece("==", true), Scrap(kind="number", text="0", gap=true)])
+      put_pieces(h, from, end, new)
+      return true
+    let right = second_of(habit_methods(), name)
+    if name == "join"
+      right = "join"
+    if right == ""
+      continue
+    let new = [word_piece(right, gap), sign_piece("(", false)]
+    if name == "join" and length(parts) == 1 and h.pieces[from].kind == "text"
+      # `", ".join(l)` of Python.
+      let list = copies_of(parts[0].pieces)
+      list[0].gap = false
+      add_pieces(new, list)
+      push(new, sign_piece(",", false))
+      value[0].gap = true
+      add_pieces(new, value)
+    else
+      value[0].gap = false
+      add_pieces(new, value)
+      for part in parts
+        push(new, sign_piece(",", false))
+        let more = copies_of(part.pieces)
+        if length(more) > 0
+          more[0].gap = true
+        add_pieces(new, more)
+    push(new, sign_piece(")", false))
+    put_pieces(h, from, end, new)
+    return true
+  return false
+
+# Changes one call of a function that has another name here, or gives back false.
+fn plain_call(h: Habit) -> bool
+  for i in 0..length(h.pieces) - 1
+    if h.pieces[i].kind != "word" or at_piece(h.pieces, i + 1) != "(" or at_piece(h.pieces, i - 1) == "." or at_piece(h.pieces, i - 1) == "fn"
+      continue
+    let name = h.pieces[i].text
+    if has(h.own, name)
+      continue
+    if name == "assert_eq" or name == "assertEqual"
+      let parts = values_in(h.pieces, i + 1)
+      if length(parts) >= 2
+        let new = [word_piece("expect", h.pieces[i].gap), sign_piece("(", false)]
+        add_pieces(new, parts[0].pieces)
+        push(new, sign_piece("==", true))
+        add_pieces(new, parts[1].pieces)
+        push(new, sign_piece(")", false))
+        put_pieces(h, i, closing(h.pieces, i + 1) + 1, new)
+        return true
+    if name == "append" and at_piece(h.pieces, 1) == "=" and i == 2
+      # `l = append(l, 4)` of Go.
+      h.pieces[i].text = "push"
+      h.pieces[i].gap = false
+      put_pieces(h, 0, 2, [])
+      return true
+    let right = second_of(habit_calls(), name)
+    if right != ""
+      h.pieces[i].text = right
+      h.changed = true
+      return true
+    if (name == "print" or name == "print_error") and plain_print(h, i)
+      return true
+  return false
+
+# `print(a, b)`, and `println!("{} is {}", a, b)` of Rust. `print` takes one text here.
+fn plain_print(h: Habit, at: int) -> bool
+  let parts = values_in(h.pieces, at + 1)
+  let end = closing(h.pieces, at + 1)
+  if length(parts) < 2 or end < 0
+    return false
+  let new = [h.pieces[at], h.pieces[at + 1]]
+  let first = parts[0].pieces
+  let used = 1
+  if length(first) == 1 and first[0].kind == "text" and has_braces(first[0].text)
+    let what = first[0].text
+    let from = 1
+    let i = 1
+    let count = 0
+    while i < length(what) - 1
+      let hole = hole_at(what, i)
+      if hole > 0
+        if used == length(parts)
+          return false
+        if i > from
+          add_value(new, [Scrap(kind="text", text="\"" + slice(what, from, i) + "\"")], count, "+")
+          count += 1
+        add_value(new, parts[used].pieces, count, "+")
+        count += 1
+        used += 1
+        i += hole
+        from = i
+      else
+        i += 1
+    if from < length(what) - 1
+      add_value(new, [Scrap(kind="text", text="\"" + slice(what, from, length(what)))], count, "+")
+    if used != length(parts)
+      return false
+  else
+    for i in 0..length(parts)
+      if i > 0
+        push(new, sign_piece("+", true))
+        push(new, Scrap(kind="text", text="\" \"", gap=true))
+      add_value(new, parts[i].pieces, i, "+")
+  push(new, sign_piece(")", false))
+  put_pieces(h, at, end + 1, new)
+  return true
+
+fn has_braces(what: text) -> bool
+  for i in 0..length(what)
+    if hole_at(what, i) > 0
+      return true
+  return false
+
+# How long the `{}`, `{:?}` or `{:.2}` is that starts here, or 0.
+fn hole_at(what: text, at: int) -> int
+  if what[at] != 123 or at + 1 == length(what) or what[at + 1] != 125 and what[at + 1] != 58
+    return 0
+  let end = at + 1
+  while end < length(what)
+    if what[end] == 125
+      return end + 1 - at
+    end += 1
+  return 0
+
+# `text(a)`, or the text itself.
+fn add_value(out: [Scrap], value: [Scrap], count: int, sign: text)
+  if count > 0
+    push(out, sign_piece(sign, true))
+  let is_text = length(value) == 1 and value[0].kind == "text"
+  if length(value) == 0
+    return
+  value[0].gap = count > 0 and is_text
+  if is_text
+    push(out, value[0])
+    return
+  push(out, word_piece("text", count > 0))
+  push(out, sign_piece("(", false))
+  add_pieces(out, value)
+  push(out, sign_piece(")", false))

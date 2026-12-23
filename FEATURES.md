@@ -251,6 +251,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.62
+
+- **New in programs:** a line that looks like Python, Rust, Go, C or JavaScript gets the right line as its answer. For `l.append(4)` that is: in Noira this line is `push(l, 4)`.
+
 ### 0.1.61
 
 - **New:** `noira guide` prints the whole language on one page, for programs. It's written for AI models, and always fits the version that prints it.

@@ -199,7 +199,7 @@ exit 1
 |fn main()
 |  print("a", "b")
 $ noira check main.na
-main.na:6:3: `print` takes 1 value, but this gives it 2.
+main.na:6:3: in Noira this line is `print("a" + " " + "b")`.
 exit 1
 @ main.na
 |noira 1
@@ -577,8 +577,7 @@ library.na:4:3: there is already a function `one`.
 library.na:5:3: function names start with a small letter: write `two`, not `Two`.
 library.na:6:3: `print` is a built-in function; pick another name.
 library.na:8:3: `one` takes 0 values, but this gives it 3.
-library.na:9:3: there is no type `int32`. Did you mean `int`?
-library.na:9:18: expected a `int32`, but this is an int.
+library.na:9:3: in Noira this line is `let a: int = 1`.
 exit 1
 @ library.na
 |noira 1

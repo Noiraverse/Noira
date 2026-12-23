@@ -3,6 +3,7 @@ noira 1
 use lex
 use parse
 use load
+use habits
 use check
 use names
 use tree
@@ -176,7 +177,7 @@ fn stop_made(program: Program, mistakes: [Mistake])
 # Reads a program, or stops with everything that is wrong with it.
 fn checked(path: text) -> Program
   let loaded = load(path)
-  let mistakes = all_mistakes(loaded)
+  let mistakes = answer_habits(loaded, all_mistakes(loaded))
   let lines: [text] = []
   for m in mistakes
     push(lines, loaded.paths[m.file] + ":" + said(m))

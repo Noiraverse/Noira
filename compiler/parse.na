@@ -105,7 +105,7 @@ fn parse_all(lines: [Line], file: int, program: Program) -> [Mistake]
   while p.line < length(lines)
     p.at = 0
     let start = p.line
-    let known = is(p, "use") or is(p, "record") or is(p, "fn") or is(p, "export") or is(p, "library")
+    let known = is(p, "use") or is(p, "record") or is(p, "fn") or is(p, "export") or is(p, "library") or is_other_start(p)
     p.broken = false
     read_top(p, program)
     let mistake = p.mistake
@@ -119,6 +119,13 @@ fn parse_all(lines: [Line], file: int, program: Program) -> [Mistake]
       go_past(p, start, 0)
     lost = p.broken or mistake or lost and not known
   return p.mistakes
+
+# What a function or a record starts with in other languages. `habits.na` says more about those.
+fn is_other_start(p: Parser) -> bool
+  for word in ["class", "def", "from", "func", "function", "import", "pub", "struct"]
+    if is(p, word)
+      return true
+  return false
 
 fn wrong_header(lines: [Line], file: int, program: Program) -> Mistake?
   if length(lines) == 0
@@ -177,7 +184,7 @@ fn keep_wrong(p: Parser, mistake: Mistake)
 fn go_past(p: Parser, start: int, level: int)
   p.at = 0
   if p.line == start
-    let head = is(p, "if") or is(p, "else") or is(p, "for") or is(p, "while") or is(p, "fn") or is(p, "export")
+    let head = is(p, "if") or is(p, "else") or is(p, "for") or is(p, "while") or is(p, "fn") or is(p, "export") or is_other_start(p)
     p.line += 1
     if head
       look_below(p, level + 1)
@@ -502,7 +509,10 @@ fn read_lines(p: Parser, level: int) -> [Stmt]
     let lonely = is(p, "else")
     let depth = p.depth
     if indent(p) > level
-      fail(p, peek(p), "this line is indented further than the block it is in.")
+      if length(out) == 0 and not wrong
+        fail(p, peek(p), "indent a block with two spaces, not " + text(2 * (indent(p) - level) + 2) + ".")
+      else
+        fail(p, peek(p), "this line is indented further than the block it is in.")
     else
       push(out, read_stmt(p, level))
     let mistake = p.mistake
