@@ -1594,3 +1594,193 @@ exit 1
 $ noira run main.na --frames 3
 main.na:7:12: `touching` only works on a list of things, such as `all Enemy`.
 exit 1
+@ main.scene
+|noir-scene 1
+|[player]
+|Position x=50 y=50
+|Player
+|[orc]
+|Position x=53 y=46
+|Velocity x=-1 y=60
+|Enemy range=9 target=player
+|[lost]
+|Enemy
+|[score]
+|Position
+|Text
+|Counter
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|fn is(a, b)
+|  if a != b
+|    let bad = [0][7]
+|on start
+|  is(round(2.5), 3)
+|  is(round(-2.5), -3)
+|  is(round(0.49999997), 0)
+|  is(round(-0.4), 0)
+|  is(1 / round(-0.4), 1 / 0)
+|  is(round(8388607.5), 8388608)
+|  is(round(16777215), 16777215)
+|  is(round(-1 / 0), -1 / 0)
+|  is(clamp(5, 1, 3), 3)
+|  is(clamp(-5, 1, 3), 1)
+|  is(clamp(2, 1, 3), 2)
+|  is(clamp(2, 5, 3), 3)
+|  is(lerp(10, 20, 0.25), 12.5)
+|  is(lerp(10, 20, 2), 30)
+|  is(distance(player, orc), 5)
+|  is(distance(orc, player), hypot(orc.x - player.x, orc.y - player.y))
+|  is(distance(pick(all Player), pick([orc])), 5)
+|  if orc.target
+|    is(distance(orc.target, orc), 5)
+|  is(atan2(0, 0), 0)
+|  is(atan2(0, -1), pi)
+|  is(atan2(1, 0), pi / 2)
+|  is(atan2(-1, -1), -3 * pi / 4)
+|  is(pi, 3.1415927)
+|  is(dt, 1 / 60)
+|  is(dt * 60, 1)
+$ noira run main.na --frames 90
+90 frames, hash 6bd1b741f2c1f425
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=60 hp=1 target:Player
+|on tick
+|  for enemy in all Enemy
+|    if enemy.hp > 0 and enemy.range > 1 and distance(enemy, player) < enemy.range
+|      enemy.x = clamp(lerp(enemy.x, player.x, 0.1), 0, 320)
+|      enemy.y += enemy.vy * dt
+|      enemy.hp = round(enemy.hp * 1.6) + atan2(enemy.y, enemy.x)
+$ noira run main.na --frames 90
+the game stopped in frame 0:
+main.na:6:54: `lost` has no `Position`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|fn is(a, b)
+|  if a != b
+|    let bad = [0][7]
+|fn clamp(x)
+|  return x + 1
+|fn distance(dt)
+|  return dt * 2
+|on start
+|  let pi = 3
+|  let lerp = 4
+|  is(clamp(pi), lerp)
+|  is(distance(5), 10)
+|  pi = 5
+|  is(pi, 5)
+|  for dt in 0..2
+|    is(dt * dt, dt)
+$ noira run main.na --frames 90
+90 frames, hash 85376a065692abdf
+score: 
+exit 0
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  pi = 3
+$ noira run main.na --frames 90
+main.na:5:3: there is no `pi` yet. Write `let pi = ...` to make it.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  set(score, pi())
+$ noira run main.na --frames 90
+main.na:5:14: `pi` is a number, so leave out the brackets.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  player.n = player.pi
+$ noira run main.na --frames 90
+main.na:5:21: `player` has no field `pi`. Its fields are n, x, y.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  set(score, clamp(1, 2))
+$ noira run main.na --frames 90
+main.na:5:14: `clamp` takes 3 values, but this gives it 2.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  set(score, distance(player, lost))
+$ noira run main.na --frames 90
+main.na:5:31: `distance` needs a place, and `lost` has no `Position`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  set(score, distance(player, 3))
+$ noira run main.na --frames 90
+main.na:5:31: expected a thing, but this is a number.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  set(score, distance(orc.target, orc))
+$ noira run main.na --frames 90
+main.na:5:27: this target may be empty or destroyed. Check it first with `if orc.target`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  for enemy in all Enemy
+|    set(score, distance(enemy, player))
+$ noira run main.na --frames 90
+the game stopped in frame 0:
+main.na:6:25: `lost` has no `Position`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|fn f(a, b)
+|  return distance(a, b)
+|on start
+|  set(score, f(player, orc))
+|  set(score, f(lost, orc))
+$ noira run main.na --frames 90
+the game stopped in frame 0:
+main.na:5:19: `lost` has no `Position`.
+exit 1
+@ main.na
+|noira 1
+|component Player n=0
+|component Enemy range=1 hp=1 target:Player
+|on start
+|  let p = player
+|  destroy(pick(all Player))
+|  set(score, distance(p, orc))
+$ noira run main.na --frames 90
+the game stopped in frame 0:
+main.na:7:23: `player` was destroyed, so it can't be used here. Check it first with `if`.
+exit 1

@@ -14,7 +14,7 @@ A test fails when a word or function is missing here.
 | Events | `on start`, `on tick`, `on late` |
 | Lines | `let`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `for` ... `in`, `all`, `near` ... `within`, `touching`, `break`, `continue`, `return`, `fn`, `spawn`, `let rocket = spawn` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]` |
-| Math | `abs`, `cos`, `floor`, `hypot`, `max`, `min`, `sign`, `sin`, `sqrt` |
+| Math | `abs`, `atan2`, `clamp`, `cos`, `distance`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, and the numbers `pi` and `dt` |
 | Chance and time | `pick`, `random`, `every`, `frame` |
 | Things | `clear`, `count`, `destroy`, `overlap` |
 | Score and text | `add`, `set`, `show`, `stop` |
@@ -44,6 +44,12 @@ A test fails when a word or function is missing here.
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.12
+
+- **New:** `distance(a, b)` is how far apart two things are, and `atan2(y, x)` is the angle of a direction, from `-pi` to `pi`.
+- **New:** `clamp(x, low, high)` keeps a number between two others. `lerp(a, b, t)` is the number between `a` and `b`, with `a` at 0 and `b` at 1. `round(x)` is the nearest whole number, and 2.5 becomes 3.
+- **New:** `pi`, and `dt` for the 1/60 of a second that a frame takes: `bird.y += bird.vy * dt`. A name you make with `let` or `fn` still wins over all of these.
 
 ### 0.1.11
 

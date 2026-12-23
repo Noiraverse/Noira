@@ -67,7 +67,17 @@ fn game_builtins() -> [Builtin]
     push(out, builtin(f))
   for f in ["pressed:t:b", "random:nn:n", "set:en:n", "show:et:-", "sign:n:n", "sin:n:n", "sqrt:n:n", "stop:et:-"]
     push(out, builtin(f))
+  for f in ["atan2:nn:n", "clamp:nnn:n", "distance:ee:n", "lerp:nnn:n", "round:n:n"]
+    push(out, builtin(f))
   return out
+
+# The built-in values, as the bits of a number. A frame is 1/60 of a second.
+fn game_value_named(name: text) -> int
+  if name == "pi"
+    return 1078530011
+  if name == "dt"
+    return 1015580809
+  return 0
 
 fn find_game_builtin(name: text) -> Builtin?
   for b in game_builtins()
@@ -875,6 +885,11 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
       return Type(kind="thing", what="id", name=e.name)
     if e.name == c.making
       return bad_expr(c, e, "`" + e.name + "` doesn't exist until this block ends.")
+    if game_value_named(e.name) != 0
+      # From here on it is that number.
+      e.kind = "number"
+      e.value = game_value_named(e.name)
+      return plain("number")
     let names = game_local_names(c)
     for entity in c.entities
       push(names, entity.id)
@@ -980,6 +995,8 @@ fn check_game_call(c: GameChecker, e: Expr) -> Type
       push(names, b.name)
     for other in c.functions
       push(names, other.name)
+    if game_value_named(e.name) != 0
+      return bad_expr(c, e, "`" + e.name + "` is a number, so leave out the brackets.")
     return bad_expr(c, e, "there is no function `" + e.name + "`." + did_you_mean(e.name, names))
   if length(types) != length(e.args)
     let s = "s"
@@ -995,6 +1012,8 @@ fn check_game_call(c: GameChecker, e: Expr) -> Type
     let list = known(c, got)
     if built_in and built_in.gives == "i" and list.kind == "list"
       gives = item_of(list)
+  if built_in and e.name == "distance"
+    check_distance(c, e)
   if f
     for thing in slice(f.moves, 0, length(f.moves))
       check_moved(c, e.line, e.col, thing)
@@ -1007,6 +1026,44 @@ fn check_game_call(c: GameChecker, e: Expr) -> Type
   if can_unsettle(c, e.name)
     unsettle(c)
   return gives
+
+# `distance` between two names is worked out from their fields right there, as if the rule had written it that way. So
+# everything that is fast for fields is fast for that too. No function of a game can have the name that it gets.
+fn check_distance(c: GameChecker, e: Expr)
+  let deep = 0
+  for arg in e.args
+    let thing = known(c, game_type(c, arg))
+    let parts = components_of(c, thing)
+    if thing.what == "any"
+      parts = ["Position"]
+    if is_in(parts, "Transform") and not is_in(parts, "Position")
+      deep += 1
+    else if is_in(parts, "Transform") and thing.what != "any"
+      bad_expr(c, arg, "this can have a `Position` and a `Transform`. Work the distance out with the one you mean.")
+      return
+    else if not is_in(parts, "Position")
+      bad_expr(c, arg, "`distance` needs a place, and " + description(c, as_kind(thing, "thing")) + " has no `Position`.")
+      return
+  if deep == 1
+    bad_expr(c, e, "`distance` can't mix a thing with a `Position` and one with a `Transform`.")
+    return
+  if path_of(e.args[0]) == "" or path_of(e.args[1]) == ""
+    if deep == 2
+      bad_expr(c, e, "give both things a name with `let` first, and then use those here.")
+    return
+  let part = "Position"
+  let axes = ["x", "y"]
+  if deep == 2
+    part = "Transform"
+    axes = ["x", "y", "z"]
+  let steps: [Expr] = []
+  for axis in axes
+    let sides: [Expr] = []
+    for arg in e.args
+      push(sides, Expr(line=arg.line, col=arg.col, kind="field", name=axis, meaning=part + "." + axis, args=[arg]))
+    push(steps, Expr(line=e.line, col=e.col, kind="-", args=sides))
+  e.args = steps
+  e.name = "far apart"
 
 fn check_game_arg(c: GameChecker, call: Expr, arg: Expr, param: Type, built_in: Builtin?) -> Type
   let got = game_value(c, arg)

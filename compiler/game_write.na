@@ -1228,7 +1228,7 @@ fn find_rows(w: GameWriter, e: Expr) -> bool
 
 # Whether this is a built-in function that only works something out. The game's own ones win.
 fn is_steady_call(w: GameWriter, name: text) -> bool
-  return not rule_named(w, name) and is_in(["abs", "floor", "sqrt", "sin", "cos", "sign", "hypot", "min", "max", "frame"], name)
+  return not rule_named(w, name) and is_in(["abs", "floor", "sqrt", "sin", "cos", "sign", "hypot", "min", "max", "frame", "atan2", "clamp", "far apart", "lerp", "round"], name)
 
 # Whether a loop over near things gives the same in any order.
 
@@ -1622,6 +1622,10 @@ fn call_code(w: GameWriter, e: Expr) -> text
     return "play_sound(w" + rest
   if name == "play_again"
     return "ask_again(w, g)"
+  if name == "clamp"
+    return "smaller_of(larger_of(" + code(w, e.args[0]) + ", " + code(w, e.args[1]) + "), " + code(w, e.args[2]) + ")"
+  if name == "distance"
+    return "distance_of" + place + rest
   # The others only work something out from numbers.
   let called = name
   if name == "abs"
@@ -1630,14 +1634,16 @@ fn call_code(w: GameWriter, e: Expr) -> text
     called = "floor_of"
   else if name == "sqrt"
     called = "root"
-  else if name == "hypot"
+  else if name == "hypot" or name == "far apart"
     called = "hypotenuse"
+    if length(e.args) == 3
+      called = "hypotenuse3"
   else if name == "min"
     called = "smaller_of"
   else if name == "max"
     called = "larger_of"
-  else if name == "sign"
-    called = "sign_of"
+  else if is_in(["atan2", "lerp", "round", "sign"], name)
+    called = name + "_of"
   return called + "(" + slice(rest, 2, length(rest))
 
 # The values of a call, each with a comma in front.

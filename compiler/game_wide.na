@@ -574,7 +574,7 @@ fn wide_target(w: GameWriter, l: WideLoop, e: Expr) -> WideTarget?
 
 fn wide_call(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
   let name = e.name
-  if rule_named(w, name) or not is_in(["abs", "floor", "frame", "hypot", "max", "min", "sqrt"], name)
+  if rule_named(w, name) or not is_in(["abs", "clamp", "far apart", "floor", "frame", "hypot", "lerp", "max", "min", "round", "sqrt"], name)
     return WideValue()
   if name == "frame"
     return WideValue(code=once(l, "number(w.frame)"))
@@ -592,6 +592,23 @@ fn wide_call(w: GameWriter, l: WideLoop, e: Expr) -> WideValue
     return WideValue(code="wide_root(" + given[0] + ")")
   if name == "min" or name == "max"
     return WideValue(code="wide_" + name + "(" + given[0] + ", " + given[1] + ")")
+  if name == "clamp"
+    return WideValue(code="wide_min(wide_max(" + given[0] + ", " + given[1] + "), " + given[2] + ")")
+  if name == "lerp"
+    let a = keep(w, "wide", given[0])
+    return WideValue(code="wide_add(" + a + ", wide_mul(wide_sub(" + given[1] + ", " + a + "), " + given[2] + "))")
+  if name == "round"
+    # As `round_of` does it. Without a part after the dot, nothing is left of `size - whole`.
+    let n = keep(w, "wide", given[0])
+    let size = keep(w, "wide", "wide_not_but(" + once(l, "-0.0") + ", " + n + ")")
+    let whole = keep(w, "wide", "wide_floor(" + size + ")")
+    let up = "wide_not_but(wide_less(wide_sub(" + size + ", " + whole + "), " + once(l, "0.5") + "), " + once(l, "1.0") + ")"
+    let near = keep(w, "wide", "wide_add(" + whole + ", " + up + ")")
+    let zero = once(l, "0.0")
+    return WideValue(code="wide_pick(wide_less(" + n + ", " + zero + "), wide_sub(" + zero + ", " + near + "), " + near + ")")
+  # shortcut: `distance` in 3D stays out of the fast loops, until games with many things use it.
+  if length(given) != 2
+    return WideValue()
   # Each of the two is used twice.
   let x = keep(w, "wide", given[0])
   let y = keep(w, "wide", given[1])

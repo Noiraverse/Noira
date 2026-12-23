@@ -3228,6 +3228,11 @@ exit 0
 |  if player.pet
 |    player.x = player.pet.x * 0.5
 |  player.n = sign(player.n)
+|  for enemy in all Enemy
+|    if distance(enemy, player) < 40 * pi
+|      enemy.vx = clamp(lerp(enemy.vx, round(enemy.y * 0.7) - 20, dt * 9), -30, 30 + dt)
+|      enemy.hp = lerp(enemy.hp, clamp(enemy.hp, 1, 6), 0.5)
+|  player.n += round(atan2(player.y - 40, player.x - 50) * 8) * dt
 @ new/main.scene
 |noir-scene 1
 |[player]
@@ -3316,8 +3321,13 @@ exit 0
 |  if player.pet
 |    player.x = player.pet.x * 0.5
 |  player.n = sign(player.n)
+|  for enemy in all Enemy
+|    if distance(enemy, player) < 40 * pi
+|      enemy.vx = clamp(lerp(enemy.vx, round(enemy.y * 0.7) - 20, dt * 9), -30, 30 + dt)
+|      enemy.hp = lerp(enemy.hp, clamp(enemy.hp, 1, 6), 0.5)
+|  player.n += round(atan2(player.y - 40, player.x - 50) * 8) * dt
 $ noira run new/main.na --replay new/exam.replay --frames 300 --hashes
-lines 301 hash 1c802ae62200d073
+lines 301 hash ec85e328b025a6d4
 exit 0
 @ crowd/base.na
 |noira 1

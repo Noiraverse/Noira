@@ -445,6 +445,10 @@ fn see_call(p: Planner, f: Facts, e: Expr)
       destroy_one(p, f, found)
   else if name == "destroy"
     destroy_one(p, f, first)
+  else if name == "distance"
+    for arg in e.args
+      for field in ["x", "y"]
+        use_field(p, f, describe(p, arg), "Position", field, false, "")
   else if name == "overlap"
     for arg in e.args
       use_box(p, f, describe(p, arg))

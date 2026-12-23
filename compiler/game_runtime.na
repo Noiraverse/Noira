@@ -80,6 +80,9 @@ fn floor_of(n: number) -> number
 fn hypotenuse(x: number, y: number) -> number
   return root(x * x + y * y)
 
+fn hypotenuse3(x: number, y: number, z: number) -> number
+  return root(x * x + y * y + z * z)
+
 # Whether there is nothing after the dot.
 fn is_whole(n: number) -> bool
   let size = positive(n)
@@ -100,6 +103,100 @@ fn clamped(at: number, velocity: number, low: number, high: number) -> number
 # Whether two boxes touch. Each is x, y, width and height.
 fn boxes_touch(ax: number, ay: number, aw: number, ah: number, bx: number, by: number, bw: number, bh: number) -> bool
   return positive(ax - bx) < (aw + bw) / 2.0 and positive(ay - by) < (ah + bh) / 2.0
+
+# Up to 1 at `t` = 1, where the last digit can differ from `b`.
+fn lerp_of(a: number, b: number, t: number) -> number
+  return a + (b - a) * t
+
+# The nearest whole number, and the one further from 0 when two are as near. Never -0.
+fn round_of(n: number) -> number
+  let size = positive(n)
+  if not (size < 8388608.0)
+    return n
+  let whole = number(int(size))
+  if size - whole >= 0.5
+    whole += 1.0
+  if n < 0.0
+    return 0.0 - whole
+  return whole
+
+# How far apart two things are.
+fn distance_of(w: World, line: int, col: int, a: int, b: int) -> number
+  let i = row_of(w, line, col, a, w.position)
+  let j = row_of(w, line, col, b, w.position)
+  return hypotenuse(w.x[i] - w.x[j], w.y[i] - w.y[j])
+
+# The angle of the way from 0, 0 to x, y, with the same bits as `atan2f` in Rust's libm 0.2.16.
+fn atan2_of(y: number, x: number) -> number
+  if x != x or y != y
+    return x + y
+  let pi = 3.1415927
+  let below = bits(y) >= 2147483648
+  let left = bits(x) >= 2147483648
+  let ix = bit_and(bits(x), 2147483647)
+  let iy = bit_and(bits(y), 2147483647)
+  let infinite = 2139095040
+  let out = 0.0
+  if iy == 0 and not left
+    return y
+  if x == 1.0
+    # For a very large y, this gives another last digit than the way below.
+    out = arc_tangent(positive(y))
+  else if iy == 0
+    out = pi
+  else if ix == infinite and iy == infinite
+    out = pi / 4.0
+    if left
+      out = 3.0 * pi / 4.0
+  else if ix == infinite
+    if left
+      out = pi
+  else if ix == 0 or iy == infinite or iy > ix + 218103808
+    # Straight up or down, or nearly.
+    out = pi / 2.0
+  else
+    if not left or iy + 218103808 >= ix
+      out = arc_tangent(positive(y / x))
+    if left
+      # What is left of pi after its 24 bits.
+      out = pi - (out + number_at(867941678))
+  if below
+    return -out
+  return out
+
+# For numbers from 0 on.
+fn arc_tangent(n: number) -> number
+  let size = bits(n)
+  if size >= 1283457024
+    return 1.5707962513
+  if size < 964689920
+    return n
+  let x = n
+  let high = 0.0
+  let low = 0.0
+  if size >= 1075576832
+    x = -1.0 / n
+    high = 1.5707962513
+    low = number_at(866263400)
+  else if size >= 1066926080
+    x = (n - 1.5) / (1.0 + 1.5 * n)
+    high = 0.98279368877
+    low = number_at(856952756)
+  else if size >= 1060110336
+    x = (n - 1.0) / (n + 1.0)
+    high = 0.78539812565
+    low = number_at(857874792)
+  else if size >= 1054867456
+    x = (2.0 * n - 1.0) / (2.0 + n)
+    high = 0.46364760399
+    low = number_at(833369961)
+  let z = x * x
+  let w = z * z
+  let odd = z * (0.33333328366 + w * (0.14253635705 + w * 0.061687607318))
+  let even = w * (-0.19999158382 + w * -0.10648017377)
+  if size < 1054867456
+    return x - x * (odd + even)
+  return high - ((x * (odd + even) - low) - x)
 
 # Sine and cosine, with the same bits as Rust's libm 0.2.16 for every number there is. The constants and the order of
 # every sum come from there, and from FreeBSD's msun before it. 64-bit numbers are kept as their bits in an int.
