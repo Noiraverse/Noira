@@ -167,7 +167,7 @@ fn run_group(t: Tests, group: text) or mistake
 
 fn test_small(t: Tests) or mistake
   # Programs run in the folder, because some write files.
-  for name in ["language", "stops", "bytes", "block", "division", "sorting", "bits", "eights", "choose", "letters", "math", "texts", "everywhere", "tries", "lending", "same", "rounding", "choices", "kinds", "constants", "filled", "dictionaries", "text_loops"]
+  for name in ["language", "stops", "bytes", "block", "division", "sorting", "bits", "eights", "choose", "letters", "signs", "math", "texts", "everywhere", "tries", "lending", "same", "rounding", "choices", "kinds", "constants", "filled", "dictionaries", "text_loops"]
     let program = try built(t, "tests/programs/" + name + ".na", name)
     try compare(t, "tests/programs/" + name + ".out", [program], t.folder)
   try test_everywhere(t)
@@ -475,7 +475,7 @@ fn test_web(t: Tests) or mistake
     return
   t.web = true
   try write_file(t.folder + "/web.mjs", read_file("tests/web.mjs"))
-  for place in ["programs/language", "programs/stops", "programs/bytes", "programs/block", "programs/division", "programs/rounding", "programs/same", "programs/choices", "programs/constants", "programs/filled", "programs/dictionaries", "programs/text_loops", "programs/sorting", "programs/bits", "programs/eights", "programs/choose", "programs/letters", "all/numbers"]
+  for place in ["programs/language", "programs/stops", "programs/bytes", "programs/block", "programs/division", "programs/rounding", "programs/same", "programs/choices", "programs/constants", "programs/filled", "programs/dictionaries", "programs/text_loops", "programs/sorting", "programs/bits", "programs/eights", "programs/choose", "programs/letters", "programs/signs", "all/numbers"]
     let name = slice(place, last_slash(place) + 1, length(place))
     let program = try built(t, "tests/programs/" + name + ".na", name)
     try compare(t, "tests/" + place + ".out", [program], t.folder)

@@ -1,0 +1,129 @@
+# `//` and `%` leave steps out for values that are never below 0. These do the same with such values, and once more with
+# `hidden`, which adds a 0 that is only known while the program runs, so all steps are there.
+
+record Kept zero=0
+
+fn hidden(k: Kept, n: int) -> int
+  return n + k.zero
+
+# The same value divided by several numbers. 5, 10 and 20 have the same multiplier.
+fn shares(n: int) -> int
+  let whole = bit_and(n, shift_left(1, 62) - 1)
+  return whole // 5 + whole // 10 * 3 + whole // 20 * 5 + whole % 5 * 7 + whole % 10 * 11 + whole // 3 + whole % 7 + whole // 1000000007
+
+fn shares_slowly(k: Kept, n: int) -> int
+  let whole = hidden(k, bit_and(n, shift_left(1, 62) - 1))
+  return whole // 5 + whole // 10 * 3 + whole // 20 * 5 + whole % 5 * 7 + whole % 10 * 11 + whole // 3 + whole % 7 + whole // 1000000007
+
+# One bit more than what the shorter way can take.
+fn large(n: int) -> int
+  let whole = bit_and(n, -1 - shift_left(1, 63))
+  return whole // 7 + whole % 7 * 3 + whole // 10 + whole % 3
+
+fn large_slowly(k: Kept, n: int) -> int
+  let whole = hidden(k, bit_and(n, -1 - shift_left(1, 63)))
+  return whole // 7 + whole % 7 * 3 + whole // 10 + whole % 3
+
+# 25 is where the shorter way goes wrong first, close to 2^63. Both of the others take it there, so this looks at what is left.
+fn leaves(n: int) -> int
+  let whole = bit_and(n, -1 - shift_left(1, 63))
+  return whole - whole // 25 * 25
+
+# Counts up from 0, down below 0, and up from below 0.
+fn counts(n: int) -> [int]
+  let up = 0
+  let down = n
+  let rising = -n
+  let falling = 5
+  let hash = 0
+  let any = 0
+  for i in 0..n * 2
+    hash = (hash * 31 + i) % 1000003
+    any = any * 3 - i
+    down -= 1
+    rising += 1
+    up += down // 7 + down % 7 * 100 + rising // 5 + rising % 10 + i // 3 + i % 5 + any % 1000 + any // 1000 + falling // 7 + falling % 7
+    falling -= 1
+  return [up, hash, any]
+
+fn counts_slowly(k: Kept, n: int) -> [int]
+  let up = 0
+  let down = n
+  let rising = -n
+  let falling = 5
+  let hash = 0
+  let any = 0
+  for i in 0..n * 2
+    hash = hidden(k, hash * 31 + i) % 1000003
+    any = any * 3 - i
+    down -= 1
+    rising += 1
+    up += hidden(k, down) // 7 + hidden(k, down) % 7 * 100 + hidden(k, rising) // 5 + hidden(k, rising) % 10
+    up += hidden(k, i) // 3 + hidden(k, i) % 5 + hidden(k, any) % 1000 + hidden(k, any) // 1000 + hidden(k, falling) // 7 + hidden(k, falling) % 7
+    falling -= 1
+  return [up, hash, any]
+
+# Two variables that change places, of which one starts below 0.
+fn swaps(a: int, b: int, rounds: int) -> int
+  let out = 0
+  let one = bit_and(a, 255)
+  let two = b
+  for i in 0..rounds
+    out = out * 3 + one // 6 + one % 6
+    let old = one
+    one = two
+    two = old
+  return out
+
+fn swaps_slowly(k: Kept, a: int, b: int, rounds: int) -> int
+  let out = 0
+  let one = bit_and(a, 255)
+  let two = b
+  for i in 0..rounds
+    out = out * 3 + hidden(k, one) // 6 + hidden(k, one) % 6
+    let old = one
+    one = two
+    two = old
+  return out
+
+fn letters(what: text) -> int
+  let out = 0
+  for i in 0..length(what)
+    out = (out * 31 + what[i]) % 1000000007
+    out += (what[i] - 100) // 7 + (what[i] - 100) % 7 + length(what) // 3
+  return out
+
+fn letters_slowly(k: Kept, what: text) -> int
+  let out = 0
+  for i in 0..length(what)
+    out = hidden(k, out * 31 + what[i]) % 1000000007
+    out += hidden(k, what[i] - 100) // 7 + hidden(k, what[i] - 100) % 7 + hidden(k, length(what)) // 3
+  return out
+
+fn main()
+  let k = Kept(zero=length(args()))
+  let wrong = 0
+  let n = 88172645463325252
+  for i in 0..20000
+    n = bit_xor(n, shift_left(n, 13))
+    n = bit_xor(n, bit_and(shift_right(n, 7), shift_left(1, 57) - 1))
+    n = bit_xor(n, shift_left(n, 17))
+    let some = shift_right(n, i % 60)
+    if shares(some) != shares_slowly(k, some) or large(some) != large_slowly(k, some)
+      wrong += 1
+    if swaps(some, n, i % 5) != swaps_slowly(k, some, n, i % 5)
+      wrong += 1
+  let edges = [0, 1, 4, 5, 9, 10, shift_left(1, 62) - 1, shift_left(1, 62) - 2, shift_left(1, 62) - 4, -1, -5, shift_left(1, 63), -1 - shift_left(1, 63)]
+  for edge in edges
+    if shares(edge) != shares_slowly(k, edge) or large(edge) != large_slowly(k, edge)
+      wrong += 1
+  # The largest ints there are.
+  for i in 0..1000
+    let edge = -1 - shift_left(1, 63) - i
+    if large(edge) != large_slowly(k, edge) or leaves(edge) < 0 or leaves(edge) > 24
+      wrong += 1
+  print(f"{wrong} wrong")
+  print(f"{counts(500) == counts_slowly(k, 500)} {letters("Noira, naïve!") == letters_slowly(k, "Noira, naïve!")}")
+  print(text(shares(123456789)))
+  # All bits of the sign, and then fewer of them.
+  print(text(shift_right(shift_right(bit_and(k.zero, 255), 63), 3) + shift_right(shift_right(k.zero - 1, 63), 3)))

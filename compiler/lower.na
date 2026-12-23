@@ -631,7 +631,11 @@ fn words(w: Whole, m: Maker, what: text) -> int
   return pure(m, Op(kind="words", n=length(w.words) - 1, address=true))
 
 fn length_of(w: Whole, m: Maker, list: int, tag: int) -> int
-  return read_op(m, "field", false, [list], 0, tag, m.ops[list].address)
+  let out = read_op(m, "field", false, [list], 0, tag, m.ops[list].address)
+  if not is_const(m, out) and m.ops[out].most < 0
+    # No memory has room for more.
+    m.ops[out].most = shift_left(1, 47)
+  return out
 
 fn items_of(w: Whole, m: Maker, list: int, tag: int) -> int
   return read_op(m, "field", false, [list], 16, tag, m.ops[list].address)
@@ -951,7 +955,10 @@ fn divided_down(w: Whole, m: Maker, rest: bool, a: int, b: int) -> int
     let below = both(m, "sar", false, a, whole_number(m, 63))
     let out = both(m, "xor", false, divided(w, m, "div", both(m, "xor", false, a, below), by), below)
     if rest
-      return both(m, "sub", false, a, both(m, "mul", false, out, b))
+      let left = both(m, "sub", false, a, both(m, "mul", false, out, b))
+      if not is_const(m, left)
+        m.ops[left].most = by - 1
+      return left
     return out
   # One less when the two have different signs and something is left.
   let out = 0

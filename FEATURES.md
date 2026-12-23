@@ -393,6 +393,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.11
+
+- **Faster `//` and `%`** where the compiler can tell that a value is never below 0, such as a letter, a length or a counter. Rounding down takes extra steps for values below 0, and it leaves them out there. A program that builds a text of 39 million bytes and goes through it takes 458 ms instead of 519.
+
 ### 0.2.10
 
 - **Fixed:** a library can use its own `enum` as the key of a dictionary, such as `{Color: int}`. Before, `noira check` said that there is no type `Color`.

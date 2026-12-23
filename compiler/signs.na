@@ -1,0 +1,200 @@
+noira 1
+# `//` and `%` round down, which takes a few steps more than rounding towards 0, only for what is below 0. Most values
+# never are, such as a letter, a length, or what is left of a division. While a loop is translated, nobody knows yet what
+# its variables get at the end of a round. So this looks at a function when all of it is there, and leaves these steps out
+# where it can. It only knows what is certain for every value that an int can have.
+use lex
+use parse
+use check
+use middle
+
+# `moved` has the value to take instead of each one, or -1. `halved` says which sums `divide_faster` has changed, and `most`
+# how large the value can be that they divide. `steps` is how much one question may still look at.
+record Signs moved:[int] halved:[bool] most:[int] zero=-1 steps=0
+
+fn settle_signs(m: Maker)
+  let some = false
+  for o in m.ops
+    if o.kind == "sar" and is_number_op(m, o.args[1], 63)
+      some = true
+  if not some
+    return
+  let s = Signs()
+  let count = length(m.ops)
+  for i in 0..count
+    push(s.moved, -1)
+    push(s.halved, false)
+    push(s.most, -1)
+  for i in 0..count
+    let o = m.ops[i]
+    for j in 0..length(o.args)
+      o.args[j] = goes(s, o.args[j])
+    if o.kind == "sar"
+      if is_number_op(m, o.args[1], 63)
+        if asked(m, s, o.args[0]) >= 0
+          if s.zero < 0
+            s.zero = new_const(m, s, 0)
+          s.moved[i] = s.zero
+      else
+        divide_faster(m, s, o)
+    else if o.kind == "xor" and is_number_op(m, o.args[1], 0) or o.kind == "sub" and is_number_op(m, o.args[1], 0)
+      s.moved[i] = o.args[0]
+    else if o.kind == "xor" and is_number_op(m, o.args[0], 0)
+      s.moved[i] = o.args[1]
+  # In loops, a value can be there before the one that it gets later.
+  for o in m.ops
+    for j in 0..length(o.args)
+      o.args[j] = goes(s, o.args[j])
+  for part in m.parts
+    if part.by >= 0
+      part.by = goes(s, part.by)
+
+fn goes(s: Signs, v: int) -> int
+  while v >= 0 and s.moved[v] >= 0
+    v = s.moved[v]
+  return v
+
+fn new_const(m: Maker, s: Signs, n: int) -> int
+  push(m.ops, Op(kind="const", n=n, part=0))
+  push(s.moved, -1)
+  push(s.halved, false)
+  push(s.most, -1)
+  push(m.parts[0].ops, length(m.ops) - 1)
+  return length(m.ops) - 1
+
+fn is_number_op(m: Maker, v: int, n: int) -> bool
+  return is_const(m, v) and m.ops[v].n == n
+
+# The end of what `divided` makes: the upper half of `x * times`, and `x` once more because `times` has a bit too many.
+# When `x` is from 0 to 2^62, half of `times` is exact enough, and that fits. See figure 4.2 in the text named there, with
+# one bit less for `x`. Dividing the same `x` by 5 and by 10 shares everything but the shift, so the sum itself becomes the
+# product with that half, and each shift is one less.
+fn divide_faster(m: Maker, s: Signs, o: Op)
+  let sum = m.ops[o.args[0]]
+  if not is_const(m, o.args[1])
+    return
+  if not s.halved[o.args[0]]
+    if sum.kind != "add"
+      return
+    let high = m.ops[sum.args[0]]
+    if high.kind != "mulh" or high.args[0] != sum.args[1] or not is_const(m, high.args[1])
+      return
+    let most = asked(m, s, high.args[0])
+    let times = m.ops[high.args[1]].n
+    if most < 0 or most > shift_left(1, 62) or times >= 0
+      return
+    sum.kind = "mulh"
+    sum.args = [high.args[0], new_const(m, s, bit_and(shift_right(times - 1, 1), highest_int()) + 1)]
+    s.halved[o.args[0]] = true
+    s.most[o.args[0]] = most
+  # What comes out is never more than what is divided.
+  o.most = s.most[o.args[0]]
+  o.args[1] = new_const(m, s, m.ops[o.args[1]].n - 1)
+
+fn asked(m: Maker, s: Signs, v: int) -> int
+  s.steps = 100
+  return most_of(m, s, v)
+
+# The most that this can be when it's certain to be 0 or more, and otherwise -1.
+fn most_of(m: Maker, s: Signs, v: int) -> int
+  s.steps -= 1
+  if s.steps < 0
+    return -1
+  let o = m.ops[goes(s, v)]
+  let kind = o.kind
+  if o.most >= 0
+    return o.most
+  if kind == "const"
+    if o.n < 0
+      return -1
+    return o.n
+  if kind == "byte" or kind == "load_byte"
+    return 255
+  if is_in(["eq", "lt", "feq", "flt", "fle", "not"], kind)
+    return 1
+  if kind == "turn"
+    return 4294967295
+  if kind == "phi"
+    return most_of_phi(m, s, goes(s, v))
+  if kind == "choose"
+    return most_of_both(most_of(m, s, o.args[2]), most_of(m, s, o.args[3]))
+  if not is_in(["add", "mul", "and", "or", "xor", "sar"], kind)
+    return -1
+  if kind == "and" and is_const(m, o.args[1]) and m.ops[o.args[1]].n >= 0
+    # Whatever the other one is, so there is no need to look at it.
+    return m.ops[o.args[1]].n
+  let a = most_of(m, s, o.args[0])
+  if kind == "sar"
+    if a >= 0 and is_const(m, o.args[1])
+      return shift_right(a, m.ops[o.args[1]].n)
+    return a
+  if kind == "xor" and turns_around(m, s, o)
+    return highest_int()
+  let b = most_of(m, s, o.args[1])
+  if kind == "and"
+    if a < 0 or b >= 0 and b < a
+      return b
+    return a
+  if a < 0 or b < 0
+    return -1
+  # Nothing here may get so large that it would begin again below 0.
+  let limit = shift_left(1, 62)
+  if a > limit or b > limit
+    return -1
+  if kind == "mul"
+    if a > 0 and b > limit / a
+      return -1
+    return a * b
+  # Two ints have no more bits together than their sum.
+  if a > limit - b
+    return -1
+  return a + b
+
+fn highest_int() -> int
+  return -1 - shift_left(1, 63)
+
+# -1 when one of them can be below 0.
+fn most_of_both(a: int, b: int) -> int
+  if a < 0 or b < 0
+    return -1
+  if a > b
+    return a
+  return b
+
+# Whether this is `a` or, when that is below 0, `a` with all bits turned around.
+fn turns_around(m: Maker, s: Signs, o: Op) -> bool
+  let sign = m.ops[goes(s, o.args[1])]
+  return sign.kind == "sar" and is_number_op(m, sign.args[1], 63) and goes(s, sign.args[0]) == goes(s, o.args[0])
+
+# A variable where ways come together. All of the variables that it gets its value from are looked at together.
+fn most_of_phi(m: Maker, s: Signs, v: int) -> int
+  let ways = [v]
+  let from: [int] = []
+  let i = 0
+  while i < length(ways)
+    for arg in m.ops[ways[i]].args
+      let other = goes(s, arg)
+      if m.ops[other].kind != "phi"
+        push(from, other)
+      else if not is_among(ways, other)
+        push(ways, other)
+    i += 1
+    s.steps -= 1
+    if s.steps < 0
+      return -1
+  let out = 0
+  let counts = false
+  for other in from
+    let o = m.ops[other]
+    if o.kind == "add" and is_const(m, o.args[1]) and is_among(ways, goes(s, o.args[0])) and m.ops[o.args[1]].n > 0 and m.ops[o.args[1]].n < 9
+      counts = true
+    else
+      out = most_of_both(out, most_of(m, s, other))
+      if out < 0
+        return -1
+  if not counts
+    return out
+  # In such small steps, counting from here to 2^61 takes years.
+  if out > shift_left(1, 60)
+    return -1
+  return shift_left(1, 61)
