@@ -177,7 +177,20 @@ fn text_slice(what: int, from: int, to: int, at: int) -> int
   return out
 
 fn same_text(a: int, b: int) -> bool
-  return a == b or load(a) == load(b) and same_bytes(a + 8, b + 8, load(a))
+  if a == b
+    return true
+  let size = load(a)
+  if size != load(b)
+    return false
+  # 8 bytes at a time. The last 8 come first. In a short text, a part of them is the size, which is the same.
+  if load(a + size) != load(b + size)
+    return false
+  let at = 8
+  while at < size
+    if load(a + at) != load(b + at)
+      return false
+    at += 8
+  return true
 
 fn add_text(a: int, b: int) -> int
   let out = new_text(load(a) + load(b))

@@ -133,6 +133,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.45
+
+- Comparing two texts takes a fifth of the time it took, and less for long ones.
+
 ### 0.1.44
 
 - **New in programs:** `export fn`. Programs in other languages can call these functions, in a library that `noira build --library` makes from any file with at least one of them. "Functions for other programs" above says how.
