@@ -19,6 +19,28 @@ def text_at(address):
     return ctypes.string_at(address + 8, size)
 
 
+def check_for_android(path):
+    """Android's loader wants more of a library than Linux does: headers in memory, two parts with names, and a name."""
+    with open(path, "rb") as file:
+        data = file.read()
+    if data[:4] != b"\x7fELF":
+        return
+    heads, parts, _, _, head, heads_count, part, parts_count, titles = struct.unpack_from("<QQIHHHHHH", data, 32)
+    assert head == 56 and part == 64 and 0 < titles < parts_count, "the headers"
+    heads = [struct.unpack_from("<IIQQQQQQ", data, heads + i * head) for i in range(heads_count)]
+    parts = [struct.unpack_from("<IIQQQQIIQQ", data, parts + i * part) for i in range(parts_count)]
+    loaded = [h for h in heads if h[0] == 1]
+    assert loaded[0][2] == 0 and loaded[0][5] >= 64 + heads_count * head, "the headers are in memory"
+    assert all(h[1] & 3 != 3 and h[2] + h[5] <= len(data) for h in loaded), "no part is for writing and running"
+    facts = [h for h in heads if h[0] == 2][0]
+    dynamic = [p for p in parts if p[1] == 6][0]
+    assert (dynamic[4], dynamic[5]) == (facts[2], facts[5]) and dynamic[4] % 8 == 0, "both say where the facts are"
+    names = parts[dynamic[6]]
+    assert names[1] == 3 and names[4] + names[5] <= len(data), "the names"
+    facts = dict(struct.unpack_from("<QQ", data, dynamic[4] + i) for i in range(0, dynamic[5], 16))
+    assert facts[5] == names[3] and data[names[4] + facts[14] :].startswith(b"rules.so\0"), "its own name"
+
+
 class List:
     """How many items, how many there is room for, and where they are."""
 
@@ -42,6 +64,7 @@ class List:
 
 class Library:
     def __init__(self, path):
+        check_for_android(path)
         self.code = ctypes.CDLL(path)
         self.memory = mmap.mmap(-1, 64 << 20)
         start = ctypes.addressof(ctypes.c_char.from_buffer(self.memory))

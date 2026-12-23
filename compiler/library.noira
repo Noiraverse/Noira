@@ -42,6 +42,12 @@ fn shared(a: Code) -> [int]
     for j in 0..length(names[i])
       push(words, names[i][j])
     push(words, 0)
+  # Android wants to know what the library calls itself.
+  let own = length(words)
+  let file = "rules.so"
+  for i in 0..length(file)
+    push(words, file[i])
+  push(words, 0)
   # One group for all names, which goes from each one to the next.
   let hash = length(a.fixed)
   add(a.fixed, 1, 4)
@@ -56,9 +62,12 @@ fn shared(a: Code) -> [int]
   let globals_at = fixed_at + round_up(length(a.fixed), pages)
   place_labels(a, code_at, fixed_at, 0, globals_at)
   let list: [int] = []
-  let facts = [4, fixed_at + hash, 5, fixed_at + strings, 6, fixed_at + symbols, 10, length(words), 11, 24, 0, 0]
+  let facts = [14, own, 4, fixed_at + hash, 5, fixed_at + strings, 6, fixed_at + symbols, 10, length(words), 11, 24, 0, 0]
   for n in facts
     add(list, n, 8)
+  let facts_at = globals_at + globals_size()
+  let sections_at = round_up(facts_at + length(list), 8)
+  let headers = 6
   let out: [int] = []
   add(out, 1179403647, 4)
   add(out, 65794, 3)
@@ -71,23 +80,57 @@ fn shared(a: Code) -> [int]
   add(out, 1, 4)
   add(out, 0, 8)
   add(out, 64, 8)
-  add_zeros(out, 12)
+  add(out, sections_at, 8)
+  add(out, 0, 4)
   add(out, 64, 2)
   add(out, 56, 2)
-  add(out, 5, 2)
+  add(out, headers, 2)
   add(out, 64, 2)
-  add_zeros(out, 4)
+  add(out, 4, 2)
+  add(out, 3, 2)
+  # Android looks for these headers in memory.
+  add_segment(out, 1, 4, 0, 64 + headers * 56, pages)
   add_segment(out, 1, 5, code_at, length(a.code), pages)
   add_segment(out, 1, 4, fixed_at, length(a.fixed), pages)
   add_segment(out, 1, 6, globals_at, globals_size() + length(list), pages)
-  add_segment(out, 2, 6, globals_at + globals_size(), length(list), 8)
+  add_segment(out, 2, 6, facts_at, length(list), 8)
   add_segment(out, 1685382481, 6, 0, 0, 16)
   add_zeros(out, code_at - length(out))
   add_all_bytes(out, a.code, fixed_at - code_at)
   add_all_bytes(out, a.fixed, globals_at - fixed_at)
   add_zeros(out, globals_size())
   add_all_bytes(out, list, length(list))
+  add_zeros(out, sections_at - length(out))
+  # Only Android reads these: nothing first, then the facts, the names that they use, and the names of these three.
+  let titles = "?.dynamic?.dynstr?.shstrtab?"
+  add_zeros(out, 64)
+  describe_part(out, 1, 6, 3, facts_at, length(list), 2, 8, 16)
+  describe_part(out, 10, 3, 2, fixed_at + strings, length(words), 0, 1, 0)
+  describe_part(out, 18, 3, 0, sections_at + 4 * 64, length(titles), 0, 1, 0)
+  for i in 0..length(titles)
+    if titles[i] == 63
+      push(out, 0)
+    else
+      push(out, titles[i])
   return out
+
+# Where a part of the file is, for Android: its name, its kind, how it is used, its place, its size, the part with its
+# names, how it is aligned, and how big each thing in it is.
+fn describe_part(out: [int], name: int, kind: int, use_as: int, at: int, size: int, names: int, align: int, each: int)
+  add(out, name, 4)
+  add(out, kind, 4)
+  add(out, use_as, 8)
+  # The last one isn't in memory.
+  if use_as == 0
+    add(out, 0, 8)
+  else
+    add(out, at, 8)
+  add(out, at, 8)
+  add(out, size, 8)
+  add(out, names, 4)
+  add(out, 0, 4)
+  add(out, align, 8)
+  add(out, each, 8)
 
 # https://learn.microsoft.com/windows/win32/debug/pe-format#the-edata-section-image-only
 fn dll(a: Code) -> [int]

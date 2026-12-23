@@ -45,6 +45,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.7
+
+- Android can load what `noira build --library` makes for `linux-arm` and `linux`. Its loader wants more headers in the file than Linux does, and they were missing.
+
 ### 0.1.6
 
 - **New:** `for alien in all Alien touching shot` visits every alien whose box touches the shot's. With 1,000 shots and 10,000 enemies it takes 0.2 ms a frame, and comparing the boxes in a rule takes about 5 ms.
