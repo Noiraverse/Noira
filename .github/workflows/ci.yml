@@ -21,6 +21,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # For the random games without Rust. Other ones each time, and the same ones on every machine.
+  GAMES: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && 200 || 2000 }}
+  SEED: ${{ github.run_number }}
 
 jobs:
   test:
@@ -83,7 +86,7 @@ jobs:
   windows-without-rust:
     name: without Rust (Windows)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         shell: cmd
@@ -97,6 +100,9 @@ jobs:
       - run: bootstrap.bat
       - run: build\bootstrap\stage2.exe build tests/all.noira --out build/all.exe
       - run: build\all.exe build/bootstrap/stage2.exe build/tests
+      - run: build\bootstrap\stage2.exe build tests/random.noira --out build/random.exe
+      - run: build/random.exe "$PWD/build/bootstrap/stage2.exe" "$PWD/build/games" "$GAMES" "$SEED" | tee build/random-windows.txt
+        shell: bash
       # There is no release for Linux, so the other jobs start from these.
       - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-linux --for linux
       - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-linux-arm --for linux-arm
@@ -106,6 +112,10 @@ jobs:
         with:
           name: noira-linux
           path: build/noira-*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: random-windows
+          path: build/random-windows.txt
 
   linux-without-rust:
     name: without Rust (${{ matrix.system }})
@@ -123,7 +133,7 @@ jobs:
           - system: mac-intel
             os: macos-15-intel
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Remove Rust
@@ -149,6 +159,27 @@ jobs:
           cmp build/noira-${{ matrix.system }} build/noira
       - run: build/noira build tests/all.noira --out build/all
       - run: build/all build/noira build/tests
+      - run: build/noira build tests/random.noira --out build/random.exe
+      - run: build/random.exe "$PWD/build/noira" "$PWD/build/games" "$GAMES" "$SEED" | tee build/random-${{ matrix.system }}.txt
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with:
+          name: random-${{ matrix.system }}
+          path: build/random-${{ matrix.system }}.txt
+
+  same-random:
+    name: same random games everywhere
+    needs: linux-without-rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: random-*
+          merge-multiple: true
+      - run: |
+          tail -qn 1 random-*.txt | tr -d '\r' | tee last.txt
+          test "$(wc -l < last.txt)" = 5
+          test "$(sort -u last.txt | wc -l)" = 1
 
   same:
     name: same hashes everywhere
