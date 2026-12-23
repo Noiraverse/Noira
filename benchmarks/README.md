@@ -39,7 +39,7 @@ In each rule, at least one tuned version is still faster than Noira:
 - Shots look for enemies: Odin by 4%, and C, C++ and Nim by 3%.
 - New shots: Zig by 46%, C and D by 24%.
 
-The game keeps the enemies' health as a plain number. As a `whole` field, which counts exactly and stops at its limits, it makes the game 14% slower in Noira 0.1.24: 0.147 ms. Since 0.1.31 the game is as fast with either. `hits` still takes 31% longer with a `whole` field: 0.057 ms where it takes 0.043. The other counters in the game cost nothing extra as `whole` fields.
+The game keeps the enemies' health as a plain number. As a `whole` field, which counts exactly and stops at its limits, it makes the game 14% slower in Noira 0.1.24: 0.147 ms. Since 0.1.31 the game is as fast with either. `hits` still takes about a third longer if only the health is `whole`, because the damage it takes away is a plain number: 0.057 ms where it takes 0.043. With both as `whole` fields, it takes 0.043 again. The other counters in the game cost nothing extra as `whole` fields.
 
 ## Charts
 
