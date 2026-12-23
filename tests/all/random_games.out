@@ -3164,6 +3164,147 @@ exit 0
 $ noira run 11/main.na --replay 11/exam.replay --frames 90 --hashes
 lines 93 hash 91b981ec34ee18e8
 exit 0
+@ new/base.na
+|noira 1
+|component Player pet:Shot n=0
+|component Enemy hp=2 foe:Player
+|component Shot life=20 target:Enemy
+|fn sign(x)
+|  if x > 3
+|    return 2
+|  return x - 1
+|fn launch(from, speed)
+|  let shot = spawn
+|    Position x=from.x y=from.y
+|    Velocity x=speed y=sign(speed)
+|    Sprite w=2 h=2
+|    Shot life=30
+|  for enemy in all Enemy near from within 40
+|    shot.target = enemy
+|  if shot
+|    shot.life += sign(speed)
+|  return shot
+|on tick
+|  if every(7)
+|    let shot = launch(player, random(-9, 9))
+|    player.pet = shot
+|    if count(all Shot) > 6
+|      destroy(shot)
+|    if shot
+|      shot.vx *= 2
+|  if every(11)
+|    for i in 0..3
+|      let enemy = spawn
+|        Position x=random(0, 100) y=i * 20
+|        Velocity x=1 - i
+|        Sprite w=4 h=4
+|        Enemy hp=i
+|      enemy.hp += 1
+|      enemy.x -= sign(i)
+|      if i > 1
+|        enemy.foe = player
+|  for shot in all Shot
+|    shot.life -= 1
+|    if shot.target
+|      shot.x += sign(shot.target.x - shot.x) * 0.1
+|    for enemy in all Enemy near shot within 15
+|      enemy.hp -= 1
+|      if enemy.hp <= 0
+|        let part = spawn
+|          Position x=enemy.x y=enemy.y
+|          Shot life=3
+|        part.life += 1
+|        destroy(enemy)
+|        add(score, 1)
+|    if shot.life < 0
+|      destroy(shot)
+|  if player.pet
+|    player.x = player.pet.x * 0.5
+|  player.n = sign(player.n)
+@ new/main.scene
+|noir-scene 1
+|[player]
+|Position x=50 y=50
+|Sprite w=6 h=6
+|Player
+|[a]
+|Position x=30 y=40
+|Velocity x=10 y=5
+|Sprite w=5 h=5
+|Enemy hp=3
+|[b]
+|Position x=70 y=20
+|Velocity x=-8 y=9
+|Sprite w=5 h=5
+|Enemy hp=4
+|[score]
+|Position
+|Text
+|Counter
+@ new/exam.replay
+|noir-replay 1
+|seed 11
+|frames 90
+@ new/main.na
+|noira 1
+|component Player pet:Shot n=0
+|component Enemy hp=2 foe:Player
+|component Shot life=20 target:Enemy
+|fn sign(x)
+|  if x > 3
+|    return 2
+|  return x - 1
+|fn launch(from, speed)
+|  let shot = spawn
+|    Position x=from.x y=from.y
+|    Velocity x=speed y=sign(speed)
+|    Sprite w=2 h=2
+|    Shot life=30
+|  for enemy in all Enemy near from within 40
+|    shot.target = enemy
+|  if shot
+|    shot.life += sign(speed)
+|  return shot
+|on tick
+|  if every(7)
+|    let shot = launch(player, random(-9, 9))
+|    player.pet = shot
+|    if count(all Shot) > 6
+|      destroy(shot)
+|    if shot
+|      shot.vx *= 2
+|  if every(11)
+|    for i in 0..3
+|      let enemy = spawn
+|        Position x=random(0, 100) y=i * 20
+|        Velocity x=1 - i
+|        Sprite w=4 h=4
+|        Enemy hp=i
+|      enemy.hp += 1
+|      enemy.x -= sign(i)
+|      if i > 1
+|        enemy.foe = player
+|  for shot in all Shot
+|    shot.life -= 1
+|    if shot.target
+|      shot.x += sign(shot.target.x - shot.x) * 0.1
+|    for enemy in all Enemy near shot within 15
+|      enemy.hp -= 1
+|      if enemy.hp <= 0
+|        let part = spawn
+|          Position x=enemy.x y=enemy.y
+|          Shot life=3
+|        part.life += 1
+|        destroy(enemy)
+|        add(score, 1)
+|    if shot.life < 0
+|      destroy(shot)
+|  if player.pet
+|    player.x = player.pet.x * 0.5
+|  player.n = sign(player.n)
+$ noira run new/main.na --replay new/exam.replay --frames 300 --hashes
+lines 301 hash 8055f0b4f88ef02f
+exit 0
 @ 1/main.na 1/base.na
 |-12
 $ noira run 1/main.na --replay 1/exam.replay --frames 300 --hashes

@@ -3,7 +3,8 @@ noira 1
 # be replayed exactly.
 #
 # The kinds of types are number, bool, text, color, list with an `item`, nothing, and:
-#   thing     an entity. `what` is `any`, `has` for one with the component `name`, or `id` for the one with that id
+#   thing     an entity. `what` is `any`, `has` for one with the component `name`, `id` for the one with that id, or
+#             `new` for what a `spawn` just made, where `name` has all of its components
 #   maybe     a target, which may be empty or destroyed until a rule checks it. Otherwise like a thing
 #   var       not known yet. `var` is its place in `vars`
 #
@@ -35,7 +36,7 @@ record Shape parts:[text]
 # the line at hand search, and `checked` the targets known to be there, as written: `enemy.target`. `was_target` says
 # whether the expression checked last was one, and `unsettled` how often something has undone that. `conditions` are
 # those whose type wasn't known yet, such as a function's own parameter.
-record GameChecker game:Game known:[Known] entities:[Entity] shapes:[Shape] functions:[Signature] vars:[Var] locals:[Local] loops=0 near:[Type] moves:[Type] checked:[text] was_target=false unsettled=0 lists:[Expr] conditions:[Expr] types:[Type] gives:Type wrong:Mistake mistakes:[Mistake]
+record GameChecker game:Game known:[Known] entities:[Entity] shapes:[Shape] functions:[Signature] vars:[Var] locals:[Local] loops=0 near:[Type] moves:[Type] checked:[text] was_target=false unsettled=0 lists:[Expr] conditions:[Expr] types:[Type] gives:Type wrong:Mistake mistakes:[Mistake] making=""
 
 # NoirEngine's own components, with the fields and defaults they have there. The order matters.
 fn engine_source() -> text
@@ -93,9 +94,7 @@ fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Enti
   let rules: [Rule] = []
   for f in game.functions
     small(c, f.line, f.col, "function", f.name)
-    if find_game_builtin(f.name)
-      say(c, f.line, f.col, "`" + f.name + "` is a built-in function; pick another name.")
-    else if find_signature(c, f.name)
+    if find_signature(c, f.name)
       say(c, f.line, f.col, "there is already a function `" + f.name + "`.")
     else
       push(rules, f)
@@ -377,7 +376,7 @@ fn is_thing(type: Type) -> bool
 
 # A name that starts out as one scene entity can hold another one later.
 fn widened(type: Type) -> Type
-  if type.kind == "thing" and type.what == "id"
+  if type.kind == "thing" and (type.what == "id" or type.what == "new")
     return any_thing()
   return type
 
@@ -415,8 +414,30 @@ fn fits(c: GameChecker, want: Type, got: Type) -> bool
       return scene_has(c, b.name, a.name)
     if a.what == "has" and b.what == "has"
       return a.name == b.name
+    if a.what == "has" and b.what == "new"
+      return is_in(words_in(b.name), a.name)
+    if a.what == "new"
+      return new_can_be(c, a, b)
     return true
   return same_game_type(a, b)
+
+# Whether a name for what a `spawn` made can hold this too, because it has the same components or more.
+fn new_can_be(c: GameChecker, new: Type, other: Type) -> bool
+  if other.what == "has"
+    return is_in(words_in(new.name), other.name)
+  for name in words_in(new.name)
+    if other.what == "new" and not is_in(words_in(other.name), name) or other.what == "id" and not scene_has(c, other.name, name)
+      return false
+  return true
+
+fn words_in(names: text) -> [text]
+  let out: [text] = []
+  let start = 0
+  for i in 0..length(names) + 1
+    if i == length(names) or names[i] == 32
+      push(out, slice(names, start, i))
+      start = i + 1
+  return out
 
 fn description(c: GameChecker, type: Type) -> text
   let t = known(c, type)
@@ -435,6 +456,8 @@ fn description(c: GameChecker, type: Type) -> text
       return "a thing"
     if t.what == "has"
       return "a thing with `" + t.name + "`"
+    if t.what == "new"
+      return "a new thing with `" + join(words_in(t.name), "`, `") + "`"
     return "`" + t.name + "`"
   if t.kind == "list"
     let item = item_of(t)
@@ -551,10 +574,10 @@ fn enter_game_loop(c: GameChecker, start: int, body: [Stmt])
         return
 
 fn can_unsettle(c: GameChecker, name: text) -> bool
-  if name == "destroy" or name == "clear"
-    return true
   let f = find_signature(c, name)
-  return f and f.unsettles
+  if f
+    return f.unsettles
+  return name == "destroy" or name == "clear"
 
 # Things and their components.
 
@@ -571,6 +594,8 @@ fn components_of(c: GameChecker, thing: Type) -> [text]
     for shape in c.shapes
       if is_in(shape.parts, thing.name)
         add_all(found, shape.parts)
+  else if thing.what == "new"
+    add_all(found, words_in(thing.name))
   else if thing.what == "id"
     for entity in c.entities
       if entity.id == thing.name
@@ -660,7 +685,7 @@ fn short_field(c: GameChecker, e: Expr, thing: Type, name: text) -> Short
     if f.name == name
       push(hits, f)
   # The engine's other fields. When a thing could be anything, the program's own fields come first.
-  let sure = thing.what == "id"
+  let sure = thing.what == "id" or thing.what == "new"
   if thing.what == "has"
     for shape in c.shapes
       if is_in(shape.parts, thing.name)
@@ -777,6 +802,9 @@ fn can_be_same(c: GameChecker, a: Type, b: Type) -> bool
       if is_in(shape.parts, a.name) and is_in(shape.parts, b.name)
         return true
     return false
+  if a.what == "new" or b.what == "new"
+    # What the scene has isn't new.
+    return a.what == "has" and is_in(words_in(b.name), a.name) or b.what == "has" and is_in(words_in(a.name), b.name)
   if a.what == "has"
     return scene_has(c, b.name, a.name)
   return b.what == "has" and scene_has(c, a.name, b.name)
@@ -827,6 +855,8 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
       return l.type
     if find_entity(c.entities, e.name)
       return Type(kind="thing", what="id", name=e.name)
+    if e.name == c.making
+      return bad_expr(c, e, "`" + e.name + "` doesn't exist until this block ends.")
     let names = game_local_names(c)
     for entity in c.entities
       push(names, entity.id)
@@ -911,8 +941,11 @@ fn game_type_of_letter(letter: int) -> Type
   return plain("nothing")
 
 fn check_game_call(c: GameChecker, e: Expr) -> Type
-  let built_in = find_game_builtin(e.name)
+  # The game's own functions win.
   let f = find_signature(c, e.name)
+  let built_in: Builtin? = none
+  if not f
+    built_in = find_game_builtin(e.name)
   let types: [Type] = []
   let gives = plain("nothing")
   if built_in
@@ -944,7 +977,7 @@ fn check_game_call(c: GameChecker, e: Expr) -> Type
     let list = known(c, got)
     if built_in and built_in.gives == "i" and list.kind == "list"
       gives = item_of(list)
-  if f and not built_in
+  if f
     for thing in slice(f.moves, 0, length(f.moves))
       check_moved(c, e.line, e.col, thing)
       if c.wrong
@@ -962,11 +995,12 @@ fn check_game_arg(c: GameChecker, call: Expr, arg: Expr, param: Type, built_in: 
   if built_in and list.kind == "list" and item_of(list).kind == "maybe"
     got = list_of(as_kind(item_of(list), "thing"))
   # Destroying a target that is already gone does nothing.
-  if known(c, param).kind == "thing" and call.name != "destroy"
+  let destroys = built_in and call.name == "destroy"
+  if known(c, param).kind == "thing" and not destroys
     must_be_there(c, arg, got)
     if c.wrong
       return got
-  if call.name != "destroy" or known(c, got).kind != "maybe"
+  if not destroys or known(c, got).kind != "maybe"
     needs(c, arg, param, got)
   return got
 
@@ -1028,7 +1062,18 @@ fn check_game_stmt(c: GameChecker, s: Stmt)
       note(c)
     check_loop_body(c, s, plain("number"))
   else if kind == "spawn"
+    c.making = s.name
     check_spawn(c, s)
+    c.making = ""
+    if s.name != ""
+      note(c)
+      let parts: [text] = []
+      for init in s.args
+        push(parts, init.name)
+      add_game_local(c, s.line, s.col, s.name, plain("nothing"))
+      # It is there until something may be destroyed.
+      c.locals[length(c.locals) - 1].type = Type(kind="maybe", what="new", name=join(parts, " "))
+      push(c.checked, s.name)
   else if kind == "call"
     game_type(c, s.args[0])
   else if kind == "return"

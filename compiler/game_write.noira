@@ -972,12 +972,12 @@ fn find_rows(w: GameWriter, e: Expr) -> bool
     if not find_rows(w, arg) or kind == "and" or kind == "or"
       return false
   if kind == "call"
-    return is_in(steady_calls(), e.name)
+    return is_steady_call(w, e.name)
   return kind != "list" and kind != "all" and kind != "index"
 
-# Built-in functions that only work something out.
-fn steady_calls() -> [text]
-  return ["abs", "floor", "sqrt", "sin", "cos", "sign", "hypot", "min", "max", "frame"]
+# Whether this is a built-in function that only works something out. The game's own ones win.
+fn is_steady_call(w: GameWriter, name: text) -> bool
+  return not rule_named(w, name) and is_in(["abs", "floor", "sqrt", "sin", "cos", "sign", "hypot", "min", "max", "frame"], name)
 
 # Whether a loop over near things gives the same in any order.
 
@@ -1061,7 +1061,7 @@ fn is_steady_value(w: GameWriter, r: Rounds, e: Expr) -> bool
     if is_in(r.inner, of.name) or is_in(r.written, field_code(at))
       return false
     return known_row(w, code(w, of), at.index) != ""
-  if is_in(["list", "all", "index"], kind) or kind == "call" and not is_in(steady_calls(), e.name)
+  if is_in(["list", "all", "index"], kind) or kind == "call" and not is_steady_call(w, e.name)
     return false
   for arg in e.args
     if not is_steady_value(w, r, arg)
@@ -1111,6 +1111,13 @@ fn write_spawn(w: GameWriter, s: Stmt)
     next += length(part.given)
   if placed
     line(w, "moved(w, " + row + ")")
+  if s.name != ""
+    let called = add_name(w, s.name, plain("thing"))
+    line(w, "let " + called + " = w.ids[trusted(" + row + ")]")
+    let known = KnownRow(thing=called, row=row)
+    for part in s.args
+      push(known.kinds, component_index(w, part.name))
+    push_known(w, known)
 
 # Whether an engine has this component and Noira doesn't know it. Only the engine can say which values it takes, so it
 # gets every change with the place in the game, in order.

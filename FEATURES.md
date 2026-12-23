@@ -12,7 +12,7 @@ A test fails when a word or function is missing here.
 | Data | `component` with starting values, and the engine's `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp` |
 | Types | 32-bit number, `true` and `false`, text, color, thing, list. Fields can also be `whole` or refer to a thing. Types are worked out, never written |
 | Events | `on start`, `on tick`, `on late` |
-| Lines | `let`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `for` ... `in`, `all`, `near` ... `within`, `break`, `continue`, `return`, `fn`, `spawn` |
+| Lines | `let`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `for` ... `in`, `all`, `near` ... `within`, `break`, `continue`, `return`, `fn`, `spawn`, `let rocket = spawn` |
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]` |
 | Math | `abs`, `cos`, `floor`, `hypot`, `max`, `min`, `sign`, `sin`, `sqrt` |
 | Chance and time | `pick`, `random`, `every`, `frame` |
@@ -44,6 +44,11 @@ A test fails when a word or function is missing here.
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.4
+
+- **New:** `let rocket = spawn` gives a name to what `spawn` makes, so the lines below can use it: `rocket.target = player`.
+- **New:** a game can have a function with the name of a built-in one, such as `sign`, and then its own is used. This was a mistake before. It means that new built-in functions won't break your game.
 
 ### 0.1.0
 

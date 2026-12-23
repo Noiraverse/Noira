@@ -245,7 +245,7 @@ fn describe(p: Planner, e: Expr) -> Which
     if known
       return known
     return Which(what="scene", name=e.name)
-  if e.kind == "call" and e.name == "pick" and e.args[0].kind == "all"
+  if e.kind == "call" and e.name == "pick" and not rule_named(writer(p), "pick") and e.args[0].kind == "all"
     return Which(what="has", name=e.args[0].name)
   return Which()
 
@@ -552,6 +552,8 @@ fn plan_stmt(p: Planner, s: Stmt) -> Facts
             f.stops = true
     f.spawns = true
     note_use(f, Which(what="new", parts=part_names(s)), "here", true, "")
+    if s.name != ""
+      new_variable(p, f, s.name, plain("thing"), Which())
   else if kind == "return"
     see_all(p, f, s.args)
     f.returns = true

@@ -321,8 +321,9 @@ fn game_stmt(p: Parser, level: int) -> Stmt
   if eat(p, "spawn")
     read_spawn(p, start, out, level)
     return out
-  game_line(p, start, out)
-  game_next_line(p)
+  game_line(p, start, out, level)
+  if out.kind != "spawn"
+    game_next_line(p)
   return out
 
 fn game_arm(p: Parser, level: int) -> Arm
@@ -348,11 +349,14 @@ fn read_spawn(p: Parser, start: Token, out: Stmt, level: int)
   if length(out.args) == 0
     fail(p, start, "`spawn` needs an indented line for each component, such as `Position x=0 y=0`.")
 
-fn game_line(p: Parser, start: Token, out: Stmt)
+fn game_line(p: Parser, start: Token, out: Stmt, level: int)
   if eat(p, "let")
     out.kind = "let"
     out.name = game_name(p).text
     game_need(p, "=")
+    if eat(p, "spawn")
+      read_spawn(p, start, out, level)
+      return
     push(out.args, game_expr(p))
   else if eat(p, "return")
     out.kind = "return"
@@ -474,6 +478,8 @@ fn game_atom(p: Parser) -> Expr
     out.kind = "all"
     out.name = game_name(p).text
     return out
+  else if is(p, "spawn")
+    fail(p, start, "only `let` can name what `spawn` makes. Write `let thing = spawn`, and use `thing` below its block.")
   else if start.kind == "word"
     out.name = game_name(p).text
     out.kind = "name"

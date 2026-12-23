@@ -891,3 +891,305 @@ $ noira check disk5/main.na
 note: no disk5/main.scene here, so no scene ids are known.
 disk5/main.na: ok
 exit 0
+@ main.scene
+|noir-scene 1
+|[hero]
+|Position x=1 y=2
+|Hero
+|[orc]
+|Position
+|Rock
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom.target = hero
+|  hero.pet = boom
+|  boom.x += 4
+|  if not (boom.life == 20 and hero.pet.x == 5 and boom.y == 7 and boom.target == hero and count(all Boom) == 1)
+|    let a = [0][1]
+|  destroy(boom)
+|  if boom
+|    let a = [0][2]
+|  spawn
+|    Rock
+|  if boom or hero.pet
+|    let a = [0][3]
+|  destroy(boom)
+$ noira run main.na --frames 2
+2 frames, hash 810d2981211ecffc
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Boom
+|  hero.pet = boom
+|  let b = boom
+|  b.life = 8
+|  if hero.pet and hero.pet.life == 8 and pick([boom, b]) == b
+|    return
+|  let a = [0][1]
+$ noira run main.na --frames 2
+2 frames, hash f03129fbf60e25e1
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Boom life=boom.life
+$ noira run main.na --frames 2
+main.na:7:15: `boom` doesn't exist until this block ends.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom.vx = 1
+$ noira run main.na --frames 2
+main.na:9:8: a new thing with `Position`, `Boom` has no field `vx`. Its fields are life, target, x, y.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom.n = 1
+$ noira run main.na --frames 2
+main.na:9:8: a new thing with `Position`, `Boom` has no field `n`. Its fields are life, target, x, y.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  destroy(orc)
+|  boom.life = 1
+$ noira run main.na --frames 2
+main.na:10:3: this target may be empty or destroyed. Check it first with `if boom`.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  hero.pet = spawn
+|    Boom
+$ noira run main.na --frames 2
+main.na:6:14: only `let` can name what `spawn` makes. Write `let thing = spawn`, and use `thing` below its block.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|fn f()
+|  return spawn
+$ noira run main.na --frames 2
+main.na:6:10: only `let` can name what `spawn` makes. Write `let thing = spawn`, and use `thing` below its block.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom = spawn
+|    Boom
+$ noira run main.na --frames 2
+main.na:9:10: only `let` can name what `spawn` makes. Write `let thing = spawn`, and use `thing` below its block.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn Boom
+$ noira run main.na --frames 2
+main.na:6:20: expected the end of the line, not `Boom`.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+$ noira run main.na --frames 2
+main.na:6:3: `spawn` needs an indented line for each component, such as `Position x=0 y=0`.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let r = spawn
+|    Rock
+|  hero.pet = r
+$ noira run main.na --frames 2
+main.na:8:14: expected a thing with `Boom`, but this is a new thing with `Rock`.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on tick
+|  for b in all Boom near hero within 5
+|    let boom = spawn
+|      Position
+|      Boom
+|    boom.x = 4
+$ noira run main.na --frames 2
+main.na:10:5: this could move a thing the `near` loop is searching. Move it in a loop of its own.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on tick
+|  for b in all Rock near hero within 5
+|    let boom = spawn
+|      Position
+|      Boom
+|    boom.x = 4
+$ noira run main.na --frames 2
+2 frames, hash de85b51867ae8424
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on tick
+|  for i in 0..3
+|    let boom = spawn
+|      Boom life=i
+|    boom.life += 1
+|  for b in all Boom
+|    b.life += 1
+$ noira run main.na --frames 2
+2 frames, hash 076a4a85a96fa1c4
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  let boom = 3
+$ noira run main.na --frames 2
+main.na:9:3: there is already a `boom` here. Leave out `let` to change it, or pick another name.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom = hero
+$ noira run main.na --frames 2
+main.na:9:10: expected a new thing with `Position`, `Boom`, but this is `hero`.
+exit 1
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  boom = pick(all Boom)
+$ noira run main.na --frames 2
+2 frames, hash a77894b71d4d7e93
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|fn abs(x)
+|  return x + 100
+|fn count(a, b)
+|  return a * b
+|fn destroy(x)
+|  return x
+|fn pick(l)
+|  return 4
+|on start
+|  let max = max(1, 2)
+|  let p = pick(all Hero)
+|  if not (abs(-1) == 99 and count(3, 4) == 12 and max == 2 and p == 4 and destroy(hero) and hero.hp + abs(hero.hp) == 106)
+|    let a = [0][1]
+$ noira run main.na --frames 2
+2 frames, hash b72cdd722bc54c24
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|fn abs(x)
+|  return x + 100
+|on tick
+|  for r in all Rock
+|    r.n = abs(r.n)
+$ noira run main.na --frames 2
+2 frames, hash b821d0722c95a185
+exit 0
+@ main.na
+|noira 1
+|component Boom life=5 target:Hero
+|component Hero pet:Boom hp=3
+|component Rock n=0
+|fn hit(b)
+|  b.life = 2
+|on start
+|  let boom = spawn
+|    Position x=hero.x y=7
+|    Boom life=20
+|  hit(boom)
+|  let r = [boom]
+|  for q in r
+|    q.life = 3
+$ noira run main.na --frames 2
+2 frames, hash 34c8b2295b1bba91
+exit 0
