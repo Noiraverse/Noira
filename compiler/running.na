@@ -5,13 +5,40 @@ use load
 use exports
 use programs
 
-# One `noira run` or `noira test`. `how` is what else building it needs. `place` is where its programs are, and `id` tells it from others. `said` is when it last said that the
-# place is its own. `code` is the exit code when it couldn't be built, and `late` is whether it took too long.
-record Run file="" how:[text] compiler="" id="" place="" said=0 code=0 late=false
+# One `noira run` or `noira test`. `how` is what else building it needs. `folder` is where its programs go, and `kept` is
+# whether they stay there. `place` is what their paths begin with, and `id` tells it from others. `said` is when it last said
+# that the place is its own. `code` is the exit code when it couldn't be built, and `late` is whether it took too long.
+record Run file="" how:[text] compiler="" id="" folder="" kept=true place="" said=0 code=0 late=false
 
 fn new_run(file: text, how: [text]) -> Run
+  let r = Run(file=file, how=how, compiler=own_path(), id=new_id(), folder=beside(file, "build"))
+  let own = own_folder()
+  # Libraries for Windows can stand next to a program in `build`, so a folder that is there is used.
+  if own != "" and not is_folder(r.folder)
+    create_folder(own)
+    if is_folder(own)
+      r.folder = own
+      r.kept = false
+      return r
   make_build_folder(file)
-  return Run(file=file, how=how, compiler=own_path(), id=new_id())
+  return r
+
+# Where Noira can put what nobody needs to see. Only its user can write there, which isn't so in `/tmp`.
+fn own_folder() -> text
+  if platform() == "windows"
+    let local = environment("LOCALAPPDATA")
+    if local == ""
+      return ""
+    return local + "/noira"
+  let cache = environment("XDG_CACHE_HOME")
+  if cache != ""
+    return cache + "/noira"
+  let home = environment("HOME")
+  if home == ""
+    return ""
+  if platform() == "mac"
+    return home + "/Library/Caches/noira"
+  return home + "/.cache/noira"
 
 # The folder `build` next to a file, where programs go when nobody says where.
 fn make_build_folder(file: text) -> text
@@ -98,7 +125,7 @@ fn test_program(file: text, only: [text]) -> int
     print(text(count) + " tests passed.")
   return 0
 
-# Builds the file into `build` next to it for the first time, in a place that no other noira uses. The same file can
+# Builds the file into its folder for the first time, in a place that no other noira uses. The same file can
 # run several times at once, so the places have numbers: `play-NAME-1`, `play-NAME-2` and so on. A program can't be
 # replaced while it runs, so each place has two that take turns, `play-NAME-1a.exe` and `play-NAME-1b.exe`. Gives back
 # the path of the first without `.exe`, or "" after saying what is wrong.
@@ -107,7 +134,7 @@ fn first_place(r: Run) -> text
   let i = 0
   while true
     i += 1
-    r.place = beside(r.file, "build") + "/play-" + name + "-" + text(i)
+    r.place = r.folder + "/play-" + name + "-" + text(i)
     if not takes_place(r)
       continue
     let code = build_at(r, r.place + "a")
@@ -171,6 +198,9 @@ fn say_mine(r: Run)
   write_file(r.place + "." + r.id + ".uses", "")
 
 fn leave_place(r: Run)
+  if not r.kept
+    for name in ["a.exe", "a.said", "b.exe", "b.said"]
+      delete_file(r.place + name)
   delete_file(r.place + "." + r.id + ".uses")
   delete_file(r.place + "." + r.id + ".tries")
 

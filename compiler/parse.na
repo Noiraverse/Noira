@@ -662,7 +662,10 @@ fn read_line_of(p: Parser, start: Token, out: Stmt)
     out.kind = "call"
     if kind == "try"
       kind = target.args[0].kind
-    if peek(p).kind != "end" and (p.rules < 2 or not is(p, "else"))
+    let next = peek(p).kind
+    if kind == "name" and (next == "text" or next == "int" or next == "number" or next == "word" and not is(p, "else"))
+      fail(p, peek(p), "a call needs brackets: `" + target.name + "(...)`.")
+    else if next != "end" and (p.rules < 2 or not is(p, "else"))
       fail(p, peek(p), "expected the end of the line" + found(p) + ".")
     else if kind != "call"
       fail(p, start, "this line works out a value and then does nothing with it.")

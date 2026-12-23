@@ -32,6 +32,7 @@ fn main()
     let program = built(t, "tests/programs/" + name + ".na", name)
     compare(t, "tests/programs/" + name + ".out", [program], t.folder)
   test_everywhere(t)
+  test_own_folder(t)
   # These start themselves and leave files, so each has a folder of its own. `ME` is the path of the program
   # from there, because the path that this got may count from another folder.
   for name in ["files", "folders", "input", "watch", "tied", "system", "linux"]
@@ -907,6 +908,19 @@ fn pieces_of(what: text) -> [text]
       push(out, slice(what, from, i + 1))
       from = i + 1
   return out
+
+# `noira run` and `noira test` leave nothing next to the file, and use a folder `build` that is there.
+fn test_own_folder(t: Tests)
+  let folder = t.folder + "/tool"
+  make_folder(folder)
+  write_file(folder + "/tool.na", "noira 2\nfn main()\n  print(own_path())\nfn test_a()\n  expect(true)\n")
+  let said = output_of(t, t.compiler, ["run", "tool.na"], folder, false)
+  check_that(t, "a program runs outside of its folder", length(said) == 2 and not says(said[0], "/tool/"), join(said, "\n"))
+  output_of(t, t.compiler, ["test", "tool.na"], folder, false)
+  check_that(t, "nothing is left next to it", not is_folder(folder + "/build"), "there is a folder `build`")
+  make_folder(folder + "/build")
+  said = output_of(t, t.compiler, ["run", "tool.na"], folder, false)
+  check_that(t, "a folder `build` is used", length(said) == 2 and says(said[0], "/build/play-tool.na-1a.exe"), join(said, "\n"))
 
 # The compiler has to build itself into the same bytes again and again.
 fn test_itself(t: Tests)

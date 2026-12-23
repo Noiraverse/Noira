@@ -655,6 +655,7 @@ usage: noira check [--speed] [main.na]
        noira run main.na [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
+       noira outline [main.na] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE
@@ -1429,3 +1430,166 @@ seen 13
 adds: `w` isn't an int.23
 bye
 exit 2
+@ main.na
+|noira 2
+|# Keeps a list of tasks. It can save them.
+|# More about that.
+|use store
+|use physics
+|
+|# One thing to do. Not a big one.
+|record Task name="" next:Task
+|
+|fn main()
+|  let task = Task(name="a")
+|  save(task)
+|  if keeps(task) and keeps(task)
+|    save(task)
+|  print(text(physics.load(1)))
+@ store.na
+|noira 2
+|
+|# Puts a task into its file.
+|# It is a text file.
+|fn save(task: Task)
+|  if not keeps(task)
+|    print(task.name)
+|
+|fn keeps(task: Task) -> bool
+|  let list: [Task] = []
+|  return length(list) == 0
+|
+|fn unused()
+|  save(Task())
+@ libraries/physics.na
+|noira 2
+|# Falls.
+|fn load(a: int) -> int
+|  return save(a)
+|fn save(a: int) -> int
+|  return a
+$ noira outline
+main.na, 15 lines  # Keeps a list of tasks.
+store.na, 14 lines
+libraries/physics.na, 6 lines
+
+`noira outline FILE` shows what is in a file, and `noira outline NAME` who uses a function or record.
+exit 0
+$ noira outline main.na
+8 record Task name="" next:Task  # One thing to do.
+10 fn main()
+exit 0
+$ noira outline store.na
+5 fn save(task: Task)  # Puts a task into its file.
+9 fn keeps(task: Task) -> bool
+13 fn unused()
+exit 0
+$ noira outline save
+store.na:5 fn save(task: Task)  # Puts a task into its file. It is a text file.
+  calls keeps
+  used in
+    main.na:12 main: save(task)
+    main.na:14 main: save(task)
+    store.na:14 unused: save(Task())
+libraries/physics.na:5 fn save(a: int) -> int
+  used in
+    libraries/physics.na:4 physics.load: return save(a)
+exit 0
+$ noira outline physics.load
+libraries/physics.na:3 fn load(a: int) -> int  # Falls.
+  calls physics.save
+  used in
+    main.na:15 main: print(text(physics.load(1)))
+exit 0
+$ noira outline Task
+main.na:8 record Task name="" next:Task  # One thing to do. Not a big one.
+  used in
+    main.na:8 record Task name="" next:Task
+    main.na:11 main: let task = Task(name="a")
+    store.na:5 fn save(task: Task)
+    store.na:9 fn keeps(task: Task) -> bool
+    store.na:10 keeps: let list: [Task] = []
+    store.na:14 unused: save(Task())
+exit 0
+$ noira outline unused
+store.na:13 fn unused()
+  calls save
+  nothing uses it
+exit 0
+$ noira outline saev
+this program has no function or record `saev`. Did you mean `save`?
+exit 1
+$ noira outline push
+`push` belongs to Noira itself. `noira guide` has it.
+exit 1
+$ noira outline main.na keeps
+store.na:9 fn keeps(task: Task) -> bool
+  used in
+    main.na:13 main: if keeps(task) and keeps(task)
+    store.na:6 save: if not keeps(task)
+exit 0
+$ noira outline a b c
+usage: noira check [--speed] [main.na]
+       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
+       noira run main.na [WORDS FOR THE PROGRAM]
+       noira test [main.na] [PART OF A NAME]
+       noira fix [main.na]
+       noira outline [main.na] [NAME]
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
+                                [--window] [--engine FILE] [--scenes FILE]
+       noira components FILE
+       noira guide
+       noira version
+
+`noira help` says what they do.
+exit 2
+$ noira outline --all
+usage: noira check [--speed] [main.na]
+       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
+       noira run main.na [WORDS FOR THE PROGRAM]
+       noira test [main.na] [PART OF A NAME]
+       noira fix [main.na]
+       noira outline [main.na] [NAME]
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
+                                [--window] [--engine FILE] [--scenes FILE]
+       noira components FILE
+       noira guide
+       noira version
+
+`noira help` says what they do.
+exit 2
+$ noira outline nothere.na
+can't read nothere.na
+exit 2
+@ main.na
+|noira 2
+|fn main(
+|  keeps()
+|fn keeps()
+|  let a = 
+$ noira outline main.na
+2 fn main(
+4 fn keeps()
+Some lines can't be read, so something may be missing here. `noira check main.na` says which.
+exit 0
+@ main.na
+|noira 1
+|on tick
+|  let a = 1
+$ noira outline
+main.na is a game, and `noira outline` only knows programs.
+exit 2
+@ main.na
+|noira 2
+|fn main()
+|  print "a"
+|  exit 1
+|  print x
+|  let a = 1
+|  a = 2 3
+$ noira check main.na
+main.na:3:9: a call needs brackets: `print(...)`.
+main.na:4:8: a call needs brackets: `exit(...)`.
+main.na:5:9: a call needs brackets: `print(...)`.
+main.na:7:9: expected the end of the line, not `3`.
+exit 1

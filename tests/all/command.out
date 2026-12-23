@@ -4,6 +4,7 @@ usage: noira check [--speed] [main.na]
        noira run main.na [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
+       noira outline [main.na] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE
@@ -13,10 +14,10 @@ usage: noira check [--speed] [main.na]
 `noira help` says what they do.
 exit 2
 $ noira help
-lines 55 hash 11c5084ce062096d
+lines 59 hash 9b53930df17530da
 exit 0
 $ noira frobnicate
-lines 12 hash ae06c4e86e697f18
+lines 13 hash e26f0a7d53cc92ee
 exit 2
 $ noira check
 There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
@@ -78,10 +79,10 @@ $ noira check main.noira
 main.noira: ok
 exit 0
 $ noira check main.na main.noi
-lines 12 hash ae06c4e86e697f18
+lines 13 hash e26f0a7d53cc92ee
 exit 2
 $ noira check -x
-lines 12 hash ae06c4e86e697f18
+lines 13 hash e26f0a7d53cc92ee
 exit 2
 $ noira check gone.na
 can't read gone.na
@@ -104,13 +105,13 @@ the game stopped in frame 3:
 main.na:6:17: this list has 1 item, counted from 0, and none at 1.
 exit 1
 $ noira run --hashes
-lines 12 hash ae06c4e86e697f18
+lines 13 hash e26f0a7d53cc92ee
 exit 2
 $ noira run --frames
-lines 12 hash ae06c4e86e697f18
+lines 13 hash e26f0a7d53cc92ee
 exit 2
 $ noira run --frames x
-lines 12 hash ae06c4e86e697f18
+lines 13 hash e26f0a7d53cc92ee
 exit 2
 $ noira run gone.na --frames 1
 can't read gone.na
@@ -140,10 +141,10 @@ $ game.exe --frames
 This game has no window yet. Play it with `--frames N` or `--replay FILE`.
 exit 2
 $ noira build --out
-lines 12 hash ae06c4e86e697f18
+lines 13 hash e26f0a7d53cc92ee
 exit 2
 $ noira build main.na --for toaster
-lines 12 hash ae06c4e86e697f18
+lines 13 hash e26f0a7d53cc92ee
 exit 2
 $ noira build gone.na
 can't read gone.na
@@ -323,6 +324,7 @@ usage: noira check [--speed] [main.na]
        noira run main.na [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
+       noira outline [main.na] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE
@@ -346,6 +348,9 @@ test   Runs the functions of a program whose names begin with `test_`, and says 
 
 fix    Brings a program that was written for an older Noira up to date, and prints each line that it changes. What it
        can't put right by itself, it lists. Libraries stay as they are.
+
+outline  Shows what is in a program, so that you don't have to read all of it. Without a name it lists the files, and with
+         a file the functions and records in it. With the name of a function or record, it shows every line that uses it.
 
 build  Makes a program of the game in `build` next to it, and prints where it is. The program has no window yet.
        It takes the same options as `run` and gives the same results.
@@ -386,11 +391,11 @@ exit 2
 |fn test_a()
 |  print("a")
 $ noira run blocked/tests.na
-can't make the folder blocked/build, because a file has that name
-exit 2
+a
+exit 0
 $ noira test blocked/tests.na
-can't make the folder blocked/build, because a file has that name
-exit 2
+1 test passed.
+exit 0
 $ noira build blocked/tests.na
 can't make the folder blocked/build, because a file has that name
 exit 2
@@ -493,6 +498,7 @@ usage: noira check [--speed] [main.na]
        noira run main.na [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
+       noira outline [main.na] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
                                 [--window] [--engine FILE] [--scenes FILE]
        noira components FILE

@@ -6,6 +6,7 @@ use running
 use game_play
 use shared
 use fix
+use outline
 use game_components
 
 fn main()
@@ -19,7 +20,7 @@ fn main()
     print("noira " + version())
   else if length(words) == 1 and what == "guide"
     print("# Noira " + version() + "\n\n" + trim(embed("guide.txt")))
-  else if length(words) == 2 and has(["--help", "-h"], words[1]) and has(["run", "check", "test", "build", "components", "fix"], what) and (what != "run" or main_program() == "")
+  else if length(words) == 2 and has(["--help", "-h"], words[1]) and has(["run", "check", "test", "build", "components", "fix", "outline"], what) and (what != "run" or main_program() == "")
     print(usage())
   else if what == "run"
     exit(run_file(slice(words, 1, length(words))))
@@ -29,6 +30,11 @@ fn main()
     do_command(["check", named_file(slice(words, 1, length(words)))])
   else if what == "fix" and length(words) < 3
     exit(fix_program(named_file(slice(words, 1, length(words)))))
+  else if what == "outline"
+    let code = outline(slice(words, 1, length(words)))
+    if code == -1
+      wrong_words()
+    exit(code)
   else if what == "test"
     exit(test_file(slice(words, 1, length(words))))
   else if what == "components" and length(words) == 2

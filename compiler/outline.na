@@ -1,0 +1,232 @@
+noira 1
+# `noira outline`: a map of a program, so that nobody has to read all of it to find the right place. It shows the files, or
+# what one file has, or one function or record with every line that uses it.
+use programs
+use running
+use habits
+
+# `sources` has the lines of each file. The others are for one name: `name` is what is looked for, `file` and `line` where
+# the last use was, and `inside` the function or record around it.
+record Outline paths:[text] sources:[[text]] name="" file=0 line=0 inside="" uses=0
+
+# `words` are what comes after `noira outline`: `[file] [name]`. Gives back the exit code.
+fn outline(words: [text]) -> int
+  let file = ""
+  let name = ""
+  let named = false
+  for word in words
+    if file == "" and name == "" and (exists(word) or has([".na", ".noi", ".noira"], ending_of(word)))
+      file = word
+      named = true
+    else if name == ""
+      name = word
+    else
+      return -1
+  if starts_with(name, "-")
+    return -1
+  if file == ""
+    file = main_file()
+    if file == ""
+      return 2
+  if not can_read(file)
+    print_error("can't read " + file)
+    return 2
+  if has_rules(file)
+    print_error(file + " is a game, and `noira outline` only knows programs.")
+    return 2
+  let loaded = load(file)
+  if loaded.unreadable != ""
+    print_error(loaded.unreadable)
+    return 2
+  let program = loaded.program
+  let o = Outline(paths=loaded.paths)
+  for path in loaded.paths
+    push(o.sources, lines(read_file(path)))
+  if program
+    # Mistakes in the names are for `noira check`.
+    settle_names(program)
+    if name != ""
+      return outline_name(o, program, name)
+    if not named
+      outline_files(o, program)
+    if not named and length(program.files) > 1
+      print("\n`noira outline FILE` shows what is in a file, and `noira outline NAME` who uses a function or record.")
+    else
+      outline_file(o, program, 0)
+  if length(loaded.mistakes) > 0
+    print_error("Some lines can't be read, so something may be missing here. `noira check " + file + "` says which.")
+  return 0
+
+# Whether a file belongs to a game. One of a program's other files can have nothing that says so.
+fn has_rules(file: text) -> bool
+  for line in lines(read_file(file))
+    if starts_with(line, "on ") or starts_with(line, "component ")
+      return true
+  return false
+
+fn outline_files(o: Outline, program: Program)
+  for i in 0..length(program.files)
+    let count = text(length(o.sources[i])) + " lines"
+    print(o.paths[i] + ", " + count + with_comment(first_sentence(comment_of_file(o.sources[i]))))
+
+# Records and functions in the order they stand in the file, each as it is written there.
+fn outline_file(o: Outline, program: Program, file: int)
+  let places: [int] = []
+  for r in program.records
+    if r.file == file
+      push(places, r.line)
+  for f in program.functions
+    if f.file == file and not has_number(places, f.line)
+      push(places, f.line)
+  sort(places)
+  for line in places
+    print(text(line) + " " + trim(o.sources[file][line - 1]) + with_comment(first_sentence(comment_above(o.sources[file], line))))
+
+fn with_comment(what: text) -> text
+  if what == ""
+    return ""
+  return "  # " + what
+
+# What stands under the first line of a file, unless it is about the function or record right below it.
+fn comment_of_file(source: [text]) -> text
+  let out: [text] = []
+  for i in 1..length(source)
+    let line = trim(source[i])
+    if starts_with(line, "#")
+      push(out, trim(slice(line, 1, length(line))))
+    else if starts_with(line, "fn ") or starts_with(line, "record ") or starts_with(line, "export ")
+      return ""
+    else if line != "" or length(out) > 0
+      return join(out, " ")
+  return join(out, " ")
+
+# The comment right above a line.
+fn comment_above(source: [text], line: int) -> text
+  let from = line - 1
+  while from > 1 and starts_with(source[from - 1], "#")
+    from -= 1
+  let out: [text] = []
+  for i in from..line - 1
+    push(out, trim(slice(source[i], 1, length(source[i]))))
+  return join(out, " ")
+
+fn first_sentence(what: text) -> text
+  for i in 1..length(what)
+    if what[i] == 32 and has([".", "?", "!"], slice(what, i - 1, i))
+      return slice(what, 0, i)
+  return what
+
+# Each function and record with this name, what it calls, and the lines that use it. The name can be one like `save` or, for
+# a library, `physics.load`.
+fn outline_name(o: Outline, program: Program, name: text) -> int
+  let names: [text] = []
+  let count = 0
+  for r in program.records
+    push(names, short_name(r.name))
+    if r.name == name or short_name(r.name) == name
+      count += 1
+      print_whole(o, r.file, r.line)
+      print_uses(o, program, r.name)
+  for f in program.functions
+    push(names, short_name(f.name))
+    if f.name == name or short_name(f.name) == name
+      count += 1
+      print_whole(o, f.file, f.line)
+      let calls: [text] = []
+      note_calls(program, f.body, calls)
+      if length(calls) > 0
+        print("  calls " + join(calls, ", "))
+      print_uses(o, program, f.name)
+  if count > 0
+    return 0
+  let message = "this program has no function or record `" + name + "`." + did_you_mean(name, names)
+  for b in builtins()
+    if b.name == name
+      message = "`" + name + "` belongs to Noira itself. `noira guide` has it."
+  print_error(message)
+  return 1
+
+fn print_whole(o: Outline, file: int, line: int)
+  let source = o.sources[file]
+  print(o.paths[file] + ":" + text(line) + " " + trim(source[line - 1]) + with_comment(comment_above(source, line)))
+
+# The functions of the program that these lines call, each once.
+fn note_calls(program: Program, body: [Stmt], out: [text])
+  for s in body
+    for e in s.args
+      note_calls_in(program, e, out)
+    for arm in s.arms
+      if arm.condition
+        note_calls_in(program, arm.condition, out)
+      note_calls(program, arm.body, out)
+    note_calls(program, s.body, out)
+
+fn note_calls_in(program: Program, e: Expr, out: [text])
+  if e.kind == "call" and not has(out, e.name) and find_function(program, e.name)
+    push(out, e.name)
+  for arg in e.args
+    note_calls_in(program, arg, out)
+  for g in e.given
+    if g.value
+      note_calls_in(program, g.value, out)
+
+fn print_uses(o: Outline, program: Program, name: text)
+  o.name = name
+  o.line = 0
+  o.uses = 0
+  for r in program.records
+    o.inside = r.name
+    for f in r.fields
+      if names_type(f.type, name)
+        print_use(o, f.file, f.line)
+  for f in program.functions
+    o.inside = f.name
+    if names_type(f.gives, name)
+      print_use(o, f.file, f.line)
+    for p in f.params
+      if names_type(p.type, name)
+        print_use(o, p.file, p.line)
+    print_uses_in(o, f.body)
+  if o.uses == 0
+    print("  nothing uses it")
+
+fn print_uses_in(o: Outline, body: [Stmt])
+  for s in body
+    if names_type(s.type, o.name)
+      print_use(o, s.file, s.line)
+    for e in s.args
+      print_uses_in_value(o, e)
+    for arm in s.arms
+      if arm.condition
+        print_uses_in_value(o, arm.condition)
+      print_uses_in(o, arm.body)
+    print_uses_in(o, s.body)
+
+fn print_uses_in_value(o: Outline, e: Expr)
+  if (e.kind == "call" or e.kind == "new") and e.name == o.name
+    print_use(o, e.file, e.line)
+  for arg in e.args
+    print_uses_in_value(o, arg)
+  for g in e.given
+    if g.value
+      print_uses_in_value(o, g.value)
+
+fn names_type(type: Type?, name: text) -> bool
+  if not type
+    return false
+  return type.name == name or names_type(type.item, name)
+
+# A line that uses it more than once is printed once.
+fn print_use(o: Outline, file: int, line: int)
+  if o.uses > 0 and o.file == file and o.line == line
+    return
+  if o.uses == 0
+    print("  used in")
+  o.uses += 1
+  o.file = file
+  o.line = line
+  let what = trim(o.sources[file][line - 1])
+  let place = "    " + o.paths[file] + ":" + text(line) + " "
+  if not starts_with(what, "fn ") and not starts_with(what, "record ")
+    place += o.inside + ": "
+  print(place + what)

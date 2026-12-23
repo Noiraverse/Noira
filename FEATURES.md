@@ -156,6 +156,24 @@ The language still changes. `noira fix main.na` rewrites a program for the Noira
 
 A program with `noira 1` becomes one with `noira 2`, when all of it can. Otherwise nothing is changed, and you see which lines are in the way.
 
+### Finding your way in a program
+
+`noira outline` shows what is in a program, so that nobody has to read all of it:
+
+- `noira outline` lists its files, each with the first sentence of the comment at its top.
+- `noira outline manager.na` lists the functions and records in a file, each with its line and the first sentence of the comment above it.
+- `noira outline save` shows one function or record, what it calls, and every line that uses it. For a library, the name is `physics.load`.
+
+```
+manager.na:48 fn save(m: Manager) or mistake
+  calls say
+  used in
+    manager.na:180 add: try save(m)
+    manager.na:257 remove: try save(m)
+```
+
+It starts at `main.na`. For another program, its file comes first: `noira outline tools.na save`. A program with mistakes works too. Games don't, so far.
+
 ### What somebody types
 
 `read_line()` waits for a line and gives it back with the `\n` at its end. At the end of the input it gives `""`, so an empty line isn't mistaken for it. `trim` takes the `\n` off, and the `\r` that files from Windows have. `read_input()` gives everything up to the end, for a program that another one sends something, as in `type notes.txt | count.exe`.
@@ -300,6 +318,12 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.72
+
+- **New:** `noira outline` shows the files of a program, what is in one, and who uses a function or record.
+- **Changed in programs:** `noira run` and `noira test` no longer leave a folder `build` behind. Their programs go into a folder of Noira's own and are deleted at the end. When there is a `build` next to the file, it's used as before, so libraries for Windows in it are still found.
+- **Changed in programs:** a line such as `print "a"` says that a call needs brackets.
 
 ### 0.1.71
 
