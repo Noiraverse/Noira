@@ -508,8 +508,7 @@ fn write_code(f: Fast, a: Code, m: Maker, r: Registers)
   let even = even_starts(f, m, order)
   for i in 0..length(order)
     let at = order[i]
-    if not a.arm
-      fill_up(a, even[i])
+    fill_up(a, even[i])
     set_label(a, f.labels[at])
     for v in f.parts[at].ops
       if f.ops[v].used
@@ -666,6 +665,10 @@ fn even_starts(f: Fast, m: Maker, order: [int]) -> [int]
 # Does nothing until the next address that `size` divides.
 fn fill_up(a: Code, size: int)
   let left = (size - length(a.code) % size) % size
+  while a.arm and left > 0
+    # nop
+    put(a, "1f 20 03 d5")
+    left -= 4
   while left >= 9
     # nop [rax + rax + 0]
     put(a, "66 0f 1f 84 00 00 00 00 00")

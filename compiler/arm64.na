@@ -769,22 +769,31 @@ fn arm_leave(f: Fast, a: Code, o: Op)
 # Instructions that work with several values at once, for what `lanes.na` has for x64, and then `copy` and
 # `same_bytes`. A jump says how many bytes from the start of its function it goes to.
 fn add_arm_lanes(a: Code, labels: [int])
+  fill_up(a, 64)
   set_label(a, labels[arm_place_in(lanes(), "near_places")])
   add_arm_near_places(a)
+  fill_up(a, 64)
   set_label(a, labels[arm_place_in(lanes(), "count_places")])
   add_arm_count_places(a)
+  fill_up(a, 64)
   set_label(a, labels[arm_place_in(lanes(), "find_squares")])
   add_arm_find_squares(a)
+  fill_up(a, 64)
   set_label(a, labels[arm_place_in(lanes(), "both_bits")])
   add_arm_both_bits(a)
+  fill_up(a, 64)
   set_label(a, labels[arm_place_in(lanes(), "move_along")])
   add_arm_move_along(a)
+  fill_up(a, 64)
   set_label(a, labels[arm_place_in(lanes(), "find_targets")])
   add_arm_find_targets(a)
+  fill_up(a, 64)
   set_label(a, labels[arm_place_in(lanes(), "pack")])
   add_arm_pack(a)
+  fill_up(a, 64)
   set_label(a, labels[length(lanes())])
   add_arm_copy(a)
+  fill_up(a, 64)
   set_label(a, labels[length(lanes()) + 1])
   add_arm_same_bytes(a)
 
@@ -837,55 +846,133 @@ fn add_arm_near_places(a: Code)
   # ret
   put(a, "c0 03 5f d6")
 
-# Only counts, for one thing after the other, and stops before the first whose squares go over the end of the grid. x9 is
-# the place that it looks at and x10 how many are left in this line. It reads up to 8 items too many.
+# Only counts, and stops before the first thing whose squares go over the end of the grid. It works out the squares of
+# eight things at once when none reaches further than two squares each way, and then x11 is the first square and x14 which
+# of the eight it is. Otherwise it goes on with one thing. x9 is the place that it looks at and x10 how many are left in
+# this line. It reads up to 8 items too many.
 fn add_arm_count_places(a: Code)
-  # mov x16, x5; ldr x6, [x4]; ldr x7, [x4, 0x8]; ldr x8, [x4, 0x10]; cmp x7, x8; b.ne 424; cmp x16, x8; b.ge 424
-  put(a, "f0 03 05 aa 86 00 40 f9 87 04 40 f9 88 08 40 f9 ff 00 08 eb a1 0c 00 54 1f 02 08 eb 6a 0c 00 54")
+  # mov x16, x5; ldr x6, [x4]; ldr x7, [x4, 8]; ldr x8, [x4, 16]; cmp x7, x8; b.ne 1072; cmp x16, x8; b.ge 1072
+  put(a, "f0 03 05 aa 86 00 40 f9 87 04 40 f9 88 08 40 f9 ff 00 08 eb e1 20 00 54 1f 02 08 eb aa 20 00 54")
   # dup v0.4s, v0.s[0]; dup v1.4s, v1.s[0]; dup v2.4s, v2.s[0]; mov w9, 0x37bd; movk w9, 0x3586, lsl 16
   put(a, "00 04 04 4e 21 04 04 4e 42 04 04 4e a9 f7 86 52 c9 b0 a6 72")
   # dup v16.4s, w9; mov w9, 0x6b28; movk w9, 0x4e6e, lsl 16; dup v17.4s, w9; fneg v18.4s, v17.4s
   put(a, "30 0d 04 4e 09 65 8d 52 c9 cd a9 72 31 0d 04 4e 32 fa a0 6e")
   # mov x9, 0x100000000; mov x10, 0x2; movk x10, 0x3, lsl 32; fmov d19, x9; mov v19.d[1], x10; movi v20.4s, 0x4
   put(a, "29 00 c0 d2 4a 00 80 d2 6a 00 c0 f2 33 01 67 9e 53 1d 18 4e 94 04 00 4f")
-  # add v20.4s, v20.4s, v19.4s; sub x7, x6, 0x1; add x9, x1, x16, lsl 2; ld1r { v3.4s }, [x9]
-  put(a, "94 86 b3 4e c7 04 00 d1 29 08 10 8b 23 c9 40 4d")
-  # add x9, x2, x16, lsl 2; ld1r { v4.4s }, [x9]; zip1 v5.4s, v3.4s, v4.4s; fabs v6.4s, v5.4s
-  put(a, "49 08 10 8b 24 c9 40 4d 65 38 84 4e a6 f8 a0 4e")
-  # fmul v6.4s, v6.4s, v16.4s; fadd v6.4s, v6.4s, v1.4s; fsub v7.4s, v5.4s, v6.4s; fadd v5.4s, v5.4s, v6.4s
-  put(a, "c6 dc 30 6e c6 d4 21 4e a7 d4 a6 4e a5 d4 26 4e")
-  # zip1 v7.2d, v7.2d, v5.2d; fmul v7.4s, v7.4s, v2.4s; fmaxnm v7.4s, v7.4s, v18.4s; fminnm v7.4s, v7.4s, v17.4s
-  put(a, "e7 38 c5 4e e7 dc 22 6e e7 c4 32 4e e7 c4 b1 4e")
-  # fcvtms v7.4s, v7.4s; fmov x9, d7; mov x10, v7.d[1]; sxtw x11, w9; asr x12, x9, 32; sxtw x13, w10
-  put(a, "e7 b8 21 4e e9 00 66 9e ea 3c 18 4e 2b 7d 40 93 2c fd 60 93 4d 7d 40 93")
-  # asr x14, x10, 32; sub x15, x13, x11; add x15, x15, 0x1; cmp x15, x6; b.ge 424; sub x15, x14, x12
-  put(a, "4e fd 60 93 af 01 0b cb ef 05 00 91 ff 01 06 eb 0a 07 00 54 cf 01 0c cb")
-  # add x15, x15, 0x1; cmp x15, x6; b.ge 424; and x11, x11, x7; and x13, x13, x7; cmp x11, x13; b.gt 424
-  put(a, "ef 05 00 91 ff 01 06 eb 8a 06 00 54 6b 01 07 8a ad 01 07 8a 7f 01 0d eb 0c 06 00 54")
-  # movi v21.4s, 0x0; and x15, x12, x7; mul x15, x15, x6; add x15, x0, x15, lsl 2; ldrsw x9, [x15, x11, lsl 2]
-  put(a, "15 04 00 4f 8f 01 07 8a ef 7d 06 9b 0f 08 0f 8b e9 79 ab b8")
-  # add x15, x15, x13, lsl 2; ldrsw x10, [x15, 0x4]; sub x10, x10, x9; add x17, x1, x9, lsl 2
-  put(a, "ef 09 0d 8b ea 05 80 b9 4a 01 09 cb 31 08 09 8b")
-  # ldp q22, q23, [x17]; add x17, x2, x9, lsl 2; ldp q24, q25, [x17]; fsub v22.4s, v22.4s, v3.4s
-  put(a, "36 5e 40 ad 51 08 09 8b 38 66 40 ad d6 d6 a3 4e")
-  # fsub v23.4s, v23.4s, v3.4s; fsub v24.4s, v24.4s, v4.4s; fsub v25.4s, v25.4s, v4.4s
-  put(a, "f7 d6 a3 4e 18 d7 a4 4e 39 d7 a4 4e")
-  # fmul v22.4s, v22.4s, v22.4s; fmul v23.4s, v23.4s, v23.4s; fmul v24.4s, v24.4s, v24.4s
-  put(a, "d6 de 36 6e f7 de 37 6e 18 df 38 6e")
-  # fmul v25.4s, v25.4s, v25.4s; fadd v22.4s, v22.4s, v24.4s; fadd v23.4s, v23.4s, v25.4s
-  put(a, "39 df 39 6e d6 d6 38 4e f7 d6 39 4e")
-  # fcmgt v22.4s, v0.4s, v22.4s; fcmgt v23.4s, v0.4s, v23.4s; cmp x10, 0x8; b.le 360; sub v21.4s, v21.4s, v22.4s
-  put(a, "16 e4 b6 6e 17 e4 b7 6e 5f 21 00 f1 cd 00 00 54 b5 86 b6 6e")
-  # sub v21.4s, v21.4s, v23.4s; add x9, x9, 0x8; sub x10, x10, 0x8; b 268; dup v26.4s, w10
-  put(a, "b5 86 b7 6e 29 21 00 91 4a 21 00 d1 ea ff ff 17 5a 0d 04 4e")
-  # cmgt v27.4s, v26.4s, v19.4s; cmgt v28.4s, v26.4s, v20.4s; and v22.16b, v22.16b, v27.16b
-  put(a, "5b 37 b3 4e 5c 37 b4 4e d6 1e 3b 4e")
-  # and v23.16b, v23.16b, v28.16b; sub v21.4s, v21.4s, v22.4s; sub v21.4s, v21.4s, v23.4s; add x12, x12, 0x1
-  put(a, "f7 1e 3c 4e b5 86 b6 6e b5 86 b7 6e 8c 05 00 91")
-  # cmp x12, x14; b.le 240; addv s21, v21.4s; scvtf s21, s21; str s21, [x3, x16, lsl 2]; add x16, x16, 0x1
-  put(a, "9f 01 0e eb 2d fb ff 54 b5 ba b1 4e b5 da 21 5e 75 78 30 bc 10 06 00 91")
-  # cmp x16, x8; b.lt 104; ret
-  put(a, "1f 02 08 eb 2b f6 ff 54 c0 03 5f d6")
+  # add v20.4s, v20.4s, v19.4s; sub x7, x6, 0x1; sub sp, sp, 0x20; dup v30.4s, w7; dup v31.4s, w6
+  put(a, "94 86 b3 4e c7 04 00 d1 ff 83 00 d1 fe 0c 04 4e df 0c 04 4e")
+  # mov w9, 0xfe00; movk w9, 0x3efe, lsl 16; dup v29.4s, w9; fmul s5, s1, s2; fcmp s5, s29; cset x5, mi
+  put(a, "09 c0 9f 52 c9 df a7 72 3d 0d 04 4e 25 08 22 1e a0 20 3d 1e e5 57 9f 9a")
+  # cmp x6, 0x4; csel x5, x5, xzr, ge; cbz x5, 748; add x9, x16, 0x8; cmp x9, x8; b.gt 748
+  put(a, "df 10 00 f1 a5 a0 9f 9a c5 12 00 b4 09 22 00 91 3f 01 08 eb 6c 12 00 54")
+  # add x9, x1, x16, lsl 2; ldp q3, q4, [x9]; add x9, x2, x16, lsl 2; ldp q5, q6, [x9]; fabs v7.4s, v3.4s
+  put(a, "29 08 10 8b 23 11 40 ad 49 08 10 8b 25 19 40 ad 67 f8 a0 4e")
+  # fabs v21.4s, v4.4s; fabs v22.4s, v5.4s; fabs v23.4s, v6.4s; fmul v7.4s, v7.4s, v16.4s
+  put(a, "95 f8 a0 4e b6 f8 a0 4e d7 f8 a0 4e e7 dc 30 6e")
+  # fmul v21.4s, v21.4s, v16.4s; fmul v22.4s, v22.4s, v16.4s; fmul v23.4s, v23.4s, v16.4s
+  put(a, "b5 de 30 6e d6 de 30 6e f7 de 30 6e")
+  # fadd v7.4s, v7.4s, v1.4s; fadd v21.4s, v21.4s, v1.4s; fadd v22.4s, v22.4s, v1.4s; fadd v23.4s, v23.4s, v1.4s
+  put(a, "e7 d4 21 4e b5 d6 21 4e d6 d6 21 4e f7 d6 21 4e")
+  # fsub v3.4s, v3.4s, v7.4s; fsub v4.4s, v4.4s, v21.4s; fsub v5.4s, v5.4s, v22.4s; fsub v6.4s, v6.4s, v23.4s
+  put(a, "63 d4 a7 4e 84 d4 b5 4e a5 d4 b6 4e c6 d4 b7 4e")
+  # fmax v7.4s, v7.4s, v21.4s; fmax v22.4s, v22.4s, v23.4s; fmax v7.4s, v7.4s, v22.4s; fmul v7.4s, v7.4s, v2.4s
+  put(a, "e7 f4 35 4e d6 f6 37 4e e7 f4 36 4e e7 dc 22 6e")
+  # fmul v3.4s, v3.4s, v2.4s; fmul v4.4s, v4.4s, v2.4s; fmul v5.4s, v5.4s, v2.4s; fmul v6.4s, v6.4s, v2.4s
+  put(a, "63 dc 22 6e 84 dc 22 6e a5 dc 22 6e c6 dc 22 6e")
+  # fcmge v7.4s, v29.4s, v7.4s; fabs v21.4s, v3.4s; fabs v22.4s, v4.4s; fabs v23.4s, v5.4s; fabs v24.4s, v6.4s
+  put(a, "a7 e7 27 6e 75 f8 a0 4e 96 f8 a0 4e b7 f8 a0 4e d8 f8 a0 4e")
+  # fmax v21.4s, v21.4s, v22.4s; fmax v23.4s, v23.4s, v24.4s; fmax v21.4s, v21.4s, v23.4s
+  put(a, "b5 f6 36 4e f7 f6 38 4e b5 f6 37 4e")
+  # fcmge v21.4s, v17.4s, v21.4s; and v7.16b, v7.16b, v21.16b; uminv s7, v7.4s; fmov w9, s7; cbz w9, 748
+  put(a, "35 e6 35 6e e7 1c 35 4e e7 a8 b1 6e e9 00 26 1e 49 0d 00 34")
+  # fcvtms v3.4s, v3.4s; fcvtms v4.4s, v4.4s; fcvtms v5.4s, v5.4s; fcvtms v6.4s, v6.4s
+  put(a, "63 b8 21 4e 84 b8 21 4e a5 b8 21 4e c6 b8 21 4e")
+  # and v3.16b, v3.16b, v30.16b; and v4.16b, v4.16b, v30.16b; and v5.16b, v5.16b, v30.16b
+  put(a, "63 1c 3e 4e 84 1c 3e 4e a5 1c 3e 4e")
+  # and v6.16b, v6.16b, v30.16b; cmgt v21.4s, v30.4s, v3.4s; cmgt v22.4s, v30.4s, v4.4s
+  put(a, "c6 1c 3e 4e d5 37 a3 4e d6 37 a4 4e")
+  # mla v3.4s, v5.4s, v31.4s; mla v4.4s, v6.4s, v31.4s; orn v3.16b, v3.16b, v21.16b; orn v4.16b, v4.16b, v22.16b
+  put(a, "a3 94 bf 4e c4 94 bf 4e 63 1c f5 4e 84 1c f6 4e")
+  # stp q3, q4, [sp]; mul x13, x6, x6; sub x13, x13, 0x1; mov x14, 0x0; ldrsw x11, [sp, x14, lsl 2]
+  put(a, "e3 13 00 ad cd 7c 06 9b ad 05 00 d1 0e 00 80 d2 eb 7b ae b8")
+  # tbnz x11, 63, 748; add x9, x1, x16, lsl 2; ld1r {v3.4s}, [x9]; add x9, x2, x16, lsl 2; ld1r {v4.4s}, [x9]
+  put(a, "cb 0a f8 b7 29 08 10 8b 23 c9 40 4d 49 08 10 8b 24 c9 40 4d")
+  # movi v21.4s, 0x0; add x15, x0, x11, lsl 2; ldrsw x9, [x15]; ldrsw x10, [x15, 8]; sub x10, x10, x9
+  put(a, "15 04 00 4f 0f 08 0b 8b e9 01 80 b9 ea 09 80 b9 4a 01 09 cb")
+  # add x17, x1, x9, lsl 2; ldp q22, q23, [x17]; add x17, x2, x9, lsl 2; ldp q24, q25, [x17]
+  put(a, "31 08 09 8b 36 5e 40 ad 51 08 09 8b 38 66 40 ad")
+  # fsub v22.4s, v22.4s, v3.4s; fsub v23.4s, v23.4s, v3.4s; fsub v24.4s, v24.4s, v4.4s
+  put(a, "d6 d6 a3 4e f7 d6 a3 4e 18 d7 a4 4e")
+  # fsub v25.4s, v25.4s, v4.4s; fmul v22.4s, v22.4s, v22.4s; fmul v23.4s, v23.4s, v23.4s
+  put(a, "39 d7 a4 4e d6 de 36 6e f7 de 37 6e")
+  # fmul v24.4s, v24.4s, v24.4s; fmul v25.4s, v25.4s, v25.4s; fadd v22.4s, v22.4s, v24.4s
+  put(a, "18 df 38 6e 39 df 39 6e d6 d6 38 4e")
+  # fadd v23.4s, v23.4s, v25.4s; fcmgt v22.4s, v0.4s, v22.4s; fcmgt v23.4s, v0.4s, v23.4s; cmp x10, 0x8
+  put(a, "f7 d6 39 4e 16 e4 b6 6e 17 e4 b7 6e 5f 21 00 f1")
+  # b.le 536; sub v21.4s, v21.4s, v22.4s; sub v21.4s, v21.4s, v23.4s; add x9, x9, 0x8; sub x10, x10, 0x8; b 444
+  put(a, "cd 00 00 54 b5 86 b6 6e b5 86 b7 6e 29 21 00 91 4a 21 00 d1 ea ff ff 17")
+  # dup v26.4s, w10; cmgt v27.4s, v26.4s, v19.4s; cmgt v28.4s, v26.4s, v20.4s; and v22.16b, v22.16b, v27.16b
+  put(a, "5a 0d 04 4e 5b 37 b3 4e 5c 37 b4 4e d6 1e 3b 4e")
+  # and v23.16b, v23.16b, v28.16b; sub v21.4s, v21.4s, v22.4s; sub v21.4s, v21.4s, v23.4s; add x11, x11, x6
+  put(a, "f7 1e 3c 4e b5 86 b6 6e b5 86 b7 6e 6b 01 06 8b")
+  # and x11, x11, x13; add x15, x0, x11, lsl 2; ldrsw x9, [x15]; ldrsw x10, [x15, 8]; sub x10, x10, x9
+  put(a, "6b 01 0d 8a 0f 08 0b 8b e9 01 80 b9 ea 09 80 b9 4a 01 09 cb")
+  # add x17, x1, x9, lsl 2; ldp q22, q23, [x17]; add x17, x2, x9, lsl 2; ldp q24, q25, [x17]
+  put(a, "31 08 09 8b 36 5e 40 ad 51 08 09 8b 38 66 40 ad")
+  # fsub v22.4s, v22.4s, v3.4s; fsub v23.4s, v23.4s, v3.4s; fsub v24.4s, v24.4s, v4.4s
+  put(a, "d6 d6 a3 4e f7 d6 a3 4e 18 d7 a4 4e")
+  # fsub v25.4s, v25.4s, v4.4s; fmul v22.4s, v22.4s, v22.4s; fmul v23.4s, v23.4s, v23.4s
+  put(a, "39 d7 a4 4e d6 de 36 6e f7 de 37 6e")
+  # fmul v24.4s, v24.4s, v24.4s; fmul v25.4s, v25.4s, v25.4s; fadd v22.4s, v22.4s, v24.4s
+  put(a, "18 df 38 6e 39 df 39 6e d6 d6 38 4e")
+  # fadd v23.4s, v23.4s, v25.4s; fcmgt v22.4s, v0.4s, v22.4s; fcmgt v23.4s, v0.4s, v23.4s; cmp x10, 0x8
+  put(a, "f7 d6 39 4e 16 e4 b6 6e 17 e4 b7 6e 5f 21 00 f1")
+  # b.le 680; sub v21.4s, v21.4s, v22.4s; sub v21.4s, v21.4s, v23.4s; add x9, x9, 0x8; sub x10, x10, 0x8; b 588
+  put(a, "cd 00 00 54 b5 86 b6 6e b5 86 b7 6e 29 21 00 91 4a 21 00 d1 ea ff ff 17")
+  # dup v26.4s, w10; cmgt v27.4s, v26.4s, v19.4s; cmgt v28.4s, v26.4s, v20.4s; and v22.16b, v22.16b, v27.16b
+  put(a, "5a 0d 04 4e 5b 37 b3 4e 5c 37 b4 4e d6 1e 3b 4e")
+  # and v23.16b, v23.16b, v28.16b; sub v21.4s, v21.4s, v22.4s; sub v21.4s, v21.4s, v23.4s; addv s21, v21.4s
+  put(a, "f7 1e 3c 4e b5 86 b6 6e b5 86 b7 6e b5 ba b1 4e")
+  # scvtf s21, s21; str s21, [x3, x16, lsl 2]; add x16, x16, 0x1; add x14, x14, 0x1; cmp x14, 0x8; b.lt 400
+  put(a, "b5 da 21 5e 75 78 30 bc 10 06 00 91 ce 05 00 91 df 21 00 f1 ab f5 ff 54")
+  # cmp x16, x8; b.lt 148; b 1068; add x9, x1, x16, lsl 2; ld1r {v3.4s}, [x9]; add x9, x2, x16, lsl 2
+  put(a, "1f 02 08 eb 8b ed ff 54 51 00 00 14 29 08 10 8b 23 c9 40 4d 49 08 10 8b")
+  # ld1r {v4.4s}, [x9]; zip1 v5.4s, v3.4s, v4.4s; fabs v6.4s, v5.4s; fmul v6.4s, v6.4s, v16.4s
+  put(a, "24 c9 40 4d 65 38 84 4e a6 f8 a0 4e c6 dc 30 6e")
+  # fadd v6.4s, v6.4s, v1.4s; fsub v7.4s, v5.4s, v6.4s; fadd v5.4s, v5.4s, v6.4s; zip1 v7.2d, v7.2d, v5.2d
+  put(a, "c6 d4 21 4e a7 d4 a6 4e a5 d4 26 4e e7 38 c5 4e")
+  # fmul v7.4s, v7.4s, v2.4s; fmaxnm v7.4s, v7.4s, v18.4s; fminnm v7.4s, v7.4s, v17.4s; fcvtms v7.4s, v7.4s
+  put(a, "e7 dc 22 6e e7 c4 32 4e e7 c4 b1 4e e7 b8 21 4e")
+  # fmov x9, d7; mov x10, v7.d[1]; sxtw x11, w9; asr x12, x9, 32; sxtw x13, w10; asr x14, x10, 32
+  put(a, "e9 00 66 9e ea 3c 18 4e 2b 7d 40 93 2c fd 60 93 4d 7d 40 93 4e fd 60 93")
+  # sub x15, x13, x11; add x15, x15, 0x1; cmp x15, x6; b.ge 1068; sub x15, x14, x12; add x15, x15, 0x1
+  put(a, "af 01 0b cb ef 05 00 91 ff 01 06 eb 0a 07 00 54 cf 01 0c cb ef 05 00 91")
+  # cmp x15, x6; b.ge 1068; and x11, x11, x7; and x13, x13, x7; cmp x11, x13; b.gt 1068; movi v21.4s, 0x0
+  put(a, "ff 01 06 eb 8a 06 00 54 6b 01 07 8a ad 01 07 8a 7f 01 0d eb 0c 06 00 54 15 04 00 4f")
+  # and x15, x12, x7; mul x15, x15, x6; add x15, x0, x15, lsl 2; ldrsw x9, [x15, x11, lsl 2]
+  put(a, "8f 01 07 8a ef 7d 06 9b 0f 08 0f 8b e9 79 ab b8")
+  # add x15, x15, x13, lsl 2; ldrsw x10, [x15, 4]; sub x10, x10, x9; add x17, x1, x9, lsl 2; ldp q22, q23, [x17]
+  put(a, "ef 09 0d 8b ea 05 80 b9 4a 01 09 cb 31 08 09 8b 36 5e 40 ad")
+  # add x17, x2, x9, lsl 2; ldp q24, q25, [x17]; fsub v22.4s, v22.4s, v3.4s; fsub v23.4s, v23.4s, v3.4s
+  put(a, "51 08 09 8b 38 66 40 ad d6 d6 a3 4e f7 d6 a3 4e")
+  # fsub v24.4s, v24.4s, v4.4s; fsub v25.4s, v25.4s, v4.4s; fmul v22.4s, v22.4s, v22.4s
+  put(a, "18 d7 a4 4e 39 d7 a4 4e d6 de 36 6e")
+  # fmul v23.4s, v23.4s, v23.4s; fmul v24.4s, v24.4s, v24.4s; fmul v25.4s, v25.4s, v25.4s
+  put(a, "f7 de 37 6e 18 df 38 6e 39 df 39 6e")
+  # fadd v22.4s, v22.4s, v24.4s; fadd v23.4s, v23.4s, v25.4s; fcmgt v22.4s, v0.4s, v22.4s
+  put(a, "d6 d6 38 4e f7 d6 39 4e 16 e4 b6 6e")
+  # fcmgt v23.4s, v0.4s, v23.4s; cmp x10, 0x8; b.le 1004; sub v21.4s, v21.4s, v22.4s; sub v21.4s, v21.4s, v23.4s
+  put(a, "17 e4 b7 6e 5f 21 00 f1 cd 00 00 54 b5 86 b6 6e b5 86 b7 6e")
+  # add x9, x9, 0x8; sub x10, x10, 0x8; b 912; dup v26.4s, w10; cmgt v27.4s, v26.4s, v19.4s
+  put(a, "29 21 00 91 4a 21 00 d1 ea ff ff 17 5a 0d 04 4e 5b 37 b3 4e")
+  # cmgt v28.4s, v26.4s, v20.4s; and v22.16b, v22.16b, v27.16b; and v23.16b, v23.16b, v28.16b
+  put(a, "5c 37 b4 4e d6 1e 3b 4e f7 1e 3c 4e")
+  # sub v21.4s, v21.4s, v22.4s; sub v21.4s, v21.4s, v23.4s; add x12, x12, 0x1; cmp x12, x14; b.le 884
+  put(a, "b5 86 b6 6e b5 86 b7 6e 8c 05 00 91 9f 01 0e eb 2d fb ff 54")
+  # addv s21, v21.4s; scvtf s21, s21; str s21, [x3, x16, lsl 2]; add x16, x16, 0x1; cmp x16, x8; b.lt 148
+  put(a, "b5 ba b1 4e b5 da 21 5e 75 78 30 bc 10 06 00 91 1f 02 08 eb 6b e3 ff 54")
+  # add sp, sp, 0x20; ret
+  put(a, "ff 83 00 91 c0 03 5f d6")
 
 # It reads and writes up to 3 items too many.
 fn add_arm_find_squares(a: Code)
