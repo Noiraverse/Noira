@@ -3,6 +3,7 @@ noira 1
 #
 # A function here that gives back `Type?` gives `none` after a mistake. The mistake is in the list by then.
 use lex
+use loops
 use parse
 use tries
 use choices
@@ -171,6 +172,7 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
     take_constants_out(program)
     take_choices_out(program)
     take_dictionaries_out(program)
+    take_text_loops_out(program)
     take_tries_out(program)
   return sorted(c.mistakes)
 

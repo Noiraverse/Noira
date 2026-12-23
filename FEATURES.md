@@ -136,7 +136,7 @@ fn main()
 - `==` compares keys and values, and not their order.
 - `sort` doesn't take one. Put the entries into a list of records first.
 
-A list gives its places in the same way: `for i, name in names`.
+A list gives its places in the same way: `for i, name in names`. A loop over `split(line)`, `split(line, ",")` or `lines(file)` makes one text at a time, so a large file needs no list of all its words.
 
 ### Constants
 
@@ -392,6 +392,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.2.7
+
+- **Loops over `split` and `lines`** make one text at a time instead of a list first. Counting 2.9 million words takes 200 ms instead of 335, and 27 MB instead of 166.
 
 ### 0.2.6
 

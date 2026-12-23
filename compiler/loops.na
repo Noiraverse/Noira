@@ -1,0 +1,101 @@
+noira 1
+# `for word in split(line)` without a list of all the words. The checker is done by then, so this only writes other lines
+# in place of the loop, which make one text at a time.
+use dictionaries
+use lex
+use parse
+
+# Makes this of `for i, part in split(line, ",")`:
+#
+#   let @t1 = line
+#   let @b1 = ","
+#   let @f1 = 0
+#   let @i1 = -1
+#   while @f1 <= length(@t1)
+#     let @s1 = @f1
+#     let @e1 = part_end(@t1, @b1, @s1)
+#     @f1 = @e1 + length(@b1)
+#     @i1 = @i1 + 1
+#     let i = @i1
+#     let part = slice(@t1, @s1, @e1)
+#
+# `@f1` is where the next one begins. It moves on first, so `continue` works. Words and lines differ in how they find
+# where one ends and the next begins.
+fn take_text_loops_out(program: Program)
+  let names: [text] = []
+  for name in ["split", "lines"]
+    if not has_function(program, name)
+      push(names, name)
+  for f in program.functions
+    f.body = without_text_loops(names, Unrolled(), f.body)
+
+fn has_function(program: Program, name: text) -> bool
+  for f in program.functions
+    if f.name == name
+      return true
+  return false
+
+fn without_text_loops(names: [text], u: Unrolled, body: [Stmt]) -> [Stmt]
+  let out: [Stmt] = []
+  for s in body
+    if length(s.body) > 0
+      s.body = without_text_loops(names, u, s.body)
+    for arm in s.arms
+      arm.body = without_text_loops(names, u, arm.body)
+    if s.kind == "each" and s.args[0].kind == "call" and is_in(names, s.args[0].name)
+      one_at_a_time(u, s, out)
+    else
+      push(out, s)
+  return out
+
+fn one_at_a_time(u: Unrolled, s: Stmt, out: [Stmt])
+  let at = s.args[0]
+  let whole = plain("int")
+  let words = plain("text")
+  u.count += 1
+  let mark = text(u.count)
+  let what = named_at(at, "@t" + mark, words)
+  let between = named_at(at, "@b" + mark, words)
+  let next = named_at(at, "@f" + mark, whole)
+  let start = named_at(at, "@s" + mark, whole)
+  let end = named_at(at, "@e" + mark, whole)
+  let count = named_at(at, "@i" + mark, whole)
+  let size = runtime_call(at, "length", [copied(what)], whole)
+  let first = int_at(at, 0)
+  let sign = "<"
+  let ends = runtime_call(at, "@line_end", [copied(what), copied(start)], whole)
+  let last = runtime_call(at, "@line_stop", [copied(what), copied(start), copied(end)], whole)
+  let after = two_at(at, "+", copied(end), int_at(at, 1), whole)
+  push(out, let_at(at, what.name, at.args[0], words))
+  if length(at.args) == 2
+    push(out, let_at(at, between.name, at.args[1], words))
+    push(out, Stmt(file=at.file, line=at.line, col=at.col, kind="call", args=[runtime_call(at, "@check_between", [copied(between), packed_at(at)], plain("nothing"))]))
+    sign = "<="
+    ends = runtime_call(at, "@part_end", [copied(what), copied(between), copied(start)], whole)
+    last = copied(end)
+    after = two_at(at, "+", copied(end), runtime_call(at, "length", [copied(between)], whole), whole)
+  else if at.name == "split"
+    first = runtime_call(at, "@word_start", [copied(what), int_at(at, 0)], whole)
+    ends = runtime_call(at, "@word_end", [copied(what), copied(start)], whole)
+    last = copied(end)
+    after = runtime_call(at, "@word_start", [copied(what), copied(end)], whole)
+  push(out, let_at(at, next.name, first, whole))
+  if s.first != ""
+    push(out, let_at(at, count.name, int_at(at, -1), whole))
+  let lines = [let_at(at, start.name, copied(next), whole), let_at(at, end.name, ends, whole), set_at(at, copied(next), after)]
+  if s.first != ""
+    push(lines, set_at(at, copied(count), two_at(at, "+", copied(count), int_at(at, 1), whole)))
+    push(lines, let_at(at, s.first, copied(count), whole))
+  push(lines, let_at(at, s.name, runtime_call(at, "slice", [copied(what), copied(start), last], words), words))
+  for line in s.body
+    push(lines, line)
+  push(out, Stmt(file=s.file, line=s.line, col=s.col, kind="while", args=[two_at(at, sign, copied(next), size, plain("bool"))], body=lines))
+
+fn int_at(at: Expr, value: int) -> Expr
+  return Expr(file=at.file, line=at.line, col=at.col, kind="int", type=plain("int"), value=value)
+
+fn two_at(at: Expr, sign: text, left: Expr, right: Expr, type: Type) -> Expr
+  return Expr(file=at.file, line=at.line, col=at.col, kind=sign, type=type, args=[left, right])
+
+fn set_at(at: Expr, name: Expr, value: Expr) -> Stmt
+  return Stmt(file=at.file, line=at.line, col=at.col, kind="set", op="=", args=[name, value])

@@ -1,0 +1,35 @@
+# Loops over `split` and `lines`, which make one text at a time.
+fn see(t: text)
+  for w in split(t)
+    print("w[" + w + "]")
+  for i, w in split(t)
+    if i % 2 == 1
+      continue
+    print(text(i) + "w[" + w + "]")
+  for i, l in lines(t)
+    print(text(i) + "l[" + l + "]")
+  for sep in [",", "ab", "\n"]
+    for i, p in split(t, sep)
+      if i == 4
+        break
+      print(text(i) + "p[" + p + "]")
+  let a: [text] = []
+  for l in lines(t)
+    for w in split(l, ",")
+      push(a, w + "!")
+  print(join(a, ""))
+fn main()
+  see("")
+  see("a")
+  see("  a b\n\n c\n")
+  see(",a,,b,")
+  see("xabyabab")
+  see("ab\n")
+  let t = "one two"
+  for w in split(t)
+    t = t + w
+    w = w + "."
+    print(w)
+  print(t)
+  for l in lines(from_bytes([97, 13, 10, 13, 10, 13]))
+    print(text(length(l)))

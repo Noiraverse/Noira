@@ -52,6 +52,43 @@ fn split_text(what: text, between: text, at: int) -> [text]
     start = end + length(between)
   return out
 
+# `for part in split(line, ",")` makes one part at a time with these, as `loops.na` says. This is where the one that begins
+# at `start` ends.
+fn part_end(what: text, between: text, start: int) -> int
+  let end = place_of(what, between, start)
+  if end < 0
+    return length(what)
+  return end
+
+fn check_between(between: text, at: int)
+  if between == ""
+    stop(at, "`split` needs something to split at, and this is an empty text. `split(line)` splits at spaces.")
+
+fn word_start(what: text, start: int) -> int
+  let i = start
+  let size = length(what)
+  let from = address(what) + 8
+  while i < size and is_blank(load_byte(from + i))
+    i += 1
+  return i
+
+fn word_end(what: text, start: int) -> int
+  let i = start
+  let size = length(what)
+  let from = address(what) + 8
+  while i < size and not is_blank(load_byte(from + i))
+    i += 1
+  return i
+
+fn line_end(what: text, start: int) -> int
+  return part_end(what, "\n", start)
+
+# Without the sign that Windows puts at the end of a line.
+fn line_stop(what: text, start: int, end: int) -> int
+  if end < length(what) and end > start and what[end - 1] == 13
+    return end - 1
+  return end
+
 # The words, however many spaces, tabs or new lines are around them.
 fn split_at_spaces(what: text) -> [text]
   let out: [text] = []
