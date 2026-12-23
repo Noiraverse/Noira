@@ -52,6 +52,7 @@ class Library:
             self.table[2] = ctypes.addressof(ctypes.c_char.from_buffer(self.stack)) + len(self.stack)
         self.call("open")
         about = [line.split(" ", 1) for line in text_at(self.table[7]).decode().split("\n")]
+        assert about[0][0] == "noira", about[0]
         self.names = [rest for word, rest in about if word == "component"]
         self.events = [rest for word, rest in about if word == "event"]
         self.actions = [rest for word, rest in about if word == "action"]

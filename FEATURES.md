@@ -41,7 +41,17 @@ A test fails when a word or function is missing here.
 
 ## Versions
 
+Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
+
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.0
+
+- **Changed:** Noira no longer needs Rust. The compiler written in Noira is the only one now, and it builds itself. It has every command of the old one and finds the same mistakes, and games give the same hashes. One difference is that a line can have at most 1,000 operators.
+- **Changed:** `noira build` makes a program in about a tenth of a second for the examples, because it no longer starts Cargo. The program is in `build`, and there is no Rust project next to it.
+- **Changed:** `cargo install noira` stays at version 0.0.
+- **Gone:** the Rust library `noira`, with `Host` and `compile_module`. An engine uses `noira build --library` instead.
+- **New:** `noira version` prints the version, and the text about a library starts with it, such as `noira 0.1.0`.
 
 ### 0.0.106
 

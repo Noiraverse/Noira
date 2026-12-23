@@ -1,5 +1,5 @@
 noira 1
-# Noira's tests, without Rust. `noira build tests/all.noira --out all` makes the program, and then
+# Noira's tests. `noira build tests/all.noira --out all` makes the program, and then
 #
 #   all NOIRA FOLDER [--record]
 #
@@ -52,6 +52,7 @@ fn main()
   if not write
     test_library(t)
     test_web(t)
+    test_version(t)
     test_readme(t)
     test_features(t)
     test_source(t)
@@ -305,7 +306,6 @@ fn test_runtime(t: Tests)
     make_folder(own)
     copy_with_uses("compiler", "game_runtime.noira", own, names)
     write_file(own + "/" + name + ".noira", read_file("tests/runtime/" + name + ".noira"))
-    check_that(t, "`use slow` in " + name, replaced(own + "/" + name + ".noira", "\nuse slow\n", "\n"), "it's gone")
     let program = built(t, own + "/" + name + ".noira", "runtime-" + name)
     push(programs, program)
   push(programs, built(t, "tests/programs/f64.noira", "runtime-f64"))
@@ -497,6 +497,10 @@ fn test_readme(t: Tests)
       let code = exit_code(start(t.compiler, ["check", file], "", folder + "/said.txt"))
       check_that(t, "the README, part " + text(count), code == 0, read_file(folder + "/said.txt"))
   check_that(t, "the README has examples", count > 1, "only " + text(count))
+
+fn test_version(t: Tests)
+  let said = output_of(t, t.compiler, ["version"], "", false)
+  check_that(t, "the version", said[0] == "noira " + lines_of(read_file("compiler/version.txt"))[0] and said[1] == "exit 0", join(said, "\n"))
 
 # `FEATURES.md` has to name every word and function. They are the texts in these functions of the compiler, up to a colon.
 fn test_features(t: Tests)

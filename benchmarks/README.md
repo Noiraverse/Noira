@@ -11,7 +11,7 @@ The four rules are in thirteen other languages:
 - `hits`: 1,000 moving shots look for enemies within 8 pixels, out of 10,000.
 - `spray`: a gun fires 100 shots a frame, and each disappears after one or two seconds. About 9,500 are alive at once.
 
-Lower is better in all of these. They were measured on a Core i7-14700K, and **★** marks the best in each row:
+Lower is better in all of these. They were measured on a Core i7-14700K with Noira 0.0.24, which still let Rust write the machine code, and **★** marks the best in each row:
 
 | ms per frame, ↓ lower is better | Noira | C | C++ (AVX2) | Rust | Zig | Odin | C# | TypeScript | GDScript |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -74,9 +74,9 @@ Noira's lead in the third one comes from its grid. The others compare every shot
 python benchmarks/run.py
 ```
 
-You need Python 3 and [Rust](https://rustup.rs). "Noira, own compiler" is the [compiler written in Noira](../compiler), which `bootstrap.bat` builds without Rust. On Linux, put the path of one that is built already in `NOIRA`. Every other language is tested when its compiler is on the `PATH`, and named at the end when it isn't: `clang` (for C++, C and Nim), `zig`, `odin`, `ldc2` (for D), `nim`, `go`, `dotnet`, `node`, `bun`, `luajit` and `luau`. Microsoft's C++ compiler and Steam's Godot are found where they install themselves. For another Godot, set `GODOT` to its path. Go only works on Windows here, because its own clock is too coarse and the benchmark asks Windows instead.
+You need Python 3. On Windows, `bootstrap.bat` builds Noira for it. On other systems, put the path of a Noira in `NOIRA`. Every other language is tested when its compiler is on the `PATH`, and named at the end when it isn't: `rustc`, `clang` (for C++, C and Nim), `zig`, `odin`, `ldc2` (for D), `nim`, `go`, `dotnet`, `node`, `bun`, `luajit` and `luau`. Microsoft's C++ compiler and Steam's Godot are found where they install themselves. For another Godot, set `GODOT` to its path. Go only works on Windows here, because its own clock is too coarse and the benchmark asks Windows instead.
 
-Five rounds take about six minutes, most of it for GDScript, Lua and Noira without compiling. `--rounds 1` is quicker, and `--only noira,rust` tests just those. A full run saves its tables in [results/](results), named after the processor and the version of Noira, so you can compare versions. `python benchmarks/charts.py benchmarks/results/NAME.json` draws the charts from one of them and prints the first table. It exits with 1 if a language doesn't build or gives a different answer.
+Five rounds take about six minutes, most of it for GDScript and Lua. `--rounds 1` is quicker, and `--only noira,rust` tests just those. A full run saves its tables in [results/](results), named after the processor and the version of Noira, so you can compare versions. `python benchmarks/charts.py benchmarks/results/NAME.json` draws the charts from one of them and prints the first table. It exits with 1 if a language doesn't build or gives a different answer.
 
 On processors with fast and slow cores, Windows moves programs between them and the times can double. So the script keeps every program on the fast cores. Close other programs first anyway.
 
@@ -88,7 +88,7 @@ The plain version is what most people would write first: a list of structs or ob
 
 The tuned version is what an expert would write for speed. Each field has its own list, `hits` and `game` use a grid sorted by place, and languages with SIMD work on four numbers at a time (C# uses as many as the processor allows). A removed shot is replaced by the last one. Each compiler gets its fastest release settings; they are in [run.py](run.py). All programs are built for any 64-bit PC, so none uses newer instructions such as AVX, except where C#, JavaScript and LuaJIT compile for the processor they run on. A Noira program has both kinds of code and picks AVX2 when the processor has it. One extra row shows C++ built for only the processor it runs on.
 
-The games from Noira's own compiler are built by a copy of it whose games time their frames ([bench.noira](noira/bench.noira)). For those from Rust, the script adds [bench.rs](noira/bench.rs) to the project that `noira build` writes. Both time each frame inside the program, like every other language.
+The Noira games are built by a copy of the compiler whose games time their frames ([bench.noira](noira/bench.noira)), so each frame is timed inside the program, like in every other language.
 
 The tuned `game` goes furthest, because it's the one Noira has to beat:
 

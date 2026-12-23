@@ -1,5 +1,5 @@
 noira 1
-# Shows what the parser made of a file, to compare it with `src/program/tree.rs`.
+# Shows what the parser made of a file, for the tests.
 use parse
 use check
 use game_parse
@@ -20,7 +20,7 @@ fn tree(program: Program) -> text
     add_block(out, "  ", f.body)
   return join(out, "\n")
 
-# The same for a game, to compare it with `src/tree.rs`.
+# The same for a game.
 fn game_tree(game: Game) -> text
   let out: [text] = []
   for c in game.components
@@ -29,7 +29,7 @@ fn game_tree(game: Game) -> text
       let type = f.type
       let default = "-"
       if f.default
-        # Where a starting value is isn't kept in Rust.
+        # Without the place that a starting value has in the file.
         default = tree_of(Expr(kind=f.default.kind, name=f.default.name, value=f.default.value))
       if type
         push(out, "  field " + place(f.line, f.col) + " " + f.name + " " + type.kind + " " + type.name + " " + default)

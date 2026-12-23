@@ -1,6 +1,6 @@
 # Noira next to other languages
 
-What Noira 0.0.11 has and doesn't have, beside eleven languages people write games in. For speed, see [the benchmarks](../benchmarks/README.md), which also have C, D and Nim.
+What Noira 0.1.0 has and doesn't have, beside eleven languages people write games in. For speed, see [the benchmarks](../benchmarks/README.md), which also have C, D and Nim.
 
 | Mark | Meaning |
 |---|---|
@@ -15,7 +15,7 @@ Noira's column was checked by running it. The others come from their official do
 
 | Language | Known in games for | You run it as |
 |---|---|---|
-| **Noira 0.0.11** | Nothing yet, it can't draw | A checked file that reloads, or a native program |
+| **Noira 0.1.0** | Nothing yet, it can't draw | A checked file that reloads, or a native program |
 | **Rust** | Bevy, Fyrox, NoirEngine | A native program |
 | **C++** | Unreal and most large engines | A native program |
 | **C#** | Unity, Godot | Code compiled while it runs |
@@ -71,7 +71,7 @@ Noira uses SIMD by itself where a rule allows it. When it doesn't, you can't ste
 - **Edits, C++:** Visual Studio can change a running program, but not the fields of a class, and not in an optimized build.
 - **Edits, C#:** you can change methods and add members. Many other changes need a restart.
 - **Edits, Rust, TypeScript and LuaJIT:** Dioxus's `subsecond` for Rust is experimental and can't change structs. Vite reloads TypeScript, and your code has to carry the state over. Defold reloads Lua.
-- **Same result, Noira:** GitHub plays the test games on Windows, Linux and macOS at every push and compares each frame. Phones and browsers can't run Noira yet.
+- **Same result, Noira:** GitHub plays the test games on Windows, Linux and macOS at every push and compares each frame. Noira also builds for browsers, but there is no page around a game yet, and GitHub plays only a few games that way. It doesn't run on phones yet.
 - **Same result, the others:** Go, Odin and C++ may merge a multiplication and an addition, which changes the last digit. Rust doesn't, but its docs say that functions such as `sin` vary by platform.
 - **Recorded input:** Noira plays recordings made by NoirEngine and can't make its own. It has no gamepad sticks yet. In other languages this is up to the engine.
 

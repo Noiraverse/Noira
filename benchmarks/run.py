@@ -26,11 +26,9 @@ OUT = HERE / "build"
 EXE = ".exe" if os.name == "nt" else ""
 RULES = ["chase", "follow", "hits", "spray"]
 GAME = "game"
-# The game is long to write, so only these have it. Noira without compiling would need seconds for each frame.
-WITH_GAME = ["noira", "own", "rust", "clang", "native", "msvc", "c", "zig", "odin"]
+# The game is long to write, so only these have it.
+WITH_GAME = ["noira", "rust", "clang", "native", "msvc", "c", "zig", "odin"]
 STYLES = ["plain", "tuned"]
-# Noira has one way to write a rule, so its times stand in the tables of both styles.
-ONE_VERSION = ["Noira", "Noira, own compiler"]
 # What Noira's bench adds up: the numbers of components, and the columns that count for each.
 MOVING = ["c0_x", "c0_y", "c1_x", "c1_y"]
 NOIRA = {
@@ -78,53 +76,16 @@ def tool(name):
 
 
 def noira():
-    cargo = tool("cargo")
-    run(cargo, "build", "--release", "--quiet", "--manifest-path", HERE.parent / "Cargo.toml", "--target-dir", OUT / "noira")
-    noira = OUT / "noira/release" / f"noira{EXE}"
-    programs = {}
-    for rule, parts in NOIRA.items():
-        game = OUT / "games" / rule
-        shutil.copytree(HERE / "rules" / rule, game, dirs_exist_ok=True)
-        run(noira, "build", game / "main.na")
-        # The program can only print hashes, so give it a main that times its frames.
-        main = game / "build/src/main.rs"
-        start = main.read_text(encoding="utf-8").split("fn main()")[0]
-        sums = " ".join(
-            f"if bit(&w.has[{part}], row) {{ add(&[{', '.join(f'w.{c}[row]' for c in columns)}]); }}" for part, columns in parts.items()
-        )
-        frames = 120 if rule == "hits" else 600
-        bench = (HERE / "noira/bench.rs").read_text(encoding="utf-8").replace("/*SUMS*/", sums)
-        # Like the real main, this one takes the version for AVX2 where the processor has it.
-        wide = bench.replace("pub fn", '#[target_feature(enable = "avx2,popcnt")]\npub fn')
-        for name, text in ("game", bench), ("game8", wide):
-            with (game / f"build/src/{name}.rs").open("a", encoding="utf-8") as file:
-                file.write(text)
-        text = f"""fn main() {{
-    #[cfg(target_arch = "x86_64")]
-    if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("popcnt") {{
-        return unsafe {{ game8::bench({frames}) }};
-    }}
-    game::bench({frames});
-}}
-"""
-        main.write_text(start + text, encoding="utf-8")
-        run(cargo, "build", "--release", "--quiet", "--manifest-path", game / "build/Cargo.toml", "--target-dir", game / "build/target")
-        programs[rule] = game / f"build/target/release/game-{rule}{EXE}"
-    version = next(l for l in (HERE.parent / "Cargo.toml").read_text(encoding="utf-8").splitlines() if l.startswith("version"))
-    return version.split('"')[1], lambda rule, style: [programs[rule]] if style == "plain" else None
-
-
-def own():
-    """Noira's compiler written in Noira. NOIRA can name one that is built already, which Linux needs."""
+    """NOIRA can name one that is built already, which every system but Windows needs."""
     root = HERE.parent
     noira = os.environ.get("NOIRA")
     if not noira:
         if os.name != "nt":
-            raise FileNotFoundError("NOIRA, the path of a Noira built by itself")
+            raise FileNotFoundError("NOIRA, the path of a built Noira")
         run("cmd", "/c", root / "bootstrap.bat")
         noira = root / "build/bootstrap/stage2.exe"
     # A copy of the compiler whose games time their frames. What it makes of the rules stays the same.
-    copy = OUT / "own"
+    copy = OUT / "noira"
     shutil.rmtree(copy, ignore_errors=True)
     shutil.copytree(root / "compiler", copy / "compiler")
 
@@ -150,20 +111,13 @@ def own():
         game = copy / f"{rule}{EXE}"
         run(timing, "build", HERE / "rules" / rule / "main.na", "--out", game)
         programs[rule] = [game, 120 if rule == "hits" else 600, *(word for part, columns in parts.items() for word in (part, *columns))]
-    return "", lambda rule, style: programs[rule] if style == "plain" else None
-
-
-def interpreted():
-    folder = HERE / "noira/interpreted"
-    run(tool("cargo"), "build", "--release", "--quiet", "--manifest-path", folder / "Cargo.toml", "--target-dir", OUT / "interpreted")
-    program = OUT / f"interpreted/release/interpreted{EXE}"
-    frames = lambda rule: "120" if rule == "hits" else "600"
-    return "", lambda rule, style: [program, HERE / "rules" / rule, frames(rule)] if style == "plain" else None
+    version = (root / "compiler/version.txt").read_text(encoding="utf-8").strip()
+    return version, lambda rule, style: programs[rule] if style == "plain" else None
 
 
 def rust():
     rustc = tool("rustc")
-    # `noira build` also uses -Clto and -Ccodegen-units=1, but those make the tuned spray twice as slow here.
+    # No -Clto and -Ccodegen-units=1, because those make the tuned spray twice as slow here.
     flags = ["-Copt-level=3", "-Cpanic=abort"]
     run(rustc, *flags, "--edition", "2024", HERE / "rust/bench.rs", "-o", OUT / f"rust{EXE}")
     return first_line(rustc, "-V").split()[1], lambda rule, style: [OUT / f"rust{EXE}", rule, style]
@@ -268,8 +222,6 @@ def godot():
 
 LANGUAGES = {
     "noira": ("Noira", noira),
-    "own": ("Noira, own compiler", own),
-    "interpreted": ("Noira, not compiled", interpreted),
     "rust": ("Rust", rust),
     "clang": ("C++ (Clang)", clang),
     "native": ("C++ (Clang, only for this processor)", native),
@@ -343,7 +295,8 @@ def game_table(results):
 
 def table(results, style):
     lines = [f"| Language | {' | '.join(RULES)} |", f"|---|{'---:|' * len(RULES)}"]
-    rows = [(name, r["ms"]) for name, r in results.items() if style in r["ms"]["chase"] or name in ONE_VERSION]
+    # Noira has one way to write a rule, so its times stand in the tables of both styles.
+    rows = [(name, r["ms"]) for name, r in results.items() if style in r["ms"]["chase"] or name == "Noira"]
     time = lambda ms, rule: ms[rule].get(style, ms[rule].get("plain"))
     best = {rule: min(time(ms, rule) for _, ms in rows) for rule in RULES}
     rows.sort(key=lambda row: statistics.geometric_mean(time(row[1], rule) / best[rule] for rule in RULES))
@@ -413,10 +366,6 @@ def main():
         results[name]["ms"][rule][style] = statistics.median(list)
         results[name]["runs"][rule][style] = list
     for rule in NOIRA:
-        # Compiled and not, Noira must be in the same state to the last bit.
-        states = {answer[-1] for (name, r, _), answer in answers.items() if r == rule and name.startswith("Noira")}
-        if len(states) > 1:
-            wrong.append(f"Noira, {rule}: compiled and not compiled give different games")
         found = {key: answer for key, answer in answers.items() if key[1] == rule and len(answer) > 1}
         hashes = [answer[0] for answer in found.values() if answer[0] != "-"]
         right = statistics.mode(hashes) if hashes else None

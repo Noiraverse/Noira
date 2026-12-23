@@ -25,8 +25,8 @@ STYLES = {"tuned": "tuned by hand", "plain": "plain code"}
 SHORT = {"C++ (Clang, only for this processor)": "C++ (Clang, AVX2)"}
 IN_TABLE = ["Noira", "C (Clang)", "C++ (Clang, only for this processor)", "Rust", "Zig", "Odin", "C#", "TypeScript (Node)", "GDScript (Godot)"]
 
-# These have one version, which their compiler tunes, so it is in the charts of both styles.
-ONE_VERSION = ["Noira", "Noira, own compiler"]
+# This has one version, which its compiler tunes, so it is in the charts of both styles.
+ONE_VERSION = ["Noira"]
 NOIRA = "#f2711c"
 MUTED = ["#9aa0a6", "#a3907c", "#8fa3a0", "#b08c8c", "#9c9a7a", "#7f8fa6", "#a39ab0", "#8c9c88", "#b0a08c"]
 TEXT, GOLD, BADGE = "#8b949e", "#8f7434", "#566270"

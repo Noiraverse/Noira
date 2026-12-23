@@ -2,11 +2,12 @@
 rem Builds Noira's compiler with the one from the version before.
 rem
 rem   bootstrap.bat                    stage 0 builds stage 1, that builds stage 2, and that builds stage 3
-rem   bootstrap.bat verify             also starts from the Rust compiler, which has to lead to the same stage 2
-rem   bootstrap.bat verify COMPILER    the same with another compiler that has nothing to do with stage 0
+rem   bootstrap.bat verify COMPILER    also starts from a compiler that has nothing to do with stage 0, and that has to
+rem                                    lead to the same stage 2
 rem
 rem The golden rule: never accept a noira.exe unless two unrelated compilers lead to the same bytes from the same
 rem source. Stage 2 = stage 3 alone doesn't show that, because a backdoor can copy itself into every compiler it builds.
+rem The other compiler is the last one that was written in Rust. CONTRIBUTING.md says how to get it.
 rem
 rem Stage 1 is only compiler\first.noira, which leaves out what stage 0 may not understand yet. The others are all of it.
 rem
@@ -16,8 +17,8 @@ cd /d "%~dp0" || exit /b 1
 set "tools=%SystemRoot%\System32"
 set "out=build\bootstrap"
 if "%~1"=="" goto start
-if "%~1"=="verify" goto start
-echo usage: bootstrap.bat [verify [COMPILER]] 1>&2
+if "%~1"=="verify" if not "%~2"=="" goto start
+echo usage: bootstrap.bat [verify COMPILER] 1>&2
 exit /b 2
 
 :start
@@ -66,13 +67,8 @@ set "stage2=%hash%"
 echo stage 2 = stage 3
 if "%~1"=="" goto done
 
-if "%~2"=="" (
-  echo check 1: built by the Rust compiler
-  cargo run -q -- build compiler\first.noira --out "%out%\check1.exe" >nul
-) else (
-  echo check 1: built by %2
-  %2 build compiler\first.noira --out "%out%\check1.exe" >nul
-)
+echo check 1: built by %2
+%2 build compiler\first.noira --out "%out%\check1.exe" >nul
 if errorlevel 1 (
   echo can't build check 1. 1>&2
   exit /b 1

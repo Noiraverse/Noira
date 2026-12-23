@@ -155,13 +155,21 @@ fn where_is(l: text, what: text) -> int
       return i
   return -1
 
+# Which version of Noira this compiler is, such as `0.1.0`.
+fn version() -> text
+  let file = embed("version.txt")
+  let end = 0
+  while end < length(file) and file[end] > 32
+    end += 1
+  return slice(file, 0, end)
+
 # What the engine calls. The game and its world are made once, and `globals + 48` keeps where they are.
 fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)
   open_function(w, "make_game(table: int)")
   line(w, "store(globals() + 48, alloc_room(16))")
   line(w, "let g = Game()")
   let names: [text] = []
-  let about: [text] = []
+  let about = ["noira " + version()]
   for c in w.components
     push(names, c.name)
     push(about, "component " + c.name)

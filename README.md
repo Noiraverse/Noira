@@ -2,9 +2,9 @@
 
 # Noira
 
-An open-source, AI-first programming language for games, built on Rust for [NoirEngine](https://github.com/kynthesis/NoirEngine). Designed for less code, instant reloads and fast native builds.
+An open-source, AI-first programming language for games, made for [NoirEngine](https://github.com/kynthesis/NoirEngine). Designed for less code, instant reloads and fast native builds. Its compiler is written in Noira and builds itself.
 
-**Status:** early design, not usable yet. Noira can check a game file, run its rules without a window and compile them to a program. It can't draw or play sound yet. The syntax will change.
+**Status:** early design, not usable yet. Noira can check a game file, run its rules without a window and build them into a program for Windows, Linux, macOS or a browser. It can't draw or play sound yet. The syntax will change.
 
 ## What it looks like
 
@@ -31,13 +31,26 @@ on tick
 
 ## Install
 
-You need [Rust](https://rustup.rs) 1.88 or newer.
+Noira needs nothing else to be installed, no other compiler and no linker. On Windows, clone [the repository](https://github.com/kynthesis/Noira) and build it, which takes a few seconds:
 
 ```
-cargo install noira
+git clone https://github.com/kynthesis/Noira
+cd Noira
+bootstrap.bat
+copy build\bootstrap\stage2.exe noira.exe
 ```
 
-The examples are in [the repository](https://github.com/kynthesis/Noira), so clone it to try the commands below.
+`bootstrap.bat` gets [an earlier release of the compiler](https://github.com/kynthesis/Noira/releases/tag/compiler-v0.0.32), checks its SHA-256 and lets it build this version. Put `noira.exe` into a folder on your `PATH` to use it anywhere. The commands below work from the main folder of the repository, where the examples are.
+
+That `noira.exe` also makes the one for another system. For Linux on x64:
+
+```
+noira build compiler/main.noira --out noira --for linux
+```
+
+`linux-arm` is for Linux on ARM, `mac` for Macs with an Apple processor and `mac-intel` for older ones. Copy the file there and run `chmod +x noira`. Windows and macOS may warn about these programs or refuse to open them, because no registered developer signed them.
+
+`cargo install noira` still gives you version 0.0, whose compiler was written in Rust. It gets no new versions.
 
 ## Check a file
 
@@ -54,7 +67,7 @@ main.na:10:35: a thing with `Enemy` has no field `sped`. Did you mean `speed`? I
 main.na:13:18: expected a number, but this is text.
 ```
 
-If the file has syntax errors, it lists all of those first, and checks names and types once they are fixed. Programs still stop at the first syntax error. The exit code is 0 when the file is fine, 1 when it has mistakes and 2 when a file can't be read.
+If the file has syntax errors, it lists all of those first, and checks names and types once they are fixed. Programs stop at the first syntax error. The exit code is 0 when the file is fine, 1 when it has mistakes and 2 when a file can't be read.
 
 ## Run a file
 
@@ -89,9 +102,11 @@ A mistake that only shows while the game runs, such as an index past the end of 
 noira build examples/swarm/main.na
 ```
 
-This turns the game into Rust code in a `build` folder next to it, has Cargo compile that, and prints where the program is. The scene is built in. The program has no window yet, so it takes the same `--frames`, `--replay` and `--hashes` options as `noira run` and prints the same.
+This puts a program of the game into a `build` folder next to it, and prints where it is. That takes about a tenth of a second for the examples. The scene is built in. The program has no window yet, so it takes the same `--frames`, `--replay` and `--hashes` options as `noira run` and prints the same.
 
-The tests play every example both ways, along with 40 randomly changed programs, and compare each frame.
+`--for` makes it for another system, such as `--for linux` or `--for mac`. The program plays exactly the same there. `--for web` makes WebAssembly, for browsers from the spring of 2023 or later. There is no page around it yet: [tests/web.mjs](https://github.com/kynthesis/Noira/blob/main/tests/web.mjs) runs it with Node, and shows the ten functions that a page has to bring.
+
+For every change to Noira, GitHub plays 200 random games on Windows, Linux and macOS and compares their hashes.
 
 ## Write a program
 
@@ -104,7 +119,9 @@ fn main()
     print("Hello " + name)
 ```
 
-`noira build hello.na --out hello.exe` builds it. We are using this to write Noira's own compiler in Noira, in [compiler/](https://github.com/kynthesis/Noira/tree/main/compiler). It can build programs for Windows on x64, for Linux on x64 and ARM, and for Macs, itself included, and it can check and build games. `--for linux` builds for Linux on x64 from any of them, `--for linux-arm` for Linux on ARM, `--for mac` for Macs with an Apple processor, and `--for mac-intel` for older ones. macOS may refuse to open such a program when it was downloaded, because no registered developer signed it. `--for web` makes WebAssembly, which browsers run. There is no page around it yet: [tests/web.mjs](https://github.com/kynthesis/Noira/blob/main/tests/web.mjs) runs it with Node, and shows the ten functions that a page has to bring. The games it builds play exactly like the others. On x64 processors with AVX2, most of our benchmarks run about as fast as when Rust builds them. On the two ARM machines that we could try, one with Linux and one Mac, all five ran faster than that. So did the three that we tried in Node, which runs WebAssembly like a browser does. Such a game needs a browser from the spring of 2023 or later. On older x64 processors, large games are slower. `bootstrap.bat` rebuilds it without Rust, starting from [an earlier release of it](https://github.com/kynthesis/Noira/releases/tag/compiler-v0.0.32), which the file `stage0` names. `bootstrap.bat verify` also starts from the Rust compiler and only accepts the result when both ways give the same bytes, because a compiler with a hidden backdoor could copy itself into every new one. [FEATURES.md](https://github.com/kynthesis/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
+`noira build hello.na --out hello.exe` builds it. Noira's own compiler is such a program, in [compiler/](https://github.com/kynthesis/Noira/tree/main/compiler). It writes the machine code itself, for x64, ARM and WebAssembly. [FEATURES.md](https://github.com/kynthesis/Noira/blob/main/FEATURES.md) lists what games and programs can do, and what each version added.
+
+A compiler that builds itself could have a hidden backdoor that it copies into every new one. So `bootstrap.bat verify` also starts from a second compiler, the last one that was written in Rust, and only accepts the result when both ways give the same bytes. GitHub does that for every change.
 
 ## How it compares
 
@@ -131,28 +148,15 @@ One small game with 10,000 enemies, written in six languages and timed on one PC
 | 100 new shots a frame, tuned by hand | 0.0084 | 0.0057 | 0.0064 | 0.0074 | **0.0046 ★** | 0.0073 | 0.019 | 0.02 | 0.563 |
 | 100 new shots a frame, plain code | 0.0084 | 0.01 | 0.036 | 0.035 | **0.0073 ★** | 0.011 | 0.065 | 0.066 | 2.55 |
 
-Written the way most people would, the game is fastest in Noira, about 2.6 times as fast as in C++. An expert who tunes it by hand still gets it 2.4 times as fast as Noira in C++ with AVX2, and about 1.6 times in C, Rust or Zig without it. Noira has the same number in both rows, because its compiler does the tuning. All of this was measured with Noira 0.0.24. [The benchmarks](https://github.com/kynthesis/Noira/tree/main/benchmarks) have ten charts, all the languages and how everything was measured.
+Written the way most people would, the game is fastest in Noira, about 2.6 times as fast as in C++. An expert who tunes it by hand still gets it 2.4 times as fast as Noira in C++ with AVX2, and about 1.6 times in C, Rust or Zig without it. Noira has the same number in both rows, because its compiler does the tuning. All of this was measured with Noira 0.0.24, which still let Rust write the machine code. [The benchmarks](https://github.com/kynthesis/Noira/tree/main/benchmarks) have ten charts, all the languages and how everything was measured.
 
-## Speed
+On processors without AVX2, games play the same but large ones are slower.
 
-The first three are examples with 10,000 enemies. The numbers are milliseconds per frame, so lower is better.
+## Use it in an engine
 
-| Rule | Rust with structs | Rust with columns | Noira, compiled |
-| --- | ---: | ---: | ---: |
-| `chase`: every enemy walks toward the player | 0.027 | 0.027 | 0.007 |
-| `follow`: every enemy walks toward another enemy | 0.036 | 0.033 | 0.027 |
-| `hits`: 1,000 shots look for enemies nearby | 9.6 | 0.088 | 0.12 |
-| `shots`: 100 new ones every frame, 9,500 in all | 0.025 | not written | 0.016 |
+`noira build main.na --library` turns the rules of a game into a library: a `.dll`, `.so`, `.dylib` or `.wasm`. The engine keeps all things in its own memory and calls the library for each event. The library never talks to the system. With `--engine FILE`, rules can also use components that only the engine has. [tests/library.py](https://github.com/kynthesis/Noira/blob/main/tests/library.py) is a small engine that does all of this.
 
-Noira still takes about a third longer than the Rust grid on `hits`. Versions 0.0.5 to 0.0.9 of this page said it was faster there, which was wrong: only the Rust version had to build its grid again in every run. The first Rust version keeps each enemy in a struct and, for `hits`, compares every shot with every enemy. The second keeps each field in its own list and uses a grid for `hits`. It has no hand-written SIMD, which could make it faster. Noira works on eight entities at a time where a rule allows it, or four on a processor without AVX2, and builds the grid by itself.
-
-These numbers come from one PC with a Ryzen 7 5700X3D, and they cover only the rules, not a whole game. `shots` is the exception: it includes moving everything. `cargo bench` measures them on your machine, and checks that the versions give the same results.
-
-## Use it from Rust
-
-A program can keep the game's state itself and let Noira run only the rules. Implement `noira::Host` for your state, list its components for `check_with`, and call `rules.run(Event::Tick, &mut host)` every frame. NoirEngine runs Noira games this way while you work on them. The calls can still change between versions.
-
-For an exported game, `noira::compile_module(&rules, "main.na")` turns the rules into a Rust module with `start`, `tick` and `late`. They work directly on the entities in NoirEngine's memory, so nothing is copied. With 10,000 enemies walking to the player, one frame of the rules took 0.022 ms this way on the PC above, against 12 ms when NoirEngine runs the same file live. `noir export` uses it. It needs NoirEngine 0.0.164 or newer. Compiled rules can't use components that a game adds in Rust. If they stop at a mistake, the changes they made before it in that frame stay.
+NoirEngine still uses the last Noira that was written in Rust, and will switch to these libraries.
 
 [The comparison](https://github.com/kynthesis/Noira/blob/main/docs/language-comparison.md) shows what each language has and lacks. [The exam](https://github.com/kynthesis/Noira/tree/main/exam) scores each version of Noira on 42 checks.
 
@@ -172,7 +176,7 @@ Noira has no `while` loop and no recursion, so every tick finishes. It has no gl
 
 ## What's next
 
-1. Compare the hashes on the web and Android too. Windows, macOS and Linux are compared for every version.
+1. Run in NoirEngine without Rust, and on Android.
 2. Settle the syntax, so that a game file that works keeps working.
 
 Outside NoirEngine, Noira knows only these components of the engine: `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp`. It names any others in the scene and leaves them out.

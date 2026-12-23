@@ -11,6 +11,8 @@ fn main()
     what = words[0]
   if length(words) == 1 and has(["help", "--help", "-h"], what)
     print(usage())
+  else if length(words) == 1 and has(["version", "--version", "-V"], what)
+    print("noira " + version())
   else if what == "run"
     let code = play_game(slice(words, 1, length(words)))
     if code < 0

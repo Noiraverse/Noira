@@ -1,7 +1,7 @@
-# Tests Noira on Linux, Windows and macOS, with x86 and ARM processors. Then checks that every game,
-# run and compiled, gave the same hashes on all of them.
+# Tests Noira on Windows, Linux and macOS, with x86 and ARM processors, and plays random games. Those must give the same
+# hashes on all of them.
 #
-# A push or a pull request tries 40 random programs. Every night it is 10,000 others.
+# A push or a pull request tries 200 random games. Every night it is 2,000 others.
 name: CI
 
 on:
@@ -11,80 +11,19 @@ on:
   schedule:
     - cron: "23 19 * * *"
   workflow_dispatch:
-    inputs:
-      batches:
-        description: How many times 200 random programs
-        default: "50"
 
 permissions:
   contents: read
 
 env:
-  CARGO_TERM_COLOR: always
-  # For the random games without Rust. Other ones each time, and the same ones on every machine.
+  # Other random games each time, and the same ones on every machine.
   GAMES: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && 200 || 2000 }}
   SEED: ${{ github.run_number }}
 
 jobs:
-  test:
-    name: test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # ubuntu-24.04-arm and macos-latest are ARM.
-        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 350
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --no-fail-fast -- --nocapture | tee tests.txt
-      # Noira's compiler, built by its last release and by Rust. Both have to give the same bytes.
-      - name: Build Noira without Rust
-        if: matrix.os == 'windows-latest'
-        shell: cmd
-        run: bootstrap.bat verify
-      # The rules as a Rust module, played in the real engine. This names one version of it, so that a change
-      # there can't break the tests here.
-      - uses: actions/checkout@v7
-        if: matrix.os == 'ubuntu-latest'
-        with:
-          repository: kynthesis/NoirEngine
-          ref: 7fe3ae84ffa6941eb603728a4248775fd12c934725f1597a479305e6713b5a0b
-          path: target/engine
-      - name: Test inside NoirEngine
-        if: matrix.os == 'ubuntu-latest'
-        run: NOIRENGINE=target/engine cargo test --test inside -- --nocapture
-      - name: Test many random programs
-        if: github.event_name != 'push' && github.event_name != 'pull_request'
-        env:
-          BATCHES: ${{ inputs.batches || '50' }}
-        run: |
-          # New programs every night, and the same ones on every machine.
-          first=$((GITHUB_RUN_NUMBER * 1000))
-          # Noira's own compiler builds them too.
-          cargo run --release -- build compiler/main.noira --out target/own.exe
-          export NOIRA_OWN="$PWD/target/own.exe"
-          if [ "$RUNNER_OS" = Windows ]; then NOIRA_OWN=$(cygpath -w "$NOIRA_OWN"); fi
-          for i in $(seq 1 "$BATCHES"); do
-            NOIRA_SEED=$((first + i)) NOIRA_TWINS=200 cargo test --test twins -- --nocapture | tee -a tests.txt
-          done
-      - run: grep '^same everywhere' tests.txt > "hashes-${{ matrix.os }}.txt"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: hashes-${{ matrix.os }}
-          path: hashes-${{ matrix.os }}.txt
-
-  # From here on there is no Rust. The last release of Noira's compiler builds this version of it, and that builds and
-  # runs the tests in Noira.
-  windows-without-rust:
-    name: without Rust (Windows)
+  # The last release of the compiler builds this version of it, and that builds and runs the tests.
+  windows:
+    name: test (windows)
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -92,34 +31,29 @@ jobs:
         shell: cmd
     steps:
       - uses: actions/checkout@v7
-      - name: Remove Rust
-        run: |
-          rustup self uninstall -y
-          where cargo rustc && exit /b 1
-          exit /b 0
       - run: bootstrap.bat
       - run: build\bootstrap\stage2.exe build tests/all.noira --out build/all.exe
       - run: build\all.exe build/bootstrap/stage2.exe build/tests
       - run: build\bootstrap\stage2.exe build tests/random.noira --out build/random.exe
       - run: build/random.exe "$PWD/build/bootstrap/stage2.exe" "$PWD/build/games" "$GAMES" "$SEED" | tee build/random-windows.txt
         shell: bash
-      # There is no release for Linux, so the other jobs start from these.
+      # The release is only for Windows, so the other jobs start from these.
       - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-linux --for linux
       - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-linux-arm --for linux-arm
       - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-mac --for mac
       - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-mac-intel --for mac-intel
       - uses: actions/upload-artifact@v7
         with:
-          name: noira-linux
+          name: noira
           path: build/noira-*
       - uses: actions/upload-artifact@v7
         with:
           name: random-windows
           path: build/random-windows.txt
 
-  linux-without-rust:
-    name: without Rust (${{ matrix.system }})
-    needs: windows-without-rust
+  others:
+    name: test (${{ matrix.system }})
+    needs: windows
     strategy:
       fail-fast: false
       matrix:
@@ -136,15 +70,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: Remove Rust
-        run: |
-          # On Macs, Rust comes from Homebrew, and rustup can't remove itself there.
-          rustup self uninstall -y || brew uninstall --force --ignore-dependencies rustup rust
-          rm -rf ~/.cargo ~/.rustup
-          ! command -v cargo rustc
       - uses: actions/download-artifact@v8
         with:
-          name: noira-linux
+          name: noira
           path: build
       - run: chmod +x build/noira-${{ matrix.system }}
       - name: Look at the Mac program
@@ -169,7 +97,7 @@ jobs:
 
   same-random:
     name: same random games everywhere
-    needs: linux-without-rust
+    needs: others
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -181,15 +109,25 @@ jobs:
           test "$(wc -l < last.txt)" = 5
           test "$(sort -u last.txt | wc -l)" = 1
 
-  same:
-    name: same hashes everywhere
-    needs: test
-    runs-on: ubuntu-latest
+  # A compiler could have a backdoor that it copies into every compiler it builds, and no test would see it. So a second
+  # one that has nothing to do with the release has to lead to the same bytes: the last one that was written in Rust. It
+  # is no longer in this repository, except in the history.
+  two-ways:
+    name: same as the last compiler in Rust
+    runs-on: windows-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
-          pattern: hashes-*
-          merge-multiple: true
-      - run: |
-          wc -l hashes-*.txt
-          for f in hashes-*.txt; do diff hashes-ubuntu-latest.txt "$f" || { echo "$f differs"; exit 1; }; done
+          ref: 96956a5d9b85cc83a0ccdfcacbfefb52aa9aef28b195b696609ed913441702d1
+          path: build/old
+      - run: cargo build --release --manifest-path build/old/Cargo.toml
+        shell: cmd
+      - run: bootstrap.bat verify build\old\target\release\noira.exe
+        shell: cmd
+      # The old compiler also plays random games, and has to give the same hashes.
+      - run: build\bootstrap\stage2.exe build tests/random.noira --out build/random.exe
+        shell: cmd
+      - run: build/random.exe "$PWD/build/bootstrap/stage2.exe" "$PWD/build/games-old" "$GAMES" "$SEED" "$PWD/build/old/target/release/noira.exe"
+        shell: bash

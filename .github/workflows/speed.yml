@@ -13,30 +13,64 @@ permissions:
   contents: read
 
 jobs:
-  speed:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04-arm, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+  # Only Windows has a release to start from.
+  build:
+    runs-on: windows-latest
     env:
-      NOIRA: ${{ github.workspace }}/target/noira
       BEFORE: ${{ inputs.before }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: cargo build --release
+      - run: |
+          call bootstrap.bat || exit /b 1
+          copy build\bootstrap\stage2.exe build\now.exe
+          build\now.exe build compiler/main.noira --out build/now-linux-arm --for linux-arm || exit /b 1
+          build\now.exe build compiler/main.noira --out build/now-mac --for mac
+        shell: cmd
+      - if: inputs.before != ''
+        run: |
+          git checkout "$BEFORE" -- compiler
+          build/now.exe build compiler/main.noira --out build/before.exe
+          build/before.exe build compiler/main.noira --out build/before-linux-arm --for linux-arm
+          build/before.exe build compiler/main.noira --out build/before-mac --for mac
+        shell: bash
+      - uses: actions/upload-artifact@v7
+        with:
+          name: noira
+          path: build/*-*
+
+  speed:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: linux-arm
+            os: ubuntu-24.04-arm
+          - system: mac
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      NOIRA: ${{ github.workspace }}/build/noira
+      BEFORE: ${{ inputs.before }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: noira
+          path: build
+      - run: chmod +x build/*
       - name: Now
         run: |
-          target/release/noira build compiler/first.noira --out target/first
-          target/first build compiler/main.noira --out target/noira
-          python3 benchmarks/run.py --only own,noira
+          cp build/now-${{ matrix.system }} build/noira
+          python3 benchmarks/run.py --only noira,rust
       - name: Before
         if: inputs.before != ''
         run: |
           git checkout "$BEFORE" -- compiler
-          target/release/noira build compiler/first.noira --out target/first
-          target/first build compiler/main.noira --out target/noira
-          python3 benchmarks/run.py --only own
+          cp build/before-${{ matrix.system }} build/noira
+          python3 benchmarks/run.py --only noira

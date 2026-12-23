@@ -35,7 +35,7 @@ fn do_command(words: [text])
   if length(words) >= 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])
     build_library(words[1], words[3], words[5], after(words, "--engine"), after(words, "--scenes"))
     return
-  # These are for the tests, which compare what they print with the Rust compiler.
+  # These are for the tests.
   let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source", "game-plan", "library-source"], words[0])
   if not known
     print_error("usage: noira check FILE\n       noira run [FILE] [--frames N] [--replay FILE] [--hashes]\n       noira build FILE --out PROGRAM [--for windows|linux|linux-arm|mac|mac-intel|web]")
