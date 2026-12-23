@@ -31,9 +31,9 @@ fn outline(words: [text]) -> int
   if not can_read(file)
     print_error("can't read " + file)
     return 2
-  if has_rules(file)
-    print_error(file + " is a game, and `noira outline` only knows programs.")
-    return 2
+  if is_game(file)
+    print_error(about_games(file))
+    return 1
   let loaded = load(file)
   if loaded.unreadable != ""
     print_error(loaded.unreadable)
@@ -56,13 +56,6 @@ fn outline(words: [text]) -> int
   if length(loaded.mistakes) > 0
     print_error("Some lines can't be read, so something may be missing here. `noira check " + file + "` says which.")
   return 0
-
-# Whether a file belongs to a game. One of a program's other files can have nothing that says so.
-fn has_rules(file: text) -> bool
-  for line in lines(read_file(file))
-    if starts_with(line, "on ") or starts_with(line, "component ")
-      return true
-  return false
 
 fn outline_files(o: Outline, program: Program)
   for i in 0..length(program.files)

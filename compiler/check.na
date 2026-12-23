@@ -209,7 +209,7 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
       check_export(c, f)
       others = true
   if starts and not others and not is_in(names, "main")
-    mistake(c, 0, 1, 1, "a program starts at `fn main()`, and this one has none.")
+    mistake(c, 0, 1, 1, "a program starts at `fn main()`, and this one has none. To check a library, check a program that uses it, or give it a `fn test_...()`.")
 
 # Finding things by name. When there are two, the last one counts.
 

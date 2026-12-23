@@ -179,7 +179,7 @@ exit 1
 |fn main()
 |  print("a")
 $ noira check main.na
-main.na:1:1: the first line must be `noira 1`, or `noira 2` to give memory back.
+main.na:1:1: this file is for `noira 3`, but this version only reads `noira 1` and `noira 2`.
 exit 1
 @ main.na
 |noira 1
@@ -190,14 +190,6 @@ exit 1
 $ noira check main.na
 main.na:2:14: expected `:`, not `a`.
 exit 1
-@ game.na
-|noira 2
-|on tick
-|  let a = 1
-$ noira check game.na
-note: no main.scene here, so no scene ids are known.
-game.na: ok
-exit 0
 @ main.na
 |noira 2
 |use other

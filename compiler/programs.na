@@ -1,5 +1,5 @@
 noira 1
-# Reads, checks and builds programs. Nothing here knows about games.
+# Reads, checks and builds programs.
 use lex
 use parse
 use load
@@ -173,8 +173,30 @@ fn stop_made(program: Program, mistakes: [Mistake])
   if length(mistakes) > 0
     exit(3)
 
+# Noira played games by itself before 0.2.0. The rules of one have lines at the left edge that no program has.
+fn is_game(path: text) -> bool
+  let source = ""
+  if exists(path)
+    source = read_file(path)
+  let start = true
+  let rules = false
+  for i in 0..length(source)
+    if start and i + 10 <= length(source)
+      let here = slice(source, i, i + 10)
+      if starts_with(here, "fn main(") or starts_with(here, "export fn ")
+        return false
+      rules = rules or starts_with(here, "component ") or starts_with(here, "on ")
+    start = source[i] == 10
+  return rules
+
+fn about_games(path: text) -> text
+  return path + " is the rules of a game, and NoirEngine plays those: `noir run --scene FOLDER`, with the folder of this file. A program has `fn main()`."
+
 # Reads a program, or stops with everything that is wrong with it.
 fn checked(path: text) -> Program
+  if is_game(path)
+    print_error(about_games(path))
+    exit(1)
   let loaded = load(path)
   let mistakes = answer_habits(loaded, all_mistakes(loaded))
   let lines: [text] = []

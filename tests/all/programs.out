@@ -650,15 +650,12 @@ $ noira check library.na
 library.na:1:1: the first line must be `noira 1`, or `noira 2` to give memory back.
 exit 1
 $ noira build library.na --window --library
-usage: noira check [--speed] [main.na]
-       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
-       noira run main.na [WORDS FOR THE PROGRAM]
+usage: noira check [main.na]
+       noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
        noira outline [main.na] [NAME]
-       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
-                                [--window] [--engine FILE] [--scenes FILE]
-       noira components FILE
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library] [--window]
        noira guide
        noira version
 
@@ -910,7 +907,7 @@ exit 1
 |fn near(p: Point)
 |  p.x = "a"
 $ noira check main.na
-main.na:1:1: a program starts at `fn main()`, and this one has none.
+main.na:1:1: a program starts at `fn main()`, and this one has none. To check a library, check a program that uses it, or give it a `fn test_...()`.
 main.na:4:12: `Point` has no field `y`. Its fields are x.
 main.na:6:9: expected an int, but this is text.
 exit 1
@@ -1529,30 +1526,24 @@ store.na:9 fn keeps(task: Task) -> bool
     store.na:6 save: if not keeps(task)
 exit 0
 $ noira outline a b c
-usage: noira check [--speed] [main.na]
-       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
-       noira run main.na [WORDS FOR THE PROGRAM]
+usage: noira check [main.na]
+       noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
        noira outline [main.na] [NAME]
-       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
-                                [--window] [--engine FILE] [--scenes FILE]
-       noira components FILE
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library] [--window]
        noira guide
        noira version
 
 `noira help` says what they do.
 exit 2
 $ noira outline --all
-usage: noira check [--speed] [main.na]
-       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
-       noira run main.na [WORDS FOR THE PROGRAM]
+usage: noira check [main.na]
+       noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
        noira outline [main.na] [NAME]
-       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
-                                [--window] [--engine FILE] [--scenes FILE]
-       noira components FILE
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library] [--window]
        noira guide
        noira version
 
@@ -1572,13 +1563,6 @@ $ noira outline main.na
 4 fn keeps()
 Some lines can't be read, so something may be missing here. `noira check main.na` says which.
 exit 0
-@ main.na
-|noira 1
-|on tick
-|  let a = 1
-$ noira outline
-main.na is a game, and `noira outline` only knows programs.
-exit 2
 @ main.na
 |noira 2
 |fn main()

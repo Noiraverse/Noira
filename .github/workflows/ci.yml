@@ -1,24 +1,14 @@
-# Tests Noira on Windows and Linux, and plays random games. Those must give the same
-# hashes on all of them.
-#
-# A push or a pull request tries 200 random games. Every night it is 2,000 others.
+# Tests Noira on Windows and Linux, and that two unrelated compilers lead to the same bytes.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: "23 19 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
-
-env:
-  # Other random games each time, and the same ones on every machine.
-  GAMES: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && 200 || 2000 }}
-  SEED: ${{ github.run_number }}
 
 jobs:
   # The last release of the compiler builds this version of it, and that builds and runs the tests.
@@ -34,9 +24,6 @@ jobs:
       - run: bootstrap.bat
       - run: build\bootstrap\stage2.exe build tests/all.na --out build/all.exe
       - run: build\all.exe build/bootstrap/stage2.exe build/tests
-      - run: build\bootstrap\stage2.exe build tests/random.na --out build/random.exe
-      - run: build/random.exe "$PWD/build/bootstrap/stage2.exe" "$PWD/build/games" "$GAMES" "$SEED" | tee build/random-windows.txt
-        shell: bash
       # The release is only for Windows, so the other jobs start from these.
       - run: build\bootstrap\stage2.exe build compiler/main.na --out build/noira-linux --for linux
       - run: build\bootstrap\stage2.exe build compiler/main.na --out build/noira-linux-arm --for linux-arm
@@ -45,10 +32,6 @@ jobs:
         with:
           name: noira
           path: build/noira-*
-      - uses: actions/upload-artifact@v7
-        with:
-          name: random-windows
-          path: build/random-windows.txt
 
   others:
     name: test (${{ matrix.system }})
@@ -69,40 +52,19 @@ jobs:
           path: build
       - run: chmod +x build/noira-${{ matrix.system }}
       # Macs and ARM processors are paused. For each of them, add `mac` with `macos-latest` or `linux-arm` with
-      # `ubuntu-24.04-arm` to the list above, and one to the number of files in `same-random`.
+      # `ubuntu-24.04-arm` to the list above.
       - name: Look at the Mac program
         if: matrix.system == 'mac'
         run: |
           codesign -dvvv build/noira-${{ matrix.system }}
           codesign --verify --verbose build/noira-${{ matrix.system }}
-          build/noira-${{ matrix.system }} check examples/swarm/main.na
+          build/noira-${{ matrix.system }} check compiler/main.na
       - name: Build Noira with itself
         run: |
           build/noira-${{ matrix.system }} build compiler/main.na --out build/noira
           cmp build/noira-${{ matrix.system }} build/noira
       - run: build/noira build tests/all.na --out build/all
       - run: build/all build/noira build/tests
-      - run: build/noira build tests/random.na --out build/random.exe
-      - run: build/random.exe "$PWD/build/noira" "$PWD/build/games" "$GAMES" "$SEED" | tee build/random-${{ matrix.system }}.txt
-        shell: bash
-      - uses: actions/upload-artifact@v7
-        with:
-          name: random-${{ matrix.system }}
-          path: build/random-${{ matrix.system }}.txt
-
-  same-random:
-    name: same random games everywhere
-    needs: others
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: random-*
-          merge-multiple: true
-      - run: |
-          tail -qn 1 random-*.txt | tr -d '\r' | tee last.txt
-          test "$(wc -l < last.txt)" = 2
-          test "$(sort -u last.txt | wc -l)" = 1
 
   # A compiler could have a backdoor that it copies into every compiler it builds, and no test would see it. So a second
   # one that has nothing to do with the release has to lead to the same bytes: the last one that was written in Rust. It
@@ -121,8 +83,3 @@ jobs:
         shell: cmd
       - run: bootstrap.bat verify build\old\target\release\noira.exe
         shell: cmd
-      # The old compiler also plays random games, and has to give the same hashes.
-      - run: build\bootstrap\stage2.exe build tests/random.na --out build/random.exe
-        shell: cmd
-      - run: build/random.exe "$PWD/build/bootstrap/stage2.exe" "$PWD/build/games-old" "$GAMES" "$SEED" "$PWD/build/old/target/release/noira.exe"
-        shell: bash

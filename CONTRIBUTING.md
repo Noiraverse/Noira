@@ -1,6 +1,6 @@
 # Working on Noira
 
-Noira is a small general-purpose programming language, made for AI first. Games are one use, and [NoirEngine](https://github.com/Noiraverse/NoirEngine) runs them. Its compiler is `compiler/`, written in Noira. The README describes the language.
+Noira is a small general-purpose programming language, made for AI first. [NoirEngine](https://github.com/Noiraverse/NoirEngine) uses it for the rules of games. Its compiler is `compiler/`, written in Noira. The README describes the language.
 
 ## Commands
 
@@ -11,15 +11,9 @@ bootstrap.bat verify OLD\noira.exe                 # also from an unrelated comp
 noira build compiler/main.na --out build/noira  # the compiler, once you have one
 noira build tests/all.na --out build/all        # the tests, which take about a minute
 build/all build/noira build/tests                  # the last folder has to be new or empty
-
-noira check examples/flappy/main.na
-noira run examples/flappy/main.na --replay examples/flappy/exam.replay
-noira build examples/swarm/main.na                 # writes the program to build/ next to the file
 ```
 
 - `bootstrap.bat` only works on Windows. For another system, build `compiler/main.na` with `--for` there and copy the file. GitHub's tests do that too, and keep the files as `noira` on the page of each run.
-- `python exam/run.py` scores Noira on 42 checks. `--only speed` runs a part of it, `--list` shows the items.
-- `python benchmarks/run.py --only noira,rust --rounds 1` compares with other languages. A full run writes to `benchmarks/results/`, and `benchmarks/charts.py` draws the charts from that.
 
 ## How Noira may change
 
@@ -33,42 +27,32 @@ noira build examples/swarm/main.na                 # writes the program to build
 
 ## The rule everything follows
 
-The same file and input must give the same state hash on every frame, to the last bit, on every OS and processor, with or without AVX2. They must also stop on the same mistakes with the same message. So:
+The same program and input must give the same result, to the last bit, on every OS and processor, with or without AVX2. They must also stop on the same mistakes with the same message. So:
 
-- Evaluation order is part of the language. So is the order in which a loop visits things.
+- Evaluation order is part of the language.
 - No fused multiply-add and no reordered sums. Sine and cosine are in `math.na`, and give the same bits everywhere.
-- `tests/all` has the hashes of 213 random games and 60 random reloads as the last compiler in Rust gave them. They must not change, because people's recordings depend on it.
-- The replays in `examples/` were recorded in NoirEngine. A changed hash there means that Noira no longer matches the engine.
 
 ## How it fits together
 
-A file with `fn main()` is a *program*, any other file is a *game*. Games become programs on the way, so everything after the first two steps is the same for both.
-
-- The files with `game_` in their names are for games, and will move to NoirEngine. No other file knows about games, except `main.na` and `commands.na`, which choose between the two. `programs.na` does everything for programs. `noira shared FOLDER` writes the files that the game part uses into a new folder, so that NoirEngine always has them from the Noira version it uses. `shared.na` has the list.
-- `noira build LIST --runtime-functions --out FILE` is for tools that write programs, such as the game part. `LIST` is a file with the names of the program's files in order, one on each line. Such a program can use the functions that only runtimes have, and those read and write memory without a check. So it can't use libraries, and `noira help` doesn't mention the option. It takes `--library` and `--for` too.
+- NoirEngine turns a game into a program in Noira and has this compiler build it. `noira shared FOLDER` writes the files of the compiler that it uses for that into a new folder, so that it always has them from the Noira version it uses. `shared.na` has the list. Before a change to one of those, or to what `builtins.na` gives only to runtimes, look at `crates/noir_rules/rules` in NoirEngine. Its tests play random games with a new Noira too.
+- `noira build LIST --runtime-functions --out FILE` is for tools that write programs, such as NoirEngine. `LIST` is a file with the names of the program's files in order, one on each line. Such a program can use the functions that only runtimes have, and those read and write memory without a check. So it can't use libraries, and `noira help` doesn't mention the option. It takes `--library` and `--for` too.
 - `main.na` is the command `noira`. `commands.na` does the work, and `first.na` is the smaller compiler that an older release can build. `usage.txt` is the help, and `version.txt` the version.
-- `lex.na`, `parse.na` and `check.na` read and check programs. `game_lex.na`, `game_parse.na`, `game_scene.na` and `game_check.na` do that for games. `noira tokens FILE`, `tree FILE` and `typed FILE` print what they made of a program, and `game-tree FILE` and `game-typed FILE` that of a game.
-- `game_write.na` turns a checked game into a program in Noira, which `game-source FILE` prints. That is built like any other, together with `game_runtime.na`, which has everything that is the same for all games.
-- `game_rows.na` and `game_slots.na` say where the fields of a thing are, and a game gets one of them. With `game_slots.na`, the things that rules search for lie in memory in the order of the squares, which is faster when there are many. `write_game` only picks it when every loop over them can do most turns eight at a time. Libraries always get `game_rows.na`, because an engine knows things by their row.
-- `compiler/game_plan.na` finds out what each loop of a game reads and writes, which loops can run their turns in any order, and which can be done together. It only has the facts, and says no when it isn't sure. Nothing uses it yet. `game-plan FILE` prints them.
+- `lex.na`, `parse.na` and `check.na` read and check programs. `noira tokens FILE`, `tree FILE` and `typed FILE` print what they made of a program.
 - `lower.na` turns each function into the form in `middle.na`, which is the same for every processor. That is where small functions go into the ones that call them, where nothing is worked out twice, and where work leaves a loop when it can. `registers.na` decides which values are in registers. A change there must never change a result.
 - `owner.na` is for programs that begin with `noira 2`. It finds out who owns what, says what is wrong, and writes into the program where to free it. It also makes the functions that free and copy each type. `memory.na` has the functions for memory that such programs get in place of those in `runtime.na`. `noira build FILE --out PROGRAM --careful` makes a program for tests: it fills what is freed with nonsense, never uses it again, and ends with code 99 when something is left over. Use it after every change to one of these two files.
 - `compiler/x64.na` writes machine code from that form, with `code.na` for what every processor needs and `lanes.na` for the loops that look at 4, 8 or 16 things at once. `pe.na` writes the Windows `.exe`, `elf.na` the Linux program, and `runtime.na` goes into every program, together with `windows.na` or `linux.na`. `arm64.na` does the same as `x64.na` for ARM processors, and uses what is the same for both from there. What Linux numbers differently is in `linux_x64.na` and `linux_arm64.na`. `macho.na` writes the program for Macs, with a signature from `sha256.na`. Mac programs also get `linux.na`, and `mac.na` turns what it asks for into calls of `libSystem`, so a new system call there needs a line in `plain_system`. `wasm.na` writes WebAssembly from the same form and needs no registers, with `web_wide.na` for what works on 8 numbers at once. Its runtime files are `web.na` and `web_lanes.na`. A function there with `plain_` in front takes the place of the one without. `math.na`, `texts.na`, `lists.na` and `input.na` only go into programs that use something from them: `extra_file` in `check.na` says what needs which. A new function for programs goes into one of these files if it can be written in Noira, and needs a line in `check.na` and one in `builtins.na`. These runtime files are Noira with a few extra functions for memory and the system, listed in `builtins.na`. `windows.na`, `linux.na`, `mac.na` and `web.na` have the same functions, so change all of them.
 - `compiler/exports.na` adds the start to a library with `export fn`, and `compiler/exported.na` is what such a library needs at run time. It also says what a caller has to hand over. `compiler/assembly.na` writes such a library as assembly text. `tests/calls.py`, `tests/calls.mjs` and `tests/calls.rs` call one.
-- `compiler/library.na` writes a library instead of a program, from what `compiler/game_library.na` makes of a game's rules. `compiler/inside.na` takes the place of the system there, and says how an engine hands everything over. `tests/library.py` is a small engine that does it, and `tests/library.mjs` is one for WebAssembly. Rules can also use components that only the engine has. The engine names them in a file for `--engine`, and gets a list of every change to them with its place in the game, because only it knows which values they take. `tests/library/doors.na` does that. With `--scenes`, the engine also says what the things in other scenes have, because Noira only sees the scene next to the game. NoirEngine keeps the numbers of a `Counter` with 64 bits, so a library that changes one gets them that way too, as `exact` in the list of columns. A loop that changes one never works on eight things at once, so that the changes stay in order. What a page has to bring is at the top of `wasm` in `wasm.na`. Nothing in a library may keep the address of something that the engine lent it after an event, because the engine takes that back.
-- `compiler/game_wide.na` finds the loops of a game that can do eight things at once and writes them with the functions in `wide.na`. The plain loop is always there too, for processors without AVX2 and for turns that can't run that way. No call may come between two of those functions, and in such a loop every constant has to be made before the first of them, because switching between old and new instructions is very slow.
+- `compiler/library.na` writes a library instead of a program. In one that a tool made with `--runtime-functions --library`, `compiler/inside.na` takes the place of the system, and says how an engine hands everything over. NoirEngine has the engine for it and its tests. Nothing in such a library may keep the address of something that the engine lent it after an event, because the engine takes that back. What a page has to bring is at the top of `wasm` in `wasm.na`. `wide.na` has the functions for eight things at once. No call may come between two of those, because switching between old and new instructions is very slow.
 - `compiler/tries.na` takes `try`, `fail` and `else` at the end of a line out of a checked program. After it there are only names, `if` and `return`, so nothing later has to know about mistakes. What went wrong is kept in `globals`, and `runtime.na` has the functions for that. Those with `try_` in front, such as `try_read_text`, note a mistake where the others stop.
 - `compiler/outline.na` is `noira outline`. It shows each function and record as its line is written, with the comment above it. `noira outline compiler/main.na NAME` is the quickest way to see who uses something here.
 - `compiler/fix.na` is `noira fix`. A mistake that Noira can put right has its text and place in `fix`, `fix_line` and `fix_col`. This writes them into the file and checks again, until none is left.
 - `compiler/habits.na` answers lines that look like another language with the right line in Noira. A new one goes into its lists of words, and into `tests/habits.txt`.
 - `compiler/running.na` is `noira run` and `noira test` for programs, and finds a place for what they build, in `build` if there is one and otherwise in the user's cache. `expects.na` goes into programs that use `expect`, and `expect_lists.na` when that compares lists.
-- `compiler/game_play.na` is `noira run` for games. It builds a game, starts it, and on a saved change builds and starts a new one. `game_live.na` goes into every game: it saves and loads its state, and plays in real time. Each `noira run` takes the first free place `build/play-NAME-1`, `-2` and so on, and has two programs there that take turns. It talks with them through files next to those, and the comments at their tops say which.
-- `compiler/game_reload.na` merges a running game with a saved change.
 
 ## Tests
 
-- `tests/all.na` runs programs, games and the compiler itself, compares what they print with the `.out` files, and tests live reload. `--record` writes those files anew, for a new test or a changed message, so look at every change it makes. Its first lines say how to write a test.
-- `tests/random.na` plays random games. It compares the compiler with one that has no fast searches and loops, and CI compares the results of all systems. Use it after changing `lanes.na`, `arm64.na` or `game_wide.na`. Its first lines say how. A mistake in what both compilers share doesn't show there. So CI also gives it the last compiler in Rust as a second opinion.
+- `tests/all.na` runs programs and the compiler itself, and compares what they print with the `.out` files. `--record` writes those files anew, for a new test or a changed message, so look at every change it makes. Its first lines say how to write a test.
+- `lanes.na`, `wide.na` and what they become in `x64.na` and `arm64.na` are mostly used by games. `tests/programs/lanes.na` only looks at the searches, so after a change there, play the random games of NoirEngine with the new compiler too.
 - `FEATURES.md` lists every keyword and built-in function, and a test checks that. Add a section there for a version that changes what people can write.
 
 ## Building the compiler with itself
@@ -82,5 +66,4 @@ A file with `fn main()` is a *program*, any other file is a *game*. Games become
 ## Conventions here
 
 - Commits are named `v0.1.N: What changed`, and each one raises the version in `compiler/version.txt`.
-- Error messages are for whoever wrote the game: they say where the mistake is and how to fix it. The tests compare their exact text.
-- Don't tune the versions in other languages in `benchmarks/` any further, and don't loosen the marks in `exam/`. They are fixed so that versions of Noira can be compared.
+- Error messages are for whoever wrote the program: they say where the mistake is and how to fix it. The tests compare their exact text.

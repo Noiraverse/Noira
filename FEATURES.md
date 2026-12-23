@@ -1,27 +1,8 @@
 # What Noira can do, version by version
 
-Noira has two kinds of files. A **game** has `on tick` and runs frame by frame. A **program** has `fn main()` and runs once, like a program in any other language. Command-line tools are programs, and so is Noira's compiler.
+A program has `fn main()` and runs once. Command-line tools are programs, and so is Noira's compiler. The rules of games are written in Noira too, but [NoirEngine](https://github.com/Noiraverse/NoirEngine/blob/main/docs/noira.md) reads and runs those, and says what they can do.
 
 A test fails when a word or function is missing here.
-
-## Games
-
-| Area | What there is |
-|---|---|
-| Data | `component` with starting values, and the engine's `Position`, `Velocity`, `Sprite`, `Text`, `Counter`, `Again`, `Move` and `Clamp` |
-| Types | 32-bit number, `true` and `false`, text, color, thing, list. Functions that say their types also have `int`, with 64 bits. Fields can also be `whole` (32 bits, and it stops at its limits) or refer to a thing. Types are worked out. Functions can also say them, as in a program: `fn half(x: number) -> number` |
-| Files | `noira 1` or `noira 2` on the first line, which are the same for a game. The rules are in a `.na`, `.noi` or `.noira` file, and the things in `main.scene` next to it. `use hud` adds the file `hud` from the same folder. `use patrol` also finds `libraries/patrol.na`, and then its functions are `patrol.turn(guard)` |
-| Events | `on start`, `on tick`, `on late` |
-| Lines | `let`, `=`, `+=`, `-=`, `*=`, `/=`, `if`, `else`, `for` ... `in`, `all`, `near` ... `within`, `touching`, `break`, `continue`, `return`, `fn`, `spawn`, `let rocket = spawn` |
-| Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]` |
-| Math | `abs`, `atan2`, `clamp`, `cos`, `distance`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, and the numbers `pi` and `dt` |
-| Chance and time | `pick`, `random`, `every`, `frame` |
-| Things | `clear`, `count`, `destroy`, `overlap` |
-| Lists and conversion | `length`, `int`, `number` |
-| Score and text | `add`, `set`, `show`, `stop` |
-| Input and sound | `held`, `pressed`, `play_again`, `play` (makes no sound yet) |
-| Reserved, does nothing yet | `expect`, `match`, `test`, `wait` |
-| Left out on purpose | `while`, recursion, global variables, files. So every tick finishes, and a recording always plays back the same |
 
 ## Programs
 
@@ -38,7 +19,7 @@ A test fails when a word or function is missing here.
 | Operators | `+ - * / %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\t`, `\"` and `\\` work inside quotes |
 | Lists | `push`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
-| Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results as in games. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
+| Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
 | Conversion | `int`, `number`, `text`, `is_int`, `is_number` |
 | Bits | `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295 |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
@@ -172,7 +153,7 @@ manager.na:48 fn save(m: Manager) or mistake
     manager.na:257 remove: try save(m)
 ```
 
-It starts at `main.na`. For another program, its file comes first: `noira outline tools.na save`. A program with mistakes works too. Games don't, so far.
+It starts at `main.na`. For another program, its file comes first: `noira outline tools.na save`. A program with mistakes works too.
 
 ### What somebody types
 
@@ -231,9 +212,7 @@ libraries/noice/pixel.na
 - A library can be one file, or a folder with a file of the same name. Programs can use what is in that file. The others in the folder are for the library itself.
 - Nothing in a library can see the names of the program. Inside of it, its own names have nothing in front.
 - A library can `use` others from `libraries`. The program doesn't see those unless it uses them too. Two libraries can't use each other.
-- Games can use libraries too. A library for games has functions and components, and can't have `on start`, `on tick` or `on late`. The game calls what it wants. Its components have nothing in front, because scenes use them too: `Patrol speed=2`. Two with the same name are a mistake. A library can't see the things in the scene, so the game hands them over: `patrol.turn(guard)`.
-- One library can be for games and programs. It says the types of its functions and only uses what both have: `int` and `number`, `+ - * / %`, `if`, `for i in 0..length(list)`, `for x in list`, `list[i]`, and math such as `min` and `sqrt`. Begin it with `noira 2`, because that works everywhere.
-- In a function of a game that says its types, `5` is an `int` and `5.0` is a number, as in a program. So `7 / 2` is 3 there, and in the rest of the game it's 3.5. When a number is needed, an int turns into one by itself, except after a `/`. The rest of a game has no ints: it gives a number where a function takes an `int`, which stops the game if there is a part after the dot, and gets a number back.
+- Games in NoirEngine can use the same libraries, when they only use what games have too. [Its guide](https://github.com/Noiraverse/NoirEngine/blob/main/docs/noira.md) says what that is. Begin a library with `noira 2`, because that works everywhere.
 - When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
 
 ### Libraries in C
@@ -332,6 +311,13 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.2.0
+
+- **Noira is a language for any kind of program now, and everything for games is in [NoirEngine](https://github.com/Noiraverse/NoirEngine).** `noira` no longer checks, runs or builds games. It says so when it gets one, and that `noir run --scene FOLDER` plays it. The rules of a game stay as they are.
+- `noira check --speed`, `noira components`, and `--engine` and `--scenes` of `noira build` are gone. NoirEngine does all of that itself.
+- The compiler is a third smaller: 1.6 MB instead of 2.4.
+- A file for a newer Noira, such as one that begins with `noira 3`, now gets a message that says so.
 
 ### 0.1.82
 

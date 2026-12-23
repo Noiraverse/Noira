@@ -4,7 +4,8 @@ noira 1
 #   all NOIRA FOLDER [--record]
 #
 # tests that `noira` from the main folder of the repository. It starts itself once for each group of tests, several at a
-# time. `all NOIRA FOLDER --group "random_games 0"` runs one group, and `groups` has their names. What it builds goes into FOLDER, which has to be new or empty.
+# time. `all NOIRA FOLDER --group "broken 0"` runs one group, and `groups` has their names. What it builds goes into
+# FOLDER, which has to be new or empty.
 #
 # Every test is a file such as `tests/programs/stops.out`. It has a line `$ words` for each time that the program next to
 # it runs, then everything it prints and its exit code. In place of a long output, there is `lines 40000 hash` and the
@@ -14,10 +15,8 @@ noira 1
 # line `@ main.na` writes a file first, with what comes after the `|` of the lines under it. It stays there for later runs.
 # `@ main.na base.na` makes a changed copy: `|-12` leaves line 12 of the other file out, and `|+12 x` puts `x` before it.
 
-# Of a test in `parts`, only every so many-th run counts here, and `runs` says how many came so far. That is only for tests
-# whose runs need nothing from each other but what was built, and the files that are written with `@`.
 # `web` says that programs are built for browsers now, and run with Node.
-record Tests compiler="" folder="" write=false web=false count=0 failed:[text] part=0 parts=1 runs=0
+record Tests compiler="" folder="" write=false web=false count=0 failed:[text]
 
 fn main()
   let words = args()
@@ -43,23 +42,17 @@ fn main()
 fn groups(write: bool) -> [text]
   let out: [text] = []
   if not write
-    out = ["live", "bootstrap 0", "bootstrap 3", "bootstrap 2", "random_reloads", "web", "random_games 0", "random_games 1", "random_games 2", "random_games 3", "playing 0", "playing 1"]
-    push(out, "small")
-    push(out, "bootstrap 1")
-    push(out, "library")
+    out = ["bootstrap 0", "bootstrap 3", "bootstrap 2", "web", "small", "bootstrap 1", "library"]
   else
-    push(out, "random_reloads")
-    push(out, "playing")
     push(out, "small")
-  for name in [ "runtime", "random_programs", "programs", "command", "mistakes", "scenes", "replays", "libraries", "memory", "examples", "numbers"]
+  for name in ["runtime", "random_programs", "programs", "command", "mistakes", "libraries", "memory", "numbers"]
     push(out, name)
   if write
-    push(out, "random_games")
     push(out, "broken")
   else
-    for i in 0..7
+    for i in 0..4
       push(out, "broken " + text(i))
-    for name in ["boundary", "huge", "itself", "texts"]
+    for name in ["shared", "huge", "itself", "two", "texts"]
       push(out, name)
   return out
 
@@ -136,15 +129,10 @@ fn run_group(t: Tests, group: text)
   let part = -1
   if length(words) == 2
     part = int(words[1])
-  if name == "live"
-    # These wait for real time, so they come one after the other.
-    test_live(t)
+  if name == "two"
     test_two(t)
-    test_nothing_left(t)
   else if name == "small"
     test_small(t)
-  else if name == "examples"
-    test_examples(t)
   else if name == "numbers"
     let numbers = built(t, "tests/programs/numbers.na", "numbers")
     compare(t, "tests/all/numbers.out", [numbers], t.folder)
@@ -158,15 +146,14 @@ fn run_group(t: Tests, group: text)
     test_web(t)
   else if name == "library"
     test_library(t)
-  else if name == "boundary"
-    test_boundary(t)
+  else if name == "shared"
+    test_shared(t)
   else if name == "huge"
     test_huge(t)
   else if name == "itself"
     test_itself(t)
   else if name == "texts"
     test_version(t)
-    test_components(t)
     test_window(t)
     test_readme(t)
     test_guide(t)
@@ -174,16 +161,6 @@ fn run_group(t: Tests, group: text)
     test_features(t)
     test_source(t)
   else
-    if part >= 0
-      t.part = part
-      t.parts = 4
-      if name == "playing"
-        t.parts = 2
-    if name == "random_reloads"
-      copy_with_uses("compiler", "game_reload.na", t.folder, [])
-      copy_with_uses("tests/play", "merging.na", t.folder, [t.folder + "/game_reload.na"])
-      make_folder(t.folder + "/" + name)
-      built(t, t.folder + "/merging.na", name + "/merging")
     make_folder(t.folder + "/" + name)
     compare(t, "tests/all/" + name + ".out", [], t.folder + "/" + name)
 
@@ -206,14 +183,6 @@ fn test_small(t: Tests)
   if not exists("/proc/self/exe") and not exists("/usr/lib/dyld")
     # What only Windows has, with more values than fit in registers.
     compare(t, "tests/programs/outside.out", [built(t, "tests/programs/outside.na", "outside")], t.folder)
-
-fn test_examples(t: Tests)
-  let games: [text] = []
-  for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm"]
-    push(games, built(t, "examples/" + name + "/main.na", name))
-  for name in ["chase", "follow", "game", "hits", "spray"]
-    push(games, built(t, "benchmarks/rules/" + name + "/main.na", "rules-" + name))
-  compare(t, "tests/all/examples.out", games, "")
 
 # Builds a file and says where the program is, or gives back "" when it can't be built.
 fn built(t: Tests, file: text, name: text) -> text
@@ -276,11 +245,6 @@ fn compare(t: Tests, file: text, programs: [text], folder: text)
       push(expected, lines[i])
       i += 1
     push(recorded, line)
-    t.runs += 1
-    let here = (t.runs - 1) % t.parts == t.part
-    # Later runs may need what was built.
-    if not here and not begins(line, "$ noira build ")
-      continue
     let program = ""
     let first = 2
     if length(programs) == 1
@@ -304,8 +268,6 @@ fn compare(t: Tests, file: text, programs: [text], folder: text)
     if program == ""
       continue
     let got = output_of(t, program, given, folder, length(expected) > 0 and begins(expected[0], "lines "))
-    if not here
-      continue
     for part in got
       push(recorded, part)
     t.count += 1
@@ -444,7 +406,7 @@ fn words_of(line: text) -> [text]
 fn begins(what: text, start: text) -> bool
   return length(what) >= length(start) and slice(what, 0, length(start)) == start
 
-# FNV-1a with 64 bits, as for the state of a game.
+# FNV-1a with 64 bits.
 fn hash_of(what: text) -> text
   let hash = -3750763034362895 * 1000 - 579
   for i in 0..length(what)
@@ -457,64 +419,20 @@ fn hash_of(what: text) -> text
     push(out, 48 + digit)
   return from_bytes(out)
 
-# What goes into every game, `compiler/game_runtime.na`, called by the programs in `tests/runtime`. Only the runtime
-# may use some instructions of the processor, so this first builds a compiler that lets every program use them.
-fn test_runtime(t: Tests)
-  let folder = t.folder + "/open"
-  make_folder(folder)
-  let names: [text] = []
-  copy_with_uses("compiler", "first.na", folder, names)
-  let right = replaced(folder + "/programs.na", "names = check(program)", "names = check_with(program, machine())")
-  right = replaced(folder + "/lower.na", "if owner or w.free", "if true") and right
-  check_that(t, "the lines that make an open compiler", right, "they changed, so change them in tests/all.na too")
-  let given = t.compiler
-  let open = built(t, folder + "/first.na", "open/noira")
-  if not right or open == ""
-    return
-  t.compiler = open
-  # What the compiler finds out about the loops of a game. Somebody checked `plan.txt` by hand.
-  let plan = join(output_of(t, open, ["game-plan", "tests/plan/main.na"], "", false), "\n")
-  let planned = "== tests/plan/main.na\n" + join(lines_of(read_file("tests/plan/plan.txt")), "\n") + "\nexit 0"
-  check_that(t, "the plan of a game's loops", plan == planned, plan)
-  # How those of the built game run.
-  for file in ["tests/plan/main.na", "examples/swarm/main.na", "benchmarks/rules/game/main.na"]
-    let speed = join(output_of(t, open, ["check", "--speed", file], "", false), "\n")
-    check_that(t, "how the loops of " + file + " run", says(read_file("tests/plan/speed.txt"), speed + "\n"), speed)
-  let programs: [text] = []
-  for name in ["numbers", "playing", "crowd", "stopping", "angles", "lanes"]
-    let own = t.folder + "/runtime"
-    make_folder(own)
-    copy_with_uses("compiler", "game_runtime.na", own, names)
-    copy_with_uses("compiler", "game_rows.na", own, names)
-    write_file(own + "/" + name + ".na", read_file("tests/runtime/" + name + ".na"))
-    let program = built(t, own + "/" + name + ".na", "runtime-" + name)
-    push(programs, program)
-  push(programs, built(t, "tests/programs/f64.na", "runtime-f64"))
-  t.compiler = given
-  let refused = output_of(t, t.compiler, ["check", "tests/programs/f64.na"], "", false)
-  check_that(t, "other programs can't use numbers with 64 bits", refused[length(refused) - 1] == "exit 1", join(refused, "\n"))
-  compare(t, "tests/all/runtime.out", programs, t.folder + "/runtime")
-
-# Rules as a library, in the small engines of `tests/library.py` and `tests/library.mjs`. They have to do the same as in a
-# program.
+# Programs in other languages that call functions with `export`.
 fn test_library(t: Tests)
   let out = t.folder + "/rules.dll"
   let wrong = output_of(t, t.compiler, ["build", "compiler/first.na", "--library", "--for", "web", "--out", out], "", false)
   let said = "compiler/first.na is a program, and a library needs 1 to 255 functions that others can call. Write `export fn` for those.\nexit 1"
   check_that(t, "a program as a library", join(wrong, "\n") == said, join(wrong, "\n"))
-  engine_names(t)
-  other_scenes(t)
   let python = "python3"
   if on_windows()
     python = "python"
   if is_command(t, python)
-    play_library(t, python, "tests/library.py", [])
-    own_components(t, python)
     call_library(t, python, "tests/calls.py", "here", "tests/library/calls.out")
   else
     print("There is no Python here, so no library was loaded into it.")
   if is_command(t, "node")
-    play_library(t, "node", "tests/library.mjs", ["--for", "web"])
     call_library(t, "node", "tests/calls.mjs", "web", "tests/library/calls-web.out")
   inside_rust(t)
 
@@ -554,88 +472,6 @@ fn call_library(t: Tests, program: text, script: text, system: text, file: text)
     expected = parts[0] + reads + parts[1]
     check_that(t, "calls into a library for " + system + " with `noira " + rules + "`", got == expected, got)
 
-# An engine with a component of its own gets every change to it, and can refuse one.
-fn own_components(t: Tests, python: text)
-  let balls = t.folder + "/balls.dll"
-  output_of(t, t.compiler, ["build", "tests/library/balls.na", "--out", balls, "--library", "--engine", "tests/library/balls-engine.na"], "", false)
-  let played = output_of(t, python, ["tests/library.py", balls, "6"], "", false)
-  check_that(t, "boxes that come from the engine", played[length(played) - 1] == "exit 0" and length(played) > 30, join(played, "\n"))
-  let library = t.folder + "/doors.dll"
-  let words = ["build", "tests/library/doors.na", "--out", library, "--library", "--engine", "tests/library/engine.na"]
-  output_of(t, t.compiler, words, "", false)
-  let got: [text] = []
-  for line in output_of(t, python, ["tests/library.py", library, "9"], "", false)
-    push(got, line)
-  let expected = lines_of(read_file("tests/library/doors.out"))
-  check_that(t, "a component that only the engine has", join(got, "\n") == join(expected, "\n"), join(got, "\n"))
-
-# Levels have things too, and a rule may use what only those have.
-fn other_scenes(t: Tests)
-  let file = "tests/library/coins.na"
-  let library = t.folder + "/coins.dll"
-  let note = "note: no tests/library/main.scene here, so no scene ids are known.\n"
-  let words = ["build", file, "--out", library, "--library"]
-  let without = join(output_of(t, t.compiler, words, "", false), "\n")
-  check_that(t, "a component that only a level has, without the level", without == note + file + ":12:12: a thing with `Coin` has no field `w`. Its fields are worth.\nexit 1", without)
-  push(words, "--scenes")
-  push(words, "tests/library/levels.scene")
-  let with_it = join(output_of(t, t.compiler, words, "", false), "\n")
-  check_that(t, "a component that only a level has", with_it == note + library + "\nexit 0", with_it)
-
-# Fields of the engine can have names that rules can't give to theirs, and a thing in a level isn't a name.
-fn engine_names(t: Tests)
-  let folder = t.folder + "/names"
-  make_folder(folder)
-  write_file(folder + "/engine.na", "noira 1\ncomponent Emitter on=true rate=5\ncomponent Size x=1\ncomponent Motor speed=3\n")
-  write_file(folder + "/main.scene", "noir-scene 1\n[fire]\nEmitter on=false\nSize x=2\nMotor\n")
-  write_file(folder + "/level.scene", "noir-scene 1\n[boulder]\nRock\nMotor\n")
-  let rock = "component Rock speed=1\non tick\n  for r in all Rock\n    r.speed += 1\n"
-  let fire = "on tick\n  fire.on = not fire.Emitter.on\n  fire.rate += 1\n  spawn\n    Emitter on=false\n"
-  refuses_rules(t, folder, false, fire, "")
-  refuses_rules(t, folder, false, "component Own on=true\n", ":2:15: `on` is a word Noira uses itself; pick another name.")
-  refuses_rules(t, folder, false, "on tick\n  fire.x = 1\n", ":3:8: `fire` has no field `x`. It has none.")
-  refuses_rules(t, folder, false, rock, "")
-  refuses_rules(t, folder, true, rock, ":5:7: `.speed` could be `.Rock.speed` or `.Motor.speed`. Write the one you mean.")
-  refuses_rules(t, folder, true, "component Rock\non tick\n  boulder.speed = 1\n", ":4:3: there is no `boulder` here or in the scene")
-
-# Looks whether these rules can't be built and what is said then, or whether they can when `wrong` is empty.
-fn refuses_rules(t: Tests, folder: text, level: bool, rules: text, wrong: text)
-  write_file(folder + "/main.na", "noira 1\n" + rules)
-  let words = ["build", folder + "/main.na", "--out", folder + "/names.dll", "--library", "--engine", folder + "/engine.na"]
-  if level
-    push(words, "--scenes")
-    push(words, folder + "/level.scene")
-  let said = join(output_of(t, t.compiler, words, "", false), "\n")
-  let right = length(split_at(said, "exit 0")) > 1
-  if wrong != ""
-    right = length(split_at(said, "main.na" + wrong)) > 1
-  check_that(t, "names that the engine has: " + rules, right, said)
-
-fn play_library(t: Tests, program: text, engine: text, more: [text])
-  for name in ["main", "stops"]
-    let file = "tests/library/" + name + ".na"
-    let library = t.folder + "/rules-" + name + "-" + program + ".dll"
-    let words = ["build", file, "--out", library, "--library"]
-    for word in more
-      push(words, word)
-    output_of(t, t.compiler, words, "", false)
-    let replay = "tests/library/push.replay"
-    let expected: [text] = []
-    for line in output_of(t, built(t, file, "library-" + name), ["--replay", replay, "--hashes"], "", false)
-      if begins(line, "tests/library/")
-        push(expected, slice(line, length("tests/library/"), length(line)))
-      else if not begins(line, "the game stopped")
-        push(expected, line)
-    let got: [text] = []
-    let sounds = 0
-    for line in output_of(t, program, [engine, library, "150", replay], "", false)
-      if begins(line, "sound pop 0.5")
-        sounds += 1
-      else
-        push(got, line)
-    let same = length(got) > 15 and join(got, "\n") == join(expected, "\n") and (sounds > 0) == (name == "main")
-    check_that(t, file + " in " + engine, same, join(got, "\n"))
-
 # Windows has a `python` that only says where to get Python, so this has to start it.
 fn is_command(t: Tests, name: text) -> bool
   let said = t.folder + "/said.txt"
@@ -643,7 +479,7 @@ fn is_command(t: Tests, name: text) -> bool
     return exit_code(start("cmd", ["/c", name + " --version"], "", said)) == 0
   return exit_code(start("sh", ["-c", name + " --version"], "", said)) == 0
 
-# The same programs and games for browsers. Everything has to come out the same.
+# The same programs for browsers. Everything has to come out the same.
 fn test_web(t: Tests)
   if not is_command(t, "node")
     print("There is no Node here, so nothing was tested for browsers.")
@@ -654,12 +490,6 @@ fn test_web(t: Tests)
     let name = slice(place, last_slash(place) + 1, length(place))
     let program = built(t, "tests/programs/" + name + ".na", name)
     compare(t, "tests/" + place + ".out", [program], t.folder)
-  let games: [text] = []
-  for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm"]
-    push(games, built(t, "examples/" + name + "/main.na", name))
-  for name in ["chase", "follow", "game", "hits", "spray"]
-    push(games, built(t, "benchmarks/rules/" + name + "/main.na", "rules-" + name))
-  compare(t, "tests/all/examples.out", games, "")
   # The compiler works there too, and builds the same bytes.
   let compiler = built(t, "compiler/main.na", "noira")
   let again = t.folder + "/again.wasm"
@@ -774,16 +604,6 @@ fn test_version(t: Tests)
   let said = output_of(t, t.compiler, ["version"], "", false)
   check_that(t, "the version", said[0] == "noira " + lines_of(read_file("compiler/version.txt"))[0] and said[1] == "exit 0", join(said, "\n"))
 
-# What a game declares, for an engine that has to know it before it loads the scene.
-fn test_components(t: Tests)
-  let said = join(output_of(t, t.compiler, ["components", "tests/components/main.na"], "", false), "\n")
-  let expected = read_file("tests/components/main.out") + "exit 0"
-  check_that(t, "the components of a game", said == expected, said)
-  let file = t.folder + "/components.na"
-  write_file(file, "noira 1\ncomponent Rock speed\n")
-  said = join(output_of(t, t.compiler, ["components", file], "", false), "\n")
-  check_that(t, "components with a mistake", said == file + ":2:21: expected `=`, but the line ends here.\nexit 1", said)
-
 # Two bytes of a program for Windows say whether it gets a console.
 fn test_window(t: Tests)
   for how in ["--for", "--window"]
@@ -798,7 +618,6 @@ fn test_window(t: Tests)
 # `FEATURES.md` has to name every word and function. They are the texts in these functions of the compiler, up to a colon.
 fn test_features(t: Tests)
   let list = read_file("FEATURES.md")
-  test_named(t, list, "\n## Games\n", "game_parse.na", "is_game_keyword", "game_check.na", "game_builtins")
   test_named(t, list, "\n## Programs\n", "parse.na", "is_keyword", "check.na", "builtins")
 
 fn test_named(t: Tests, list: text, start: text, words_in: text, words: text, functions_in: text, functions: text)
@@ -831,53 +650,49 @@ fn test_source(t: Tests)
       wrong += line + "\n"
   check_that(t, "the source says what a new line is", wrong == "", wrong)
 
-# The golden rule. `bootstrap.bat` has to accept an honest compiler, and refuse one that was changed or that hides a
-# backdoor. The one with the backdoor does no harm, and is only made in the folder of the tests.
-# The compiler works without its files for games, and those work with the few that `noira shared` gives away. A tool
-# that writes programs gets the same ones as `noira build`.
-fn test_boundary(t: Tests)
-  let alone = t.folder + "/alone"
-  make_folder(alone)
-  copy_with_uses("compiler", "programs.na", alone, [])
-  check_that(t, "no game in programs.na", not exists(alone + "/game_parse.na"), "")
-  write_file(alone + "/main.na", "noira 1\nuse programs\n\nfn main()\n  print(typed(args()[0]))\n")
-  built(t, alone + "/main.na", "alone/main")
+# The files that `noira shared` gives away have to work without the others.
+fn test_shared(t: Tests)
   let shared = t.folder + "/shared"
   let said = t.folder + "/shared.said"
   let code = exit_code(start(t.compiler, ["shared", shared], "", said))
   check_that(t, "noira shared", code == 0 and exists(shared + "/check.na"), read_file(said))
   code = exit_code(start(t.compiler, ["shared", shared], "", said))
   check_that(t, "noira shared keeps what is there", code == 1 and says(read_file(said), "already something"), read_file(said))
-  # Whatever else `game_commands.na` uses has to be there now.
-  let done: [text] = []
-  for name in ["lex.na", "parse.na", "load.na", "check.na", "names.na", "tree.na", "systems.na", "version.txt", "math.na"]
-    push(done, shared + "/" + name)
-  copy_with_uses("compiler", "game_commands.na", shared, done)
-  check_that(t, "only game files are left", not exists(shared + "/programs.na") and not exists(shared + "/exports.na"), "")
-  write_file(shared + "/main.na", "noira 1\nuse game_commands\n\nfn main()\n  let game = read_game(args()[0])\n  stop_with(game)\n  write_file(args()[1], source_of(game))\n")
+  write_file(shared + "/main.na", "noira 1\nuse check\nuse load\nuse names\nuse tree\nuse tries\nuse systems\n\nfn main()\n  print(version())\n")
   let tool = built(t, shared + "/main.na", "shared/main")
   if tool == ""
     return
-  let tried = t.folder + "/tried"
-  make_folder(tried)
-  exit_code(start(tool, ["examples/swarm/main.na", tried + "/game.na"], "", said))
-  let list = "game.na\n"
-  let rows = "game_rows.na"
-  if says(read_file(tried + "/game.na"), "\nuse game_slots\n")
-    rows = "game_slots.na"
-  for name in ["game_runtime.na", "math.na", "game_live.na", rows]
-    write_file(tried + "/" + name, read_file("compiler/" + name))
-    list += name + "\n"
-  write_file(tried + "/list.txt", list)
-  for system in ["windows", "linux-arm", "web"]
-    exit_code(start(t.compiler, ["build", "examples/swarm/main.na", "--out", tried + "/one", "--for", system], "", said))
-    code = exit_code(start(t.compiler, ["build", tried + "/list.txt", "--runtime-functions", "--out", tried + "/two", "--for", system], "", said))
-    check_that(t, "a tool's program for " + system, code == 0 and read_file(tried + "/one") == read_file(tried + "/two"), read_file(said))
-  write_file(tried + "/game.na", "noira 1\nuse other\n\nfn main()\n  print(1)\n")
-  write_file(tried + "/list.txt", "game.na\n")
-  code = exit_code(start(t.compiler, ["build", tried + "/list.txt", "--runtime-functions", "--out", tried + "/two"], "", said))
+  let version = lines_of(read_file("compiler/version.txt"))[0]
+  let got = join(output_of(t, tool, [], "", false), "\n")
+  check_that(t, "a tool from the shared files", got == version + "\nexit 0", got)
+
+# A tool that writes programs can use the functions that only runtimes have. NoirEngine builds every game like that.
+fn test_runtime(t: Tests)
+  let folder = t.folder + "/runtime"
+  let said = folder + "/said.txt"
+  make_folder(folder)
+  let programs: [text] = []
+  for name in ["lanes", "f64"]
+    let file = "tests/programs/" + name + ".na"
+    let refused = output_of(t, t.compiler, ["check", file], "", false)
+    check_that(t, "other programs can't use what is in " + file, refused[length(refused) - 1] == "exit 1", join(refused, "\n"))
+    write_file(folder + "/" + name + ".na", read_file(file))
+    write_file(folder + "/" + name + ".txt", name + ".na\n")
+    let program = t.folder + "/runtime-" + name + ending(t)
+    let code = exit_code(start(t.compiler, ["build", folder + "/" + name + ".txt", "--runtime-functions", "--out", program], "", said))
+    check_that(t, "runtime functions in " + file, code == 0, read_file(said))
+    push(programs, program)
+    for system in ["windows", "linux-arm", "web"]
+      code = exit_code(start(t.compiler, ["build", folder + "/" + name + ".txt", "--runtime-functions", "--out", folder + "/other", "--for", system], "", said))
+      check_that(t, "the same for " + system, code == 0, read_file(said))
+  compare(t, "tests/all/runtime.out", programs, folder)
+  write_file(folder + "/mixed.na", "noira 1\nuse other\n\nfn main()\n  print(1)\n")
+  write_file(folder + "/mixed.txt", "mixed.na\n")
+  let code = exit_code(start(t.compiler, ["build", folder + "/mixed.txt", "--runtime-functions", "--out", folder + "/mixed"], "", said))
   check_that(t, "runtime functions and libraries don't mix", code == 3 and says(read_file(said), "can't use libraries"), read_file(said))
 
+# The golden rule. `bootstrap.bat` has to accept an honest compiler, and refuse one that was changed or that hides a
+# backdoor. The one with the backdoor does no harm, and is only made in the folder of the tests.
 fn test_bootstrap(t: Tests, part: int)
   if not on_windows()
     return
@@ -965,18 +780,18 @@ fn has(list: [text], word: text) -> bool
 fn test_huge(t: Tests)
   let folder = t.folder + "/huge"
   make_folder(folder)
-  let blocks = "on tick\n"
+  let blocks = "fn main()\n"
   for i in 1..500
     blocks += repeated("  ", i) + "if true\n"
   let calls: [text] = []
   for i in 0..5000
     push(calls, "fn f" + text(i) + "()\n  f" + text(i + 1) + "()\n")
   let many = 100000
-  let start = "on tick\n  let a = "
+  let start = "fn main()\n  let a = "
   let bodies = [blocks, join(calls, ""), start + repeated("9", many) + "\n", start + "1" + repeated(" + 1", many) + "\n"]
   for piece in ["(", "-", "not ", "["]
     push(bodies, start + repeated(piece, many) + "\n")
-    push(bodies, "fn main()\n  let a = " + repeated(piece, many) + "1\n")
+    push(bodies, start + repeated(piece, many) + "1\n")
   push(bodies, "fn main(a: " + repeated("[", many) + "int)\n  main()\n")
   for i in 0..length(bodies)
     let file = folder + "/" + text(i) + ".na"
@@ -1009,7 +824,7 @@ fn test_broken(t: Tests, part: int)
   let random = 1
   let before = lines_of(read_file("tests/all/broken.out"))
   let now: [text] = []
-  let names = ["asteroids", "chase", "flappy", "follow", "hits", "swarm", "language"]
+  let names = ["language", "texts", "tries", "lending"]
   for n in 0..length(names)
     let name = names[n]
     if part >= 0 and part != n
@@ -1021,16 +836,10 @@ fn test_broken(t: Tests, part: int)
       continue
     let folder = t.folder + "/broken/" + name
     make_folder(folder)
-    let source = "tests/programs/language.na"
-    let what = "typed"
     if name == "language"
       write_file(folder + "/shapes.na", read_file("tests/programs/shapes.na"))
-    else
-      source = "examples/" + name + "/main.na"
-      what = "game-typed"
-      write_file(folder + "/main.scene", read_file("examples/" + name + "/main.scene"))
-    let words = pieces_of(read_file(source))
-    let given = [what]
+    let words = pieces_of(read_file("tests/programs/" + name + ".na"))
+    let given = ["typed"]
     for i in 0..400
       random = random * 48271 % 2147483647
       let at = random % length(words)
@@ -1048,7 +857,7 @@ fn test_broken(t: Tests, part: int)
         push(now, name + " up to " + text(i) + ": " + got[0])
         let right = got[1] == "exit 0" and (t.write or length(before) >= length(now) and before[length(now) - 1] == now[length(now) - 1])
         check_that(t, "broken files: " + now[length(now) - 1], right, got[1])
-        given = [what]
+        given = ["typed"]
   if t.write
     write_file("tests/all/broken.out", join(now, "\n") + "\n")
 
@@ -1089,169 +898,33 @@ fn test_itself(t: Tests)
   t.compiler = once
   let twice = built(t, "compiler/main.na", "itself/again")
   check_that(t, "the compiler builds itself", twice != "" and read_file(once) == read_file(twice), "other bytes")
-  # Windows looks for programs in the folder of the one that starts them first. This one isn't the game.
-  write_file(t.folder + "/elsewhere/other.na", "noira 1\nfn main()\n  print(\"this isn't the game\")\n")
+  # Windows looks for programs in the folder of the one that starts them first. This one isn't the right one.
+  write_file(t.folder + "/elsewhere/other.na", "noira 1\nfn main()\n  print(\"wrong\")\n")
   built(t, t.folder + "/elsewhere/other.na", "itself/build/play-main.na-1a")
-  save(t.folder + "/elsewhere", "", "on tick\n  let a = 1\n")
-  let said = t.folder + "/elsewhere/said.txt"
-  exit_code(start(once, ["run", "main.na", "--frames", "1"], t.folder + "/elsewhere", said))
-  check_that(t, "it starts the right game", count_lines(said, "1 frame, ") == 1, read_file(said))
+  write_file(t.folder + "/elsewhere/main.na", "noira 1\nfn main()\n  print(\"right\")\n")
+  make_folder(t.folder + "/elsewhere/build")
+  let said = join(output_of(t, once, ["run", "main.na"], t.folder + "/elsewhere", false), "\n")
+  check_that(t, "it starts the right program", said == "right\nexit 0", said)
   t.compiler = given
-
-# Live reload. What it prints depends on how fast everything is, so there is no `.out` file for it.
 
 fn check_that(t: Tests, name: text, right: bool, said: text)
   t.count += 1
   if not right
     fail(t, name, "", said)
 
-fn play_live(t: Tests, folder: text, said: text) -> int
-  return start(t.compiler, ["run", "main.na"], folder, folder + "/" + said)
-
-fn save(folder: text, components: text, rules: text)
-  write_file(folder + "/main.na", "noira 1\n" + components + "\n" + rules)
-
-# Whether so many lines that start like this come within half a minute.
-fn comes(file: text, start: text, times: int) -> bool
-  for i in 0..600
-    if count_lines(file, start) >= times
-      return true
-    sleep(50000)
-  return false
-
-# Saves other files while a game plays. The new rules check what they were given, and stop the game when it is wrong.
-fn test_live(t: Tests)
-  let folder = t.folder + "/live"
-  make_folder(folder)
-  let first = "on start\n  spawn\n    Enemy hp=9\non tick\n  orc.x = 6\n  orc.hp = 2\n"
-  let scene = "[orc]\nPosition x=5 y=5\nEnemy\n[label]\nText text=hi\n"
-  write_file(folder + "/main.scene", scene)
-  save(folder, "component Enemy speed=30 hp=3", first)
-  let game = play_live(t, folder, "said.txt")
-  let said = folder + "/said.txt"
-  check_that(t, "live: the game starts", comes(said, "frame ", 1), read_file(said))
-  # `x` and `hp` were changed by the game. `y` and `speed` were not, so they follow the files.
-  let moved = "[orc]\nPosition x=50 y=60\nEnemy\n[label]\nText text=hi\n"
-  let kept = "orc.x == 6 and orc.y == 60 and orc.hp == 2 and orc.speed == 45 and orc.armor == 2 and count(all Enemy) == 2"
-  write_file(folder + "/main.scene", moved)
-  goes_on(t, folder, "component Enemy hp=100 speed=45 armor=2", kept, "keeps what the game changed")
-  goes_on(t, folder, "component Enemy hp=true", "orc.hp", "starts a field of another type over")
-  # A new component and a new thing come in, and one that is gone leaves.
-  write_file(folder + "/main.scene", "[orc]\nPosition x=50 y=60\nEnemy\nBoss rage=4\n[pet]\nPosition x=1\n")
-  let both = "component Enemy hp=true\ncomponent Boss rage=1"
-  let came = "orc.rage == 4 and orc.x == 6 and pet.x == 1 and count(all Text) == 0"
-  goes_on(t, folder, both, came, "takes new things in")
-  save(folder, both, "on tick\n  orc.x = evry(4)\n")
-  check_that(t, "live: a mistake changes nothing", comes(said, "Not reloaded. ", 1), read_file(said))
-  # A game that stopped by a mistake goes on from the frame before it.
-  save(folder, both, "on tick\n  orc.x = 7\n  if every(20)\n    let a = [0][1]\n")
-  check_that(t, "live: a game that stopped waits", comes(said, "The game waits in frame ", 1), read_file(said))
-  let waited = count_lines(said, "The game waits ")
-  goes_on(t, folder, both, "orc.x == 7 or orc.x == 6", "goes on after a mistake in the rules")
-  check_that(t, "live: it waited only once", count_lines(said, "The game waits ") == waited, read_file(said))
-  kill(game)
-  # The other files of a game count too.
-  folder = t.folder + "/used"
-  said = folder + "/said.txt"
-  make_folder(folder + "/libraries")
-  write_file(folder + "/main.scene", "[score]\nCounter\n")
-  write_file(folder + "/main.na", "noira 1\nuse one\non tick\n  one.a(score)\n")
-  write_file(folder + "/libraries/one.na", "noira 1\nfn a(thing)\n  set(thing, 1)\n")
-  game = play_live(t, folder, "said.txt")
-  check_that(t, "live: a game with a library starts", comes(said, "frame ", 1), read_file(said))
-  write_file(folder + "/libraries/one.na", "noira 1\nfn a(thing)\n  st(thing, 1)\n")
-  check_that(t, "live: a mistake in a library", comes(said, "Not reloaded. ", 1), read_file(said))
-  write_file(folder + "/libraries/one.na", "noira 1\nuse two\nfn a(thing)\n  two.b(thing)\n")
-  write_file(folder + "/libraries/two.na", "noira 1\nfn b(thing)\n  set(thing, 2)\n")
-  check_that(t, "live: another library", comes(said, "Reloaded in ", 1), read_file(said))
-  write_file(folder + "/libraries/two.na", "noira 1\nfn b(thing)\n  set(thing, 3)\n")
-  check_that(t, "live: a change in that one", comes(said, "Reloaded in ", 2), read_file(said))
-  kill(game)
-  # After a change there can be things with parts that the new rules never put together. The checker can't know that those
-  # move, so the search has to notice it. A mistake here stops the game.
-  folder = t.folder + "/moving"
-  said = folder + "/said.txt"
-  make_folder(folder)
-  write_file(folder + "/main.scene", "[player]\nPosition\n")
-  let start = "on start\n  for i in 0..9\n    spawn\n      Position x=[1, 90, 2, 90, 3, 90, 90, 90, 4][i]\n      A n=i\n"
-  save(folder, "component A n=0\ncomponent B m=0", start + "      B m=i\n")
-  game = play_live(t, folder, "said.txt")
-  check_that(t, "live: the game with a search starts", comes(said, "frame ", 1), read_file(said))
-  write_file(folder + "/main.scene", "[player]\nPosition\n[log]\nLog\n")
-  let search = "on tick\n  if log.done\n    return\n  log.done = true\n  for a in all A near player within -10\n    log.said = 0\n"
-  search += "  for a in all A near player within 10\n    log.said = log.said * 10 + a.n\n    for b in all B\n"
-  search += "      if a.n == 2 and b.m == 6\n        b.x = 5\n      if a.n == 2 and b.m == 4\n        b.x = 90\n"
-  save(folder, "component A n=0\ncomponent B m=0\ncomponent Log said=0 done=false", start + search + "  let a = [0][log.said - 268]\n")
-  plays_on(t, said, 0, "a search notices what moves")
-  kill(game)
-
-# Saves rules that need this to be true, and looks whether the game still plays with them a second later.
-fn goes_on(t: Tests, folder: text, components: text, holds: text, name: text)
-  let said = folder + "/said.txt"
-  let before = count_lines(said, "Reloaded in ")
-  let rules = "on start\n  let a = [0][1]\non tick\n  if not (" + holds + ")\n    let a = [0][1]\n"
-  save(folder, components, rules)
-  plays_on(t, said, before, name)
-
-fn plays_on(t: Tests, said: text, before: int, name: text)
-  let right = comes(said, "Reloaded in ", before + 1)
-  # Two saved files can come in one after the other.
-  sleep(600000)
-  right = right and comes(said, "frame ", count_lines(said, "frame ") + 1)
-  let last = ""
-  for line in lines_of(read_file(said))
-    if begins(line, "frame ") or begins(line, "The game waits ") or begins(line, "Not reloaded")
-      last = line
-  check_that(t, "live: " + name, right and begins(last, "frame "), read_file(said))
-
-fn count_lines(file: text, start: text) -> int
-  let count = 0
-  for line in lines_of(read_file(file))
-    if begins(line, start)
-      count += 1
-  return count
-
-# The same game can be played several times at once, and changing it changes all of them.
+# The same program can run several times at once, and each `noira run` has to find a place of its own for it.
 fn test_two(t: Tests)
   let folder = t.folder + "/two"
-  make_folder(folder)
-  save(folder, "", "on tick\n  let a = 1\n")
-  let games = [play_live(t, folder, "one.txt"), play_live(t, folder, "two.txt")]
-  let right = comes(folder + "/one.txt", "frame ", 1) and comes(folder + "/two.txt", "frame ", 1)
-  check_that(t, "two games at once", right, read_file(folder + "/one.txt") + read_file(folder + "/two.txt"))
-  let code = exit_code(start(t.compiler, ["run", "main.na", "--frames", "1"], folder, folder + "/three.txt"))
-  check_that(t, "a short run while they play", code == 0, read_file(folder + "/three.txt"))
-  for i in 1..11
-    save(folder, "", "on tick\n  let a = " + text(i + 1) + "\n")
-    right = right and comes(folder + "/one.txt", "Reloaded in ", i) and comes(folder + "/two.txt", "Reloaded in ", i)
-  right = right and not finished(games[0]) and not finished(games[1])
-  check_that(t, "two games that change", right, read_file(folder + "/one.txt") + read_file(folder + "/two.txt"))
-  for game in games
-    kill(game)
-
-# When noira is stopped, also in the middle of a change, no game may go on without it. A program that still runs can't
-# be replaced.
-fn test_nothing_left(t: Tests)
-  let folder = t.folder + "/left"
-  make_folder(folder)
-  let left: [text] = []
-  for i in 0..15
-    save(folder, "", "on tick\n  let a = 1\n")
-    let game = play_live(t, folder, "said.txt")
-    if not comes(folder + "/said.txt", "main.na: running", 1)
-      push(left, "it didn't start")
-    save(folder, "", "on tick\n  let a = 2\n")
-    # From just before the change is seen to just after it is there.
-    sleep(i * 20000)
-    kill(game)
-  sleep(300000)
-  # Each round that starts within ten seconds of the last one has another number.
-  for i in 1..20
-    for part in ["a", "b"]
-      let program = "build/play-main.na-" + text(i) + part + ".exe"
-      if not exists(folder + "/" + program)
-        continue
-      let code = exit_code(start(t.compiler, ["build", "main.na", "--out", program], folder, folder + "/built.txt"))
-      if code != 0
-        push(left, program + ": " + read_file(folder + "/built.txt"))
-  check_that(t, "no game is left when noira is stopped", length(left) == 0, join(left, "\n"))
+  make_folder(folder + "/build")
+  write_file(folder + "/main.na", "noira 1\nfn main()\n  sleep(1500000)\n  print(own_path())\n")
+  let runs: [int] = []
+  for i in 0..4
+    push(runs, start(t.compiler, ["run", "main.na"], folder, folder + "/" + text(i) + ".txt"))
+  let places: [text] = []
+  let right = true
+  for i in 0..4
+    right = exit_code(runs[i]) == 0 and right
+    let place = read_file(folder + "/" + text(i) + ".txt")
+    right = right and not has(places, place)
+    push(places, place)
+  check_that(t, "one program four times at once", right, join(places, ""))

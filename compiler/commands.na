@@ -1,34 +1,14 @@
 noira 1
-# What the compiler does when it is started. `first.na` and `main.na` both start here. This and `main.na` are the only
-# files that know both games and programs.
+# What the compiler does when it is started. `first.na` and `main.na` both start here.
 use check
 use load
 use systems
 use outside
 use programs
-use game_commands
-use game_files
-use game_plan
-use game_speed
 
 fn do_command(words: [text])
-  if length(words) == 3 and words[0] == "check" and words[1] == "--speed"
-    if not is_game(words[2])
-      print_error(words[2] + " is a program, and `--speed` is about the loops of a game.")
-      exit(1)
-    let game = read_game(words[2])
-    stop_with(game)
-    if game.game
-      let said = speed_text(game.game, game.components, game.starts, game.paths)
-      if said != ""
-        print(said)
-    print(words[2] + ": ok")
-    return
   if length(words) == 2 and words[0] == "check"
-    if is_game(words[1])
-      stop_with(read_game(words[1]))
-    else
-      checked(words[1])
+    checked(words[1])
     print(words[1] + ": ok")
     return
   if length(words) == 4 and words[0] == "build" and words[2] == "--out"
@@ -54,91 +34,32 @@ fn do_command(words: [text])
   if length(words) == 6 and words[0] == "build" and words[2] == "--out" and has(["--runtime-functions", "--runtime-library"], words[4]) and has(systems(), words[5])
     build_listed(words[1], words[3], words[5], words[4] == "--runtime-library")
     return
-  if length(words) >= 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])
-    build_library(words[1], words[3], words[5], after(words, "--engine"), after(words, "--scenes"))
+  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])
+    build_library(words[1], words[3], words[5])
     return
   # These are for the tests.
-  let known = length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source", "game-plan", "library-source"], words[0])
+  let known = length(words) > 1 and has(["tokens", "tree", "typed"], words[0])
   if not known
-    print_error("usage: noira check [--speed] FILE\n       noira run [FILE] [--frames N] [--replay FILE] [--hashes]\n       noira build FILE --out PROGRAM [--for windows|linux|linux-arm|mac|web]")
+    print_error("usage: noira check FILE\n       noira build FILE --out PROGRAM [--for windows|linux|linux-arm|mac|web]")
     exit(2)
   for i in 1..length(words)
     print("== " + words[i])
-    if words[0] == "game-tree"
-      print(shown_game(words[i]))
-    else if words[0] == "game-typed"
-      print(typed_game(words[i]))
-    else if words[0] == "library-source"
-      let game = read_game(words[i])
-      stop_with(game)
-      print(library_source(game))
-    else if words[0] == "game-source" or words[0] == "game-plan"
-      let game = read_game(words[i])
-      stop_with(game)
-      if words[0] == "game-source"
-        print(source_of(game))
-      else if game.game
-        print(plan_text(plan_game(game.game, game.components, game.starts)))
-    else if words[0] == "typed"
+    if words[0] == "typed"
       print(typed(words[i]))
     else
       print(shown(words[i], words[0] == "tree"))
 
 # `window` is for a program that opens windows itself.
 fn build(path: text, out: text, system: text, window: bool)
-  if is_game(path)
-    let game = read_game(path)
-    stop_with(game)
-    say_skipped(game)
-    write_program(out, game_program(game), system)
-  else
-    let program = checked_to_run(path)
-    program.window = window
-    let problem = library_problem(program, system)
-    if problem != ""
-      print_error(problem)
-      exit(1)
-    write_program(out, program, system)
+  let program = checked_to_run(path)
+  program.window = window
+  let problem = library_problem(program, system)
+  if problem != ""
+    print_error(problem)
+    exit(1)
+  write_program(out, program, system)
   print(out)
 
-# What stands after this word, or nothing.
-fn after(words: [text], option: text) -> text
-  for i in 6..length(words) - 1
-    if words[i] == option
-      return words[i + 1]
-  return ""
-
-# `engine` and `scenes` are as in `read_game_for`.
-fn build_library(path: text, out: text, system: text, engine: text, scenes: text)
-  if not is_game(path)
-    let program = program_to_call(path)
-    if engine != "" or scenes != ""
-      print_error("`--engine` and `--scenes` are for the rules of a game, and " + path + " is a program.")
-      exit(1)
-    write_library_to(out, path, program, system)
-    print(out)
-    return
-  let game = read_game_for(path, engine, scenes)
-  stop_with(game)
-  if engine == ""
-    say_skipped(game)
-  write_bytes(out, library(library_program(game), library_kind(system)))
+fn build_library(path: text, out: text, system: text)
+  write_library_to(out, path, program_to_call(path), system)
   print(out)
-
-# The program that plays a game, together with the runtime for games.
-fn game_program(game: ReadGame) -> Program
-  let source = source_of(game)
-  let sources = [source, embed("game_runtime.na"), embed("math.na"), embed("game_live.na")]
-  let names = ["game.na", "game_runtime.na", "math.na", "game_live.na"]
-  # A game says which of the two it needs.
-  if has_line(source, "use game_slots")
-    push(sources, embed("game_slots.na"))
-    push(names, "game_slots.na")
-  else
-    push(sources, embed("game_rows.na"))
-    push(names, "game_rows.na")
-  return with_runtime_functions(sources, names)
-
-# The same for an engine that plays it.
-fn library_program(game: ReadGame) -> Program
-  return with_runtime_functions([library_source(game), embed("game_runtime.na"), embed("math.na"), embed("game_rows.na")], ["game.na", "game_runtime.na", "math.na", "game_rows.na"])

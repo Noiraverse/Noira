@@ -1,23 +1,20 @@
 $ noira
-usage: noira check [--speed] [main.na]
-       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
-       noira run main.na [WORDS FOR THE PROGRAM]
+usage: noira check [main.na]
+       noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
        noira outline [main.na] [NAME]
-       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
-                                [--window] [--engine FILE] [--scenes FILE]
-       noira components FILE
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library] [--window]
        noira guide
        noira version
 
 `noira help` says what they do.
 exit 2
 $ noira help
-lines 59 hash 9b53930df17530da
+lines 40 hash 58e81dfe0f3276d6
 exit 0
 $ noira frobnicate
-lines 13 hash e26f0a7d53cc92ee
+lines 10 hash 3c5a56f99282d6de
 exit 2
 $ noira check
 There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
@@ -28,35 +25,6 @@ exit 2
 $ noira build
 There is no main.na in this folder, and no main.noi or main.noira. Say which file to use.
 exit 2
-@ alone/main.na
-|noira 1
-|on tick
-|  let a = frame()
-$ noira check alone/main.na
-note: no alone/main.scene here, so no scene ids are known.
-alone/main.na: ok
-exit 0
-$ noira run alone/main.na --frames 2
-note: no alone/main.scene here, so no scene ids are known.
-2 frames, hash 8a3a8972d54719f6
-exit 0
-@ main.noira
-|noira 1
-|on tick
-|  let a = frame()
-$ noira check
-note: no main.scene here, so no scene ids are known.
-main.noira: ok
-exit 0
-@ main.noi
-|noira 1
-|on tick
-|  let a = frame()
-$ noira check
-warning: main.noira is ignored, because main.noi is here too.
-note: no main.scene here, so no scene ids are known.
-main.noi: ok
-exit 0
 @ main.scene
 |[score]
 |Text text="hi"
@@ -70,81 +38,23 @@ exit 0
 |  add(score, 1)
 |  if player.x == 4
 |    let a = [1][1]
-$ noira check
-warning: main.noi is ignored, because main.na is here too.
-warning: main.noira is ignored, because main.na is here too.
-main.na: ok
-exit 0
-$ noira check main.noira
-main.noira: ok
-exit 0
 $ noira check main.na main.noi
-lines 13 hash e26f0a7d53cc92ee
+lines 10 hash 3c5a56f99282d6de
 exit 2
 $ noira check -x
-lines 13 hash e26f0a7d53cc92ee
+lines 10 hash 3c5a56f99282d6de
 exit 2
 $ noira check gone.na
 can't read gone.na
 exit 2
-$ noira run --frames 3
-warning: main.noi is ignored, because main.na is here too.
-warning: main.noira is ignored, because main.na is here too.
-3 frames, hash 13221dbe694b65ac
-score: 5
-exit 0
-$ noira run main.na --frames 2 --hashes
-0 d0f7d2829ec3ff7d
-1 219f46df066c6470
-score: 4
-exit 0
-$ noira run --frames 9
-warning: main.noi is ignored, because main.na is here too.
-warning: main.noira is ignored, because main.na is here too.
-the game stopped in frame 3:
-main.na:6:17: this list has 1 item, counted from 0, and none at 1.
-exit 1
-$ noira run --hashes
-lines 13 hash e26f0a7d53cc92ee
-exit 2
-$ noira run --frames
-lines 13 hash e26f0a7d53cc92ee
-exit 2
-$ noira run --frames x
-lines 13 hash e26f0a7d53cc92ee
-exit 2
 $ noira run gone.na --frames 1
 can't read gone.na
 exit 2
-$ noira build --for linux
-warning: main.noi is ignored, because main.na is here too.
-warning: main.noira is ignored, because main.na is here too.
-build/command
-exit 0
-$ noira build main.na --for windows
-build/command.exe
-exit 0
-$ noira build --out game.exe
-warning: main.noi is ignored, because main.na is here too.
-warning: main.noira is ignored, because main.na is here too.
-game.exe
-exit 0
-$ game.exe --frames 3
-3 frames, hash 13221dbe694b65ac
-score: 5
-exit 0
-$ game.exe --frames 9
-the game stopped in frame 3:
-main.na:6:17: this list has 1 item, counted from 0, and none at 1.
-exit 1
-$ game.exe --frames
-This game has no window yet. Play it with `--frames N` or `--replay FILE`.
-exit 2
 $ noira build --out
-lines 13 hash e26f0a7d53cc92ee
+lines 10 hash 3c5a56f99282d6de
 exit 2
 $ noira build main.na --for toaster
-lines 13 hash e26f0a7d53cc92ee
+lines 10 hash 3c5a56f99282d6de
 exit 2
 $ noira build gone.na
 can't read gone.na
@@ -242,9 +152,6 @@ exit 1
 $ noira test hello.na
 hello.na has no tests. A test is a function such as `fn test_add()`, with `expect(add(1, 2) == 3)` in it.
 exit 3
-$ noira test main.na
-main.na has no tests. A test is a function such as `fn test_add()`, and only programs can have them so far, not games.
-exit 3
 $ noira test gone.na
 can't read gone.na
 exit 2
@@ -319,29 +226,18 @@ $ noira test tests.na all
 1 test passed.
 exit 0
 $ noira test --help
-usage: noira check [--speed] [main.na]
-       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
-       noira run main.na [WORDS FOR THE PROGRAM]
+usage: noira check [main.na]
+       noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
        noira outline [main.na] [NAME]
-       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
-                                [--window] [--engine FILE] [--scenes FILE]
-       noira components FILE
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library] [--window]
        noira guide
        noira version
 
-check  Looks for mistakes in a Noira file and the `main.scene` next to it.
+check  Looks for mistakes in a program and the files it uses.
 
-  --speed        also say how each loop over things in a game runs, and which lines keep it slow
-
-run    Builds a program with `fn main()` and runs it.
-       Plays a game without a window, 60 frames a second, until you press Ctrl+C.
-       When you save one of its files, it picks up the change and plays on.
-
-  --frames N     play N frames as fast as possible, then print a hash of the game and what its texts say
-  --replay FILE  the same, with the input and the number of frames in a NoirEngine replay
-  --hashes       with one of those, print the hash after every frame, to find where two runs start to differ
+run    Builds a program and runs it.
 
 test   Runs the functions of a program whose names begin with `test_`, and says which `expect` in them went wrong.
        With a part of a name, only those with it. Each stops after 60 seconds.
@@ -352,27 +248,19 @@ fix    Brings a program that was written for an older Noira up to date, and prin
 outline  Shows what is in a program, so that you don't have to read all of it. Without a name it lists the files, and with
          a file the functions and records in it. With the name of a function or record, it shows every line that uses it.
 
-build  Makes a program of the game in `build` next to it, and prints where it is. The program has no window yet.
-       It takes the same options as `run` and gives the same results.
-       A file with `fn main()` isn't a game but a program that runs once. `build` and `check` take those too.
+build  Makes a program in `build` next to the file, and prints where it is.
 
   --out FILE     put the program there instead
   --for SYSTEM   make it for `windows`, `linux`, `linux-arm`, `mac` or `web`, and not for the system
                  this runs on
   --window       for a program that opens windows itself, so that Windows opens no console next to it. What it prints
                  goes nowhere then, and so does the message when it stops on a mistake
-  --library      make a library of a program's functions with `export fn`, or of a game's rules for an engine that has
-                 the things and shows them. With `--out NAME.s` it is assembly text, for programs that want the code
-                 of those functions inside of them
-  --engine FILE  with `--library`, the components that only the engine has, declared as in a game. The rules can use
-                 them, and the engine checks every change to them
-  --scenes FILE  with `--library`, all things of the game's other scenes, such as levels, written as one scene. They
-                 only tell which components a thing can have
+  --library      make a library of its functions with `export fn`. With `--out NAME.s` it is assembly text, for programs
+                 that want the code of those functions inside of them
 
-components  Prints what a game's file declares, for an engine that has to know it before it loads the scene. A number is
-            given as its bits.
+guide  Prints the whole language on one page. Read it before you write Noira.
 
-guide  Prints the whole language on one page, for programs. Read it before you write Noira.
+Games are written in Noira too, but NoirEngine runs them.
 
 A Noira file can end in .na, .noi or .noira. Without a name, these look for `main` with each of them in that order.
 
@@ -493,15 +381,12 @@ $ noira fix old/nothing.na
 can't read old/nothing.na
 exit 2
 $ noira fix a b
-usage: noira check [--speed] [main.na]
-       noira run [main.na] [--frames N] [--replay FILE] [--hashes]
-       noira run main.na [WORDS FOR THE PROGRAM]
+usage: noira check [main.na]
+       noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
        noira outline [main.na] [NAME]
-       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library]
-                                [--window] [--engine FILE] [--scenes FILE]
-       noira components FILE
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library] [--window]
        noira guide
        noira version
 

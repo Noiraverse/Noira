@@ -7,6 +7,9 @@ record Mended path="" was:[text] lines:[text]
 
 # Gives back the exit code. A program with `noira 1` becomes one with `noira 2`, but only when all of it can.
 fn fix_program(path: text) -> int
+  if is_game(path)
+    print_error(about_games(path))
+    return 1
   let files: [Mended] = []
   let left = mend(path, files)
   let loaded = load(path)
