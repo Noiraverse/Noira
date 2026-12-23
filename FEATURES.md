@@ -333,6 +333,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.81
+
+- An `if` that only picks between a few ints takes no jump any more on Intel and AMD processors, such as `if b > a` with `out = b` in it. The processor can't guess wrong there, which costs the most when it's a matter of chance.
+- After `if n % 2 == 0`, `n / 2` is a single shift there, and `n * 3`, `n * 5` and `n * 9` take one step instead of three.
+- With both, a program that divides a lot takes 282 milliseconds on a Ryzen 7 5700X3D, and took 564. Sorting three million ints takes 94, and took 103.
+
 ### 0.1.80
 
 - Noira's own tests run side by side in groups, and leave a quarter of the processor free. On a Ryzen 7 5700X3D they take 37 seconds, and took 179.

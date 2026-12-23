@@ -1,0 +1,112 @@
+noira 2
+# When both sides of an `if` are a few ints, both are worked out and one is chosen, without a jump. These do the same with
+# and without that: `keep` is a call that can't be left out, so there is always a jump next to it.
+
+record Kept n=0
+
+fn keep(k: Kept)
+  k.n += 1
+
+fn larger(a: int, b: int) -> int
+  let out = a
+  if b > a
+    out = b
+  return out
+
+fn larger_slowly(k: Kept, a: int, b: int) -> int
+  let out = a
+  if b > a
+    keep(k)
+    out = b
+  return out
+
+fn step(n: int) -> int
+  if n % 2 == 0
+    n = n / 2
+  else
+    n = 3 * n + 1
+  return n
+
+fn step_slowly(k: Kept, n: int) -> int
+  if n % 2 == 0
+    keep(k)
+    n = n / 2
+  else
+    n = 3 * n + 1
+  return n
+
+# Two values, one that changes places with the other, and numbers that don't fit in an instruction.
+fn sorted(a: int, b: int) -> int
+  let low = a
+  let high = b
+  if low > high
+    low = b
+    high = a
+  let far = 0
+  if low == high
+    far = 123456789012345678
+  else
+    far = -5
+  return low * 1000003 + high * 7 + far
+
+fn sorted_slowly(k: Kept, a: int, b: int) -> int
+  let low = a
+  let high = b
+  if low > high
+    keep(k)
+    low = b
+    high = a
+  let far = 0
+  if low == high
+    keep(k)
+    far = 123456789012345678
+  else
+    far = -5
+  return low * 1000003 + high * 7 + far
+
+# Truth as a value, and what is known about a remainder inside and outside of the `if`.
+fn parts(n: int) -> int
+  let out = 0
+  if n % 8 == 0
+    out = n / 8 + n / 4 * 3 + n % 4 + n / 2 * 5
+  else
+    out = n / 8 - n % 8
+  let same = n == out
+  let small = n < 5 or n > 90
+  if same or small
+    out += 9
+  return out * 5 + n / 2 + n * 9
+
+fn parts_slowly(k: Kept, n: int) -> int
+  let out = 0
+  if n % 8 == 0
+    keep(k)
+    out = n / 8 + n / 4 * 3 + n % 4 + n / 2 * 5
+  else
+    out = n / 8 - n % 8
+  let same = false
+  if n == out
+    keep(k)
+    same = true
+  if same or n < 5 or n > 90
+    keep(k)
+    out += 9
+  return out * 4 + out + half(n) + n * 8 + n
+
+# `n / 2`, which rounds towards 0.
+fn half(n: int) -> int
+  return shift_right(n + bit_and(shift_right(n, 63), 1), 1)
+
+fn main()
+  let k = Kept()
+  let smallest = shift_left(1, 63)
+  let list = [smallest, smallest + 1, smallest + 8, -smallest - 1, shift_left(1, 62), -100, -17, -16, -9, -8, -7, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 90, 91, 96, 1000]
+  let bad = 0
+  for a in list
+    if step(a) != step_slowly(k, a) or parts(a) != parts_slowly(k, a)
+      bad += 1
+    for b in list
+      if larger(a, b) != larger_slowly(k, a, b) or sorted(a, b) != sorted_slowly(k, a, b)
+        bad += 1
+  print(text(bad) + " bad")
+  print(text(step(-7)) + " " + text(step(-8)) + " " + text(step(27)) + " " + text(larger(-3, 4)) + " " + text(parts(-16)) + " " + text(parts(23)))

@@ -22,6 +22,8 @@ use check
 #   mulh           the upper 64 bits of a product, with a sign. WebAssembly has no such thing
 #   fadd, fsub, fmul, fdiv, fneg, feq, flt, fle                       numbers
 #   not            1 becomes 0 and 0 becomes 1
+#   choose         the third value when the first two are the same, or when the first is less if `n` is 1. Otherwise the
+#                  fourth. Only for x64
 #   bits, number_at, number_of, truncated, root                 as in `runtime.na`; `number_of` takes an int
 #   lowest_bit, f64_...        as in `runtime.na`
 #   globals        an address
@@ -57,7 +59,7 @@ record Loop before=0 first=0 last=0 outer=-1 depth=1
 # A function that is being made. `at` is the part that ops go to now, or -1 when nothing gets here. `order` is how the
 # parts follow each other. `values` has what each variable in reach holds, and `names` how it is called.
 # `used_up` has what has to be freed as soon as it was used, and what does that.
-record Maker ops:[Op] parts:[Block] order:[int] loops:[Loop] loop=-1 at=-1 values:[int] names:[text] heads:[int] version=0 used_up:[Used]
+record Maker ops:[Op] parts:[Block] order:[int] loops:[Loop] loop=-1 at=-1 values:[int] names:[text] heads:[int] version=0 used_up:[Used] choose=false
 
 record Used value=0 by=""
 
@@ -300,6 +302,10 @@ fn land(m: Maker, j: Join) -> int
     m.at = first
     copy_values(m, j.values[0])
     return j.own[0]
+  if m.choose and count == 2 and choose_ways(m, j)
+    if j.own[0] < 0
+      return -1
+    return j.own[0]
   # The nearest part that every way comes through.
   let top = first
   for from in j.from
@@ -334,6 +340,115 @@ fn land(m: Maker, j: Join) -> int
   if j.own[0] < 0
     return -1
   return meet(m, j.own)
+
+# When both ways from a branch only work out a few ints, it takes less time to do both and then choose than to guess the
+# way wrong. Then there is no branch any more, and this gives back true.
+# shortcut: up to 6 ops, also where a processor would guess right. Counting how often each way is taken could tell.
+fn choose_ways(m: Maker, j: Join) -> bool
+  let one_side = m.parts[j.from[0]]
+  let other = m.parts[j.from[1]]
+  if length(one_side.from) != 1 or length(other.from) != 1 or one_side.from[0] != other.from[0]
+    return false
+  let top = m.parts[one_side.from[0]]
+  if top.how != "branch" or top.loop != m.loop or one_side.loop != m.loop and one_side.placed or other.loop != m.loop and other.placed
+    return false
+  let by = m.ops[top.by]
+  if by.kind != "eq" and by.kind != "lt" or not can_compare(m.ops[by.args[1]])
+    return false
+  let count = 0
+  for side in [one_side, other]
+    for v in side.ops
+      let cost = cost_of(m, m.ops[v])
+      if cost < 0
+        return false
+      count += cost
+  if count > 6
+    return false
+  let last = length(m.order)
+  for side in [one_side, other]
+    if side.placed
+      last -= 1
+  if m.order[last - 1] != one_side.from[0]
+    return false
+  let differ = 0
+  for i in 0..j.size
+    if not can_choose(m, j.values[0][i], j.values[1][i])
+      return false
+    if j.values[0][i] != j.values[1][i]
+      differ += 1
+  if j.own[0] >= 0
+    if not can_choose(m, j.own[0], j.own[1])
+      return false
+  if differ > 2
+    return false
+  while length(m.order) > last
+    pop(m.order)
+  m.at = one_side.from[0]
+  for side in [one_side, other]
+    for v in side.ops
+      m.ops[v].part = m.at
+      push(top.ops, v)
+    side.ops = []
+    side.placed = false
+  let compare = top.by
+  let first_is_yes = top.yes == j.from[0]
+  top.how = ""
+  top.by = -1
+  top.yes = -1
+  top.no = -1
+  for i in 0..j.size
+    m.values[i] = chosen(m, compare, first_is_yes, j.values[0][i], j.values[1][i])
+  if j.own[0] >= 0
+    j.own[0] = chosen(m, compare, first_is_yes, j.own[0], j.own[1])
+  return true
+
+fn can_compare(o: Op) -> bool
+  if o.kind == "const"
+    return o.n >= -2147483648 and o.n <= 2147483647
+  return o.kind != "words" and o.kind != "globals"
+
+# -1 when it can't run without need.
+fn cost_of(m: Maker, o: Op) -> int
+  let kind = o.kind
+  if o.number or o.wide
+    return -1
+  if kind == "const" or kind == "words" or kind == "globals"
+    return 0
+  if kind == "add" or kind == "sub" or kind == "and" or kind == "or" or kind == "xor" or kind == "eq" or kind == "lt" or kind == "neg" or kind == "not"
+    return 1
+  if (kind == "shl" or kind == "sar") and is_const(m, o.args[1])
+    return 1
+  if kind == "mul"
+    return 2
+  if (kind == "div" or kind == "rem") and is_const(m, o.args[1])
+    let by = m.ops[o.args[1]].n
+    if by > 0 and bit_and(by, by - 1) == 0
+      return 3
+  return -1
+
+fn can_choose(m: Maker, a: int, b: int) -> bool
+  if a == b
+    return true
+  return a >= 0 and b >= 0 and not m.ops[a].number and not m.ops[b].number and not m.ops[a].wide and not m.ops[b].wide
+
+fn chosen(m: Maker, compare: int, first_is_yes: bool, a: int, b: int) -> int
+  if a == b
+    return a
+  let yes = a
+  let no = b
+  if not first_is_yes
+    yes = b
+    no = a
+  if is_const(m, yes) and is_const(m, no)
+    if m.ops[yes].n == 1 and m.ops[no].n == 0
+      return compare
+    if m.ops[yes].n == 0 and m.ops[no].n == 1
+      return one(m, "not", false, compare)
+  let by = m.ops[compare]
+  let less = 0
+  if by.kind == "lt"
+    less = 1
+  return pure(m, Op(kind="choose", args=[by.args[0], by.args[1], yes, no], n=less, address=m.ops[a].address and m.ops[b].address))
 
 fn copy_values(m: Maker, values: [int])
   for i in 0..length(values)
@@ -392,6 +507,20 @@ fn known_truth(m: Maker, by: int) -> int
       return 0
     at = part.above
   return -1
+
+# Whether it is certain at this place that this power of 2 divides `v`, as after `if v % 2 == 0`.
+fn known_whole(m: Maker, v: int, by: int) -> bool
+  let at = m.at
+  while at >= 0
+    let part = m.parts[at]
+    if part.fact >= 0 and part.truth
+      let fact = m.ops[part.fact]
+      if fact.kind == "eq" and is_const(m, fact.args[1]) and m.ops[fact.args[1]].n == 0
+        let rest = m.ops[fact.args[0]]
+        if rest.kind == "and" and rest.args[0] == v and is_const(m, rest.args[1]) and bit_and(m.ops[rest.args[1]].n, by - 1) == by - 1
+          return true
+    at = part.above
+  return false
 
 # Loops.
 

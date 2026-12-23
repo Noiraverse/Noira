@@ -91,6 +91,7 @@ fn compile(program: Program, system: text) -> Code
       runtime_mistake(program, m)
   let whole = new_whole(program, runtime)
   whole.high = true
+  whole.choose = not a.arm
   for f in whole.functions
     new_label(a)
   if system == "mac"
@@ -848,6 +849,8 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     let spot = spot_of(f, a, o)
     bring(f, a, 2, o.args[1])
     op_spot(a, 0, false, 136, 2, spot, 0)
+  else if kind == "choose"
+    write_choose(f, a, o)
   else if kind == "call"
     write_call(f, a, v)
   else if kind == "copy" or kind == "same_bytes"
@@ -985,6 +988,10 @@ fn write_int_op(f: Fast, a: Code, o: Op)
       bring(f, a, to, left)
       op_reg(a, 0, true, 193, 4, to)
       push(a.code, power)
+    else if by.n == 3 or by.n == 5 or by.n == 9
+      # lea to, [left + left * (n - 1)]
+      let reg = held(f, a, left, 0)
+      op_spot(a, 0, true, 141, to, Spot(base=reg, index=reg, scale=power_of_two(by.n - 1)), 0)
     else
       # imul to, left, n
       op_reg(a, 0, true, 105, to, held(f, a, left, 0))
@@ -1026,6 +1033,30 @@ fn write_int_op(f: Fast, a: Code, o: Op)
     int_op(f, a, 1, to, right)
   move(f, a, o.place, to)
 
+fn write_choose(f: Fast, a: Code, o: Op)
+  let yes = o.args[2]
+  let no = o.args[3]
+  let condition = same()
+  if o.n == 1
+    condition = less()
+  # What is there already can stay.
+  if place_of(f, yes) == o.place
+    yes = o.args[3]
+    no = o.args[2]
+    condition = opposite(condition)
+  let to = o.place
+  if to >= 16 or to == place_of(f, o.args[0]) or to == place_of(f, o.args[1]) or to == place_of(f, yes)
+    to = 0
+  bring(f, a, to, no)
+  let from = place_of(f, yes)
+  if from < 0
+    bring(f, a, 2, yes)
+    from = 2
+  int_op(f, a, 7, held(f, a, o.args[0], 1), o.args[1])
+  # cmov
+  op_place(f, a, 0, true, 3904 + condition, to, from, 0)
+  move(f, a, o.place, to)
+
 # -1 when it isn't one.
 fn power_of_two(n: int) -> int
   for i in 0..31
@@ -1041,7 +1072,12 @@ fn write_division(f: Fast, a: Code, o: Op)
   if by.kind == "const"
     power = power_of_two(by.n)
   if power > 0
-    # What is below 0 is rounded towards 0 too. cqo; and rdx, BY - 1; add rax, rdx
+    if power == 1 and o.kind == "div"
+      # cqo; sub rax, rdx; sar rax, 1. That adds 1 to what is below 0, so that it is rounded towards 0 too.
+      put(a, "48 99 48 29 d0 48 d1 f8")
+      move(f, a, o.place, 0)
+      return
+    # The same for larger ones. cqo; and rdx, BY - 1; add rax, rdx
     put(a, "48 99")
     op_reg(a, 0, true, 129, 4, 2)
     add(a.code, by.n - 1, 4)

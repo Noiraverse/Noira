@@ -15,7 +15,7 @@ use eights
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
 # `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false frees=false high=false scratch:[int]
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false frees=false high=false choose=false scratch:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -269,6 +269,7 @@ fn gives_number(e: Expr) -> bool
 # `quits` is false when it only has to come back.
 fn lower_start(w: Whole, files: [text], inside: bool, quits: bool) -> Maker
   let m = new_maker(w.tags)
+  m.choose = w.choose
   let p = Place(function=length(w.functions) - 1)
   let begin = function_named(w, true, "begin_call")
   if begin >= 0
@@ -296,6 +297,7 @@ fn lower_start(w: Whole, files: [text], inside: bool, quits: bool) -> Maker
 
 fn lower_function(w: Whole, index: int) -> Maker
   let m = new_maker(w.tags)
+  m.choose = w.choose
   let f = w.functions[index]
   let p = Place(function=index)
   for i in 0..length(f.params)
@@ -842,8 +844,13 @@ fn divided(w: Whole, m: Maker, kind: text, a: int, by: int) -> int
     return a
   if by == 1
     return whole_number(m, 0)
+  let power = power_of_two(by)
+  if power > 0 and known_whole(m, a, by)
+    if kind == "rem"
+      return whole_number(m, 0)
+    return both(m, "sar", false, a, whole_number(m, power))
   # Powers of 2 are shifts, and browsers have no upper half.
-  if power_of_two(by) >= 0 or by > 2147483647 or not w.high
+  if power >= 0 or by > 2147483647 or not w.high
     return pure(m, Op(kind=kind, args=[a, whole_number(m, by)]))
   let bits = 1
   while shift_left(1, bits) < by
