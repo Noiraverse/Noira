@@ -39,7 +39,7 @@ In each rule, at least one tuned version is still faster than Noira:
 - Shots look for enemies: Odin by 4%, and C, C++ and Nim by 3%.
 - New shots: Zig by 46%, C and D by 24%.
 
-The game keeps the enemies' health as a plain number. As a `whole` field, which counts exactly and stops at its limits, it makes the game 14% slower in Noira 0.1.24: 0.147 ms. Since 0.1.31 the game is as fast with either. In 0.1.36, `hits` takes about a third longer if only the health is `whole`, because the damage it takes away is a plain number: 0.057 ms where it takes 0.043. With both as `whole` fields, it takes 0.043 again. The other counters in the game cost nothing extra as `whole` fields. Since 0.1.37 that conversion costs almost nothing: on a slower cloud machine, `hits` went from 0.061 to 0.053 ms, against 0.052 with both as `whole`.
+The game keeps the enemies' health as a plain number. As a `whole` field, which counts exactly and stops at its limits, it makes the game 14% slower in Noira 0.1.24: 0.147 ms. Since 0.1.31 the game is as fast with either. The other counters in the game cost nothing extra as `whole` fields. In `hits`, the damage that a shot takes from the health is a field too. If only the health is `whole`, the damage has to be converted. That made `hits` 31% slower in 0.1.36, with 0.056 ms where it takes 0.043. Since 0.1.37 it takes 0.044, and 0.043 with both as `whole` fields. In libraries built for engines, this conversion is still slow.
 
 ## Charts
 
