@@ -136,11 +136,12 @@ fn main()
 |---|---|
 | `let a = try f(g())` | Hands a mistake to whoever called this function, which needs `or mistake` too. One `try` covers everything after it on the line |
 | `let a = f(g()) else 0` | Uses another value, for everything on the line |
-| `let a = f() else` and a block | Does something else. The block has to leave with `return`, `break`, `continue`, `fail` or `exit`, because `a` has no value then |
+| `let a = f() else` and a block | Does something else. The block has to leave with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`, because `a` has no value then |
 | `save(path) else problem` and a block | The same with a name for the mistake. A line that needs no value goes on after the block |
 | `fail "no name"` | Ends the function with a mistake of your own |
 
-- `problem.message` is what went wrong, and `problem.line` is the line where it started. The type is called `mistake`, so a function can take one: `fn log(problem: mistake)`.
+- `problem.message` is what went wrong, and `problem.line` is the line where it started. `fail problem` hands on the same mistake, and it keeps that line. The type is called `mistake`, so a function can take one: `fn log(problem: mistake)`.
+- `else` with a value works in a line that is no `if` or loop. For those, give the value a name first: `let list = names() else empty`, then `for name in list`.
 - `or mistake` stands at the end of the first line of a function, also of one that gives nothing back.
 - In `main` and in tests, `try` stops the program with the message, the file and the line, and exit code 1.
 - A function with `export` can't hand on a mistake, because its caller may not know Noira. Use `else` there.
@@ -285,9 +286,12 @@ fn finish_all(m: Manager)
 
 - A name, a field or a list owns the record or list that is in it. When it gets something else or ends, the old one is freed.
 - A function only borrows what it gets. It can read and change it, but not keep it. With `take` in front of the name, it owns it, and the caller can't use it any more.
+- A name still works after `push(m.jobs, job)` or `m.last = job`. The list or field owns the job then, and `job` is borrowed from there.
+- A function can give back something that it found in what it got, such as `return m.jobs[i]`. Whoever called it borrows that, and changing it changes the one in the list. Such a function can't give back something new on another line, only `none`.
+- What is borrowed can't be used any more once its owner may be gone, for example after `clear(m.jobs)`.
 - `take ui.last` takes something out of a field. The field is empty after that: `none`, or a list with nothing in it.
 - `for take job in m.jobs` hands over one item after the other. The list is empty after that.
-- `copy(job)` makes a second one, with everything that is inside.
+- `copy(job)` makes a second one, with everything that is inside. Changing it doesn't change the first.
 - Text needs none of this, because it never changes. Numbers don't either.
 - `noira check` says where something is kept that was only borrowed, or used after it may be gone, and what to write instead. A program that passes can't use memory that was freed.
 
@@ -296,6 +300,14 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.1.70
+
+- **New in programs:** with `noira 2`, a function can give back something that it found in what it got, such as `return board.tasks[i]`. Before, only a `copy` was allowed there, and changing that didn't change the one in the list.
+- **New in programs:** with `noira 2`, a name still works after `push(list, task)` and `board.best = task`.
+- **New in programs:** the block after `else` can end with a function of your own that always ends with `exit`.
+- **Changed:** `noira check` says what `copy` does where it suggests one, and to whom something belongs that can't be used any more.
+- **Fixed in programs:** `fail problem` keeps the line where the mistake started. `let task = tasks[int(word)] else none` was refused with `noira 2`.
 
 ### 0.1.69
 

@@ -1,0 +1,143 @@
+noira 2
+# What functions lend, and names that go on after they gave something away.
+record Task name="" done=false parts:[Task]
+record Board name="" tasks:[Task] best:Task
+
+fn find_task(board: Board, name: text) -> Task?
+  for task in board.tasks
+    if task.name == name
+      return task
+  return none
+
+# Looks deeper, and lends what it borrowed itself.
+fn find_part(task: Task, name: text) -> Task?
+  if task.name == name
+    return task
+  for part in task.parts
+    let found = find_part(part, name)
+    if found
+      return found
+  return none
+
+fn longest(board: Board) -> Task?
+  let best: Task? = none
+  for task in board.tasks
+    if not best or length(task.name) > length(best.name)
+      best = task
+  return best
+
+fn tasks_of(board: Board) -> [Task]
+  return board.tasks
+
+fn either(a: Board, b: Board, first: bool) -> Board
+  if first
+    return a
+  return b
+
+fn at(board: Board, words: text) -> Task or mistake
+  let i = try int(words)
+  if i >= length(board.tasks)
+    fail "there is no task " + words
+  return board.tasks[i]
+
+fn list_at(board: Board, words: text) -> [Task] or mistake
+  if try int(words) == 0
+    return board.tasks
+  return board.tasks[try int(words)].parts
+
+fn add(board: Board, name: text) -> Task
+  let task = Task(name=name)
+  push(board.tasks, task)
+  task.done = length(name) > 3
+  return task
+
+fn name_of_first(board: Board) -> text
+  return tasks_of(board)[0].name
+
+fn last_of(take board: Board) -> text
+  let task = find_task(board, "walk")
+  if task
+    return task.name
+  return "none"
+
+fn show(board: Board)
+  let out: [text] = []
+  for task in board.tasks
+    push(out, task.name + " " + text(task.done) + " " + text(length(task.parts)))
+  print(join(out, ", "))
+
+fn main()
+  let board = Board(name="one")
+  let tea = add(board, "tea")
+  tea.done = true
+  push(add(board, "walk").parts, Task(name="shoes"))
+  show(board)
+  let walk = find_task(board, "walk")
+  if walk
+    walk.name = "run"
+    push(walk.parts, Task(name="hat", parts=[Task(name="ribbon")]))
+  show(board)
+  let deep = find_part(board.tasks[1], "ribbon")
+  if deep
+    deep.name = "bow"
+  print(board.tasks[1].parts[1].parts[0].name)
+  let long = longest(board)
+  if long
+    print(long.name)
+  for task in tasks_of(board)
+    task.done = not task.done
+  show(board)
+  push(tasks_of(board), Task(name="read"))
+  print(text(length(board.tasks)) + name_of_first(board))
+  let other = Board(name="two")
+  either(board, other, false).name = "changed"
+  print(board.name + " " + other.name)
+  let t = at(board, "2") else problem
+    print(problem.message)
+    return
+  t.name = "write"
+  let u: Task? = at(board, "9") else none
+  if not u
+    print("none")
+  for word in ["0", "7", "x"]
+    let v = at(board, word) else problem
+      print(problem.message)
+      continue
+    v.done = true
+  show(board)
+  let empty: [Task] = []
+  let l = list_at(board, "1") else empty
+  print(text(length(l)))
+  let some: Task? = board.tasks[int("1")] else none
+  if some
+    print(some.name)
+  # A name goes on after `push` and after it went into a field.
+  let best = Task(name="best")
+  let same = best
+  board.best = best
+  best.done = true
+  same.name = "still best"
+  let stored = board.best
+  if stored
+    print(stored.name + text(stored.done))
+  let i = 0
+  while i < 4
+    i += 1
+    let new = Task(name="n" + text(i))
+    if i == 2
+      push(other.tasks, new)
+      new.done = true
+      continue
+    if i == 4
+      push(other.tasks, new)
+      new.name = "last"
+      break
+    insert(other.tasks, 0, new)
+    new.done = i == 3
+  show(other)
+  let maybe = Task(name="maybe")
+  if length(args()) == 0
+    push(other.tasks, maybe)
+    maybe.name = "yes"
+  show(other)
+  print(last_of(board))

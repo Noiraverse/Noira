@@ -23,6 +23,7 @@ noira build examples/swarm/main.na                 # writes the program to build
 
 ## How Noira may change
 
+- **Nothing stays only because it's old.** When a cleaner design breaks older programs, choose the cleaner design, and don't keep an old form beside a new one.
 - **Old programs are converted.** They don't have to keep working, but changing them has to be easy. So every change to the language comes with its fix in `noira fix`, in the same commit. A mistake that has a fix says so with `add_fix` in `check.na`.
 - **A change of meaning raises the number on the first line.** When an old program would still pass `noira check` but do something else, nobody would notice. So the new meaning only counts from the next number on, such as `noira 3`, and `noira fix` converts from the old one.
 - **The code says what to do, and the compiler decides where.** A program doesn't say which core or chip it runs on.

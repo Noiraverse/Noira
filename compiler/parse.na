@@ -70,7 +70,7 @@ record Arm condition:Expr body:[Stmt] name=""
 # `own` and `after` are what `owner.na` finds out: `own` is `dup` for one more user of a text and `move` for a name that
 # hands over what it has, and `after` is the function that frees this once it was used. `risky` marks a call that can go
 # wrong when the program does something about it.
-record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given] meaning="" own="" after="" risky=false
+record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given] meaning="" own="" after="" risky=false lent=false
 
 record Given file=0 line=0 col=0 name="" value:Expr
 
@@ -310,6 +310,9 @@ fn read_type(p: Parser) -> Type
 
 # Moves to the next line, once this one has nothing left on it.
 fn next_line(p: Parser)
+  if p.rules >= 2 and is(p, "else")
+    fail(p, peek(p), else_is_last())
+    return
   if peek(p).kind != "end"
     fail(p, peek(p), "expected the end of the line" + found(p) + ".")
     return
@@ -332,7 +335,7 @@ fn deeper(p: Parser) -> bool
   return true
 
 fn else_is_last() -> text
-  return "`else` only works at the end of a line, such as `let x = f() else 0`. Put this value on a line of its own above."
+  return "`else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here."
 
 # Whether another item comes in a list that ends with `close`. `count` is how many there were.
 fn another(p: Parser, close: text, count: int) -> bool

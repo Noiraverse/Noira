@@ -63,11 +63,12 @@ fn main()
   print(text(size + other))
 ```
 - One `try` covers everything after it on its line. It hands the mistake to the caller, which needs `or mistake` too. In `main` and in tests it stops the program with the message and the line.
-- `else` stands at the end of a line, with a value or a block under it. The block has to leave with `return`, `continue`, `break`, `fail` or `exit` when the line needs a value. A name after `else` is optional.
+- `else` stands at the end of a line that is no `if` or loop, with a value or a block under it. The block has to leave with `return`, `continue`, `break`, `fail` or `exit` when the line needs a value. A name after `else` is optional. `fail problem` hands on the same mistake.
 - `noira fix main.na` puts `try` and `or mistake` where they are missing.
 
 ## Memory
 A name, field or list owns what is in it. A function borrows: it can change what it gets, but not keep it.
+What a function finds in there and gives back is borrowed too, so changing it changes the original.
 ```
 noira 2
 record Task name="" done=false
@@ -75,6 +76,12 @@ record Board open:[Task] closed:[Task]
 
 fn add(board: Board, take task: Task)
   push(board.open, task)
+
+fn find_task(board: Board, name: text) -> Task?
+  for task in board.open
+    if task.name == name
+      return task
+  return none
 
 fn close_done(board: Board)
   let open: [Task] = []
@@ -87,11 +94,14 @@ fn close_done(board: Board)
 
 fn main()
   let board = Board()
-  add(board, Task(name="tea", done=true))
+  add(board, Task(name="tea"))
+  let tea = find_task(board, "tea")
+  if tea
+    tea.done = true
   close_done(board)
   print(board.closed[0].name)
 ```
-`take` hands something over, `for take` empties the list, and `copy(task)` makes a second one. Texts and numbers need none of this.
+`take` hands something over, `for take` empties the list, and `copy(task)` makes a second one that changes on its own. After `push(list, task)`, `task` still works. Texts and numbers need none of this.
 
 ## Functions
 - Lists: `push(l, x)`, `pop(l)`, `insert(l, i, x)`, `remove(l, i)`, `clear`, `sort(l)`, `sort(l, by=field)`, `reverse`, `find(l, x)` (`-1` if missing), `contains`, `length`, `slice(l, from, to)`, `filled(count, value)`. Texts sort by their bytes. Equal records keep their order, so for the largest first and then by name, set a field `order = -count`, `sort(l, by=name)`, then `sort(l, by=order)`.

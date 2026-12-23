@@ -27,7 +27,9 @@ record Tries gives:Type stops=false leaves=false count=0
 fn mistake_record() -> Record
   let message = Field(name="message", type=plain("text"), default=Expr(kind="text", type=plain("text")))
   let line = Field(name="line", type=plain("int"), default=Expr(kind="int", type=plain("int")))
-  return Record(name="mistake", fields=[message, line])
+  # The file, the line and the column in one number, for `fail problem`. No program can write this name.
+  let place = Field(name="the place", type=plain("int"), default=Expr(kind="int", type=plain("int")))
+  return Record(name="mistake", fields=[message, line, place])
 
 fn mistake_type() -> Type
   return Type(kind="record", name="mistake")
@@ -288,18 +290,31 @@ fn empty_value(at: Expr, type: Type?) -> Expr
     out.kind = type.kind
   else if type and type.kind == "list"
     out.kind = "list"
+    out.meaning = "nothing"
   return out
 
 fn add_failure(t: Tries, s: Stmt, out: [Stmt])
   let why = s.args[0]
   pull_out(t, why, out)
   let at = Expr(file=s.file, line=s.line, col=s.col)
-  if not is_kind(why.type, "text")
-    why = Expr(file=why.file, line=why.line, col=why.col, kind="field", name="message", args=[why], type=plain("text"))
-  push(out, call_line(at, call_at(at, "@note_mistake", [why], "nothing")))
-  push(out, call_line(at, call_at(at, "@mistake_here", [], "nothing")))
+  if is_kind(why.type, "text")
+    push(out, call_line(at, call_at(at, "@note_mistake", [why], "nothing")))
+    push(out, call_line(at, call_at(at, "@mistake_here", [], "nothing")))
+  else
+    # The same mistake goes on, so it keeps the place where it started.
+    if why.kind != "name"
+      give_name(t, why, out)
+    push(out, call_line(at, call_at(at, "@note_mistake", [part_of_mistake(why, "message", "text")], "nothing")))
+    push(out, call_line(at, call_at(at, "@keep_place", [part_of_mistake(why, "the place", "int")], "nothing")))
   for line in way_out(t, at)
     push(out, line)
+
+fn part_of_mistake(e: Expr, name: text, kind: text) -> Expr
+  let whole = copy_place(e)
+  whole.kind = e.kind
+  whole.name = e.name
+  whole.type = e.type
+  return Expr(file=e.file, line=e.line, col=e.col, kind="field", name=name, args=[whole], type=plain(kind))
 
 # A line with `else`. Its value gets a name first, and the line itself only runs when it has one.
 fn add_with_other(t: Tries, s: Stmt, out: [Stmt])
@@ -339,6 +354,7 @@ fn add_with_other(t: Tries, s: Stmt, out: [Stmt])
     let made = Expr(file=s.file, line=s.line, col=s.col, kind="new", name="mistake", type=mistake_type())
     push(made.given, Given(file=s.file, line=s.line, col=s.col, name="message", value=call_at(at, "@the_mistake", [], "text")))
     push(made.given, Given(file=s.file, line=s.line, col=s.col, name="line", value=call_at(at, "@line_of_mistake", [], "int")))
+    push(made.given, Given(file=s.file, line=s.line, col=s.col, name="the place", value=call_at(at, "@place_of_mistake", [], "int")))
     push(why.args, made)
     push(other, why)
   else

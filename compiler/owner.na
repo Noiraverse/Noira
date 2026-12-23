@@ -4,8 +4,11 @@ noira 1
 # The rules:
 #   1. A name, a field or a list owns what is in it. When the owner goes or gets something else, that is freed.
 #   2. A function only borrows what it gets, unless it says `take`.
-#   3. What is borrowed can't be kept: not in a field or a list, and not given back. `copy` makes a second one.
+#   3. What is borrowed can't be kept in a field or a list. `copy` makes a second one.
 #   4. What is borrowed can't be used any more after its owner may have gone.
+#   5. A function can give back something from inside what it borrowed. Whoever called it borrows that too, from what it
+#      gave the function.
+#   6. A name that gave what it had to a field or a list borrows it from there.
 # Texts are counted, so none of this is about them. Where somebody could free a text that is still in use, one more user
 # is counted.
 #
@@ -20,8 +23,13 @@ use check
 # What a name holds. `how` is `own`, `lend` for something borrowed, or `plain` when nobody has to free it. A borrowed one
 # comes from the names in `roots`, and `edges` are all fields and lists on the way from there, such as `Ui.last` or `[Job]`.
 # `path` has them in order when `exact` is true. `gone` says why it can't be used now. `fresh` is for what this function
-# made itself, so nothing else can be inside it. `at` is the line that can mark a text as `dup`.
-record Held name="" how="" type:Type roots:[int] edges:[text] path:[text] exact=true gone="" fresh=false at:Stmt number=0
+# made itself, so nothing else can be inside it. `at` is the line that can mark a text as `dup`. `given` is for one that gave
+# what it had to a field or a list in `given_line`, and says how deep in blocks that was.
+record Held name="" how="" type:Type roots:[int] edges:[text] path:[text] exact=true gone="" fresh=false at:Stmt number=0 given=0 given_line=0
+
+# What a function lends to whoever calls it: something of the parameters with the numbers in `roots`, on the way in `edges`.
+# `line` is where it does that first.
+record Lending roots:[int] edges:[text] line=0
 
 # Something that is only borrowed. `via` are the names that it was reached through.
 record Lent roots:[int] edges:[text] path:[text] exact=true via:[int]
@@ -30,30 +38,52 @@ record Lent roots:[int] edges:[text] path:[text] exact=true via:[int]
 record Moment held:[Held] reached=true
 
 # A loop: how many names there were around it, and how things are at each `break` and `continue`.
-record Round outer=0 ends:[Moment] nexts:[Moment]
+record Round outer=0 depth=0 ends:[Moment] nexts:[Moment]
 
 # `drops` has for each function which edges it can free, also through others.
-record Owner program:Program names:[text] drops:[[text]] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Mistake] kinds:[Type] gives:Type fresh_names=0
+record Owner program:Program names:[text] drops:[[text]] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Mistake] kinds:[Type] gives:Type fresh_names=0 lendings:[Lending] function:Function lending:Lending depth=0 sets:[text] more=false
 
 # Everything that breaks the rules. `kinds` are the types that something frees, and more of them are added.
 fn check_owners(program: Program, kinds: [Type]) -> [Mistake]
   let o = Owner(program=program, kinds=kinds)
   find_drops(o, program)
-  for f in program.functions
+  let looked_at: [int] = []
+  for i in 0..length(program.functions)
+    let f = program.functions[i]
+    push(o.lendings, Lending())
     if f.outside == "" and (program.rules == 2 or not has_newer(program) or program.newer[f.file] == 2)
-      check_function_owned(o, f)
+      push(looked_at, i)
+  # Which functions lend something depends on those that they call, so this goes on until nothing is new.
+  o.more = true
+  while o.more
+    o.more = false
+    for i in looked_at
+      if has_owner(program.functions[i].gives)
+        find_lending(o, program, i)
+  for i in looked_at
+    find_lending(o, program, i)
+    write_owners(o, program.functions[i])
   return sorted(o.mistakes)
 
-fn check_function_owned(o: Owner, f: Function)
+# Looks at a function until nothing changes, and finds out what it lends.
+fn find_lending(o: Owner, program: Program, i: int)
+  let f = program.functions[i]
   let sets: [text] = []
   add_set_names(f.body, sets)
+  o.sets = sets
+  o.function = f
+  o.lending = o.lendings[i]
   o.gives = f.gives
+  mark_lent(o, f.body, [])
   o.again = true
   while o.again
     o.again = false
     o.sure = false
     begin_function(o, f, sets)
     walk(o, f.body)
+
+fn write_owners(o: Owner, f: Function)
+  let sets = o.sets
   o.sure = true
   begin_function(o, f, sets)
   let body = walk(o, f.body)
@@ -67,8 +97,56 @@ fn check_function_owned(o: Owner, f: Function)
       body = with_first(Stmt(file=p.file, line=p.line, col=p.col, kind="set", op="=", args=[name_of(p.name, p.type, p.file, p.line), mine]), body)
   f.body = body
 
+# Marks the calls that lend something. `lent` are names of `tries.na` for those, which have nothing to hand over then.
+fn mark_lent(o: Owner, body: [Stmt], lent: [text])
+  for s in body
+    for e in s.args
+      mark_lent_in(o, e, lent)
+    let name = ""
+    if s.kind == "let"
+      name = s.name
+    else if s.kind == "set" and s.args[0].kind == "name"
+      name = s.args[0].name
+    if is_hidden(name) and has_owner(s.args[length(s.args) - 1].type)
+      let value = s.args[length(s.args) - 1]
+      if value.kind == "none" or value.meaning == "nothing"
+        # That is where it starts, before anything was worked out.
+        value.kind = "none"
+      else if not makes_new(value)
+        add_once(lent, name)
+    for arm in s.arms
+      if arm.condition
+        mark_lent_in(o, arm.condition, lent)
+      mark_lent(o, arm.body, lent)
+    mark_lent(o, s.body, lent)
+
+fn mark_lent_in(o: Owner, e: Expr, lent: [text])
+  for arg in e.args
+    mark_lent_in(o, arg, lent)
+  for g in e.given
+    if g.value
+      mark_lent_in(o, g.value, lent)
+  if e.kind == "call"
+    let lending = lending_of(o, e.name)
+    e.lent = lending and length(lending.roots) > 0
+  if e.kind == "take" and e.args[0].kind == "name" and is_in(lent, e.args[0].name)
+    e.kind = "name"
+    e.name = e.args[0].name
+    e.args = []
+
+fn lending_of(o: Owner, name: text) -> Lending?
+  for i in 0..length(o.names)
+    if o.names[i] == name
+      return o.lendings[i]
+  return none
+
+# Names that no program can have, because of the space.
+fn is_hidden(name: text) -> bool
+  return starts_with(name, "try ")
+
 fn begin_function(o: Owner, f: Function, sets: [text])
   o.held = []
+  o.depth = 0
   o.count = 0
   o.rounds = []
   o.reached = true
@@ -222,7 +300,7 @@ fn find_held(o: Owner, name: text) -> Held?
   return none
 
 fn copy_held(h: Held) -> Held
-  let out = Held(name=h.name, how=h.how, roots=slice(h.roots, 0, length(h.roots)), edges=copy(h.edges), path=copy(h.path), exact=h.exact, gone=h.gone, fresh=h.fresh, number=h.number)
+  let out = Held(name=h.name, how=h.how, roots=slice(h.roots, 0, length(h.roots)), edges=copy(h.edges), path=copy(h.path), exact=h.exact, gone=h.gone, fresh=h.fresh, number=h.number, given=h.given, given_line=h.given_line)
   out.type = h.type
   out.at = h.at
   return out
@@ -369,6 +447,18 @@ fn free_root(o: Owner, number: int, line: int)
 
 # Mistakes.
 
+# Whose it is, when a name only borrowed something.
+fn belongs_to(o: Owner, h: Held) -> text
+  let names: [text] = []
+  if h.how == "lend"
+    for number in h.roots
+      let root = by_number(o, number)
+      if root and not is_hidden(root.name) and number != h.number and not is_in(names, "`" + root.name + "`")
+        push(names, "`" + root.name + "`")
+  if length(names) == 0
+    return ""
+  return " It belongs to " + join(names, " or ") + "."
+
 fn wrong_use(o: Owner, e: Expr, message: text)
   if o.sure
     push(o.mistakes, Mistake(file=e.file, line=e.line, col=e.col, message=message))
@@ -381,6 +471,8 @@ fn shown_place(e: Expr) -> text
     return shown_place(e.args[0]) + "." + e.name
   if e.kind == "index"
     return shown_place(e.args[0]) + "[...]"
+  if e.kind == "call" and e.lent
+    return e.name + "(...)"
   return "this"
 
 # Expressions.
@@ -391,7 +483,7 @@ fn is_new(e: Expr) -> bool
     return false
   if e.own == "dup"
     return true
-  return e.kind == "call" or e.kind == "new" or e.kind == "list" or e.kind == "take" or e.kind == "+"
+  return makes_new(e) or e.kind == "+"
 
 # Looks at an expression whose value is only used for a moment. When it is new, it is freed after that. Gives back where
 # something borrowed comes from.
@@ -438,7 +530,7 @@ fn look(o: Owner, e: Expr) -> Lent?
       if is_text(h.type) and h.how == "lend" and s
         s.op = "dup"
         o.again = true
-      wrong_use(o, e, "`" + e.name + "` can't be used here, because " + h.gone + ".")
+      wrong_use(o, e, "`" + e.name + "` can't be used here, because " + h.gone + "." + belongs_to(o, h))
       h.gone = ""
     if h.how == "plain"
       return none
@@ -458,8 +550,7 @@ fn look(o: Owner, e: Expr) -> Lent?
         hand_over(o, g.value, "`" + g.name + "`")
     return none
   if kind == "call"
-    look_call(o, e)
-    return none
+    return look_call(o, e)
   if kind == "and" or kind == "or"
     use_value_owned(o, e.args[0])
     let before = moment(o)
@@ -522,12 +613,25 @@ fn hand_away(o: Owner, h: Held, line: int)
   h.gone = "line " + text(line) + " gave it away"
   free_root(o, h.number, line)
 
+# What `copy` is for, so that nobody expects a change in one of the two to be in the other.
+fn copy_of(what: text) -> text
+  return "`copy(" + what + ")` makes a second one that changes on its own"
+
+fn new_after_else() -> text
+  return "this is only borrowed, but what comes after `else` is new. Give that a name with `let` on a line above, and write the name after `else`."
+
 fn only_borrowed(o: Owner, h: Held, what: text) -> text
-  let fix = "Use `copy(" + h.name + ")`"
+  if is_hidden(h.name) and starts_with(what, "kept in `try ")
+    return new_after_else()
+  if h.given > 0
+    return "line " + text(h.given_line) + " gave `" + h.name + "` away, so it can't be " + what + " too. " + copy_of(h.name) + "."
+  if is_hidden(h.name)
+    return "this is only borrowed, so it can't be " + what + "."
+  let fix = copy_of(h.name)
   if length(h.edges) == 0 and length(h.roots) == 1 and h.roots[0] == h.number
-    fix += ", or write `take " + h.name + "` where the function says what it gets"
+    fix += ", and `take " + h.name + "` where the function says what it gets hands it over"
   else
-    fix += ", or `take` where it comes from"
+    fix += ", and `take` takes it out of where it comes from"
   return "`" + h.name + "` is only borrowed, so it can't be " + what + ". " + fix + "."
 
 # The value of an expression goes to a new owner. `where` says which one, for messages.
@@ -549,18 +653,25 @@ fn hand_over(o: Owner, e: Expr, where: text)
       else
         wrong_use(o, e, only_borrowed(o, h, "kept in " + where))
     return
-  if from
+  if from and starts_with(where, "`try ")
+    wrong_use(o, e, new_after_else())
+  else if from
     let place = shown_place(e)
     let fix = "`take " + place + "` takes it out"
     if e.kind == "index"
       fix = "`pop` or `for take` take it out"
-    wrong_use(o, e, "`" + place + "` belongs to something else, so it can't be kept in " + where + " too. Use `copy(" + place + ")`, or " + fix + ".")
+    if e.kind == "call"
+      wrong_use(o, e, "`" + e.name + "` only lends what it gives back, so it can't be kept in " + where + ". " + copy_of(place) + ".")
+      return
+    wrong_use(o, e, "`" + place + "` belongs to something else, so it can't be kept in " + where + " too. " + copy_of(place) + ", and " + fix + ".")
 
-fn look_call(o: Owner, e: Expr)
+fn look_call(o: Owner, e: Expr) -> Lent?
   let f = find_function(o.program, e.name)
   if not f
     look_builtin(o, e)
-    return
+    return none
+  let out: Lent? = none
+  let lending = lending_of(o, e.name)
   let kept: [Held] = []
   let places: [Lent] = []
   for i in 0..length(e.args)
@@ -571,6 +682,11 @@ fn look_call(o: Owner, e: Expr)
     else
       let from = use_value_owned(o, arg)
       push(kept, keep_lent(o, from, arg.type))
+      if e.lent and lending and has_number(lending.roots, i)
+        if arg.after != ""
+          wrong_use(o, arg, "`" + e.name + "` lends something of this, and this is freed right away. Give it a name with `let` first.")
+        else if from
+          out = both_lent(out, from, lending.edges)
       if from and has_owner(arg.type)
         # Whatever is freed is inside it, so it stays itself.
         push(from.via, kept[length(kept) - 1].number)
@@ -585,22 +701,106 @@ fn look_call(o: Owner, e: Expr)
         if is_in(drops, edge)
           kept[i].gone = "it changes"
   release(o, kept, e.args)
+  return out
+
+# Something that comes from inside `more`, and perhaps from inside `one` instead.
+fn both_lent(one: Lent?, more: Lent, edges: [text]) -> Lent
+  let out = Lent(roots=slice(more.roots, 0, length(more.roots)), edges=copy(more.edges), exact=false, via=slice(more.via, 0, length(more.via)))
+  for edge in edges
+    add_once(out.edges, edge)
+  if one
+    for root in one.roots
+      if not has_number(out.roots, root)
+        push(out.roots, root)
+    for edge in one.edges
+      add_once(out.edges, edge)
+    for number in one.via
+      if not has_number(out.via, number)
+        push(out.via, number)
+  return out
+
+# The names that borrow from the one in `e`.
+fn borrowers_of(o: Owner, e: Expr) -> [Held]
+  let out: [Held] = []
+  if e.kind != "name"
+    return out
+  let h = find_held(o, e.name)
+  if h and h.how == "own"
+    for other in o.held
+      if other.how == "lend" and other.gone == "" and other.name != "" and has_number(other.roots, h.number)
+        push(out, other)
+  return out
+
+# The name in `e` gave what it had to the place `to`, and borrows it from there now. So do `followers`, which borrowed from
+# it. A name that gets something else somewhere needs to be empty now, so it can't be used until then.
+fn still_reach(o: Owner, e: Expr, to: Lent, followers: [Held])
+  if e.kind != "name" or e.own != "move"
+    return
+  let h = find_held(o, e.name)
+  if not h or is_in(o.sets, h.name) or has_number(to.roots, h.number)
+    return
+  for number in to.roots
+    let root = by_number(o, number)
+    if root and root.gone != ""
+      return
+  for other in followers
+    other.gone = ""
+    other.exact = false
+    let roots = slice(to.roots, 0, length(to.roots))
+    for root in other.roots
+      if root != h.number and not has_number(roots, root)
+        push(roots, root)
+    other.roots = roots
+    for edge in to.edges
+      add_once(other.edges, edge)
+  e.own = ""
+  borrow(h, to)
+  h.exact = false
+  h.how = "lend"
+  h.given = o.depth
+  h.given_line = e.line
+
+# Names that gave what they had away in a block, or in one inside it, are empty after that block, because other ways to
+# the same place may not have done that.
+fn forget_given(o: Owner, out: [Stmt], count: int, depth: int, file: int, line: int)
+  for i in 0..count
+    let h = o.held[i]
+    if h.given >= depth
+      let nothing = Expr(file=file, line=line, col=1, kind="none")
+      nothing.type = h.type
+      push(out, Stmt(file=file, line=line, col=1, kind="set", op="=", args=[name_of(h.name, h.type, file, line), nothing]))
+      h.how = "own"
+      h.gone = "line " + text(h.given_line) + " gave it away"
+      h.given = 0
+      h.roots = [h.number]
+      h.edges = []
+      h.path = []
+      h.exact = true
 
 fn look_builtin(o: Owner, e: Expr)
   let kept: [Held] = []
+  let list_from: Lent? = none
+  let gift: Expr? = none
+  let followers: [Held] = []
   for i in 0..length(e.args)
     let arg = e.args[i]
     let from: Lent? = none
     if e.name == "push" and i == 1 or e.name == "@insert" and i == 2
+      followers = borrowers_of(o, arg)
       hand_over(o, arg, "a list")
+      gift = arg
     else
       from = use_value_owned(o, arg)
+      if i == 0
+        list_from = from
     push(kept, keep_lent(o, from, arg.type))
     let takes_out = (e.name == "pop" or e.name == "@remove") and needs_care(e.type)
     if from and (takes_out or e.name == "@clear" and holds_care(arg.type))
       push(from.via, kept[0].number)
       free_inside(o, from, ["[" + item_name(arg.type) + "]"], e.line)
   release(o, kept, e.args)
+  if gift and list_from
+    still_reach(o, gift, further(list_from, "[" + item_name(e.args[0].type) + "]"), followers)
   if not o.sure
     return
   let type = e.type
@@ -636,12 +836,14 @@ fn use_own_slice(kinds: [Type], e: Expr, type: Type)
 fn walk(o: Owner, body: [Stmt]) -> [Stmt]
   let outer = length(o.held)
   let out: [Stmt] = []
+  o.depth += 1
   for i in 0..length(body)
     if o.reached
       walk_line(o, body[i], slice(body, i + 1, length(body)), out)
     else
       push(out, body[i])
   leave_block(o, outer, out, body)
+  o.depth -= 1
   return out
 
 fn leave_block(o: Owner, outer: int, out: [Stmt], body: [Stmt])
@@ -650,6 +852,8 @@ fn leave_block(o: Owner, outer: int, out: [Stmt], body: [Stmt])
     last = body[length(body) - 1]
   if o.reached
     add_drops(o, out, outer, last.file, last.line)
+    if o.depth > 1
+      forget_given(o, out, outer, o.depth, last.file, last.line)
   while length(o.held) > outer
     let h = pop(o.held)
     if h.how == "own"
@@ -695,6 +899,7 @@ fn walk_line(o: Owner, s: Stmt, rest: [Stmt], out: [Stmt])
     for i in round.outer..length(o.held)
       if o.held[i].how == "own"
         free_root(o, o.held[i].number, s.line)
+    forget_given(o, out, round.outer, round.depth + 1, s.file, s.line)
     if kind == "break"
       push(round.ends, moment(o))
     else
@@ -711,13 +916,67 @@ fn give_back_value(o: Owner, e: Expr)
       e.own = "move"
       e.after = ""
       return
-  if e.kind == "name" and has_owner(e.type)
-    let h = find_held(o, e.name)
-    if h and h.how == "lend"
-      look(o, e)
-      wrong_use(o, e, only_borrowed(o, h, "given back"))
-      return
+  if e.meaning == "nothing" or e.kind == "none"
+    # A mistake is on its way, or there is nothing to give.
+    e.kind = "none"
+    e.own = ""
+    e.after = ""
+    return
+  if has_owner(e.type) and lends(o, e)
+    return
   hand_over(o, e, "what the function gives back")
+  let from = o.lending
+  if from and length(from.roots) > 0 and has_owner(e.type)
+    let f = o.function
+    let whose = "what it got"
+    if f
+      whose = "`" + f.params[from.roots[0]].name + "`"
+    wrong_use(o, e, "line " + text(from.line) + " gives back something of " + whose + ", which is only borrowed, so this can't be something new. Give back `none` here, or `copy(...)` there.")
+
+# Whether this gives back something from inside a parameter, which whoever called borrows then.
+fn lends(o: Owner, e: Expr) -> bool
+  if is_new(e)
+    return false
+  let sure = o.sure
+  if e.kind == "name"
+    let h = find_held(o, e.name)
+    if not h or h.how != "lend"
+      return false
+  else
+    o.sure = false
+  let from = look(o, e)
+  o.sure = sure
+  let to = o.lending
+  if not from or not to or length(from.roots) == 0
+    return e.kind == "name"
+  for root in from.roots
+    if not is_borrowed_parameter(o, root)
+      if e.kind != "name" and e.kind != "call"
+        return false
+      if e.kind == "call"
+        look(o, e)
+      let place = shown_place(e)
+      wrong_use(o, e, "`" + place + "` is part of something that ends with this function, so it can't be given back. " + copy_of(place) + ".")
+      return true
+  if e.kind != "name"
+    look(o, e)
+  e.after = ""
+  if length(to.roots) == 0
+    to.line = e.line
+  for root in from.roots
+    if not has_number(to.roots, root)
+      push(to.roots, root)
+      o.more = true
+  for edge in from.edges
+    if add_once(to.edges, edge)
+      o.more = true
+  return true
+
+fn is_borrowed_parameter(o: Owner, number: int) -> bool
+  let f = o.function
+  if not f or number >= length(f.params)
+    return false
+  return not f.params[number].taken
 
 fn walk_let(o: Owner, s: Stmt, rest: [Stmt])
   let value = s.args[0]
@@ -757,7 +1016,7 @@ fn walk_let(o: Owner, s: Stmt, rest: [Stmt])
 
 # The same as `is_new`, before anything was looked at.
 fn makes_new(e: Expr) -> bool
-  return e.kind == "call" or e.kind == "new" or e.kind == "list" or e.kind == "take"
+  return e.kind == "call" and not e.lent or e.kind == "new" or e.kind == "list" or e.kind == "take"
 
 # Whether one of these lines gives the name something new. A `let` with the same name further in is about another one.
 fn gets_new(body: [Stmt], name: text) -> bool
@@ -819,15 +1078,18 @@ fn walk_set(o: Owner, s: Stmt)
   let values = [base]
   if target.kind == "index"
     use_value_owned(o, target.args[1])
+  let followers: [Held] = []
   if s.op != "=" or not needs_care(target.type)
     use_value_owned(o, value)
   else
+    followers = borrowers_of(o, value)
     hand_over(o, value, "`" + shown_place(target) + "`")
   release(o, kept, values)
   if needs_care(target.type)
     s.name = freeing(o, target.type)
     if from
       free_inside(o, from, [edge_of(target)], s.line)
+      still_reach(o, value, further(from, edge_of(target)), followers)
 
 fn walk_if(o: Owner, s: Stmt)
   let ends: [Moment] = []
@@ -928,7 +1190,7 @@ fn walk_loop(o: Owner, s: Stmt, first: Held?, list: text)
 
 # One time through the body. Gives back how things are when the next round starts, and leaves `o` at the end of the loop.
 fn one_round(o: Owner, s: Stmt, first: Held?, list: text) -> Moment
-  let round = Round(outer=length(o.held))
+  let round = Round(outer=length(o.held), depth=o.depth)
   if s.kind == "while"
     use_value_owned(o, s.args[0])
   let end = moment(o)

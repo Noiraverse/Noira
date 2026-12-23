@@ -80,9 +80,9 @@ fn habit_answer(line: text, own: [text], libraries: [text]) -> text
     return "Noira has no `pass`. Leave this block out, or write `return` or `continue`."
   if first == "import" or first == "#include" or first == "using" or first == "from" and has_piece(h, "import")
     return "`use shapes` adds the file `shapes.na`. What Noira has itself needs no line for it."
-  if first == "class" or first == "struct" or first == "interface" or first == "type" and (has_piece(h, "struct") or has_piece(h, "="))
-    return "a record is one line with a start value for each field: `record Task name=\"\" minutes=0`. Its functions stand on their own."
   let second = at_piece(h.pieces, 1)
+  if first == "class" or first == "struct" or first == "interface" or first == "type" and second != "" and is_capital(second)
+    return "a record is one line with a start value for each field: `record Task name=\"\" minutes=0`. Its functions stand on their own."
   if first == "try" and (length(h.pieces) == 1 or second == ":" or second == "{") or first == "except" or first == "catch" or first == "finally" or first == "}" and (second == "catch" or second == "finally")
     return "Noira has no block for mistakes. End the line that can go wrong with `else problem`, and write what to do then under it, such as `print_error(problem.message)`."
   if has_piece(h, "lambda") or has_piece(h, "=>")

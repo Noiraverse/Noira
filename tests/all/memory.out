@@ -7,7 +7,7 @@
 |fn main()
 |  add(Shop(), Job())
 $ noira check main.na
-main.na:5:16: `j` is only borrowed, so it can't be kept in a list. Use `copy(j)`, or write `take j` where the function says what it gets.
+main.na:5:16: `j` is only borrowed, so it can't be kept in a list. `copy(j)` makes a second one that changes on its own, and `take j` where the function says what it gets hands it over.
 exit 1
 @ main.na
 |noira 2
@@ -19,8 +19,8 @@ exit 1
 |  s.best = j
 |  print(j.name)
 $ noira check main.na
-main.na:8:9: `j` can't be used here, because line 7 gave it away.
-exit 1
+main.na: ok
+exit 0
 @ main.na
 |noira 2
 |record Job name="" next:Job parts:[Job]
@@ -29,7 +29,7 @@ exit 1
 |  let s = Shop()
 |  s.best = s.jobs[0]
 $ noira check main.na
-main.na:6:12: `s.jobs[...]` belongs to something else, so it can't be kept in `s.best` too. Use `copy(s.jobs[...])`, or `pop` or `for take` take it out.
+main.na:6:12: `s.jobs[...]` belongs to something else, so it can't be kept in `s.best` too. `copy(s.jobs[...])` makes a second one that changes on its own, and `pop` or `for take` take it out.
 exit 1
 @ main.na
 |noira 2
@@ -40,7 +40,7 @@ exit 1
 |  let t = Shop()
 |  s.jobs = t.jobs
 $ noira check main.na
-main.na:7:14: `t.jobs` belongs to something else, so it can't be kept in `s.jobs` too. Use `copy(t.jobs)`, or `take t.jobs` takes it out.
+main.na:7:14: `t.jobs` belongs to something else, so it can't be kept in `s.jobs` too. `copy(t.jobs)` makes a second one that changes on its own, and `take t.jobs` takes it out.
 exit 1
 @ main.na
 |noira 2
@@ -52,7 +52,7 @@ exit 1
 |  s.jobs = []
 |  print(first.name)
 $ noira check main.na
-main.na:8:9: `first` can't be used here, because line 7 can free it.
+main.na:8:9: `first` can't be used here, because line 7 can free it. It belongs to `s`.
 exit 1
 @ main.na
 |noira 2
@@ -74,7 +74,7 @@ exit 0
 |fn main()
 |  print(first(Shop(jobs=[Job()])).name)
 $ noira check main.na
-main.na:5:10: `s.jobs[...]` belongs to something else, so it can't be kept in what the function gives back too. Use `copy(s.jobs[...])`, or `pop` or `for take` take it out.
+main.na:7:15: `first` lends something of this, and this is freed right away. Give it a name with `let` first.
 exit 1
 @ main.na
 |noira 2
@@ -86,7 +86,7 @@ exit 1
 |fn main()
 |  let _ = best(Shop())
 $ noira check main.na
-main.na:6:10: `b` is only borrowed, so it can't be given back. Use `copy(b)`, or `take` where it comes from.
+main.na:8:16: `best` lends something of this, and this is freed right away. Give it a name with `let` first.
 exit 1
 @ main.na
 |noira 2
@@ -114,7 +114,7 @@ exit 1
 |  if b
 |    print(b.name)
 $ noira check main.na
-main.na:10:6: `b` can't be used here, because line 9 can free it.
+main.na:10:6: `b` can't be used here, because line 9 can free it. It belongs to `s`.
 exit 1
 @ main.na
 |noira 2
@@ -467,7 +467,7 @@ exit 0
 |  print(shapes.best(b))
 |  print(shapes.best(same) + text(copy(4)) + text(length(b.items)))
 $ noira check main.na
-libraries/shapes.na:24:21: `b.best` belongs to something else, so it can't be kept in `shapes.keep` too. Use `copy(b.best)`, or `take b.best` takes it out.
+libraries/shapes.na:24:21: `b.best` belongs to something else, so it can't be kept in `shapes.keep` too. `copy(b.best)` makes a second one that changes on its own, and `take b.best` takes it out.
 exit 1
 @ libraries/shapes.na
 |noira 1
@@ -544,8 +544,7 @@ exit 0
 |  let r = remove(jobs, 1)
 |  print(first.name)
 $ noira check given.na
-given.na:8:9: `j` can't be used here, because line 7 gave it away.
-given.na:11:9: `first` can't be used here, because line 10 can free it.
+given.na:11:9: `first` can't be used here, because line 10 can free it. It belongs to `jobs`.
 exit 1
 @ cleared.na
 |noira 2
@@ -556,7 +555,7 @@ exit 1
 |  clear(jobs)
 |  print(first.name)
 $ noira check cleared.na
-cleared.na:7:9: `first` can't be used here, because line 6 can free it.
+cleared.na:7:9: `first` can't be used here, because line 6 can free it. It belongs to `jobs`.
 exit 1
 @ grow.na
 |noira 2
@@ -672,3 +671,135 @@ exit 1
 $ noira check main.na
 main.na: ok
 exit 0
+@ main.na
+|noira 2
+|record Task name="" parts:[Task]
+|record Board tasks:[Task] best:Task
+|
+|fn find_task(board: Board, name: text) -> Task?
+|  for task in board.tasks
+|    if task.name == name
+|      return task
+|  return none
+|
+|fn either(a: Board, b: Board) -> Task
+|  if length(a.tasks) > 0
+|    return a.tasks[0]
+|  return b.tasks[0]
+|
+|fn local(name: text) -> Task
+|  let board = Board(tasks=[Task(name=name)])
+|  return board.tasks[0]
+|
+|fn local_name(name: text) -> Task
+|  let board = Board(tasks=[Task(name=name)])
+|  let task = board.tasks[0]
+|  return task
+|
+|fn local_found(name: text) -> Task?
+|  let board = Board(tasks=[Task(name=name)])
+|  return find_task(board, name)
+|
+|fn mixed(board: Board) -> Task
+|  if length(board.tasks) > 0
+|    return board.tasks[0]
+|  return Task(name="new")
+|
+|fn taken(take board: Board) -> Task?
+|  return find_task(board, "a")
+|
+|fn empties(board: Board) -> Task?
+|  let task = find_task(board, "a")
+|  clear(board.tasks)
+|  return task
+|
+|fn clear_all(board: Board)
+|  board.tasks = []
+|
+|fn main()
+|  let board = Board()
+|  let other = Board()
+|  let a = find_task(board, "a")
+|  clear(board.tasks)
+|  if a
+|    print(a.name)
+|  let b = find_task(board, "b")
+|  clear_all(board)
+|  if b
+|    print(b.name)
+|  let c = either(board, other)
+|  pop(other.tasks)
+|  print(c.name)
+|  let d = find_task(board, "d")
+|  board = Board()
+|  if d
+|    print(d.name)
+|  let e = find_task(Board(), "e")
+|  let g = find_task(board, "g")
+|  if g
+|    push(other.tasks, g)
+|  board.best = find_task(board, "h")
+|  let k = Task(name="k")
+|  push(board.tasks, k)
+|  push(other.tasks, k)
+|  pop(board.tasks)
+|  print(k.name)
+|  let m = Task(name="m")
+|  if length(args()) > 1
+|    push(board.tasks, m)
+|  print(m.name)
+|  let n = Task(name="n")
+|  push(n.parts, n)
+|  for take t in either(board, other).parts
+|    print(t.name)
+|  let o = Task(name="o")
+|  while true
+|    push(board.tasks, o)
+|    if length(board.tasks) > 3
+|      break
+|  print(o.name)
+|  let p = Task(name="p")
+|  for i in 0..3
+|    push(board.tasks, p)
+|  let q = find_task(board, "q")
+|  for i in 0..3
+|    if q
+|      print(q.name)
+|    remove(board.tasks, 0)
+$ noira check main.na
+main.na:18:10: `board.tasks[...]` belongs to something else, so it can't be kept in what the function gives back too. `copy(board.tasks[...])` makes a second one that changes on its own, and `pop` or `for take` take it out.
+main.na:23:10: `task` is part of something that ends with this function, so it can't be given back. `copy(task)` makes a second one that changes on its own.
+main.na:27:10: `find_task(...)` is part of something that ends with this function, so it can't be given back. `copy(find_task(...))` makes a second one that changes on its own.
+main.na:32:10: line 31 gives back something of `board`, which is only borrowed, so this can't be something new. Give back `none` here, or `copy(...)` there.
+main.na:35:10: `find_task(...)` is part of something that ends with this function, so it can't be given back. `copy(find_task(...))` makes a second one that changes on its own.
+main.na:40:10: `task` can't be used here, because line 39 can free it. It belongs to `board`.
+main.na:50:6: `a` can't be used here, because line 49 can free it. It belongs to `board`.
+main.na:54:6: `b` can't be used here, because line 53 can free it. It belongs to `board`.
+main.na:58:9: `c` can't be used here, because line 57 can free it. It belongs to `other` or `board`.
+main.na:61:6: `d` can't be used here, because line 60 can free it. It belongs to `board`.
+main.na:63:21: `find_task` lends something of this, and this is freed right away. Give it a name with `let` first.
+main.na:66:23: `g` is only borrowed, so it can't be kept in a list. `copy(g)` makes a second one that changes on its own, and `take` takes it out of where it comes from.
+main.na:67:16: `find_task` only lends what it gives back, so it can't be kept in `board.best`. `copy(find_task(...))` makes a second one that changes on its own.
+main.na:70:21: line 69 gave `k` away, so it can't be kept in a list too. `copy(k)` makes a second one that changes on its own.
+main.na:72:9: `k` can't be used here, because line 71 can free it. It belongs to `board`.
+main.na:76:9: `m` can't be used here, because line 75 gave it away.
+main.na:78:10: `n.parts` may be gone before this is done, because line 78 can free it.
+main.na:83:23: `o` can't be used here, because line 83 gave it away.
+main.na:86:9: `o` can't be used here, because line 83 gave it away.
+main.na:89:23: `p` can't be used here, because line 89 gave it away.
+main.na:92:8: `q` can't be used here, because line 94 can free it. It belongs to `board`.
+exit 1
+@ main.na
+|noira 2
+|record Token kind=""
+|record Lines items:[Token]
+|fn token_at(l: Lines, i: text) -> Token or mistake
+|  return l.items[try int(i)]
+|fn main()
+|  let l = Lines()
+|  let a = token_at(l, "1") else Token()
+|  let b: Token? = l.items[int("1")] else none
+|  print(a.kind)
+$ noira check main.na
+main.na:8:11: this is only borrowed, but what comes after `else` is new. Give that a name with `let` on a line above, and write the name after `else`.
+exit 1

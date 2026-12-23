@@ -468,7 +468,7 @@ exit 0
 |  keep(Shop(), Job(name=read_file("saved.txt")))
 $ noira fix old/one.na
 This program can't go from `noira 1` to `noira 2` by itself, so nothing was changed. These lines need somebody to look at them:
-old/one.na:5:12: `j` is only borrowed, so it can't be kept in `s.best`. Use `copy(j)`, or write `take j` where the function says what it gets.
+old/one.na:5:12: `j` is only borrowed, so it can't be kept in `s.best`. `copy(j)` makes a second one that changes on its own, and `take j` where the function says what it gets hands it over.
 exit 1
 $ noira check old/one.na
 old/one.na: ok

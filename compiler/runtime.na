@@ -479,6 +479,9 @@ fn stop_with_mistake()
 fn keep_place(at: int)
   store(globals() + 104, at)
 
+fn place_of_mistake() -> int
+  return load(globals() + 104)
+
 fn line_of_mistake() -> int
   return bit_and(shift_right(load(globals() + 104), 24), 16777215)
 

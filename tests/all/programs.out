@@ -1288,7 +1288,7 @@ main.na:10:3: whoever calls a function with `export` gets no mistakes, so use `e
 main.na:11:1: leave out `or mistake`. A `try` in here stops the program and says what went wrong.
 main.na:12:3: `save` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
 main.na:13:3: nothing on this line can go wrong, so leave out `else`.
-main.na:14:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail` or `exit`.
+main.na:14:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.
 main.na:16:3: nothing here can go wrong, so leave out `try`.
 main.na:16:7: `length` only gives something back, and this line does nothing with it.
 main.na:17:31: expected text, but this is an int. `text(...)` turns it into text.
@@ -1320,7 +1320,7 @@ exit 0
 |fn main()
 |  print("a" + (read_file("a") else ""))
 $ noira check main.na
-main.na:3:31: `else` only works at the end of a line, such as `let x = f() else 0`. Put this value on a line of its own above.
+main.na:3:31: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
 exit 1
 @ main.na
 |noira 1
@@ -1341,3 +1341,91 @@ exit 1
 $ noira check main.na
 main.na: ok
 exit 0
+@ main.na
+|noira 2
+|fn main()
+|  let type = "a"
+|  type = 5
+|  print(type)
+$ noira check main.na
+main.na:4:10: expected text, but this is an int. `text(...)` turns it into text.
+exit 1
+@ main.na
+|noira 2
+|fn some() -> [int] or mistake
+|  fail "x"
+|fn main()
+|  for i in some() else []
+|    print(text(i))
+|  if some() else true
+|    print("a")
+$ noira check main.na
+main.na:5:19: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
+main.na:7:13: `else` only works at the end of a line that is no `if` or loop, such as `let x = f() else 0`. Put this value on a line like that above, and use `x` here.
+exit 1
+@ main.na
+|noira 2
+|fn some() -> [int] or mistake
+|  fail "x"
+|fn oops()
+|  print("no")
+|fn half(a: int)
+|  if a > 0
+|    return
+|  exit(1)
+|fn main()
+|  for i in 0..2
+|    print(text(i))
+|  if true
+|    print("a")
+|  while false
+|    print("a")
+|  let a = int("1") else problem
+|    oops()
+|  let b = int("1") else problem
+|    half(2)
+$ noira check main.na
+main.na:17:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.
+main.na:19:3: there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.
+exit 1
+@ main.na
+|noira 2
+|fn stop_all(why: text)
+|  print_error(why)
+|  if why == "x"
+|    exit(3)
+|  else
+|    leave()
+|
+|fn leave()
+|  exit(2)
+|
+|fn deep(t: text) -> int or mistake
+|  return try int(t)
+|
+|fn passes(t: text) -> int or mistake
+|  let a = deep(t) else problem
+|    print("seen " + text(problem.line))
+|    fail problem
+|  return a
+|
+|fn adds(t: text) -> int or mistake
+|  let a = passes(t) else problem
+|    fail "adds: " + problem.message
+|  return a
+|
+|fn main()
+|  let a = passes("k") else problem
+|    print(problem.message + text(problem.line))
+|    let _ = adds("w") else other
+|      print(other.message + text(other.line))
+|      stop_all("bye")
+|    return
+|  print(text(a))
+$ noira run main.na
+seen 13
+`k` isn't an int.13
+seen 13
+adds: `w` isn't an int.23
+bye
+exit 2

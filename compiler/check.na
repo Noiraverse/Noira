@@ -917,14 +917,36 @@ fn check_other(c: Checker, s: Stmt, type: Type?)
     if never_goes_on(arm.body, true) or is_in(c.checked, path)
       push(both, path)
   c.checked = both
-  if s.kind != "call" and not never_goes_on(arm.body, true) and not ends_with_exit(arm.body)
-    mistake(c, s.file, s.line, s.col, "there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail` or `exit`.")
+  if s.kind != "call" and not never_goes_on(arm.body, true) and not ends_with_exit(c, arm.body, 0)
+    mistake(c, s.file, s.line, s.col, "there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.")
 
-fn ends_with_exit(body: [Stmt]) -> bool
-  if length(body) == 0
+# Whether a block always stops the program at its end, with `exit` or a function that does. `depth` is how many functions
+# this has gone into.
+fn ends_with_exit(c: Checker, body: [Stmt], depth: int) -> bool
+  if length(body) == 0 or depth > 8
     return false
   let last = body[length(body) - 1]
-  return last.kind == "call" and last.args[0].name == "exit"
+  if last.kind == "if"
+    for arm in last.arms
+      if not ends_with_exit(c, arm.body, depth)
+        return false
+    return not last.arms[length(last.arms) - 1].condition
+  if last.kind != "call" or last.args[0].kind != "call"
+    return false
+  let name = without_mark(last.args[0].name)
+  let f = find_function(c.program, name)
+  if not f or starts_with(last.args[0].name, "@")
+    return name == "exit"
+  return not f.fails and not can_return(f.body) and ends_with_exit(c, f.body, depth + 1)
+
+fn can_return(body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "return" or can_return(s.body)
+      return true
+    for arm in s.arms
+      if can_return(arm.body)
+        return true
+  return false
 
 # Where a file for `embed` is: next to the one that says it.
 fn embedded(program: Program, e: Expr) -> text
