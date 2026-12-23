@@ -88,24 +88,26 @@ def noira():
     copy = OUT / "noira"
     shutil.rmtree(copy, ignore_errors=True)
     shutil.copytree(root / "compiler", copy / "compiler")
+    # Older versions, which speed.yml times too, have files that end in `.noira`.
+    main = next((copy / "compiler").glob("main.*"))
 
     def change(name, *changes):
-        file = copy / "compiler" / name
+        file = main.with_stem(name)
         text = file.read_text(encoding="utf-8")
         for old, new in changes:
             if text.count(old) != 1:
-                raise RuntimeError(f"compiler/{name} no longer has one `{old}`, so run.py has to change too")
+                raise RuntimeError(f"compiler/{file.name} no longer has one `{old}`, so run.py has to change too")
             text = text.replace(old, new)
         file.write_text(text, encoding="utf-8", newline="\n")
 
-    change("game_live.noira", ("fn run_game(", "fn usual_run_game("))
-    with (copy / "compiler/game_live.noira").open("a", encoding="utf-8", newline="\n") as file:
-        file.write((HERE / "noira/bench.noira").read_text(encoding="utf-8"))
+    change("game_live", ("fn run_game(", "fn usual_run_game("))
+    with main.with_stem("game_live").open("a", encoding="utf-8", newline="\n") as file:
+        file.write((HERE / "noira/bench.na").read_text(encoding="utf-8"))
     # Microseconds are too coarse for a frame that takes six of them.
-    change("windows.noira", ("* 1000000 + load(now) % load(second) * 1000000 /", "* 1000000000 + load(now) % load(second) * 1000000000 /"))
-    change("linux.noira", ("load(now) * 1000000 + load(now + 8) / 1000", "load(now) * 1000000000 + load(now + 8)"))
+    change("windows", ("* 1000000 + load(now) % load(second) * 1000000 /", "* 1000000000 + load(now) % load(second) * 1000000000 /"))
+    change("linux", ("load(now) * 1000000 + load(now + 8) / 1000", "load(now) * 1000000000 + load(now + 8)"))
     timing = copy / f"noira{EXE}"
-    run(noira, "build", copy / "compiler/main.noira", "--out", timing)
+    run(noira, "build", main, "--out", timing)
     programs = {}
     for rule, parts in NOIRA.items():
         game = copy / f"{rule}{EXE}"

@@ -1,5 +1,5 @@
 noira 1
-# What the compiler does when it is started. `first.noira` and `main.noira` both start here.
+# What the compiler does when it is started. `first.na` and `main.na` both start here.
 use lex
 use parse
 use load
@@ -251,12 +251,12 @@ fn source_of(game: ReadGame) -> text
 
 # The program that plays a game, together with the runtime for games.
 fn game_program(game: ReadGame) -> Program
-  let sources = [source_of(game), embed("game_runtime.noira"), embed("game_live.noira")]
-  return made_program(sources, ["game.noira", "game_runtime.noira", "game_live.noira"])
+  let sources = [source_of(game), embed("game_runtime.na"), embed("game_live.na")]
+  return made_program(sources, ["game.na", "game_runtime.na", "game_live.na"])
 
 # The same for an engine that plays it.
 fn library_program(game: ReadGame) -> Program
-  return made_program([library_source(game), embed("game_runtime.noira")], ["game.noira", "game_runtime.noira"])
+  return made_program([library_source(game), embed("game_runtime.na")], ["game.na", "game_runtime.na"])
 
 fn library_source(game: ReadGame) -> text
   # Players get the library too, and don't need to know in which folder it was made.

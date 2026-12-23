@@ -1,6 +1,6 @@
 // Runs a program that `noira build --for web` made, with Node: node tests/web.mjs PROGRAM.wasm [WORD...]
 //
-// It has the ten functions that `compiler/builtins.noira` lists in `web`, and the program can use any file. A page
+// It has the ten functions that `compiler/builtins.na` lists in `web`, and the program can use any file. A page
 // needs the same ten. Those for files can just give back 8, which means that there is no such file.
 import fs from "node:fs";
 

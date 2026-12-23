@@ -1,7 +1,7 @@
 noira 1
 # Looks for mistakes in Noira's compiler with random games, without a second compiler. `NOIRA` is the one to test:
 #
-#   noira build tests/random.noira --out build/random.exe
+#   noira build tests/random.na --out build/random.exe
 #   build/random.exe NOIRA FOLDER COUNT SEED [OTHER]
 #
 # `NOIRA`, `FOLDER` and `OTHER` have to be whole paths, because the programs run in the folder.
@@ -23,7 +23,7 @@ fn main()
     print_error("usage: random NOIRA FOLDER COUNT SEED [OTHER]")
     exit(2)
   let folder = words[1]
-  if exists(folder + "/plain/main.noira")
+  if exists(folder + "/plain/main.na")
     print_error(folder + " has files from an earlier run. Delete it or name another one.")
     exit(2)
   let plain = plain_compiler(words[0], folder)
@@ -98,18 +98,18 @@ fn both(folder: text, a: text, b: text, words_a: [text], words_b: [text]) -> [te
 fn plain_compiler(compiler: text, folder: text) -> text
   let to = folder + "/plain"
   make_folder(to)
-  copy_with_uses("compiler", "main.noira", to, [])
-  let line = "  add_runtime(program, runtime, \"runtime.noira\", embed(\"runtime.noira\"))\n"
-  let right = replaced(to + "/x64.noira", line, line + "  add_runtime(program, runtime, \"web_lanes.noira\", embed(\"web_lanes.noira\"))\n")
-  right = replaced(to + "/web_lanes.noira", "fn plain_wide_ready() -> bool\n  return true\n", "fn plain_wide_ready() -> bool\n  return false\n") and right
+  copy_with_uses("compiler", "main.na", to, [])
+  let line = "  add_runtime(program, runtime, \"runtime.na\", embed(\"runtime.na\"))\n"
+  let right = replaced(to + "/x64.na", line, line + "  add_runtime(program, runtime, \"web_lanes.na\", embed(\"web_lanes.na\"))\n")
+  right = replaced(to + "/web_lanes.na", "fn plain_wide_ready() -> bool\n  return true\n", "fn plain_wide_ready() -> bool\n  return false\n") and right
   # This one works on 8 numbers at once, also in browsers. When it counts nothing, `near_places` does it.
-  right = replaced(to + "/web_lanes.noira", "  if sizes[1] != to or from >= to\n    return from\n", "  if sizes[1] != to or from >= to or wide > 0\n    return from\n") and right
-  right = replaced(to + "/linux_arm64.noira", "fn plain_wide_ready()", "fn arm_wide_ready()") and right
+  right = replaced(to + "/web_lanes.na", "  if sizes[1] != to or from >= to\n    return from\n", "  if sizes[1] != to or from >= to or wide > 0\n    return from\n") and right
+  right = replaced(to + "/linux_arm64.na", "fn plain_wide_ready()", "fn arm_wide_ready()") and right
   if not right
-    print_error("The lines that make a plain compiler changed, so change them in tests/random.noira too.")
+    print_error("The lines that make a plain compiler changed, so change them in tests/random.na too.")
     exit(1)
   let program = to + "/noira.exe"
-  if exit_code(start(compiler, ["build", to + "/main.noira", "--out", program], "", "")) != 0
+  if exit_code(start(compiler, ["build", to + "/main.na", "--out", program], "", "")) != 0
     exit(1)
   return program
 
@@ -232,7 +232,7 @@ fn more_hash(hash: int, what: text) -> int
       hash = (hash + what[i] - bit_and(hash, what[i]) * 2) * 1099511628211
   return hash
 
-# The rest is the same as in `tests/all.noira`.
+# The rest is the same as in `tests/all.na`.
 
 # Without the \r that Windows can put at the end of a line.
 fn lines_of(what: text) -> [text]
@@ -292,7 +292,7 @@ fn copy_with_uses(from: text, name: text, to: text, done: [text])
   write_file(to + "/" + name, source)
   for line in lines_of(source)
     if begins(line, "use ")
-      copy_with_uses(from, slice(line, 4, length(line)) + ".noira", to, done)
+      copy_with_uses(from, slice(line, 4, length(line)) + ".na", to, done)
     let parts = split_at(line, "embed(\"")
     for i in 1..length(parts)
       copy_with_uses(from, split_at(parts[i], "\"")[0], to, done)

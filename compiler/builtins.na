@@ -12,7 +12,7 @@ fn globals_size() -> int
 fn max_calls() -> int
   return 10000
 
-# The functions of Windows that the runtime uses, as `check.noira` writes built-in functions.
+# The functions of Windows that the runtime uses, as `check.na` writes built-in functions.
 fn windows() -> [text]
   let out = ["win_CloseHandle:i:b", "win_CreateFileW:iiiiiii:i", "win_CreateProcessW:iiiiiiiiii:b", "win_ExitProcess:i:-"]
   for f in ["win_GetCommandLineW::i", "win_GetConsoleMode:ii:b", "win_GetEnvironmentVariableW:iii:i"]
@@ -48,7 +48,7 @@ fn mac() -> [text]
     push(out, f)
   return out
 
-# The functions of WASI that `web.noira` uses. `wasm.noira` knows which of their numbers have 64 bits.
+# The functions of WASI that `web.na` uses. `wasm.na` knows which of their numbers have 64 bits.
 fn web() -> [text]
   let out = ["web_args_get:ii:i", "web_args_sizes_get:ii:i", "web_clock_time_get:iii:i", "web_fd_close:i:i"]
   for f in ["web_fd_read:iiii:i", "web_fd_write:iiii:i", "web_path_filestat_get:iiiii:i", "web_path_open:iiiiiiiii:i"]

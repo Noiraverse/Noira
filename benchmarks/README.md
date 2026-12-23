@@ -88,7 +88,7 @@ The plain version is what most people would write first: a list of structs or ob
 
 The tuned version is what an expert would write for speed. Each field has its own list, `hits` and `game` use a grid sorted by place, and languages with SIMD work on four numbers at a time (C# uses as many as the processor allows). A removed shot is replaced by the last one. Each compiler gets its fastest release settings; they are in [run.py](run.py). All programs are built for any 64-bit PC, so none uses newer instructions such as AVX, except where C#, JavaScript and LuaJIT compile for the processor they run on. A Noira program has both kinds of code and picks AVX2 when the processor has it. One extra row shows C++ built for only the processor it runs on.
 
-The Noira games are built by a copy of the compiler whose games time their frames ([bench.noira](noira/bench.noira)), so each frame is timed inside the program, like in every other language.
+The Noira games are built by a copy of the compiler whose games time their frames ([bench.na](noira/bench.na)), so each frame is timed inside the program, like in every other language.
 
 The tuned `game` goes furthest, because it's the one Noira has to beat:
 

@@ -1,8 +1,8 @@
 noira 1
-# Turns the form in `middle.noira` into instructions for x64 processors. What is the same for any processor is here too,
-# and goes on in `arm64.noira` when it is for ARM.
+# Turns the form in `middle.na` into instructions for x64 processors. What is the same for any processor is here too,
+# and goes on in `arm64.na` when it is for ARM.
 #
-# rax, rcx, rdx, xmm0 and xmm1 are free for every op to use. The others hold values, as `registers.noira` says. A
+# rax, rcx, rdx, xmm0 and xmm1 are free for every op to use. The others hold values, as `registers.na` says. A
 # function gets its first ints in rsi, rdi and r8 to r11, its first numbers in xmm2 to xmm7, and the rest on the stack.
 # It gives its value back in rax or xmm0. The stack is at a multiple of 16 whenever something is called.
 use lex
@@ -20,7 +20,7 @@ use arm64
 # A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
 # how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
 # `stops` are the functions `stop`, `bad_item`, `bad_byte` and `bad_shift`. `pool` has the numbers in `fixed`, and
-# `pool_at` where. `lanes` are the labels of the functions in `lanes.noira`. The other lists come from the whole program, from `middle.noira` and from `registers.noira`.
+# `pool_at` where. `lanes` are the labels of the functions in `lanes.na`. The other lists come from the whole program, from `middle.na` and from `registers.na`.
 record Fast ops:[Op] parts:[Block] order:[int] words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] slots=0 kept:[int] savers:[int] saved:[int] labels:[int] room=0 out=0 late:[Late] pool:[int] pool_at:[int]
 
 record Late label=0 op=0
@@ -49,31 +49,31 @@ fn given_from() -> int
 fn given_to() -> int
   return 2000000
 
-# The whole program, for "windows", "linux", "linux-arm", "mac", "mac-intel", or one of the kinds that `library.noira` makes. It starts at the first byte of the code.
+# The whole program, for "windows", "linux", "linux-arm", "mac", "mac-intel", or one of the kinds that `library.na` makes. It starts at the first byte of the code.
 fn compile(program: Program, system: text) -> Code
   let runtime = Program()
-  add_runtime(program, runtime, "runtime.noira", embed("runtime.noira"))
+  add_runtime(program, runtime, "runtime.na", embed("runtime.na"))
   let more = machine()
   let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm", mac=starts_with(system, "mac"))
   let inside = starts_with(system, "library")
   if inside
-    add_runtime(program, runtime, "inside.noira", embed("inside.noira"))
+    add_runtime(program, runtime, "inside.na", embed("inside.na"))
     push(more, "leave:i:-")
   else if system != "windows"
-    add_runtime(program, runtime, "linux.noira", embed("linux.noira"))
+    add_runtime(program, runtime, "linux.na", embed("linux.na"))
     push(more, "system:iiiiiii:i")
     if starts_with(system, "mac")
-      add_runtime(program, runtime, "mac.noira", embed("mac.noira"))
+      add_runtime(program, runtime, "mac.na", embed("mac.na"))
       for f in mac()
         push(more, f)
     else
-      add_runtime(program, runtime, "linux_start.noira", embed("linux_start.noira"))
+      add_runtime(program, runtime, "linux_start.na", embed("linux_start.na"))
     if a.arm
-      add_runtime(program, runtime, "linux_arm64.noira", embed("linux_arm64.noira"))
+      add_runtime(program, runtime, "linux_arm64.na", embed("linux_arm64.na"))
     else
-      add_runtime(program, runtime, "linux_x64.noira", embed("linux_x64.noira"))
+      add_runtime(program, runtime, "linux_x64.na", embed("linux_x64.na"))
   else
-    add_runtime(program, runtime, "windows.noira", embed("windows.noira"))
+    add_runtime(program, runtime, "windows.na", embed("windows.na"))
     for f in windows()
       push(more, f)
   for m in check_with(runtime, more)
@@ -172,7 +172,7 @@ fn add_mac_intel_start(a: Code)
 fn add_library_start(a: Code, windows: bool)
   let start = new_label(a)
   a.leave = new_label(a)
-  # In the order of `exported` in `library.noira`: late, open, start, tick.
+  # In the order of `exported` in `library.na`: late, open, start, tick.
   for event in [2, 3, 0, 1]
     let label = new_label(a)
     push(a.exports, label)

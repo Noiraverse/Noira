@@ -1,0 +1,78 @@
+noira 1
+# `crowd.na` is this game by hand, with the runtime. Things come, go, move and look for each other.
+component Item n=0 placed=true
+component Tag n=0 friend:Item
+
+fn items_near(at, far)
+  let found = 0
+  for item in all Item near at within far
+    found += 1
+  return found
+fn tags_near(at, far)
+  let found = 0
+  for tag in all Tag near at within far
+    found += 1
+  return found
+
+on start
+  for i in 0..90
+    spawn
+      Position x=random(-90, 90) y=random(-90, 90)
+      Velocity x=random(-200, 200) y=random(-200, 200)
+      Item n=i
+  for i in 0..50
+    spawn
+      Position x=random(-90, 90) y=random(-90, 90)
+      Tag n=i friend=pick(all Item)
+  spawn
+    Item n=1 placed=false
+
+on tick
+  for item in all Item
+    if item.placed
+      for tag in all Tag near item within 12
+        tag.n = tag.n * 0.5 + item.n
+        if tag.n > 100
+          destroy(tag)
+          item.n = 0
+          if random(0, 1) < 0.3
+            break
+      item.n = item.n * 0.75 + items_near(item, 20)
+  for tag in all Tag
+    if tag.friend
+      if tag.friend.placed and random(0, 1) < 0.2
+        tag.x = tag.friend.x + 3
+        tag.friend.n += 1
+        for other in all Item near tag within 5
+          other.n -= 0.5
+    else
+      tag.friend = pick(all Item)
+  for item in all Item near middle within 30
+    item.n += 0.125
+    if random(0, 1) < 0.02
+      destroy(item)
+      spawn
+        Position x=random(-9000, 9000) y=random(-90, 90)
+        Item n=3
+  if every(3)
+    destroy(pick(all Item))
+    spawn
+      Position x=random(-90, 90) y=random(-90, 90)
+      Velocity x=random(-200, 200) y=0
+      Item
+  if every(2)
+    spawn
+      Position x=random(-90, 90) y=random(-90, 90)
+      Tag n=frame() friend=pick(all Item)
+  # What just came, went or moved has to count.
+  for tag in all Tag
+    tag.n += items_near(tag, 14) + tags_near(tag, 11)
+
+on late
+  for tag in all Tag
+    if tags_near(tag, 1.5) > 1 or items_near(tag, 150) < 9
+      tag.n += 0.25
+  for item in all Item
+    if item.placed and tags_near(item, 9) > 2
+      item.x = random(-90, 90)
+      item.n += items_near(item, 13)

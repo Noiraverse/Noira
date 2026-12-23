@@ -1,5 +1,5 @@
 noira 1
-# Turns the functions of a checked program into the form in `middle.noira`. Small functions go right into the ones
+# Turns the functions of a checked program into the form in `middle.na`. Small functions go right into the ones
 # that call them.
 use lex
 use parse
@@ -834,7 +834,7 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return call_function(w, m, p, callee, args, packed_place(e))
   if owner or w.free
     if is_in(lanes(), e.name) or is_in(["wide_ready", "system", "same_bytes"], e.name)
-      # Browsers have these as usual functions, in `web_lanes.noira`.
+      # Browsers have these as usual functions, in `web_lanes.na`.
       let plain = function_named(w, true, "plain_" + e.name)
       if plain >= 0
         return call_function(w, m, p, plain, args, packed_place(e))
@@ -944,7 +944,7 @@ fn lower_pop(w: Whole, m: Maker, p: Place, list: int, e: Expr) -> int
   wrote(w, m, p, tag)
   return out
 
-# What `lanes.noira` does. It gets the addresses of the items.
+# What `lanes.na` does. It gets the addresses of the items.
 fn lower_lanes(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
   let given: [int] = []
   for i in 0..length(args)
@@ -967,7 +967,7 @@ fn lower_small(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
   wrote(w, m, p, tag + 1)
   return out
 
-# What `wide.noira` does. None of these leaves its loop, because there could be calls outside.
+# What `wide.na` does. None of these leaves its loop, because there could be calls outside.
 fn lower_wide(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
   if e.name == "wide_ready"
     return read_op(m, "load", false, [pure(m, Op(kind="globals"))], 72, w.own, false)
@@ -988,7 +988,7 @@ fn lower_wide(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
     o.wide = false
   return add_op(m, o)
 
-# Which of its lists something in `lanes.noira` changes, or -1.
+# Which of its lists something in `lanes.na` changes, or -1.
 fn written_by(e: Expr) -> int
   if e.name == "near_places"
     return 4

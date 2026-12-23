@@ -9,7 +9,7 @@ rem The golden rule: never accept a noira.exe unless two unrelated compilers lea
 rem source. Stage 2 = stage 3 alone doesn't show that, because a backdoor can copy itself into every compiler it builds.
 rem The other compiler is the last one that was written in Rust. CONTRIBUTING.md says how to get it.
 rem
-rem Stage 1 is only compiler\first.noira, which leaves out what stage 0 may not understand yet. The others are all of it.
+rem Stage 1 is only compiler\first.na, which leaves out what stage 0 may not understand yet. The others are all of it.
 rem
 rem Every tool of Windows is named with its folder, so that no other program with its name can take its place.
 setlocal
@@ -68,7 +68,7 @@ echo stage 2 = stage 3
 if "%~1"=="" goto done
 
 echo check 1: built by %2
-%2 build compiler\first.noira --out "%out%\check1.exe" >nul
+%2 build compiler\first.na --out "%out%\check1.exe" >nul
 if errorlevel 1 (
   echo can't build check 1. 1>&2
   exit /b 1
@@ -90,9 +90,9 @@ exit /b 0
 echo the file `stage0` needs a version, an address and a sha256. 1>&2
 exit /b 1
 
-rem Builds compiler\%3.noira with the compiler in %1, as %2.
+rem Builds compiler\%3.na with the compiler in %1, as %2.
 :build
-%1 build compiler\%3.noira --out "%out%\%2.exe" >nul
+%1 build compiler\%3.na --out "%out%\%2.exe" >nul
 if errorlevel 1 goto build_failed
 if not exist "%out%\%2.exe" goto build_failed
 echo %2: built by %~nx1

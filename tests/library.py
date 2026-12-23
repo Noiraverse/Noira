@@ -1,7 +1,7 @@
 """Plays the rules in a library that `noira build --library` made: library.py LIBRARY FRAMES [REPLAY]
 
 This is the smallest engine that can do it. It keeps everything that the things have, gives it to the library before each
-event and takes it back after it, as `compiler/inside.noira` says. It prints the same hash after every frame as
+event and takes it back after it, as `compiler/inside.na` says. It prints the same hash after every frame as
 `noira run --hashes`. It knows nothing about scenes, so the rules have to make all things themselves.
 """
 

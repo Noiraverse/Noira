@@ -1,6 +1,6 @@
 noira 1
 # What programs need from macOS, whose functions start with `mac_` here. They come from `libSystem`, because the numbers
-# of what macOS itself can do may change. Mac programs also get `linux.noira`: this answers its questions as Linux would.
+# of what macOS itself can do may change. Mac programs also get `linux.na`: this answers its questions as Linux would.
 
 # These functions give back 4 bytes, and the other half of x0 can be anything.
 fn mac_int(n: int) -> int
@@ -12,7 +12,7 @@ fn mac_answer(n: int) -> int
     return -mac_int(load(mac___error()))
   return n
 
-# `lower.noira` calls this for `system`. What `linux.noira` doesn't use isn't here.
+# `lower.na` calls this for `system`. What `linux.na` doesn't use isn't here.
 fn plain_system(what: int, a: int, b: int, c: int, d: int, e: int, f: int) -> int
   if what == mmap_call()
     # 4098 is memory without a file, which nobody else sees.

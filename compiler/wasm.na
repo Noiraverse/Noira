@@ -2,7 +2,7 @@ noira 1
 # Writes a program as WebAssembly, for browsers and everything else that runs that: https://webassembly.github.io/spec/core/
 #
 # It asks for files, time and output in the way of WASI: https://github.com/WebAssembly/WASI/blob/main/legacy/preview1/docs.md
-# `web.noira` does the asking. A browser has no WASI of its own, so a page has to bring the few functions in `web`.
+# `web.na` does the asking. A browser has no WASI of its own, so a page has to bring the few functions in `web`.
 #
 # There are no registers and no jumps to just any place. Every value gets a variable of the function, which are called
 # locals. Jumps only go to the start of a loop or to the end of a block around them, so the parts of a function have to
@@ -120,16 +120,16 @@ fn same_ints(a: [int], b: [int]) -> bool
 
 fn wasm(program: Program, inside: bool) -> [int]
   let runtime = Program()
-  add_runtime(program, runtime, "runtime.noira", embed("runtime.noira"))
-  add_runtime(program, runtime, "web_lanes.noira", embed("web_lanes.noira"))
+  add_runtime(program, runtime, "runtime.na", embed("runtime.na"))
+  add_runtime(program, runtime, "web_lanes.na", embed("web_lanes.na"))
   let more = machine()
   let wants = web()
   if inside
     wants = []
-    add_runtime(program, runtime, "inside.noira", embed("inside.noira"))
+    add_runtime(program, runtime, "inside.na", embed("inside.na"))
     push(more, "leave:i:-")
   else
-    add_runtime(program, runtime, "web.noira", embed("web.noira"))
+    add_runtime(program, runtime, "web.na", embed("web.na"))
     push(more, "more_pages:i:i")
   for f in wants
     push(more, f)
@@ -173,7 +173,7 @@ fn wasm(program: Program, inside: bool) -> [int]
     ways = []
   add_leb(kinds, count + 1 + length(ways), false)
   add_leb(codes, count + 1 + length(ways), false)
-  # The start comes last, because `lower.noira` counts the functions from 0.
+  # The start comes last, because `lower.na` counts the functions from 0.
   for i in 0..count
     let takes: [int] = []
     for p in whole.functions[i].params

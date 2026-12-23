@@ -32,16 +32,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: bootstrap.bat
-      - run: build\bootstrap\stage2.exe build tests/all.noira --out build/all.exe
+      - run: build\bootstrap\stage2.exe build tests/all.na --out build/all.exe
       - run: build\all.exe build/bootstrap/stage2.exe build/tests
-      - run: build\bootstrap\stage2.exe build tests/random.noira --out build/random.exe
+      - run: build\bootstrap\stage2.exe build tests/random.na --out build/random.exe
       - run: build/random.exe "$PWD/build/bootstrap/stage2.exe" "$PWD/build/games" "$GAMES" "$SEED" | tee build/random-windows.txt
         shell: bash
       # The release is only for Windows, so the other jobs start from these.
-      - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-linux --for linux
-      - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-linux-arm --for linux-arm
-      - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-mac --for mac
-      - run: build\bootstrap\stage2.exe build compiler/main.noira --out build/noira-mac-intel --for mac-intel
+      - run: build\bootstrap\stage2.exe build compiler/main.na --out build/noira-linux --for linux
+      - run: build\bootstrap\stage2.exe build compiler/main.na --out build/noira-linux-arm --for linux-arm
+      - run: build\bootstrap\stage2.exe build compiler/main.na --out build/noira-mac --for mac
+      - run: build\bootstrap\stage2.exe build compiler/main.na --out build/noira-mac-intel --for mac-intel
       - uses: actions/upload-artifact@v7
         with:
           name: noira
@@ -83,11 +83,11 @@ jobs:
           build/noira-${{ matrix.system }} check examples/swarm/main.na
       - name: Build Noira with itself
         run: |
-          build/noira-${{ matrix.system }} build compiler/main.noira --out build/noira
+          build/noira-${{ matrix.system }} build compiler/main.na --out build/noira
           cmp build/noira-${{ matrix.system }} build/noira
-      - run: build/noira build tests/all.noira --out build/all
+      - run: build/noira build tests/all.na --out build/all
       - run: build/all build/noira build/tests
-      - run: build/noira build tests/random.noira --out build/random.exe
+      - run: build/noira build tests/random.na --out build/random.exe
       - run: build/random.exe "$PWD/build/noira" "$PWD/build/games" "$GAMES" "$SEED" | tee build/random-${{ matrix.system }}.txt
         shell: bash
       - uses: actions/upload-artifact@v7
@@ -127,7 +127,7 @@ jobs:
       - run: bootstrap.bat verify build\old\target\release\noira.exe
         shell: cmd
       # The old compiler also plays random games, and has to give the same hashes.
-      - run: build\bootstrap\stage2.exe build tests/random.noira --out build/random.exe
+      - run: build\bootstrap\stage2.exe build tests/random.na --out build/random.exe
         shell: cmd
       - run: build/random.exe "$PWD/build/bootstrap/stage2.exe" "$PWD/build/games-old" "$GAMES" "$SEED" "$PWD/build/old/target/release/noira.exe"
         shell: bash

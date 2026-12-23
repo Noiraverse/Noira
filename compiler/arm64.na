@@ -1,5 +1,5 @@
 noira 1
-# Turns the form in `middle.noira` into instructions for ARM processors with 64 bits, together with `x64.noira`, which
+# Turns the form in `middle.na` into instructions for ARM processors with 64 bits, together with `x64.na`, which
 # has everything that is the same for both.
 #
 # x14 to x17, v30 and v31 are free for every op to use, x14 only for addresses and what is too large for an
@@ -725,12 +725,12 @@ fn add_arm_start(a: Code)
   # mov x5, 0; mov x8, 222; svc 0; tbnz x0, 63, 52; add x0, x0, x1; mov sp, x0
   put(a, "05 00 80 d2 c8 1b 80 d2 01 00 00 d4 60 00 f8 b7 00 00 01 8b 1f 00 00 91")
 
-# The same as `add_library_start` in `x64.noira`. x18 and the upper halves of v8 to v15 are the only others that the
+# The same as `add_library_start` in `x64.na`. x18 and the upper halves of v8 to v15 are the only others that the
 # engine may use, and nothing here touches x18.
 fn add_arm_library_start(a: Code)
   let start = new_label(a)
   a.leave = new_label(a)
-  # In the order of `exported` in `library.noira`: late, open, start, tick.
+  # In the order of `exported` in `library.na`: late, open, start, tick.
   for event in [2, 3, 0, 1]
     let label = new_label(a)
     push(a.exports, label)
@@ -766,7 +766,7 @@ fn arm_leave(f: Fast, a: Code, o: Op)
   arm_move(f, a, 0, arm_held(f, a, o.args[0], 16))
   jump(a, "e9", a.leave)
 
-# Instructions that work with several values at once, for what `lanes.noira` has for x64, and then `copy` and
+# Instructions that work with several values at once, for what `lanes.na` has for x64, and then `copy` and
 # `same_bytes`. A jump says how many bytes from the start of its function it goes to.
 fn add_arm_lanes(a: Code, labels: [int])
   set_label(a, labels[arm_place_in(lanes(), "near_places")])

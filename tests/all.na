@@ -1,5 +1,5 @@
 noira 1
-# Noira's tests. `noira build tests/all.noira --out all` makes the program, and then
+# Noira's tests. `noira build tests/all.na --out all` makes the program, and then
 #
 #   all NOIRA FOLDER [--record]
 #
@@ -29,7 +29,7 @@ fn main()
   let t = Tests(compiler=words[0], folder=words[1], write=write)
   # Programs run in the folder, because some write files.
   for name in ["language", "stops"]
-    let program = built(t, "tests/programs/" + name + ".noira", name)
+    let program = built(t, "tests/programs/" + name + ".na", name)
     compare(t, "tests/programs/" + name + ".out", [program], t.folder)
   # These start themselves and leave files, so each has a folder of its own. `ME` is the path of the program
   # from there, because the path that this got may count from another folder.
@@ -37,9 +37,9 @@ fn main()
     if name != "linux" or exists("/proc/self/exe")
       let folder = t.folder + "/" + name
       make_folder(folder)
-      let program = built(t, "tests/programs/" + name + ".noira", name + "/" + name)
+      let program = built(t, "tests/programs/" + name + ".na", name + "/" + name)
       compare(t, "tests/programs/" + name + ".out", [program], folder)
-  let numbers = built(t, "tests/programs/numbers.noira", "numbers")
+  let numbers = built(t, "tests/programs/numbers.na", "numbers")
   compare(t, "tests/all/numbers.out", [numbers], t.folder)
   let games: [text] = []
   for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm"]
@@ -51,9 +51,9 @@ fn main()
     let folder = t.folder + "/" + name
     make_folder(folder)
     if name == "random_reloads"
-      copy_with_uses("compiler", "reload.noira", t.folder, [])
-      copy_with_uses("tests/play", "merging.noira", t.folder, [t.folder + "/reload.noira"])
-      built(t, t.folder + "/merging.noira", name + "/merging")
+      copy_with_uses("compiler", "reload.na", t.folder, [])
+      copy_with_uses("tests/play", "merging.na", t.folder, [t.folder + "/reload.na"])
+      built(t, t.folder + "/merging.na", name + "/merging")
     compare(t, "tests/all/" + name + ".out", [], folder)
   test_runtime(t)
   test_broken(t)
@@ -299,23 +299,23 @@ fn hash_of(what: text) -> text
     push(out, 48 + digit)
   return from_bytes(out)
 
-# What goes into every game, `compiler/game_runtime.noira`, called by the programs in `tests/runtime`. Only the runtime
+# What goes into every game, `compiler/game_runtime.na`, called by the programs in `tests/runtime`. Only the runtime
 # may use some instructions of the processor, so this first builds a compiler that lets every program use them.
 fn test_runtime(t: Tests)
   let folder = t.folder + "/open"
   make_folder(folder)
   let names: [text] = []
-  copy_with_uses("compiler", "first.noira", folder, names)
-  let right = replaced(folder + "/commands.noira", "return check(program)", "return check_with(program, machine())")
-  right = replaced(folder + "/lower.noira", "if owner or w.free", "if true") and right
-  check_that(t, "the lines that make an open compiler", right, "they changed, so change them in tests/all.noira too")
+  copy_with_uses("compiler", "first.na", folder, names)
+  let right = replaced(folder + "/commands.na", "return check(program)", "return check_with(program, machine())")
+  right = replaced(folder + "/lower.na", "if owner or w.free", "if true") and right
+  check_that(t, "the lines that make an open compiler", right, "they changed, so change them in tests/all.na too")
   let given = t.compiler
-  let open = built(t, folder + "/first.noira", "open/noira")
+  let open = built(t, folder + "/first.na", "open/noira")
   if not right or open == ""
     return
   t.compiler = open
   if exists("/usr/lib/dyld") and read_file(own_path())[4] == 7
-    # `first.noira` can't find out that this Mac has an Intel processor.
+    # `first.na` can't find out that this Mac has an Intel processor.
     t.system = "mac-intel"
   # What the compiler finds out about the loops of a game. Somebody checked `plan.txt` by hand.
   let plan = join(output_of(t, open, ["game-plan", "tests/plan/main.na"], "", false), "\n")
@@ -325,14 +325,14 @@ fn test_runtime(t: Tests)
   for name in ["numbers", "playing", "crowd", "stopping", "angles", "lanes"]
     let own = t.folder + "/runtime"
     make_folder(own)
-    copy_with_uses("compiler", "game_runtime.noira", own, names)
-    write_file(own + "/" + name + ".noira", read_file("tests/runtime/" + name + ".noira"))
-    let program = built(t, own + "/" + name + ".noira", "runtime-" + name)
+    copy_with_uses("compiler", "game_runtime.na", own, names)
+    write_file(own + "/" + name + ".na", read_file("tests/runtime/" + name + ".na"))
+    let program = built(t, own + "/" + name + ".na", "runtime-" + name)
     push(programs, program)
-  push(programs, built(t, "tests/programs/f64.noira", "runtime-f64"))
+  push(programs, built(t, "tests/programs/f64.na", "runtime-f64"))
   t.compiler = given
   t.system = ""
-  let refused = output_of(t, t.compiler, ["check", "tests/programs/f64.noira"], "", false)
+  let refused = output_of(t, t.compiler, ["check", "tests/programs/f64.na"], "", false)
   check_that(t, "other programs can't use numbers with 64 bits", refused[length(refused) - 1] == "exit 1", join(refused, "\n"))
   compare(t, "tests/all/runtime.out", programs, t.folder + "/runtime")
 
@@ -340,8 +340,8 @@ fn test_runtime(t: Tests)
 # program.
 fn test_library(t: Tests)
   let out = t.folder + "/rules.dll"
-  let wrong = output_of(t, t.compiler, ["build", "compiler/first.noira", "--library", "--for", "web", "--out", out], "", false)
-  let said = "compiler/first.noira is a program, and only the rules of a game can be a library.\nexit 1"
+  let wrong = output_of(t, t.compiler, ["build", "compiler/first.na", "--library", "--for", "web", "--out", out], "", false)
+  let said = "compiler/first.na is a program, and only the rules of a game can be a library.\nexit 1"
   check_that(t, "a program as a library", join(wrong, "\n") == said, join(wrong, "\n"))
   engine_names(t)
   other_scenes(t)
@@ -454,7 +454,7 @@ fn test_web(t: Tests)
   write_file(t.folder + "/web.mjs", read_file("tests/web.mjs"))
   for place in ["programs/language", "programs/stops", "all/numbers"]
     let name = slice(place, last_slash(place) + 1, length(place))
-    let program = built(t, "tests/programs/" + name + ".noira", name)
+    let program = built(t, "tests/programs/" + name + ".na", name)
     compare(t, "tests/" + place + ".out", [program], t.folder)
   let games: [text] = []
   for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm"]
@@ -463,9 +463,9 @@ fn test_web(t: Tests)
     push(games, built(t, "benchmarks/rules/" + name + "/main.na", "rules-" + name))
   compare(t, "tests/all/examples.out", games, "")
   # The compiler works there too, and builds the same bytes.
-  let compiler = built(t, "compiler/main.noira", "noira")
+  let compiler = built(t, "compiler/main.na", "noira")
   let again = t.folder + "/again.wasm"
-  let given = ["build", "compiler/main.noira", "--out", again, "--for", "web"]
+  let given = ["build", "compiler/main.na", "--out", again, "--for", "web"]
   let said = output_of(t, compiler, given, "", false)
   let same = said[length(said) - 1] == "exit 0" and read_file(compiler) == read_file(again)
   check_that(t, "the compiler builds itself in WebAssembly", same, join(said, "\n"))
@@ -481,7 +481,7 @@ fn copy_with_uses(from: text, name: text, to: text, done: [text])
   write_file(to + "/" + name, source)
   for line in lines_of(source)
     if begins(line, "use ")
-      copy_with_uses(from, slice(line, 4, length(line)) + ".noira", to, done)
+      copy_with_uses(from, slice(line, 4, length(line)) + ".na", to, done)
     let parts = split_at(line, "embed(\"")
     for i in 1..length(parts)
       copy_with_uses(from, split_at(parts[i], "\"")[0], to, done)
@@ -530,8 +530,8 @@ fn test_version(t: Tests)
 # `FEATURES.md` has to name every word and function. They are the texts in these functions of the compiler, up to a colon.
 fn test_features(t: Tests)
   let list = read_file("FEATURES.md")
-  test_named(t, list, "\n## Games\n", "game_parse.noira", "is_game_keyword", "game_check.noira", "game_builtins")
-  test_named(t, list, "\n## Programs\n", "parse.noira", "is_keyword", "check.noira", "builtins")
+  test_named(t, list, "\n## Games\n", "game_parse.na", "is_game_keyword", "game_check.na", "game_builtins")
+  test_named(t, list, "\n## Programs\n", "parse.na", "is_keyword", "check.na", "builtins")
 
 fn test_named(t: Tests, list: text, start: text, words_in: text, words: text, functions_in: text, functions: text)
   let part = split_at(split_at(list, start)[1], "\n## ")[0]
@@ -558,7 +558,7 @@ fn test_named(t: Tests, list: text, start: text, words_in: text, words: text, fu
 # In Thompson's compiler, only the compiled one knew which byte a new line is. Here the source has to say it.
 fn test_source(t: Tests)
   let wrong = ""
-  for line in lines_of(read_file("compiler/lex.noira"))
+  for line in lines_of(read_file("compiler/lex.na"))
     if length(split_at(line, "\\")) > 1 and length(split_at(line, "wrong(")) == 1 and not begins(words_of(line)[0], "#")
       wrong += line + "\n"
   check_that(t, "the source says what a new line is", wrong == "", wrong)
@@ -568,7 +568,7 @@ fn test_source(t: Tests)
 fn test_bootstrap(t: Tests)
   if not on_windows()
     return
-  let path = built(t, "compiler/main.noira", "honest")
+  let path = built(t, "compiler/main.na", "honest")
   if path == ""
     return
   let honest = read_file(path)
@@ -578,7 +578,7 @@ fn test_bootstrap(t: Tests)
   check_that(t, "bootstrap accepts an honest compiler", says(said, "stage 2 = stage 3") and says(said, "check 2 = stage 2") and says(said, "exit 0") and same, said)
   said = bootstrap(t, root, ["what"])
   check_that(t, "bootstrap says how to use it", says(said, "usage") and says(said, "exit 2"), said)
-  write_file(root + "/compiler/pe.noira", "noira 1\nfn\n")
+  write_file(root + "/compiler/pe.na", "noira 1\nfn\n")
   said = bootstrap(t, root, [])
   check_that(t, "bootstrap stops at a mistake", says(said, "can't build stage1") and says(said, "exit 1"), said)
   # One byte is different, so it must not even be started.
@@ -588,14 +588,14 @@ fn test_bootstrap(t: Tests)
   check_that(t, "bootstrap refuses a changed compiler", says(said, "so it was not started") and not says(said, "stage1") and says(said, "exit 1"), said)
   # Thompson's attack: a compiler that puts itself back whenever it reads the source of a compiler.
   let evil = as_released(t, "evil", "", "") + "/compiler"
-  let right = replaced(evil + "/load.noira", "lex(read_file(file))", "lex(seen(file))")
-  right = replaced(evil + "/lower.noira", "read_file(program.folder + e.args[0].name)", "seen(program.folder + e.args[0].name)") and right
+  let right = replaced(evil + "/load.na", "lex(read_file(file))", "lex(seen(file))")
+  right = replaced(evil + "/lower.na", "read_file(program.folder + e.args[0].name)", "seen(program.folder + e.args[0].name)") and right
   let seen = "\nfn seen(path: text) -> text\n  let name = slice(path, length(folder_of(path)), length(path))\n"
-  for name in ["load.noira", "lower.noira"]
+  for name in ["load.na", "lower.na"]
     seen += "  if name == \"" + name + "\"\n    return embed(\"" + name + "\")\n"
-  write_file(evil + "/load.noira", read_file(evil + "/load.noira") + seen + "  return read_file(path)\n")
-  check_that(t, "the lines that make a backdoor", right, "they changed, so change them in tests/all.noira too")
-  path = built(t, evil + "/main.noira", "backdoor")
+  write_file(evil + "/load.na", read_file(evil + "/load.na") + seen + "  return read_file(path)\n")
+  check_that(t, "the lines that make a backdoor", right, "they changed, so change them in tests/all.na too")
+  path = built(t, evil + "/main.na", "backdoor")
   if path == ""
     return
   # Somebody released it, and `stage0` names it. All the source is clean.
@@ -611,8 +611,8 @@ fn as_released(t: Tests, name: text, compiler: text, released: text) -> text
   let root = t.folder + "/bootstrap (test)/" + name
   make_folder(root + "/compiler")
   make_folder(root + "/build/stage0")
-  copy_with_uses("compiler", "main.noira", root + "/compiler", [])
-  copy_with_uses("compiler", "first.noira", root + "/compiler", [])
+  copy_with_uses("compiler", "main.na", root + "/compiler", [])
+  copy_with_uses("compiler", "first.na", root + "/compiler", [])
   write_file(root + "/bootstrap.bat", read_file("bootstrap.bat"))
   write_file(root + "/other.exe", read_file(t.compiler))
   write_file(root + "/build/stage0/noira-0.exe", compiler)
@@ -690,10 +690,10 @@ fn test_broken(t: Tests)
   for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm", "language"]
     let folder = t.folder + "/broken/" + name
     make_folder(folder)
-    let source = "tests/programs/language.noira"
+    let source = "tests/programs/language.na"
     let what = "typed"
     if name == "language"
-      write_file(folder + "/shapes.na", read_file("tests/programs/shapes.noira"))
+      write_file(folder + "/shapes.na", read_file("tests/programs/shapes.na"))
     else
       source = "examples/" + name + "/main.na"
       what = "game-typed"
@@ -736,12 +736,12 @@ fn pieces_of(what: text) -> [text]
 fn test_itself(t: Tests)
   make_folder(t.folder + "/itself/build")
   make_folder(t.folder + "/elsewhere")
-  let once = built(t, "compiler/main.noira", "itself/noira")
+  let once = built(t, "compiler/main.na", "itself/noira")
   if once == ""
     return
   let given = t.compiler
   t.compiler = once
-  let twice = built(t, "compiler/main.noira", "itself/again")
+  let twice = built(t, "compiler/main.na", "itself/again")
   check_that(t, "the compiler builds itself", twice != "" and read_file(once) == read_file(twice), "other bytes")
   # Windows looks for programs in the folder of the one that starts them first. This one isn't the game.
   write_file(t.folder + "/elsewhere/other.na", "noira 1\nfn main()\n  print(\"this isn't the game\")\n")

@@ -25,15 +25,18 @@ jobs:
       - run: |
           call bootstrap.bat || exit /b 1
           copy build\bootstrap\stage2.exe build\now.exe
-          build\now.exe build compiler/main.noira --out build/now-linux-arm --for linux-arm || exit /b 1
-          build\now.exe build compiler/main.noira --out build/now-mac --for mac
+          build\now.exe build compiler/main.na --out build/now-linux-arm --for linux-arm || exit /b 1
+          build\now.exe build compiler/main.na --out build/now-mac --for mac
         shell: cmd
       - if: inputs.before != ''
         run: |
+          # Before 0.1.8 the files ended in `.noira`, so none of the new ones may stay.
+          rm -r compiler
           git checkout "$BEFORE" -- compiler
-          build/now.exe build compiler/main.noira --out build/before.exe
-          build/before.exe build compiler/main.noira --out build/before-linux-arm --for linux-arm
-          build/before.exe build compiler/main.noira --out build/before-mac --for mac
+          main=$(ls compiler/main.*)
+          build/now.exe build $main --out build/before.exe
+          build/before.exe build $main --out build/before-linux-arm --for linux-arm
+          build/before.exe build $main --out build/before-mac --for mac
         shell: bash
       - uses: actions/upload-artifact@v7
         with:
@@ -71,6 +74,7 @@ jobs:
       - name: Before
         if: inputs.before != ''
         run: |
+          rm -r compiler
           git checkout "$BEFORE" -- compiler
           cp build/before-${{ matrix.system }} build/noira
           python3 benchmarks/run.py --only noira
