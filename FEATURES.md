@@ -393,6 +393,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.8
+
+- `noira guide` is about a sixth shorter, although it now has dictionaries too. Its example shows more of the language.
+
 ### 0.2.7
 
 - **Loops over `split` and `lines`** make one text at a time instead of a list first. Counting 2.9 million words takes 200 ms instead of 335, and 27 MB instead of 166.

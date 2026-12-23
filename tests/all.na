@@ -562,12 +562,23 @@ fn test_guide(t: Tests) or mistake
   # Calling a function with nothing says what it takes, unless there is none.
   let calls = "fn main()\n"
   let count = 0
-  let pieces = split_at(split_at(split_at(guide, "\n## Functions\n")[1], "\n\n")[0], "`")
-  for i in 0..length(pieces)
-    let name = split_at(pieces[i], "(")[0]
-    if i % 2 == 1 and name != "" and name[0] >= 97 and name[0] <= 122
-      calls += "  " + name + "()\n"
-      count += 1
+  for line in split_at(split_at(split_at(guide, "```\nLists: ")[1], "\n```")[0], "\n")
+    # `push(l, x) pop(l)` without what is between the brackets.
+    let depth = 0
+    let name = ""
+    for i in 0..length(line)
+      let letter = slice(line, i, i + 1)
+      if letter == "("
+        depth += 1
+      if depth == 0 and letter != " "
+        name += letter
+      if letter == ")"
+        depth -= 1
+      if depth == 0 and name != "" and (letter == " " or i == length(line) - 1)
+        if not says(name, ":")
+          calls += "  " + name + "()\n"
+          count += 1
+        name = ""
   try write_file(folder + "/calls.na", calls)
   let said = join(try output_of(t, t.compiler, ["check", folder + "/calls.na"], "", false), "\n")
   check_that(t, "the functions in the guide", count > 50 and not says(said, "there is no"), said)

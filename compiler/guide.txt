@@ -1,88 +1,86 @@
-Noira is a compiled language with fixed types. Blocks are indented by two spaces and have no colon. `noira check main.na` lists every mistake with its fix, so don't guess. `noira run main.na words here` runs it, `noira test main.na` runs every `fn test_...()`, and `noira build main.na --out main` makes a program. For a small program, try the example from the task and the cases at the edges, and stop there.
+Noira is a compiled language with fixed types. Blocks are indented by two spaces and have no colon. `noira check main.na` lists every mistake with its fix, so don't guess. `noira run main.na words here` runs it, `noira test main.na` runs every `fn test_...()`, `noira build main.na --out main` makes a program. For a small program, try the task's example and the edge cases, and stop there.
 
 ```
-# Lists the tasks that are left, with the shortest first.
-record Task name="" minutes=0 done=false
-record Board open:[Task] closed:[Task]
+# Adds up the minutes of each kind of work, with the longest first.
+enum State open done
 
-fn read_board(path: text) -> Board or mistake
-  let board = Board()
-  for line in lines(try read_file(path))
+record Task name="" minutes=0 state=State.open
+record Total name="" minutes=0
+
+fn read_tasks(path: text) -> [Task] or mistake
+  let tasks: [Task] = []
+  for i, line in lines(try read_file(path))
     let parts = split(line, ",")
     if length(parts) != 2
-      fail f"not a task: {line}"
+      fail f"line {i + 1} is not a task: {line}"
     let minutes = int(parts[1]) else
       continue
-    push(board.open, Task(name=parts[0], minutes=minutes))
-  return board
+    push(tasks, Task(name=parts[0], minutes=minutes))
+  return tasks
 
-fn find_task(board: Board, name: text) -> Task?
-  for task in board.open
+fn find_task(tasks: [Task], name: text) -> Task?
+  for task in tasks
     if task.name == name
       return task
   return none
 
-fn close_done(board: Board)
-  let open: [Task] = []
-  for take task in board.open
-    if task.done
-      push(board.closed, task)
-    else
-      push(open, task)
-  board.open = open
+fn totals(tasks: [Task]) -> [Total]
+  let sums: {text: int} = {}
+  for task in tasks
+    match task.state
+      State.open
+        sums[task.name] = get(sums, task.name, 0) + task.minutes
+      State.done
+        continue
+  let out: [Total] = []
+  for name, minutes in sums
+    push(out, Total(name=name, minutes=minutes))
+  sort(out, by=minutes)
+  reverse(out)
+  return out
 
 fn main()
-  let board = Board(open=[Task(name="tea", minutes=5), Task(name="egg", minutes=4)])
+  let tasks = [Task(name="tea", minutes=5), Task(name="egg", minutes=4)]
   if length(args()) > 0
-    board = read_board(args()[0]) else problem
-      print_error(f"line {problem.line}: {problem.message}")
+    tasks = read_tasks(args()[0]) else problem
+      print_error(problem.message)
       exit(1)
-  let tea = find_task(board, "tea")
+  let tea = find_task(tasks, "tea")
   if tea
-    tea.done = true
-  close_done(board)
-  sort(board.open, by=minutes)
-  for i in 0..length(board.open)
-    print(f"{i + 1}. {board.open[i].name}")
+    tea.state = State.done
+  for total in totals(tasks)
+    print(f"{total.name}: {total.minutes}")
 
 fn test_find_task()
-  let board = Board(open=[Task(name="egg")])
-  expect(not find_task(board, "tea"))
+  let tasks = [Task(name="egg")]
+  expect(not find_task(tasks, "tea"))
 ```
 
-## Types and lines
-- `int` (64 bits), `number` (32 bits, `1.0`), `bool`, `text`, `bytes`, `[int]`, a record, and `Task?`, which may be `none`. There is no `int?` or `text?`.
-- `int` and `number` don't mix: `number(i)`, `int(x)`, `text(i)`. `7 / 2` is `3.5`, `7 // 2` is `3`, and `//` and `%` round down.
-- Every field has a default. `next:Task` starts as `none`, and `items:[int]` as an empty list.
-- `enum Page list new` has the choices `Page.list` and `Page.new`. `text(page)` is `"list"`, and `Page(word)` finds one, or goes wrong. `match page` needs a line for every choice, with its block under it, or `else`:
+- Types: `int` (64 bits), `number` (32 bits, `1.0`), `bool`, `text`, `bytes`, `[int]`, `{text: int}`, records, enums, and `Task?` for a record or `none`. `int` and `number` don't mix: `number(i)`, `int(x)`. `7 / 2` is `3.5`, `7 // 2` is `3`. `//` and `%` round down.
+- Every field has a default, such as `next:Task` (`none`) or `items:[int]` (empty).
+- `match` needs every choice, or `else`. `text(state)` is `"open"`, and `State(word)` can go wrong.
+- A missing key in `ages["An"]` stops the program. Keys are ints, texts or choices, and keep the order of adding.
+- `const width = 80` stands at the left edge. No lists or records.
+- `f"{n + 1}"` has no formats such as `:.2f`.
+- `for i in 0..10` leaves out 10. `else if`, `while`, `break`, `and`, `or`, `not`, `+=` are as usual.
+- `<` only takes numbers. `==` compares what is in texts, lists and records.
+- `word[i]` is a byte, `slice(word, i, i + 1)` a letter. Reading outside stops the program.
+- `use shapes` adds `shapes.na`. From `libraries/shapes.na` it's `shapes.area()`.
+- `int` and `number` of a text, `read_file`, `write_file`, `rename_file`, `list_folder`, `run` and functions with `or mistake` can go wrong. One `try` hands on every mistake in the rest of its line, and stops the program in `main` and tests. Or end the line with `else` and a value or block: `int(word) else 0`.
+- A function borrows what it gets, and can change it. To keep it, it says `fn add(board: Board, take task: Task)`. `copy(task)` makes a second one.
+
 ```
-  match page
-    Page.list
-      print("all")
-    Page.new
-      print("one more")
+Lists: push(l, x) pop(l) insert(l, i, x) remove(l, i) clear(l) sort(l) sort(l, by=field) reverse(l) find(l, x) contains(l, x) length(l) slice(l, from, to) filled(count, value)
+Dictionaries: get(d, key, value) contains(d, key) remove(d, key) clear(d) length(d)
+Text: split(t) split(t, ",") lines(t) join(list, ", ") find(t, part) contains starts_with ends_with replace(t, old, new) trim lower upper
+Math: abs min max clamp(x, low, high) floor round sqrt sin cos atan2 hypot
+Bits: bit_and(a, b) bit_or bit_xor shift_left(n, by) shift_right rotate_right(n, by)
+Files: read_file(path) write_file(path, t) exists is_folder list_folder create_folder rename_file(old, new) delete_file
+System: args() read_line() read_input() print print_error environment(name) run(program, [words]) clock() sleep(time) exit(1)
 ```
-- `let ages: {text: int} = {}` is a dictionary, and `{"An": 31}` one with a key. Keys are ints, texts or choices. `ages["An"]` stops the program if the key is missing, `get(ages, "An", 0)` doesn't. `for name, age in ages` goes in the order of adding, and can't add or remove on the way. `contains`, `remove`, `clear` and `length` work too.
-- `const width = 80` at the left edge is for the whole program. It can be a number, a text, `true`, `false` or a choice, but no list or record.
-- `f"{name}: {n + 1}"` takes any value but lists and records, and has no formats such as `:.2f`.
-- `let a = 1`, `a += 1`, `if`, `else if`, `else`, `while`, `for x in list`, `for i, x in list`, `for i in 0..10` (without 10), `break`, `continue`, `return`, `and`, `or`, `not`.
-- `<` only works on numbers. `==` compares texts, lists and records by what is in them.
-- `word[i]` is a byte. A letter is `slice(word, i, i + 1)`. Reading outside of a list or text stops the program.
-- `use shapes` adds what is in `shapes.na`. From `libraries/shapes.na` it's `shapes.area()`.
 
-## Mistakes and memory
-- `int` and `number` of a text, `read_file`, `write_file`, `rename_file`, `list_folder`, `run`, and functions with `or mistake` can go wrong. One `try` hands on every mistake in the rest of its line. In `main` and in tests it stops the program.
-- `else` stands at the end of such a line, with a value or a block: `let size = int(word) else 0`.
-- A function borrows what it gets. It can change it, but only keep it when it says `fn add(board: Board, take task: Task)`. What it finds in there and gives back is the original. `copy(task)` makes a second one.
+`split(t)` splits at spaces and lines. `find` gives `-1` if nothing is there. `sort` keeps equal ones in their order. `read_line` keeps its `\n`, and `""` is the end. `clock` and `sleep` use microseconds, and `rotate_right` 32 bits. `run` gives the exit code.
 
-## Functions
-- Lists: `push(l, x)`, `pop(l)`, `insert(l, i, x)`, `remove(l, i)`, `clear`, `sort(l)`, `sort(l, by=field)`, `reverse`, `find(l, x)` (`-1` if missing), `contains`, `length`, `slice(l, from, to)`, `filled(count, value)`. Equal records keep their order when sorted.
-- Text: `split(t)` (at spaces and lines, without empty parts), `split(t, ",")`, `lines`, `join(list, ", ")`, `find`, `contains`, `starts_with`, `ends_with`, `replace(t, old, new)`, `trim`, `lower`, `upper`.
-- Math: `abs`, `min`, `max`, `clamp(x, low, high)`, `floor`, `round`, `sqrt`, `sin`, `cos`, `atan2`, `hypot`.
-- Bits: `bit_and(a, b)`, `bit_or`, `bit_xor`, `shift_left(n, by)`, `shift_right`, and `rotate_right(n, by)` for 32 bits.
-- Files: `read_file`, `write_file(path, t)`, `exists`, `is_folder`, `list_folder`, `create_folder`, `rename_file(old, new)`, `delete_file`.
-- System: `args()`, `read_line()` (keeps its `\n`, and `""` is the end), `read_input()`, `print`, `print_error`, `environment(name)`, `run(program, [words])` (gives the exit code), `clock()` and `sleep(time)` in microseconds, `exit(1)`.
+In a program you don't know, start with `noira outline`, then `noira outline FILE`, and `noira outline NAME` for who uses a name.
 
-`noira outline` lists the files of a program, `noira outline FILE` what is in one, and `noira outline NAME` each line that uses a name. Start there in a program you don't know.
-
-Noira has no functions as values, classes, network or threads.
+There are no functions as values, classes, network or threads.
