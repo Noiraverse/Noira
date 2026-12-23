@@ -109,6 +109,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.43
+
+- **Fixed:** the example Swarm ended a lost game one frame too early. It now ends in the same frame as the one in NoirEngine.
+
 ### 0.1.42
 
 - **Changed in games:** a library can't see the things in the scene any more, and its names can be the same as theirs. Before, a library with `fn turn(guard)` didn't work in a game with a `guard` in its scene. Things from the scene have to come in as parameters now.
