@@ -2,7 +2,7 @@ noira 1
 # What programs can do with text: splitting, finding, replacing and reading numbers. `builtins.na` adds this file to
 # programs that use any of it. It is usual Noira, apart from the few functions that only runtimes have.
 
-fn is_space(c: int) -> bool
+fn is_blank(c: int) -> bool
   return c == 32 or c >= 9 and c <= 13
 
 # Where `part` begins in `what`, from `start` on, or -1.
@@ -58,7 +58,7 @@ fn split_at_spaces(what: text) -> [text]
   let i = 0
   while i < length(what)
     let start = i
-    while i < length(what) and not is_space(what[i])
+    while i < length(what) and not is_blank(what[i])
       i += 1
     if i > start
       push(out, slice(what, start, i))
@@ -84,9 +84,9 @@ fn lines_of_text(what: text) -> [text]
 fn trimmed(what: text) -> text
   let start = 0
   let end = length(what)
-  while start < end and is_space(what[start])
+  while start < end and is_blank(what[start])
     start += 1
-  while end > start and is_space(what[end - 1])
+  while end > start and is_blank(what[end - 1])
     end -= 1
   return slice(what, start, end)
 

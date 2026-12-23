@@ -163,6 +163,10 @@ fn finish_all(m: Manager)
 
 ## Versions
 
+### 0.1.47
+
+- **Fixed:** programs for Windows can use the functions for text and lists that are new in 0.1.46. Before, they didn't build.
+
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
