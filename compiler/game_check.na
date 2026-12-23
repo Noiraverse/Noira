@@ -7,6 +7,9 @@ noira 1
 #             `new` for what a `spawn` just made, where `name` has all of its components
 #   maybe     a target, which may be empty or destroyed until a rule checks it. Otherwise like a thing
 #   var       not known yet. `var` is its place in `vars`
+#   int       only in a function that says its types, where it means what it means in a program
+#
+# A function without types gets an int as a number, and gives a number where an int belongs. `outside` turns the types.
 #
 # After a mistake `c.wrong` is set, and everything that was being checked ends. `note` puts it with the others, and
 # checking goes on.
@@ -18,8 +21,9 @@ use game_scene
 use game_whole
 
 # `gives` and `types` can still be a `var`. `moves` has the things whose position the function changes, itself or
-# through others. `unsettles` says that it can destroy things or set targets, which undoes what a rule has checked.
-record Signature name="" types:[Type] gives:Type moves:[Type] resizes:[Type] unsettles=false
+# through others. `unsettles` says that it can destroy things or set targets, which undoes what a rule has checked. `typed`
+# and `ints` are for a function that says its types, and for one that also uses ints.
+record Signature name="" typed=false ints=false types:[Type] gives:Type moves:[Type] resizes:[Type] unsettles=false
 
 record Var type:Type
 
@@ -37,8 +41,9 @@ record Shape parts:[text] where=""
 # `shapes` has the components of everything that the scene or a `spawn` makes. `near` has what the `near` loops around
 # the line at hand search, and `checked` the targets known to be there, as written: `enemy.target`. `was_target` says
 # whether the expression checked last was one, and `unsettled` how often something has undone that. `conditions` are
-# those whose type wasn't known yet, such as a function's own parameter.
-record GameChecker game:Game known:[Known] entities:[Entity] shapes:[Shape] functions:[Signature] vars:[Var] locals:[Local] loops=0 near:[Type] moves:[Type] checked:[text] was_target=false unsettled=0 lists:[Expr] conditions:[Expr] types:[Type] gives:Type wrong:Mistake mistakes:[Mistake] making="" touching:[Type] resizes:[Type]
+# those whose type wasn't known yet, such as a function's own parameter. `typed` is for a function that says its types, and
+# `ints` how many ints it uses. `caller` is its name, and `handed` what such functions give to others and get from them.
+record GameChecker game:Game known:[Known] entities:[Entity] shapes:[Shape] functions:[Signature] vars:[Var] locals:[Local] loops=0 near:[Type] moves:[Type] checked:[text] was_target=false unsettled=0 lists:[Expr] conditions:[Expr] types:[Type] gives:Type wrong:Mistake mistakes:[Mistake] making="" touching:[Type] resizes:[Type] typed=false ints=0 caller="" handed:[Handed]
 
 # NoirEngine's own components, with the fields and defaults they have there. The order matters.
 fn engine_source() -> text
@@ -69,15 +74,18 @@ fn mark_engine(components: [Component])
         field.type = Type(kind="whole", name="engine")
 
 # `n` number, `b` true or false, `t` text, `e` thing, `l` list of things, `i` an item of the first value, `-` nothing.
+# `L` list of anything, `c` int or number, `w` a number that is an int in a function with types.
 fn game_builtins() -> [Builtin]
   let out: [Builtin] = []
-  for f in ["abs:n:n", "add:en:n", "clear:l:-", "cos:n:n", "count:l:n", "destroy:e:-", "every:n:b", "floor:n:n", "frame::n"]
+  for f in ["abs:n:n", "add:en:n", "clear:l:-", "cos:n:n", "count:l:w", "destroy:e:-", "every:n:b", "floor:n:n", "frame::w"]
     push(out, builtin(f))
   for f in ["held:t:b", "hypot:nn:n", "max:nn:n", "min:nn:n", "overlap:ee:b", "pick:l:i", "play:tn:-", "play_again::b"]
     push(out, builtin(f))
   for f in ["pressed:t:b", "random:nn:n", "set:en:n", "show:et:-", "sign:n:n", "sin:n:n", "sqrt:n:n", "stop:et:-"]
     push(out, builtin(f))
   for f in ["atan2:nn:n", "clamp:nnn:n", "distance:ee:n", "lerp:nnn:n", "round:n:n"]
+    push(out, builtin(f))
+  for f in ["int:c:w", "length:L:w", "number:c:n"]
     push(out, builtin(f))
   return out
 
@@ -158,7 +166,9 @@ fn check_game(game: Game, engine: [Component], entities: [Entity], others: [Enti
       push(ids, entity.id)
     rename_in_libraries(game, ids)
     settle(c)
-    add_all_mistakes(c.mistakes, find_wholes(game))
+    for h in c.handed
+      h.type = settled(c, h.type)
+    add_all_mistakes(c.mistakes, find_wholes(game, c.handed))
   return c.mistakes
 
 fn add_all_mistakes(out: [Mistake], more: [Mistake])
@@ -195,6 +205,14 @@ fn check_function(c: GameChecker, f: Rule)
   if not signature
     return
   c.gives = signature.gives
+  c.typed = says_types(f)
+  c.caller = f.name
+  c.ints = 0
+  for i in 0..length(f.said)
+    if holds_int(f.said[i])
+      c.ints += 1
+  if f.said_gives and holds_int(f.said_gives)
+    c.ints += 1
   for i in 0..length(f.params)
     add_game_local(c, f.params[i].line, f.params[i].col, f.params[i].text, signature.types[i])
   let unsettled = c.unsettled
@@ -208,6 +226,32 @@ fn check_function(c: GameChecker, f: Rule)
   signature.resizes = c.resizes
   c.resizes = []
   signature.unsettles = c.unsettled > unsettled
+  f.ints = c.ints > 0
+  signature.typed = c.typed
+  signature.ints = f.ints
+  c.typed = false
+
+fn says_types(f: Rule) -> bool
+  for type in f.said
+    if type.kind != ""
+      return true
+  if f.said_gives
+    return true
+  return false
+
+fn holds_int(type: Type?) -> bool
+  if not type
+    return false
+  return type.kind == "int" or type.kind == "list" and holds_int(type.item)
+
+# What a function without types sees of this type.
+fn outside(c: GameChecker, type: Type) -> Type
+  let t = known(c, type)
+  if t.kind == "int"
+    return plain("number")
+  if holds_int(t)
+    return list_of(outside(c, item_of(t)))
+  return type
 
 # Functions in the order to check them. `done` says of each in `seen` whether everything it calls is in `out`.
 record Order rules:[Rule] seen:[text] done:[bool] out:[Rule]
@@ -485,6 +529,8 @@ fn description(c: GameChecker, type: Type) -> text
   let t = known(c, type)
   if t.kind == "number"
     return "a number"
+  if t.kind == "int"
+    return "an int"
   if t.kind == "bool"
     return "true or false"
   if t.kind == "color"
@@ -511,6 +557,8 @@ fn description(c: GameChecker, type: Type) -> text
       return "a list of targets that may be empty"
     if item.kind == "number"
       return "a list of numbers"
+    if item.kind == "int"
+      return "a list of ints"
     if item.kind == "bool"
       return "a list of true and false"
     if item.kind == "text"
@@ -519,12 +567,41 @@ fn description(c: GameChecker, type: Type) -> text
   return t.kind
 
 fn needs(c: GameChecker, e: Expr, want: Type, got: Type)
+  if c.typed and int_fits(c, e, known(c, want), known(c, got)) or c.wrong
+    return
   if fits(c, want, got)
     return
   let wanted = known(c, want)
   if wanted.kind == "maybe"
     wanted = as_kind(wanted, "thing")
   bad_expr(c, e, "expected " + description(c, wanted) + ", but this is " + description(c, got) + ".")
+
+# Whether this is an int where a number belongs, which turns it into one. A program is stricter, so what works there means
+# the same here.
+fn int_fits(c: GameChecker, e: Expr, want: Type, got: Type) -> bool
+  if want.kind == "number" and got.kind == "int"
+    if drops_part(e)
+      bad_expr(c, e, "this divides two ints, which drops the part after the dot. Write `number(...)` around one of them to keep it, or give this a name with `let` first.")
+    return true
+  if want.kind == "int" and got.kind == "number"
+    bad_expr(c, e, "expected an int, but this is a number. `int(...)` drops the part after the dot.")
+  # `[1, 2]` becomes a list of numbers.
+  let item = e.type
+  if e.kind == "list" and item and item.kind == "var" and is_kind(want.item, "number") and is_kind(got.item, "int")
+    c.vars[item.var].type = plain("number")
+    return true
+  return false
+
+# Whether a division of ints is all of this, or a part of a sum.
+fn drops_part(e: Expr) -> bool
+  if e.kind == "/"
+    return true
+  if not is_in(["neg", "+", "-", "*"], e.kind)
+    return false
+  for arg in e.args
+    if drops_part(arg)
+      return true
+  return false
 
 # Reports a target that is used without checking it.
 fn must_be_there(c: GameChecker, e: Expr, type: Type)
@@ -880,6 +957,8 @@ fn game_type(c: GameChecker, e: Expr) -> Type
   let type = unchecked_game_type(c, e)
   if c.wrong
     return type
+  if c.typed and e.kind != "number" and e.kind != "neg" and is_int(c, type)
+    c.ints += 1
   # A target that was checked is a thing like any other.
   let now = known(c, type)
   c.was_target = false
@@ -903,8 +982,42 @@ fn game_local_names(c: GameChecker) -> [text]
     push(out, l.name)
   return out
 
+fn is_int(c: GameChecker, type: Type) -> bool
+  return known(c, type).kind == "int"
+
+# The type of what takes several values. `whole` is for ints alone, and `mixed` otherwise.
+fn type_of_math(c: GameChecker, args: [Expr], whole: text, mixed: text) -> Type
+  let types: [Type] = []
+  let ints = c.typed
+  for arg in args
+    let got = game_value(c, arg)
+    if c.wrong
+      return got
+    push(types, got)
+    ints = ints and is_int(c, got)
+  if ints
+    return plain(whole)
+  for i in 0..length(args)
+    needs(c, args[i], plain("number"), types[i])
+    if c.wrong
+      return types[i]
+  return plain(mixed)
+
+# In a function with types, a `whole` field gives an int.
+fn is_own_whole(c: GameChecker, meaning: text) -> bool
+  if c.game and meaning != ""
+    for part in c.game.components
+      for field in part.fields
+        if meaning == part.name + "." + field.name
+          return is_kind(field.type, "whole")
+  return false
+
 fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
   let kind = e.kind
+  if kind == "number" and c.typed and is_int_literal(e)
+    if length(e.name) > 18
+      return bad_expr(c, e, "this is too large for an int.")
+    return plain("int")
   if kind == "number" or kind == "bool" or kind == "text" or kind == "color"
     return plain(kind)
   if kind == "name"
@@ -929,11 +1042,18 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
     return bad_expr(c, e, "there is no `" + e.name + "` here or in the scene." + did_you_mean(e.name, names))
   if kind == "list"
     let item = new_var(c)
+    e.type = item
     for arg in e.args
-      want(c, arg, item)
+      let got = game_value(c, arg)
+      if not c.wrong and known(c, item).kind == "thing"
+        must_be_there(c, arg, got)
+      # With one number in it, it's a list of numbers.
+      if not c.wrong and is_int(c, item) and known(c, got).kind == "number"
+        c.vars[item.var].type = got
+      if not c.wrong
+        needs(c, arg, item, got)
       if c.wrong
         return item
-    e.type = item
     push(c.lists, e)
     return list_of(item)
   if kind == "all"
@@ -943,6 +1063,8 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
     return check_game_call(c, e)
   if kind == "field"
     let type = check_field(c, e).type
+    if type and c.typed and is_own_whole(c, e.meaning)
+      return plain("int")
     if type
       return type
     return plain("nothing")
@@ -950,11 +1072,10 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
     let item = new_var(c)
     want(c, e.args[0], list_of(item))
     if not c.wrong
-      want(c, e.args[1], plain("number"))
+      want(c, e.args[1], plain(number_or_int(c)))
     return item
   if kind == "neg"
-    want(c, e.args[0], plain("number"))
-    return plain("number")
+    return type_of_math(c, e.args, "int", "number")
   if kind == "not"
     game_condition(c, e.args[0])
     return plain("bool")
@@ -974,12 +1095,15 @@ fn unchecked_game_type(c: GameChecker, e: Expr) -> Type
       while length(c.checked) > before
         pop(c.checked)
     return plain("bool")
-  want(c, e.args[0], plain("number"))
-  if not c.wrong
-    want(c, e.args[1], plain("number"))
   if is_in(["<", "<=", ">", ">="], kind)
-    return plain("bool")
-  return plain("number")
+    return type_of_math(c, e.args, "bool", "bool")
+  return type_of_math(c, e.args, "int", "number")
+
+# What counts, such as the place in a list.
+fn number_or_int(c: GameChecker) -> text
+  if c.typed
+    return "int"
+  return "number"
 
 fn check_same(c: GameChecker, e: Expr) -> Type
   let left = game_value(c, e.args[0])
@@ -988,13 +1112,19 @@ fn check_same(c: GameChecker, e: Expr) -> Type
   let right = game_value(c, e.args[1])
   if c.wrong
     return right
+  if c.typed and is_int(c, left) and known(c, right).kind == "number"
+    needs(c, e.args[0], right, left)
+    return plain("bool")
+  if c.typed and is_int(c, right) and known(c, left).kind == "number"
+    needs(c, e.args[1], left, right)
+    return plain("bool")
   # Any two things can be compared, whatever components they have.
   if not (is_thing(known(c, left)) and is_thing(known(c, right))) and not fits(c, left, right)
     bad_expr(c, e.args[1], "can't compare " + description(c, left) + " with " + description(c, right) + ".")
   return plain("bool")
 
 fn game_type_of_letter(letter: int) -> Type
-  if letter == 110
+  if letter == 110 or letter == 99
     return plain("number")
   if letter == 98
     return plain("bool")
@@ -1016,12 +1146,33 @@ fn check_game_call(c: GameChecker, e: Expr) -> Type
   let gives = plain("nothing")
   if built_in
     for i in 0..length(built_in.takes)
-      push(types, game_type_of_letter(built_in.takes[i]))
+      let letter = built_in.takes[i]
+      if letter == 76
+        push(types, list_of(new_var(c)))
+      else
+        push(types, game_type_of_letter(letter))
     gives = game_type_of_letter(built_in.gives[0])
+    if built_in.gives == "w"
+      gives = plain(number_or_int(c))
+    if c.typed and is_whole_call(e.name) and length(types) == length(e.args)
+      return type_of_math(c, e.args, "int", "number")
+    # A conversion says that the part after the dot can go.
+    if c.typed and (e.name == "int" or e.name == "number") and length(e.args) == 1
+      let got = game_value(c, e.args[0])
+      if not c.wrong and not is_int(c, got)
+        needs(c, e.args[0], plain("number"), got)
+      c.ints += 1
+      return gives
   else if f
-    types = f.types
-    if f.gives
+    for type in f.types
+      if c.typed
+        push(types, type)
+      else
+        push(types, outside(c, type))
+    if f.gives and c.typed
       gives = f.gives
+    else if f.gives
+      gives = outside(c, f.gives)
   else
     let names: [text] = []
     for b in game_builtins()
@@ -1038,13 +1189,15 @@ fn check_game_call(c: GameChecker, e: Expr) -> Type
     let takes = "`" + e.name + "` takes " + text(length(types)) + " value" + s
     return bad_expr(c, e, takes + ", but this gives it " + text(length(e.args)) + ".")
   for i in 0..length(types)
-    let got = check_game_arg(c, e, e.args[i], types[i], built_in)
+    let got = check_game_arg(c, e, e.args[i], types[i], built_in, f, i)
     if c.wrong
       return gives
     # An item of the list.
     let list = known(c, got)
     if built_in and built_in.gives == "i" and list.kind == "list"
       gives = item_of(list)
+  if c.typed and f and not f.ints
+    push(c.handed, Handed(from=c.caller, to=f.name, at=-1, type=gives))
   if built_in and e.name == "distance"
     check_distance(c, e)
   if f
@@ -1098,10 +1251,19 @@ fn check_distance(c: GameChecker, e: Expr)
   e.args = steps
   e.name = "far apart"
 
-fn check_game_arg(c: GameChecker, call: Expr, arg: Expr, param: Type, built_in: Builtin?) -> Type
+fn check_game_arg(c: GameChecker, call: Expr, arg: Expr, param: Type, built_in: Builtin?, f: Signature?, at: int) -> Type
   let got = game_value(c, arg)
   if c.wrong
     return got
+  if c.typed and f and not f.ints
+    push(c.handed, Handed(from=c.caller, to=f.name, at=at, type=got))
+  if c.typed and f and not f.typed
+    # Without types, it gets its ints as numbers.
+    if is_int(c, got)
+      needs(c, arg, plain("number"), got)
+    got = outside(c, got)
+    if c.wrong
+      return got
   # Built-in functions and loops skip what is gone from a list.
   let list = known(c, got)
   if built_in and list.kind == "list" and item_of(list).kind == "maybe"
@@ -1152,6 +1314,8 @@ fn check_game_stmt(c: GameChecker, s: Stmt)
     let type = game_value(c, s.args[0])
     let target = c.was_target
     c.was_target = false
+    if c.typed and is_int(c, type)
+      c.ints += 1
     # After a mistake the name still exists, so later lines don't report it again.
     if c.wrong
       note(c)
@@ -1170,9 +1334,9 @@ fn check_game_stmt(c: GameChecker, s: Stmt)
     check_each(c, s)
   else if kind == "range"
     for end in s.args
-      want(c, end, plain("number"))
+      want(c, end, plain(number_or_int(c)))
       note(c)
-    check_loop_body(c, s, plain("number"))
+    check_loop_body(c, s, plain(number_or_int(c)))
   else if kind == "spawn"
     c.making = s.name
     check_spawn(c, s)
@@ -1228,11 +1392,19 @@ fn check_game_set(c: GameChecker, s: Stmt)
     type = unchecked_game_type(c, target)
   if c.wrong
     return
-  if s.op != "="
+  if s.op != "=" and not is_int(c, type)
     needs(c, target, plain("number"), type)
     if c.wrong
       return
-  let got = want(c, s.args[1], type)
+  let got = game_value(c, s.args[1])
+  if not c.wrong and known(c, type).kind == "thing"
+    must_be_there(c, s.args[1], got)
+  if not c.wrong and c.typed and is_int(c, type) and known(c, got).kind == "number"
+    let hint = "`int(...)` drops the part after the dot. If `" + target.name + "` should be a number, start it with one that has a dot, such as `0.0`."
+    bad_expr(c, s.args[1], "`" + target.name + "` is an int, and this is a number. " + hint)
+  # A `whole` field takes both.
+  if not c.wrong and not (is_int(c, got) and is_own_whole(c, target.meaning))
+    needs(c, s.args[1], type, got)
   if c.wrong
     return
   forget_checks(c, target)
@@ -1355,6 +1527,13 @@ fn check_boxes(c: GameChecker, e: Expr, thing: Type)
     else if not is_in(shape.parts, "Sprite") and not is_in(shape.parts, "Collider")
       bad_expr(c, e, "`touching` needs the size of a thing, and " + shape.where + " has none. " + fix)
 
+fn check_given(c: GameChecker, e: Expr, field: text, type: Type)
+  let got = game_value(c, e)
+  if not c.wrong and known(c, type).kind == "thing"
+    must_be_there(c, e, got)
+  if not c.wrong and not (is_int(c, got) and is_own_whole(c, field))
+    needs(c, e, type, got)
+
 fn check_spawn(c: GameChecker, s: Stmt)
   let parts: [text] = []
   for init in s.args
@@ -1371,5 +1550,5 @@ fn check_spawn(c: GameChecker, s: Stmt)
       push(names, g.name)
       let type = component_field(c, g.line, g.col, init.name, g.name)
       if not c.wrong and g.value
-        want(c, g.value, type)
+        check_given(c, g.value, init.name + "." + g.name, type)
       note(c)

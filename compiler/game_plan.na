@@ -492,6 +492,10 @@ fn see_again(f: Facts)
 
 # A call of one of the game's own functions does what that does, to the things that it gets.
 fn see_own_call(p: Planner, f: Facts, e: Expr)
+  let rule = rule_named(writer(p), e.name)
+  # shortcut: only a division, a place in a list and the like can really stop the game there.
+  if rule and rule.ints
+    f.stops = true
   let inner = facts_of_function(p, e.name)
   let out = Facts()
   add_facts(out, inner)

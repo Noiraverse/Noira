@@ -39,6 +39,10 @@ record WideValue code="" bool=false int=false
 # Writes the fast loop for `s`, if it can have one, and says whether it did. After it, `start` has moved on to where the
 # plain loop has to go on, and `size` is how many rows that one should do before this is tried again.
 fn write_wide_loop(w: GameWriter, s: Stmt, kind: int, start: text, stop: text, size: text) -> bool
+  # shortcut: ints have 64 bits here, and these loops have room for 32. Change this when somebody needs both.
+  if w.typed
+    note_loop(w, s, "one at a time, because this function uses ints.", [])
+    return false
   let l = WideLoop(own=s.name, kind=kind, at=start)
   let outside = w.lines
   let known = w.known

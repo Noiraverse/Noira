@@ -281,6 +281,29 @@ fn rest_of(w: World, line: int, col: int, a: int, b: int) -> int
     return 0
   return a % b
 
+# `/` between ints.
+fn parts_of(w: World, line: int, col: int, a: int, b: int) -> int
+  if b == 0
+    stop_game(w, line, col, "`/` between ints can't have 0 on its right side.")
+    return 0
+  return a / b
+
+# A number that a function with types takes as an int.
+fn int_from(w: World, line: int, col: int, n: number) -> int
+  if not is_whole(n) or positive(n) > 10000000000000000.0
+    stop_game(w, line, col, "this goes in as an int, and it is " + text(n) + ". `floor` and `round` drop the part after the dot.")
+    return 0
+  return int(n)
+
+fn all_limited(items: [int]) -> [int]
+  for i in 0..length(items)
+    if items[i] != limited(items[i])
+      let out: [int] = []
+      for n in items
+        push(out, limited(n))
+      return out
+  return items
+
 fn check_range(w: World, line: int, col: int, from: number, to: number)
   check_end(w, line, col, from)
   check_end(w, line, col, to)
@@ -299,12 +322,22 @@ fn is_every(w: World, line: int, col: int, n: number) -> bool
 fn item_index(w: World, line: int, col: int, size: int, index: number) -> int
   if is_whole(index) and index >= 0.0 and index < number(size)
     return int(index)
+  no_item(w, line, col, size, text(index))
+  return 0
+
+# The same in a function that uses ints.
+fn int_index(w: World, line: int, col: int, size: int, index: int) -> int
+  if index >= 0 and index < size
+    return index
+  no_item(w, line, col, size, text(index))
+  return 0
+
+fn no_item(w: World, line: int, col: int, size: int, index: text)
   let what = " items"
   if size == 1
     what = " item"
-  let message = "this list has " + text(size) + what + ", counted from 0, and none at " + text(index) + "."
+  let message = "this list has " + text(size) + what + ", counted from 0, and none at " + index + "."
   stop_game(w, line, col, message)
-  return 0
 
 fn check_some(w: World, line: int, col: int, size: int)
   if size == 0

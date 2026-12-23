@@ -7,6 +7,8 @@ noira 1
 # least one of them is whole. `total` in `total += enemy.coins` depends on itself, and a parameter on every call. So this
 # goes through the game again and again until nothing changes. A name starts out open, and can become whole and then a
 # number, but never go back.
+#
+# Functions that use ints are left out, because their types are known. What they give is whole for the others.
 use parse
 use check
 use game_lex
@@ -18,6 +20,9 @@ use game_parse
 # of them were passed this time. `last` is the time when everything is known, which writes it down.
 record Wholes events:[Rule] functions:[Rule] components:[Component] states:[int] same:[int] items:[int] made:[int] next=0 names:[PlacedName] rules:[PlacedRule] gives=0 changed=false last=false mistakes:[Mistake]
 
+# A value that a function with ints gives to another function's parameter `at`, or gets from it when that is -1.
+record Handed from="" to="" at=0 type:Type
+
 record PlacedName name="" place=0
 
 record PlacedRule params:[int] gives=0
@@ -25,9 +30,13 @@ record PlacedRule params:[int] gives=0
 # What an expression gives. `place` is where it comes from, or -1. `literal` is for `5` and `-5`, which fit either side.
 record WholeValue state=0 place=-1 literal=false
 
-fn find_wholes(game: Game) -> [Mistake]
+fn find_wholes(game: Game, handed: [Handed]) -> [Mistake]
   let n = Wholes(events=game.events, functions=game.functions, components=game.components)
   let any = false
+  for f in game.functions
+    any = any or f.ints
+  for call in game.calls
+    any = any or call.text == "int" and rule_at(n, "int") < 0
   for c in game.components
     for field in c.fields
       any = any or is_kind(field.type, "whole")
@@ -38,6 +47,13 @@ fn find_wholes(game: Game) -> [Mistake]
     for p in f.params
       push(rule.params, new_place(n))
     push(n.rules, rule)
+  for h in handed
+    let from = rule_at(n, h.from)
+    let to = rule_at(n, h.to)
+    if n.functions[from].ints and h.at < 0
+      set_items(n, n.rules[to].gives, h.type, none)
+    else if n.functions[from].ints
+      set_items(n, n.rules[to].params[h.at], h.type, none)
   go_through(n)
   # What only numbers without a dot went into is a number.
   for i in 0..length(n.states)
@@ -66,6 +82,8 @@ fn go_once(n: Wholes)
     whole_lines(n, e.body)
   for i in 0..length(n.functions)
     let f = n.functions[i]
+    if f.ints
+      continue
     for j in 0..length(f.params)
       push(n.names, PlacedName(name=f.params[j].text, place=n.rules[i].params[j]))
     n.gives = n.rules[i].gives
@@ -136,6 +154,24 @@ fn goes_into(n: Wholes, place: int, v: WholeValue, e: Expr)
   if n.last and v.literal and state_at(n, place) == 1
     in_range(n, e)
 
+# What a function with ints gives or takes says what is in a list. A number alone can still turn into an int, but here an
+# int that such a function hands over becomes a number.
+fn set_items(n: Wholes, place: int, type: Type?, e: Expr?)
+  if not type
+    return
+  if type.kind == "int" or type.kind == "number"
+    raise_state(n, place, 2)
+  let item = type.item
+  if type.kind != "list" or not item
+    return
+  let items = items_at(n, place)
+  if item.kind != "int"
+    set_items(n, items, item, e)
+    return
+  raise_state(n, items, 1)
+  if n.last and e and state_at(n, items) != 1
+    push(n.mistakes, Mistake(line=e.line, col=e.col, message="this list has to hold ints, and somewhere it gets a number."))
+
 fn whole_type(n: Wholes, type: Type, place: int) -> Type
   if type.kind == "number" and state_at(n, place) == 1
     return plain("whole")
@@ -159,6 +195,10 @@ fn is_whole_literal(e: Expr) -> bool
   if e.kind == "neg"
     return is_whole_literal(e.args[0])
   return e.kind == "number" and e.name != "" and is_digit(e.name[0])
+
+# In a function with types, only `5` is an int, and `5.0` is a number.
+fn is_int_literal(e: Expr) -> bool
+  return e.kind == "number" and e.meaning == "" and is_whole_literal(e)
 
 fn whole_literal(e: Expr) -> int
   if e.kind == "neg"
@@ -320,9 +360,23 @@ fn whole_value(n: Wholes, e: Expr) -> WholeValue
     let at = rule_at(n, e.name)
     if at >= 0
       let rule = n.rules[at]
+      let f = n.functions[at]
+      if f.ints
+        for i in 0..length(parts)
+          if parts[i].place >= 0 and f.types[i].kind == "list"
+            set_items(n, parts[i].place, f.types[i], e.args[i])
+        if is_kind(f.gives, "list")
+          let place = place_here(n)
+          set_items(n, place, f.gives, e)
+          return WholeValue(place=place)
+        if is_kind(f.gives, "int")
+          return WholeValue(state=1)
+        return WholeValue(state=2)
       for i in 0..length(parts)
         goes_into(n, rule.params[i], parts[i], e.args[i])
       return WholeValue(state=state_at(n, rule.gives), place=rule.gives)
+    if e.name == "int"
+      return WholeValue(state=1)
     if is_whole_call(e.name)
       return WholeValue(state=math_state(n, parts, e.args))
     return WholeValue(state=2)

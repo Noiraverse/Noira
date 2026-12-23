@@ -19,8 +19,8 @@ record Component line=0 col=0 name="" fields:[Field]
 
 # An event is called `start`, `tick` or `late`. A function's calls are those from `first` up to `last`. The checker
 # fills in `types`, one for each parameter, and `gives`. `said` has the types that are written there, and one without a
-# kind where none is.
-record Rule line=0 col=0 name="" params:[Token] body:[Stmt] first=0 last=0 types:[Type] gives:Type said:[Type] said_gives:Type
+# kind where none is. `ints` says that a function with types uses ints, so its values are those of a program.
+record Rule line=0 col=0 ints=false name="" params:[Token] body:[Stmt] first=0 last=0 types:[Type] gives:Type said:[Type] said_gives:Type
 
 record ParsedGame game:Game mistakes:[Mistake]
 
@@ -241,11 +241,14 @@ fn game_read_type(p: Parser) -> Type
     game_need(p, "]")
     return type
   let name = field_name(p)
-  if name.text == "int"
-    fail(p, name, "games have no `int`. All their numbers are of the type `number`.")
-  else if name.text != "number" and name.text != "bool" and name.text != "text"
-    fail(p, name, "a type here is `number`, `bool`, `text` or a list such as `[number]`. Leave it out for a thing.")
+  if not is_in(["int", "number", "bool", "text"], name.text)
+    fail(p, name, "a type here is `int`, `number`, `bool`, `text` or a list such as `[number]`. Leave it out for a thing.")
   return Type(kind=name.text)
+
+fn without_dot(digits: text) -> text
+  if length(digits) > 0 and digits[length(digits) - 1] == 46
+    return slice(digits, 0, length(digits) - 1)
+  return digits
 
 fn read_component(p: Parser, start: Token) -> Component
   let out = Component(line=start.line, col=start.col, name=game_name(p).text)
@@ -267,9 +270,9 @@ fn read_start(p: Parser, field: Field, whole: bool)
   let start = peek(p)
   let minus = eat(p, "-")
   let token = peek(p)
-  let out = Expr(line=start.line, col=start.col, kind=token.kind, name=token.text, value=token.value)
+  let out = Expr(line=start.line, col=start.col, kind=token.kind, name=without_dot(token.text), value=token.value)
   if token.kind == "number" and whole
-    out.value = int_of_digits(token.text)
+    out.value = int_of_digits(out.name)
     if minus
       out.value = 0 - out.value
     if token.text == "" or not fits_whole_field(out.value)
@@ -534,7 +537,9 @@ fn game_atom(p: Parser) -> Expr
   let out = new_expr(p, start, start.kind)
   if start.kind == "number" or start.kind == "color"
     out.value = start.value
-    out.name = start.text
+    out.name = without_dot(start.text)
+    if out.name != start.text
+      out.meaning = "."
   else if start.kind == "text"
     out.name = start.text
   else if is(p, "true") or is(p, "false")

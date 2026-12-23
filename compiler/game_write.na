@@ -22,8 +22,8 @@ use game_touch
 # `known` are things whose rows have been looked up already. `tallies` are the loops that `count_all` did already, and
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
-# `gives` is what the function at hand gives back.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false notes:[LoopNote] gives:Type later="" stops=false
+# `gives` is what the function at hand gives back, and `typed` says that it uses ints, as a program does.
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false notes:[LoopNote] gives:Type later="" stops=false typed=false
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -580,7 +580,20 @@ fn write_hash(w: GameWriter)
   w.indent -= 1
   line(w, "return hash")
 
+fn has_ints(w: GameWriter) -> bool
+  let game = w.game
+  if game
+    for f in game.functions
+      if f.ints
+        return true
+    for call in game.calls
+      if call.text == "int" and not rule_named(w, "int")
+        return true
+  return false
+
 fn has_wholes(w: GameWriter) -> bool
+  if has_ints(w)
+    return true
   for c in w.components
     for field in c.fields
       if type_in_field(field).kind == "whole"
@@ -681,7 +694,9 @@ fn write_function(w: GameWriter, name: text)
     gives = " -> " + code_type(f.gives)
   open_function(w, function_code(name) + "(" + params + ")" + gives)
   w.gives = f.gives
+  w.typed = f.ints
   write_body(w, f.body)
+  w.typed = false
   w.locals = []
 
 # What the program calls a function of the game. The length tells `a.b_c` from `a_b.c`.
@@ -761,6 +776,18 @@ fn write_stmt(w: GameWriter, s: Stmt)
     w.boxed = true
     write_touching(w, s)
   else if kind == "range"
+    if w.typed
+      # As in a program, this also runs without a round when the end comes first.
+      let from = keep(w, "from", kept_code(w, s.args[0]))
+      let to = keep(w, "to", kept_code(w, s.args[1]))
+      w.known = after_body(w, w.known, s.body)
+      let at = new_name(w, "at")
+      open_block(w, "for " + at + " in " + from + ".." + to)
+      line(w, "let " + add_name(w, s.name, plain("int")) + " = " + at)
+      write_loop(w, s.body, "")
+      pop(w.locals)
+      w.indent -= 1
+      return
     let from = kept_value(w, "from", s.args[0])
     let to = kept_value(w, "to", s.args[1])
     line(w, "check_range(w, " + place_code(s.args[0]) + ", " + from + ", " + to + ")")
@@ -809,6 +836,8 @@ fn write_loop(w: GameWriter, body: [Stmt], list: text)
 
 # Whether this puts a number into a `whole` field. That has to be looked at first, and can stop the game.
 fn turns_whole(w: GameWriter, s: Stmt) -> bool
+  if w.typed
+    return game_kind(w, s.args[1]).kind != "int"
   return s.op == "/=" or game_kind(w, s.args[1]).kind != "whole" and not is_whole_literal(s.args[1])
 
 # The order matters: first the thing, then the new value, and then what `+=` adds it to.
@@ -821,6 +850,8 @@ fn write_set(w: GameWriter, s: Stmt)
       let new = code_as(w, s.args[1], local.type)
       if s.op != "=" and is_kind(local.type, "whole")
         line(w, local.called + " = " + whole_math(sign_of_set(s), local.called, new, s.args[1]))
+      else if s.op == "/=" and is_kind(local.type, "int")
+        line(w, local.called + " = " + int_math(w, "/", local.called, new, s.args[1]))
       else
         line(w, local.called + " " + s.op + " " + new)
     w.known = after_body(w, w.known, [s])
@@ -833,6 +864,10 @@ fn write_set(w: GameWriter, s: Stmt)
     value = code_as(w, s.args[1], plain("number"))
     if s.op == "="
       value = set_whole(w, target, at.name, value)
+  else if own and w.typed
+    value = code_as(w, s.args[1], plain("int"))
+    if s.op == "="
+      value = "limited(" + value + ")"
   else
     value = code_as(w, s.args[1], at.type)
   let thing = code(w, thing_of(w, target))
@@ -855,6 +890,8 @@ fn write_set(w: GameWriter, s: Stmt)
     let now = read_code(list, "trusted(" + row + ")", at.type)
     if turns
       value = set_whole(w, target, at.name, "number(" + now + ") " + sign_of_set(s) + " " + value)
+    else if own and s.op == "/="
+      value = "limited(" + int_math(w, "/", now, value, s.args[1]) + ")"
     else if own
       value = whole_math(sign_of_set(s), now, value, s.args[1])
     else
@@ -1066,6 +1103,8 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
 # of `s` that only count, when nothing in there changes what is near. For other loops, it finds out which things have
 # nothing near, because those don't have to search.
 fn count_first(w: GameWriter, s: Stmt, kind: int)
+  if w.typed
+    return
   if can_do(w, s.body, "spawn", "") or moves_things(w, s.body)
     return
   let destroys = can_do(w, s.body, "destroy", "")
@@ -1214,7 +1253,7 @@ fn kept_value(w: GameWriter, name: text, e: Expr) -> text
   return keep(w, name, number_of(w, e, kept_code(w, e)))
 
 fn number_of(w: GameWriter, e: Expr, value: text) -> text
-  if game_kind(w, e).kind == "whole"
+  if is_in(["whole", "int"], game_kind(w, e).kind)
     return "number(" + value + ")"
   return value
 
@@ -1379,6 +1418,8 @@ fn is_steady_call(w: GameWriter, name: text) -> bool
 record Rounds own="" kind=0 inner:[text] outer:[text] ways:[text] written:[text]
 
 fn any_order(w: GameWriter, s: Stmt, kind: int) -> bool
+  if w.typed
+    return false
   let r = Rounds(own=s.name, kind=kind)
   if not find_changes(w, r, s.body)
     return false
@@ -1554,6 +1595,8 @@ fn spawn_value(w: GameWriter, given: Given, type: Type) -> text
   if type.kind == "whole" and is_whole_literal(e)
     return code_as(w, e, type)
   let value = kept_code(w, e)
+  if type.kind == "whole" and game_kind(w, e).kind == "int"
+    return "limited(" + value + ")"
   let whole = game_kind(w, e).kind == "whole"
   if type.kind == "whole" and not whole
     return whole_from(Expr(line=given.line, col=given.col), given.name, value)
@@ -1603,8 +1646,46 @@ fn thing_of(w: GameWriter, e: Expr) -> Expr
     return inner.args[0]
   return inner
 
-# The type of a value. The checker has made sure that it fits.
+# The type of a value. The checker has made sure that it fits. What is whole in a game is an int in a function that uses
+# those, and the other way around.
 fn game_kind(w: GameWriter, e: Expr) -> Type
+  if w.typed
+    return with_kind(kind_with_ints(w, e), "whole", "int")
+  return with_kind(kind_of_value(w, e), "int", "whole")
+
+fn with_kind(type: Type, from: text, to: text) -> Type
+  let item = type.item
+  if type.kind == from
+    return plain(to)
+  if type.kind == "list" and item
+    return list_of(with_kind(item, from, to))
+  return type
+
+fn kind_with_ints(w: GameWriter, e: Expr) -> Type
+  let kind = e.kind
+  if is_int_literal(e)
+    return plain("int")
+  if kind == "call" and not rule_named(w, e.name)
+    if is_in(["count", "frame", "int", "length"], e.name) or is_whole_call(e.name) and is_int_math(w, e.args)
+      return plain("int")
+  if is_in(["neg", "+", "-", "*", "/", "%"], kind) and is_int_math(w, e.args)
+    return plain("int")
+  return kind_of_value(w, e)
+
+fn is_int_math(w: GameWriter, args: [Expr]) -> bool
+  for arg in args
+    if not w.typed or game_kind(w, arg).kind != "int"
+      return false
+  return true
+
+fn int_math(w: GameWriter, sign: text, a: text, b: text, at: Expr) -> text
+  if sign == "/"
+    return "parts_of(w, " + place_code(at) + ", " + a + ", " + b + ")"
+  if sign == "%"
+    return "rest_of(w, " + place_code(at) + ", " + a + ", " + b + ")"
+  return "(" + a + " " + sign + " " + b + ")"
+
+fn kind_of_value(w: GameWriter, e: Expr) -> Type
   let kind = e.kind
   if kind == "number" or kind == "bool" or kind == "text" or kind == "color"
     return plain(kind)
@@ -1632,6 +1713,8 @@ fn game_kind(w: GameWriter, e: Expr) -> Type
       return f.gives
     if e.name == "pick"
       return item_type(game_kind(w, e.args[0]))
+    if e.name == "int"
+      return plain("whole")
     if not f and is_whole_call(e.name) and is_whole_math(w, e.args)
       return plain("whole")
     if is_in(["every", "held", "overlap", "play_again", "pressed"], e.name)
@@ -1681,7 +1764,17 @@ fn set_whole(w: GameWriter, at: Expr, field: text, value: text) -> text
 
 # A value for a place of this type. Only between whole and number, there is something to do.
 fn piece_as(w: GameWriter, e: Expr, type: Type?) -> Piece
-  let whole = game_kind(w, e).kind == "whole"
+  let kind = game_kind(w, e).kind
+  let whole = kind == "whole"
+  if w.typed and is_kind(type, "number") and is_int_literal(e)
+    return Piece(code=constant_code(e))
+  if w.typed and is_kind(type, "number") and kind == "int"
+    return Piece(code="number(" + code(w, e) + ")")
+  # A function with types takes an int, and this one only has numbers.
+  if is_kind(type, "int") and not w.typed and not whole and not is_whole_literal(e)
+    return Piece(code="int_from(w, " + place_code(e) + ", " + code(w, e) + ")")
+  if is_kind(type, "int") and not w.typed
+    return piece_as(w, e, plain("whole"))
   if is_kind(type, "whole") and not whole
     let n = whole_literal(e)
     if n < 0
@@ -1718,6 +1811,8 @@ fn keep_action(w: GameWriter, e: Expr)
 
 fn piece(w: GameWriter, e: Expr) -> Piece
   let kind = e.kind
+  if w.typed and is_int_literal(e)
+    return Piece(code=text(whole_literal(e)))
   if kind == "number" or kind == "bool" or kind == "text" or kind == "color"
     return Piece(code=constant_code(e))
   if kind == "name"
@@ -1743,8 +1838,12 @@ fn piece(w: GameWriter, e: Expr) -> Piece
     return Piece(code=read_code("g." + column_code(w, at.index, at.name), "trusted(" + row + ")", at.type))
   if kind == "index"
     let type = game_kind(w, e.args[0])
+    if w.typed
+      return Piece(code=helper(w, "int_item", type) + "(w, " + place_code(e.args[1]) + ", " + code(w, e.args[0]) + ", " + code(w, e.args[1]) + ")")
     let name = helper(w, "item", type)
     return Piece(code=name + "(w, " + place_code(e.args[1]) + ", " + code(w, e.args[0]) + ", " + code_as(w, e.args[1], plain("number")) + ")")
+  if kind == "neg" and is_int_math(w, e.args)
+    return Piece(code="(-" + inside(piece(w, e.args[0]), 6) + ")")
   if kind == "neg" and is_whole_math(w, e.args)
     return Piece(code="limited(-" + inside(piece(w, e.args[0]), 6) + ")")
   if kind == "neg"
@@ -1770,8 +1869,13 @@ fn piece(w: GameWriter, e: Expr) -> Piece
       if kind == "=="
         return Piece(code=same)
       return Piece(code="not " + same, level=2)
+  let ints = is_int_math(w, e.args)
+  if ints and level > 2
+    return Piece(code=int_math(w, kind, code(w, e.args[0]), code(w, e.args[1]), e))
   let whole = kind != "/" and is_whole_math(w, e.args)
   let type = plain("number")
+  if ints
+    type = plain("int")
   if whole
     type = plain("whole")
   let a = inside(piece_as(w, e.args[0], type), left)
@@ -1780,12 +1884,25 @@ fn piece(w: GameWriter, e: Expr) -> Piece
     return Piece(code=whole_math(kind, a, b, e))
   return Piece(code=a + " " + kind + " " + b, level=level)
 
+# An int has 64 bits, and what is whole in a game has 32.
+fn limited_code(w: GameWriter, value: text, type: Type?) -> text
+  if is_kind(type, "int")
+    return "limited(" + value + ")"
+  # shortcut: a list of lists goes over as it is, and only its use in sums stops at the limits.
+  if type and is_kind(type, "list") and is_kind(type.item, "int")
+    return "all_limited(" + value + ")"
+  return value
+
 fn call_code(w: GameWriter, e: Expr) -> text
   let name = e.name
   if rule_named(w, name)
     if not is_in(w.wanted, name)
       push(w.wanted, name)
-    return function_code(name) + "(w, g" + values_code(w, e) + ")"
+    let out = function_code(name) + "(w, g" + values_code(w, e) + ")"
+    let f = rule_named(w, name)
+    if f and f.ints != w.typed
+      return limited_code(w, out, f.gives)
+    return out
   let place = "(w, " + place_code(e)
   let wide = "(w, g, " + place_code(e)
   # Going through everything with a component needs no list of its own.
@@ -1795,16 +1912,32 @@ fn call_code(w: GameWriter, e: Expr) -> text
       let index = ", " + text(component_index(w, list.name)) + ")"
       if name == "pick"
         return "pick_any" + place + index
+      if name == "count" and w.typed
+        return "int(count_any(w" + index + ")"
       return name + "_any(w" + index
     let type = game_kind(w, list)
     if item_type(type).kind == "thing"
       if name == "pick"
         return "pick_living" + place + values_code(w, e) + ")"
+      if name == "count" and w.typed
+        return "int(count_living(w" + values_code(w, e) + "))"
       return name + "_living(w" + values_code(w, e) + ")"
     if name == "pick"
       return helper(w, "pick", type) + place + values_code(w, e) + ")"
-    return "number(length(" + code(w, list) + "))"
+    return length_code(w, list)
+  if name == "length"
+    return length_code(w, e.args[0])
+  if (name == "int" or name == "number") and game_kind(w, e.args[0]).kind == name
+    return code(w, e.args[0])
+  if name == "int" and w.typed
+    return "int(" + code_as(w, e.args[0], plain("number")) + ")"
+  if name == "int"
+    return "limited(int(" + code_as(w, e.args[0], plain("number")) + "))"
+  if name == "number"
+    return "number(" + code(w, e.args[0]) + ")"
   let rest = values_code(w, e) + ")"
+  if name == "frame" and w.typed
+    return "w.frame"
   if name == "frame"
     return "number(w.frame)"
   if name == "every"
@@ -1827,6 +1960,8 @@ fn call_code(w: GameWriter, e: Expr) -> text
   if name == "overlap"
     w.boxed = true
     return "overlapping" + wide + rest
+  if (name == "add" or name == "set") and game_kind(w, e.args[1]).kind == "int"
+    return "whole_" + name + "_to" + wide + ", " + code(w, e.args[0]) + ", limited(" + code(w, e.args[1]) + "))"
   if (name == "add" or name == "set") and game_kind(w, e.args[1]).kind == "whole"
     return "whole_" + name + "_to" + wide + ", " + code(w, e.args[0]) + ", " + code(w, e.args[1]) + ")"
   if name == "add" or name == "set"
@@ -1839,11 +1974,18 @@ fn call_code(w: GameWriter, e: Expr) -> text
     return "play_sound(w" + rest
   if name == "play_again"
     return "ask_again(w, g)"
-  let all_whole = is_whole_call(name) and is_whole_math(w, e.args)
+  if (name == "abs" or name == "sign") and is_int_math(w, e.args)
+    if name == "abs"
+      return "size_of(" + code(w, e.args[0]) + ")"
+    return "whole_sign(" + code(w, e.args[0]) + ")"
+  let all_whole = is_whole_call(name) and (is_int_math(w, e.args) or is_whole_math(w, e.args))
   if all_whole
     let given: [text] = []
     for arg in e.args
-      push(given, code_as(w, arg, plain("whole")))
+      if w.typed
+        push(given, code(w, arg))
+      else
+        push(given, code_as(w, arg, plain("whole")))
     if name == "abs"
       return "limited(size_of(" + given[0] + "))"
     if name == "sign"
@@ -1877,6 +2019,11 @@ fn call_code(w: GameWriter, e: Expr) -> text
   else if is_in(["atan2", "lerp", "round", "sign"], name)
     called = name + "_of"
   return called + "(" + slice(rest, 2, length(rest))
+
+fn length_code(w: GameWriter, list: Expr) -> text
+  if w.typed
+    return "length(" + code(w, list) + ")"
+  return "number(length(" + code(w, list) + "))"
 
 # The values of a call, each with a comma in front.
 fn values_code(w: GameWriter, e: Expr) -> text
@@ -1918,7 +2065,10 @@ fn write_helpers(w: GameWriter)
     let h = w.helpers[next]
     next += 1
     let params = "(w: World, l: int, c: int, items: [" + h.gives + "]"
-    if h.what == "item"
+    if h.what == "int_item"
+      open_function(w, h.name + params + ", index: int) -> " + h.gives)
+      line(w, "return items[int_index(w, l, c, length(items), index)]")
+    else if h.what == "item"
       open_function(w, h.name + params + ", index: number) -> " + h.gives)
       line(w, "return items[item_index(w, l, c, length(items), index)]")
     else if h.what == "same"

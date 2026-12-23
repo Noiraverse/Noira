@@ -121,6 +121,10 @@ fn read_game_number(r: Reader, token: Token)
   token.value = bits_of_text(what)
   # A whole number needs all of its digits, and the bits only have room for about 7.
   token.text = whole_digits(what)
+  # Where `int` counts, `5.0` is a number and `5` isn't.
+  for i in 0..length(what)
+    if what[i] == 46 and token.text != ""
+      token.text += "."
   if token.value < 0
     wrong(r, start, "`" + what + "` is not a number Noira can hold.")
 
