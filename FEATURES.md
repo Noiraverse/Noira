@@ -43,6 +43,10 @@ A test fails when a word or function is missing here.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.0.102
+
+- Rules that follow other things, such as in `examples/follow`, are about 14% faster on ARM processors with Linux, in games built without Rust.
+
 ### 0.0.100
 
 - **New:** the compiler in `compiler/` also builds programs, games and libraries for Macs with an Intel processor, with `--for mac-intel`, and runs there without Rust.

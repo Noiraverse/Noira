@@ -941,36 +941,11 @@ fn add_arm_find_targets(a: Code)
   # ret
   put(a, "c0 03 5f d6")
 
-# Four at a time. w7 has a bit for each of them, for a line of the table at the end, which says where every byte of the
-# result comes from. It reads up to 3 items too many and writes as many.
+# Always -1, so that the runtime goes through `both_bits` instead. Four at a time with a table was slower: the whole game in
+# the benchmarks took 0.70 ms a frame on GitHub's ARM machine and not 0.68.
 fn add_arm_pack(a: Code)
-  # mov x16, 0x0; cmp x4, 0x0; b.le 188; adr x5, 192; mov w8, 0x408; movk w8, 0x102, lsl 16; mov x11, 0x2110
-  put(a, "10 00 80 d2 9f 00 00 f1 ad 05 00 54 a5 05 00 10 08 81 80 52 48 20 a0 72 0b 22 84 d2")
-  # movk x11, 0x3221, lsl 16; movk x11, 0x3221, lsl 32; movk x11, 0x4332, lsl 48; mov x9, 0x100000000
-  put(a, "2b 44 a6 f2 2b 44 c6 f2 4b 66 e8 f2 29 00 c0 d2")
-  # mov x10, 0x2; movk x10, 0x3, lsl 32; fmov d1, x9; mov v1.d[1], x10; movi v2.4s, 0x4; mov x10, 0x0
-  put(a, "4a 00 80 d2 6a 00 c0 f2 21 01 67 9e 41 1d 18 4e 82 04 00 4f 0a 00 80 d2")
-  # ldr s3, [x0, x10]; ldr s4, [x1, x10]; and v3.8b, v3.8b, v4.8b; fmov w6, s3; mul w7, w6, w8; lsr w7, w7, 24
-  put(a, "03 68 6a bc 24 68 6a bc 63 1c 24 0e 66 00 26 1e c7 7c 08 1b e7 7c 18 53")
-  # sub x12, x4, x10; cmp x12, 0x4; b.ge 116; mov w13, -0x1; lsl w13, w13, w12; bic w7, w7, w13
-  put(a, "8c 00 0a cb 9f 11 00 f1 8a 00 00 54 0d 00 80 12 ad 21 cc 1a e7 00 2d 0a")
-  # ldr q5, [x5, x7, lsl 4]; cmp x2, x3; b.ne 136; mov v6.16b, v1.16b; b 144; add x12, x2, x10, lsl 2
-  put(a, "a5 78 e7 3c 5f 00 03 eb 61 00 00 54 26 1c a1 4e 03 00 00 14 4c 08 0a 8b")
-  # ldr q6, [x12]; tbl v6.16b, { v6.16b }, v5.16b; add x12, x3, x16, lsl 2; str q6, [x12]; lsl w12, w7, 2
-  put(a, "86 01 c0 3d c6 00 05 4e 6c 08 10 8b 86 01 80 3d ec 74 1e 53")
-  # lsr x12, x11, x12; and x12, x12, 0x7; add x16, x16, x12; add v1.4s, v1.4s, v2.4s; add x10, x10, 0x4
-  put(a, "6c 25 cc 9a 8c 09 40 92 10 02 0c 8b 21 84 a2 4e 4a 11 00 91")
-  # cmp x10, x4; b.lt 68; ret
-  put(a, "5f 01 04 eb 6b fc ff 54 c0 03 5f d6")
-  for bits in 0..16
-    let count = 0
-    for i in 0..4
-      if bit_and(shift_right(bits, i), 1) == 1
-        for byte in 0..4
-          push(a.code, i * 4 + byte)
-        count += 1
-    for i in count * 4..16
-      push(a.code, 0)
+  # mov x16, -1; ret
+  put(a, "10 00 80 92 c0 03 5f d6")
 
 fn add_arm_copy(a: Code)
   # subs x2, x2, 16; b.lt 20; ldp x3, x4, [x0], 16; stp x3, x4, [x1], 16; b 0; add x2, x2, 16; cbz x2, 44

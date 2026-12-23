@@ -63,10 +63,11 @@ fn main()
     let at = 0
     for i in 0..count
       if has[i] and placed[i]
-        if out[at] != items[i] or small(rows, at) != i
+        # Not every processor has `pack`.
+        if n != -1 and (out[at] != items[i] or small(rows, at) != i)
           bad += 1
         at += 1
-    if n != at or m != at
+    if n != -1 and n != at or m != n
       bad += 1
     kept += at
   print(text(bad) + " wrong of " + text(some) + " found and " + text(kept) + " kept")
