@@ -3,7 +3,8 @@ noira 1
 #
 #   all NOIRA FOLDER [--record]
 #
-# tests that `noira` from the main folder of the repository. What it builds goes into FOLDER, which has to be new or empty.
+# tests that `noira` from the main folder of the repository. It starts itself once for each group of tests, several at a
+# time. `all NOIRA FOLDER --group "random_games 0"` runs one group, and `groups` has their names. What it builds goes into FOLDER, which has to be new or empty.
 #
 # Every test is a file such as `tests/programs/stops.out`. It has a line `$ words` for each time that the program next to
 # it runs, then everything it prints and its exit code. In place of a long output, there is `lines 40000 hash` and the
@@ -13,20 +14,180 @@ noira 1
 # line `@ main.na` writes a file first, with what comes after the `|` of the lines under it. It stays there for later runs.
 # `@ main.na base.na` makes a changed copy: `|-12` leaves line 12 of the other file out, and `|+12 x` puts `x` before it.
 
+# Of a test in `parts`, only every so many-th run counts here, and `runs` says how many came so far. That is only for tests
+# whose runs need nothing from each other but what was built, and the files that are written with `@`.
 # `web` says that programs are built for browsers now, and run with Node.
-record Tests compiler="" folder="" write=false web=false count=0 failed:[text]
+record Tests compiler="" folder="" write=false web=false count=0 failed:[text] part=0 parts=1 runs=0
 
 fn main()
   let words = args()
-  let write = length(words) == 3 and words[2] == "--record"
-  if length(words) != 2 and not write
+  let count = length(words)
+  let write = count > 2 and words[count - 1] == "--record"
+  if write
+    count -= 1
+  if count != 2 and not (count == 4 and words[2] == "--group")
     print_error("usage: all NOIRA FOLDER [--record]")
     exit(2)
-  if exists(words[1] + "/said.txt")
-    print_error(words[1] + " has files from an earlier run. Delete it or name another one.")
-    exit(2)
+  if count == 2
+    run_groups(words[0], words[1], write)
+    return
   make_folder(words[1])
   let t = Tests(compiler=words[0], folder=words[1], write=write)
+  run_group(t, words[3])
+  let passed = t.count - length(t.failed)
+  print(text(passed) + " of " + text(t.count) + " passed")
+  if length(t.failed) > 0
+    exit(1)
+
+# The tests in groups that need nothing from each other, the slowest first. A group with a number is that part of a test.
+fn groups(write: bool) -> [text]
+  let out: [text] = []
+  if not write
+    out = ["live", "bootstrap 0", "bootstrap 3", "bootstrap 2", "random_reloads", "web", "random_games 0", "random_games 1", "random_games 2", "random_games 3", "playing 0", "playing 1"]
+    push(out, "small")
+    push(out, "bootstrap 1")
+    push(out, "library")
+  else
+    push(out, "random_reloads")
+    push(out, "playing")
+    push(out, "small")
+  for name in [ "runtime", "random_programs", "programs", "command", "mistakes", "scenes", "replays", "libraries", "memory", "examples", "numbers"]
+    push(out, name)
+  if write
+    push(out, "random_games")
+    push(out, "broken")
+  else
+    for i in 0..7
+      push(out, "broken " + text(i))
+    for name in ["boundary", "huge", "itself", "texts"]
+      push(out, name)
+  return out
+
+# Each group is this program again, with a folder of its own, and several run at once. Some of the processor stays free for
+# other work.
+fn run_groups(compiler: text, folder: text, write: bool)
+  if exists(folder) and length(list_folder(folder)) > 0
+    print_error(folder + " has files from an earlier run. Delete it or name another one.")
+    exit(2)
+  make_folder(folder)
+  let names = groups(write)
+  let most = processors(folder) * 3 / 4
+  if most < 2
+    most = 2
+  let running: [int] = []
+  let which: [int] = []
+  let next = 0
+  let passed = 0
+  let count = 0
+  let failed = false
+  while next < length(names) or length(running) > 0
+    while next < length(names) and length(running) < most
+      let place = folder + "/" + place_of_group(names[next])
+      let words = [compiler, place, "--group", names[next]]
+      if write
+        push(words, "--record")
+      push(running, start(own_path(), words, "", place + ".said"))
+      push(which, next)
+      next += 1
+    let i = 0
+    while i < length(running)
+      if not finished(running[i])
+        i += 1
+        continue
+      let code = exit_code(running[i])
+      let name = names[which[i]]
+      remove(running, i)
+      remove(which, i)
+      let lines = lines_of(read_file(folder + "/" + place_of_group(name) + ".said"))
+      let words: [text] = []
+      if length(lines) > 0
+        words = words_of(pop(lines))
+      for line in lines
+        print(line)
+      if length(words) != 4 or words[3] != "passed" or code > 1 or code < 0
+        # It didn't get to its end.
+        print("FAILED group " + name + ": " + join(words, " ") + ", exit " + text(code))
+        count += 1
+        failed = true
+      else
+        passed += int(words[0])
+        count += int(words[2])
+        failed = failed or code != 0
+    sleep(5000)
+  print(text(passed) + " of " + text(count) + " passed")
+  if failed
+    exit(1)
+
+fn place_of_group(name: text) -> text
+  return join(words_of(name), "-")
+
+fn processors(folder: text) -> int
+  let said = environment("NUMBER_OF_PROCESSORS")
+  if said == ""
+    exit_code(start("getconf", ["_NPROCESSORS_ONLN"], "", folder + "/processors.txt"))
+    said = join(lines_of(read_file(folder + "/processors.txt")), "")
+  if is_int(said)
+    return int(said)
+  return 4
+
+fn run_group(t: Tests, group: text)
+  let words = words_of(group)
+  let name = words[0]
+  let part = -1
+  if length(words) == 2
+    part = int(words[1])
+  if name == "live"
+    # These wait for real time, so they come one after the other.
+    test_live(t)
+    test_two(t)
+    test_nothing_left(t)
+  else if name == "small"
+    test_small(t)
+  else if name == "examples"
+    test_examples(t)
+  else if name == "numbers"
+    let numbers = built(t, "tests/programs/numbers.na", "numbers")
+    compare(t, "tests/all/numbers.out", [numbers], t.folder)
+  else if name == "runtime"
+    test_runtime(t)
+  else if name == "broken"
+    test_broken(t, part)
+  else if name == "bootstrap"
+    test_bootstrap(t, part)
+  else if name == "web"
+    test_web(t)
+  else if name == "library"
+    test_library(t)
+  else if name == "boundary"
+    test_boundary(t)
+  else if name == "huge"
+    test_huge(t)
+  else if name == "itself"
+    test_itself(t)
+  else if name == "texts"
+    test_version(t)
+    test_components(t)
+    test_window(t)
+    test_readme(t)
+    test_guide(t)
+    test_habits(t)
+    test_features(t)
+    test_source(t)
+  else
+    if part >= 0
+      t.part = part
+      t.parts = 4
+      if name == "playing"
+        t.parts = 2
+    if name == "random_reloads"
+      copy_with_uses("compiler", "game_reload.na", t.folder, [])
+      copy_with_uses("tests/play", "merging.na", t.folder, [t.folder + "/game_reload.na"])
+      make_folder(t.folder + "/" + name)
+      built(t, t.folder + "/merging.na", name + "/merging")
+    make_folder(t.folder + "/" + name)
+    compare(t, "tests/all/" + name + ".out", [], t.folder + "/" + name)
+
+fn test_small(t: Tests)
   # Programs run in the folder, because some write files.
   for name in ["language", "stops", "bytes", "block", "division", "sorting", "bits", "eights", "math", "texts", "everywhere", "tries", "lending"]
     let program = built(t, "tests/programs/" + name + ".na", name)
@@ -45,46 +206,14 @@ fn main()
   if not exists("/proc/self/exe") and not exists("/usr/lib/dyld")
     # What only Windows has, with more values than fit in registers.
     compare(t, "tests/programs/outside.out", [built(t, "tests/programs/outside.na", "outside")], t.folder)
-  let numbers = built(t, "tests/programs/numbers.na", "numbers")
-  compare(t, "tests/all/numbers.out", [numbers], t.folder)
+
+fn test_examples(t: Tests)
   let games: [text] = []
   for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm"]
     push(games, built(t, "examples/" + name + "/main.na", name))
   for name in ["chase", "follow", "game", "hits", "spray"]
     push(games, built(t, "benchmarks/rules/" + name + "/main.na", "rules-" + name))
   compare(t, "tests/all/examples.out", games, "")
-  for name in ["command", "mistakes", "scenes", "playing", "replays", "programs", "libraries", "memory", "random_programs", "random_games", "random_reloads"]
-    let folder = t.folder + "/" + name
-    make_folder(folder)
-    if name == "random_reloads"
-      copy_with_uses("compiler", "game_reload.na", t.folder, [])
-      copy_with_uses("tests/play", "merging.na", t.folder, [t.folder + "/game_reload.na"])
-      built(t, t.folder + "/merging.na", name + "/merging")
-    compare(t, "tests/all/" + name + ".out", [], folder)
-  test_runtime(t)
-  test_broken(t)
-  if not write
-    test_library(t)
-    test_web(t)
-    test_version(t)
-    test_components(t)
-    test_window(t)
-    test_readme(t)
-    test_guide(t)
-    test_habits(t)
-    test_features(t)
-    test_source(t)
-    test_bootstrap(t)
-    test_boundary(t)
-    test_huge(t)
-    test_itself(t)
-    test_live(t)
-    test_two(t)
-    test_nothing_left(t)
-  let passed = t.count - length(t.failed)
-  print(text(passed) + " of " + text(t.count) + " passed")
-  if length(t.failed) > 0
-    exit(1)
 
 # Builds a file and says where the program is, or gives back "" when it can't be built.
 fn built(t: Tests, file: text, name: text) -> text
@@ -147,6 +276,11 @@ fn compare(t: Tests, file: text, programs: [text], folder: text)
       push(expected, lines[i])
       i += 1
     push(recorded, line)
+    t.runs += 1
+    let here = (t.runs - 1) % t.parts == t.part
+    # Later runs may need what was built.
+    if not here and not begins(line, "$ noira build ")
+      continue
     let program = ""
     let first = 2
     if length(programs) == 1
@@ -170,6 +304,8 @@ fn compare(t: Tests, file: text, programs: [text], folder: text)
     if program == ""
       continue
     let got = output_of(t, program, given, folder, length(expected) > 0 and begins(expected[0], "lines "))
+    if not here
+      continue
     for part in got
       push(recorded, part)
     t.count += 1
@@ -742,13 +878,23 @@ fn test_boundary(t: Tests)
   code = exit_code(start(t.compiler, ["build", tried + "/list.txt", "--runtime-functions", "--out", tried + "/two"], "", said))
   check_that(t, "runtime functions and libraries don't mix", code == 3 and says(read_file(said), "can't use libraries"), read_file(said))
 
-fn test_bootstrap(t: Tests)
+fn test_bootstrap(t: Tests, part: int)
   if not on_windows()
+    return
+  if part >= 2
+    test_backdoor(t, part == 3)
     return
   let path = built(t, "compiler/main.na", "honest")
   if path == ""
     return
   let honest = read_file(path)
+  if part == 1
+    # One byte is different, so it must not even be started.
+    let other = slice(honest, 0, length(honest) - 1) + "x"
+    let changed_root = as_released(t, "changed", other, honest)
+    let refused = bootstrap(t, changed_root, [])
+    check_that(t, "bootstrap refuses a changed compiler", says(refused, "so it was not started") and not says(refused, "stage1") and says(refused, "exit 1"), refused)
+    return
   let root = as_released(t, "honest", honest, honest)
   let said = bootstrap(t, root, ["verify", ".\\other.exe"])
   let same = read_file(root + "/build/bootstrap/stage2.exe") == honest
@@ -758,12 +904,9 @@ fn test_bootstrap(t: Tests)
   write_file(root + "/compiler/pe.na", "noira 1\nfn\n")
   said = bootstrap(t, root, [])
   check_that(t, "bootstrap stops at a mistake", says(said, "can't build stage1") and says(said, "exit 1"), said)
-  # One byte is different, so it must not even be started.
-  let other = slice(honest, 0, length(honest) - 1) + "x"
-  root = as_released(t, "changed", other, honest)
-  said = bootstrap(t, root, [])
-  check_that(t, "bootstrap refuses a changed compiler", says(said, "so it was not started") and not says(said, "stage1") and says(said, "exit 1"), said)
-  # Thompson's attack: a compiler that puts itself back whenever it reads the source of a compiler.
+
+# Thompson's attack: a compiler that puts itself back whenever it reads the source of a compiler.
+fn test_backdoor(t: Tests, verify: bool)
   let evil = as_released(t, "evil", "", "") + "/compiler"
   let right = replaced(evil + "/load.na", "lex(read_file(file))", "lex(seen(file))")
   right = replaced(evil + "/lower.na", "read_file(embedded(program, e.args[0]))", "seen(embedded(program, e.args[0]))") and right
@@ -772,15 +915,17 @@ fn test_bootstrap(t: Tests)
     seen += "  if name == \"" + name + "\"\n    return embed(\"" + name + "\")\n"
   write_file(evil + "/load.na", read_file(evil + "/load.na") + seen + "  return read_file(path)\n")
   check_that(t, "the lines that make a backdoor", right, "they changed, so change them in tests/all.na too")
-  path = built(t, evil + "/main.na", "backdoor")
+  let path = built(t, evil + "/main.na", "backdoor")
   if path == ""
     return
   # Somebody released it, and `stage0` names it. All the source is clean.
-  root = as_released(t, "backdoor", read_file(path), read_file(path))
-  said = bootstrap(t, root, [])
-  let hidden = says(read_file(root + "/build/bootstrap/stage2.exe"), "fn seen(")
-  check_that(t, "a backdoor copies itself", hidden and says(said, "stage 2 = stage 3") and says(said, "exit 0"), said)
-  said = bootstrap(t, root, ["verify", ".\\other.exe"])
+  let root = as_released(t, "backdoor", read_file(path), read_file(path))
+  if not verify
+    let said = bootstrap(t, root, [])
+    let hidden = says(read_file(root + "/build/bootstrap/stage2.exe"), "fn seen(")
+    check_that(t, "a backdoor copies itself", hidden and says(said, "stage 2 = stage 3") and says(said, "exit 0"), said)
+    return
+  let said = bootstrap(t, root, ["verify", ".\\other.exe"])
   check_that(t, "bootstrap finds a backdoor", says(said, "THE GOLDEN RULE IS BROKEN") and says(said, "exit 1"), said)
 
 # A folder like this one, where `compiler` is there as if it was released, and `stage0` has the hash of `released`.
@@ -859,12 +1004,21 @@ fn holds(what: text, part: text) -> bool
 
 # Puts other words in the place of some in real files, or leaves them out.
 # `tests/all/broken.out` has the hash of everything that is said about 40 of them.
-fn test_broken(t: Tests)
+fn test_broken(t: Tests, part: int)
   let odd = ["\"", "$", "(", "]", from_bytes([9]), "\n", "é", "#", "0.1.2", "..", from_bytes([13, 10]), "-"]
   let random = 1
   let before = lines_of(read_file("tests/all/broken.out"))
   let now: [text] = []
-  for name in ["asteroids", "chase", "flappy", "follow", "hits", "swarm", "language"]
+  let names = ["asteroids", "chase", "flappy", "follow", "hits", "swarm", "language"]
+  for n in 0..length(names)
+    let name = names[n]
+    if part >= 0 and part != n
+      # The random numbers of the others.
+      for i in 0..3 * 400
+        random = random * 48271 % 2147483647
+      for i in 0..10
+        push(now, "")
+      continue
     let folder = t.folder + "/broken/" + name
     make_folder(folder)
     let source = "tests/programs/language.na"

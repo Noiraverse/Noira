@@ -333,6 +333,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.80
+
+- Noira's own tests run side by side in groups, and leave a quarter of the processor free. On a Ryzen 7 5700X3D they take 37 seconds, and took 179.
+
 ### 0.1.79
 
 - `noira run` and `noira test` always delete what they built for a program, also when there is a folder `build` next to the file.
