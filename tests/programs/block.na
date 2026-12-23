@@ -1,0 +1,347 @@
+noira 2
+# Reads and writes of bytes at random places, for every kind of processor. The numbers in `block.out` come from a compiler
+# that still called a function of the runtime for each of these.
+fn read(b: bytes, at: int) -> int
+  return get_byte(b, at) + get_byte(b, at + 1)
+
+fn write(b: bytes, at: int, n: int)
+  put_byte(b, at, n)
+  put_byte(b, at + 2, n)
+
+fn go0(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  if read(b, 3) < (get_int32(c, bit_and(bit_and(x, 127), 15) + 5) - bit_and(x, 255))
+    for q2 in 0..2
+      i = q2
+      put_byte(c, bit_and((77 - 255), 15) + 3, bit_and(((x * x) - shift_right(y, 40)), 255))
+      put_int32(b, i * 1 + 1, bit_and(get_int32(b, bit_and(get_byte(b, 23), 15) + 3), 4294967295))
+      put_int32(b, bit_and(get_byte(b, bit_and(x, 15) + 4), 15) + 1, shift_right(shift_left(read(b, i), 32), 32))
+      put_byte(b, bit_and(get_int32(b, bit_and(get_byte(b, 14), 15) + 8), 15) + 6, bit_and(j, 255))
+    put_int32(b, bit_and(i, 15) + 2, get_int32(c, 24))
+    write(b, j, bit_and(get_int32(b, bit_and(get_byte(b, bit_and(x, 15) + 1), 15) + 3), 255))
+  else
+    x = get_int32(c, j)
+    y = j
+    put_byte(c, bit_and(bit_and(x, 127), 15) + 8, bit_and(y, 255))
+  put_byte(b, 19, bit_and(get_byte(b, 5), 255))
+  x = read(b, 3)
+  put_number(b, 27, number(bit_and(shift_right(read(b, 3), 32), 65535)) * 0.25)
+  put_number(b, bit_and(get_int32(c, j), 15) + 7, number(bit_and(shift_right(-2147483648, 8), 65535)) * 0.25)
+  put_byte(c, i * 4 + 1, bit_and(get_int32(b, bit_and(255, 15) + 2), 255))
+  x = x + get_int32(b, bit_and(get_byte(b, 30), 15) + 7)
+  return x * 31 + y
+
+fn go1(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  for q1 in 0..8
+    j = q1
+    put_number(b, j, number(bit_and(get_byte(b, i * 4 + 0), 65535)) * 0.25)
+    write(b, j, bit_and(shift_right(read(b, 3), 1), 255))
+  write(b, i, bit_and((j * get_byte(b, i * 1 + 2)), 255))
+  put_byte(b, i * 1 + 3, bit_and(((x + x) * j), 255))
+  x = x + get_int32(b, 23)
+  x = x + get_int32(b, i * 1 + 1)
+  x = get_byte(b, j)
+  y = read(b, 1)
+  put_int32(c, bit_and(j, 15) + 5, get_int32(c, j))
+  write(b, i, bit_and(get_int32(b, 8), 255))
+  y = j
+  return x * 31 + y
+
+fn go2(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  put_int32(b, 2, get_int32(c, bit_and(get_byte(b, i * 1 + 0), 15) + 6))
+  put_int32(b, 29, get_int32(c, 36))
+  put_byte(b, j, bit_and(bit_and(x, 255), 255))
+  if bit_and(1, 255) < shift_right(get_byte(b, bit_and(get_byte(b, i * 8 + 4), 15) + 5), 8)
+    print(text(x) + " " + text(get_number(b, 35)))
+    print(text(x) + " " + text(get_number(b, 8)))
+    for q2 in 0..6
+      j = q2
+      x = x + get_int32(b, 30)
+      put_number(b, j, number(bit_and(x, 65535)) * 0.25)
+      put_number(b, j, number(bit_and(shift_right(get_byte(b, j), 32), 65535)) * 0.25)
+  x = x + get_int32(b, j)
+  y = shift_right(i, 8)
+  x = x + get_int32(b, 28)
+  put_int32(c, i * 8 + 2, get_int32(c, bit_and(get_int32(b, bit_and((x * x), 15) + 5), 15) + 2))
+  for q1 in 0..2
+    j = q1
+    write(b, 2, bit_and(get_byte(b, bit_and(get_byte(b, bit_and((x * y), 15) + 0), 15) + 3), 255))
+    for q2 in 0..3
+      i = q2
+      x = x + get_int32(b, 31)
+    put_byte(c, i * 4 + 1, bit_and(read(b, 3), 255))
+    for q2 in 0..8
+      j = q2
+      write(b, j, bit_and(y, 255))
+  x = (get_byte(b, i * 4 + 3) - read(b, 1))
+  put_int32(b, j, shift_right(shift_left(get_int32(c, bit_and(bit_and(1, 255), 15) + 8), 32), 32))
+  put_int32(c, bit_and(256, 15) + 0, get_int32(c, bit_and(get_int32(c, 24), 15) + 4))
+  put_number(b, 6, number(bit_and(get_byte(b, 34), 65535)) * 0.25)
+  x = y
+  return x * 31 + y
+
+fn go3(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  if bit_and(read(b, j), 255) < bit_and(i, 65535)
+    x = x + get_int32(b, bit_and(shift_right(i, 1), 15) + 1)
+    print(text(x) + " " + text(get_number(b, bit_and(4294967295, 15) + 4)))
+    put_number(b, j, number(bit_and(bit_and(get_byte(b, 20), 65535), 65535)) * 0.25)
+  x = get_byte(b, bit_and(get_byte(b, bit_and(get_byte(b, bit_and((x + 4294967295), 15) + 8), 15) + 7), 15) + 7)
+  write(b, j, bit_and(get_byte(b, 1), 255))
+  put_byte(b, j, bit_and(256, 255))
+  write(b, 2, bit_and(get_int32(c, 8), 255))
+  write(b, j, bit_and(-1, 255))
+  x = bit_and(get_byte(b, 27), 255)
+  print(text(x) + " " + text(get_number(b, bit_and(i, 15) + 5)))
+  return x * 31 + y
+
+fn go4(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  if read(b, 3) < bit_and(get_byte(b, i * 1 + 4), 65535)
+    print(text(x) + " " + text(get_number(b, 17)))
+  else
+    put_int32(b, 17, get_int32(c, 2))
+  put_number(b, 5, number(bit_and(get_int32(b, j), 65535)) * 0.25)
+  write(b, i, bit_and(shift_right(bit_and(x, 255), 32), 255))
+  x = x + get_int32(b, 19)
+  put_byte(c, j, bit_and(77, 255))
+  write(b, j, bit_and(x, 255))
+  print(text(x) + " " + text(get_number(b, bit_and(shift_right(x, 40), 15) + 2)))
+  x = x + get_int32(b, j)
+  put_number(b, bit_and((x * y), 15) + 7, number(bit_and(read(b, j), 65535)) * 0.25)
+  return x * 31 + y
+
+fn go5(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  y = y
+  for q1 in 0..2
+    i = q1
+    for q2 in 0..4
+      j = q2
+      x = x + get_int32(b, 19)
+      x = x + get_int32(b, j)
+      put_number(b, 9, number(bit_and(bit_and(get_byte(b, 17), 65535), 65535)) * 0.25)
+      put_byte(c, 2, bit_and(get_int32(b, 17), 255))
+  put_int32(b, i * 1 + 3, shift_right(shift_left(get_byte(b, 22), 32), 32))
+  write(b, i, bit_and(-855774, 255))
+  x = get_byte(b, bit_and(get_byte(b, 16), 15) + 0)
+  put_number(b, i * 8 + 1, number(bit_and(get_int32(c, 14), 65535)) * 0.25)
+  y = get_int32(c, 10)
+  put_byte(c, bit_and(shift_right(x, 32), 15) + 6, bit_and(bit_and(y, 255), 255))
+  x = x + get_int32(b, bit_and(0, 15) + 3)
+  if x < read(b, 3)
+    y = j
+  else
+    y = get_int32(c, 16)
+    x = x + get_int32(b, bit_and(get_byte(b, 19), 15) + 1)
+    x = get_int32(b, 27)
+  put_byte(b, j, bit_and((shift_right(y, 8) + get_int32(c, bit_and(get_byte(b, bit_and(x, 15) + 4), 15) + 3)), 255))
+  put_int32(c, i * 8 + 2, bit_and((read(b, 3) - get_int32(c, bit_and(get_byte(b, 17), 15) + 1)), 4294967295))
+  put_number(b, bit_and(get_int32(c, bit_and(get_byte(b, bit_and(get_byte(b, bit_and(shift_right(-2147483648, 8), 15) + 4), 15) + 3), 15) + 5), 15) + 3, number(bit_and(read(b, j), 65535)) * 0.25)
+  print(text(x) + " " + text(get_number(b, 7)))
+  put_int32(b, 28, shift_right(shift_left(get_byte(b, bit_and(x, 15) + 4), 32), 32))
+  for q1 in 0..2
+    j = q1
+    put_byte(c, i * 4 + 3, bit_and(get_byte(b, bit_and((-2147483648 + i), 15) + 6), 255))
+    put_number(b, bit_and(read(b, 1), 15) + 3, number(bit_and(get_int32(c, 28), 65535)) * 0.25)
+    put_int32(b, bit_and(shift_right(x, 32), 15) + 7, shift_right(shift_left(get_int32(b, bit_and(255, 15) + 6), 32), 32))
+    print(text(x) + " " + text(get_number(b, 23)))
+  return x * 31 + y
+
+fn go6(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  put_byte(b, j, bit_and(get_int32(b, 30), 255))
+  if 0 < read(b, 3)
+    put_number(b, 2, number(bit_and(shift_right(read(b, 3), 40), 65535)) * 0.25)
+  else
+    put_int32(c, j, bit_and(x, 4294967295))
+  put_byte(c, 13, bit_and(bit_and(i, 255), 255))
+  put_int32(c, 28, shift_right(shift_left(read(b, 3), 32), 32))
+  y = bit_and(read(b, 3), 65535)
+  put_byte(c, i * 4 + 0, bit_and(bit_and(get_byte(b, 32), 65535), 255))
+  return x * 31 + y
+
+fn go7(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  put_number(b, bit_and(read(b, 3), 15) + 5, number(bit_and((read(b, 1) - shift_right(x, 24)), 65535)) * 0.25)
+  put_byte(b, j, bit_and(get_byte(b, 20), 255))
+  put_number(b, i * 2 + 1, number(bit_and(get_int32(c, 34), 65535)) * 0.25)
+  put_int32(c, j, bit_and(get_byte(b, 32), 4294967295))
+  write(b, i, bit_and(bit_and(shift_right(x, 1), 65535), 255))
+  put_int32(c, 16, bit_and(get_byte(b, bit_and(get_byte(b, 33), 15) + 7), 4294967295))
+  print(text(x) + " " + text(get_number(b, bit_and(read(b, 1), 15) + 4)))
+  x = 4294967295
+  x = x + get_int32(b, bit_and(read(b, j), 15) + 8)
+  return x * 31 + y
+
+fn go8(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  if read(b, 1) < get_byte(b, 10)
+    write(b, i, bit_and(read(b, 3), 255))
+    put_byte(c, bit_and((j + x), 15) + 6, bit_and(get_byte(b, bit_and((x + i), 15) + 6), 255))
+  put_int32(c, 4, shift_right(shift_left((read(b, 1) - read(b, 3)), 32), 32))
+  put_byte(b, bit_and(get_byte(b, 5), 15) + 3, bit_and(get_byte(b, bit_and(get_int32(c, 15), 15) + 6), 255))
+  for q1 in 0..3
+    i = q1
+    x = bit_and(get_int32(b, j), 127)
+    put_int32(b, 4, get_int32(c, j))
+    print(text(x) + " " + text(get_number(b, bit_and(bit_and(i, 255), 15) + 2)))
+  put_int32(b, 10, shift_right(shift_left(get_byte(b, bit_and((x + 255), 15) + 7), 32), 32))
+  x = x + get_int32(b, bit_and(-2147483648, 15) + 0)
+  put_number(b, j, number(bit_and((-1 + 1), 65535)) * 0.25)
+  put_int32(b, bit_and(get_int32(b, i * 4 + 3), 15) + 0, get_int32(c, 15))
+  for q1 in 0..9
+    i = q1
+    x = i
+  put_number(b, bit_and(shift_right(x, 32), 15) + 6, number(bit_and(get_int32(b, bit_and(shift_right(4294967295, 24), 15) + 4), 65535)) * 0.25)
+  put_number(b, 3, number(bit_and(get_byte(b, 20), 65535)) * 0.25)
+  print(text(x) + " " + text(get_number(b, bit_and(read(b, i), 15) + 1)))
+  x = i
+  return x * 31 + y
+
+fn go9(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  for q1 in 0..6
+    i = q1
+    put_int32(c, bit_and(get_byte(b, bit_and(read(b, 3), 15) + 4), 15) + 5, get_int32(c, 11))
+    write(b, j, bit_and(-298480, 255))
+  put_byte(c, bit_and(get_int32(c, bit_and(j, 15) + 8), 15) + 4, bit_and(bit_and(bit_and(x, 127), 65535), 255))
+  x = x + get_int32(b, bit_and(get_int32(b, i * 1 + 2), 15) + 8)
+  if 897413 < (read(b, 1) + j)
+    print(text(x) + " " + text(get_number(b, 14)))
+  put_int32(c, 0, get_int32(c, 6))
+  x = x + get_int32(b, bit_and((x * x), 15) + 2)
+  put_byte(c, j, bit_and(-1, 255))
+  put_byte(b, bit_and(shift_right(x, 1), 15) + 5, bit_and(get_byte(b, i * 2 + 4), 255))
+  put_int32(b, j, shift_right(shift_left(bit_and(get_int32(b, 8), 127), 32), 32))
+  put_byte(c, bit_and(-2147483648, 15) + 5, bit_and(get_byte(b, bit_and(get_int32(b, 10), 15) + 3), 255))
+  put_int32(b, bit_and(read(b, i), 15) + 0, shift_right(shift_left(get_byte(b, bit_and(bit_and(-2147483648, 65535), 15) + 5), 32), 32))
+  put_int32(c, bit_and((y + x), 15) + 0, get_int32(c, bit_and(get_int32(c, 19), 15) + 8))
+  x = get_byte(b, bit_and(get_byte(b, bit_and((x * 255), 15) + 8), 15) + 1)
+  print(text(x) + " " + text(get_number(b, bit_and(read(b, 3), 15) + 4)))
+  return x * 31 + y
+
+fn go10(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  put_int32(b, 8, bit_and((get_byte(b, 9) - 77), 4294967295))
+  put_int32(c, 21, get_int32(c, 14))
+  if shift_right(0, 24) < bit_and((-1 * x), 255)
+    put_int32(b, bit_and(get_byte(b, 5), 15) + 4, shift_right(shift_left((get_byte(b, bit_and((x + x), 15) + 5) - (-1 - i)), 32), 32))
+    put_byte(c, 2, bit_and(read(b, 3), 255))
+    put_int32(c, 13, bit_and((get_int32(b, bit_and(77, 15) + 7) - bit_and(x, 127)), 4294967295))
+  else
+    put_int32(b, 27, get_int32(c, j))
+    put_int32(c, 6, get_int32(c, bit_and(shift_right(1, 24), 15) + 1))
+  x = shift_right(get_int32(c, bit_and(bit_and(i, 65535), 15) + 2), 40)
+  x = get_int32(b, 8)
+  write(b, 2, bit_and(y, 255))
+  for q1 in 0..5
+    j = q1
+    put_number(b, j, number(bit_and(-2147483648, 65535)) * 0.25)
+    put_number(b, 3, number(bit_and(get_byte(b, bit_and(bit_and(x, 127), 15) + 3), 65535)) * 0.25)
+  write(b, 2, bit_and(0, 255))
+  print(text(x) + " " + text(get_number(b, 13)))
+  return x * 31 + y
+
+fn go11(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  x = x + get_int32(b, 34)
+  for q1 in 0..2
+    j = q1
+    x = get_byte(b, 31)
+    for q2 in 0..4
+      j = q2
+      x = x + get_int32(b, j)
+      put_int32(b, j, bit_and(get_int32(c, bit_and(get_byte(b, 18), 15) + 2), 4294967295))
+      put_number(b, 11, number(bit_and(read(b, 1), 65535)) * 0.25)
+    put_int32(b, j, shift_right(shift_left(get_int32(c, 27), 32), 32))
+  put_byte(c, bit_and(255, 15) + 6, bit_and(((x - x) * 0), 255))
+  if shift_right(get_int32(b, 3), 32) < bit_and(shift_right(i, 40), 255)
+    for q2 in 0..1
+      i = q2
+      x = x + get_int32(b, bit_and((256 + x), 15) + 3)
+      put_number(b, bit_and(77, 15) + 2, number(bit_and(4294967295, 65535)) * 0.25)
+    x = x + get_int32(b, 26)
+    for q2 in 0..8
+      i = q2
+      y = get_byte(b, bit_and(bit_and(x, 127), 15) + 1)
+      put_number(b, 12, number(bit_and(bit_and(j, 65535), 65535)) * 0.25)
+      write(b, j, bit_and(4294967295, 255))
+  else
+    put_int32(c, i * 1 + 1, bit_and(987025, 4294967295))
+    y = get_byte(b, j)
+  print(text(x) + " " + text(get_number(b, j)))
+  write(b, j, bit_and(get_int32(c, 5), 255))
+  x = get_byte(b, i * 2 + 4)
+  put_int32(c, 32, bit_and(77, 4294967295))
+  y = shift_right(x, 24)
+  return x * 31 + y
+
+fn go12(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  if bit_and(read(b, i), 65535) < shift_right(get_int32(c, bit_and(y, 15) + 0), 1)
+    put_int32(b, 15, get_int32(c, j))
+    y = -414380
+    put_int32(b, j, bit_and(get_byte(b, j), 4294967295))
+  else
+    put_int32(b, 25, bit_and(shift_right(-1, 1), 4294967295))
+    put_int32(b, 25, get_int32(c, i * 8 + 4))
+  if get_byte(b, 31) < get_byte(b, j)
+    put_number(b, 14, number(bit_and(get_byte(b, 13), 65535)) * 0.25)
+    if read(b, j) < get_byte(b, bit_and(get_int32(b, j), 15) + 5)
+      x = x + get_int32(b, bit_and(get_int32(b, bit_and(y, 15) + 7), 15) + 1)
+      put_byte(c, bit_and(-1, 15) + 2, bit_and((256 + get_int32(c, 1)), 255))
+      put_byte(b, 15, bit_and(-1, 255))
+    else
+      put_byte(b, i * 2 + 0, bit_and(get_byte(b, j), 255))
+    put_int32(c, 1, get_int32(c, j))
+  for q1 in 0..1
+    i = q1
+    print(text(x) + " " + text(get_number(b, 3)))
+    for q2 in 0..2
+      i = q2
+      x = x + get_int32(b, j)
+    x = get_byte(b, i * 8 + 1)
+  put_byte(b, 26, bit_and(bit_and(get_int32(b, 15), 255), 255))
+  put_byte(b, 25, bit_and(read(b, i), 255))
+  x = get_byte(b, bit_and(get_int32(c, bit_and((x + x), 15) + 3), 15) + 2)
+  put_int32(b, 17, shift_right(shift_left(get_byte(b, 0), 32), 32))
+  put_number(b, j, number(bit_and(-706344, 65535)) * 0.25)
+  for q1 in 0..8
+    i = q1
+    put_byte(c, 11, bit_and(get_byte(b, 13), 255))
+  return x * 31 + y
+
+fn go13(b: bytes, c: bytes, x: int, y: int, i: int, j: int) -> int
+  put_number(b, 30, number(bit_and((get_int32(c, j) - shift_right(252240, 40)), 65535)) * 0.25)
+  x = read(b, 3)
+  write(b, 2, bit_and(255, 255))
+  print(text(x) + " " + text(get_number(b, j)))
+  put_number(b, bit_and(get_byte(b, bit_and(get_byte(b, 25), 15) + 4), 15) + 6, number(bit_and(4294967295, 65535)) * 0.25)
+  if shift_right(4294967295, 1) < read(b, i)
+    put_byte(b, bit_and((y - x), 15) + 1, bit_and(1, 255))
+    put_byte(c, 36, bit_and((x * get_byte(b, j)), 255))
+    x = x + get_int32(b, bit_and(j, 15) + 2)
+  else
+    if (shift_right(x, 24) + shift_right(906371, 8)) < ((256 - -1) - 4294967295)
+      x = x + get_int32(b, bit_and(255, 15) + 4)
+      x = x + get_int32(b, 28)
+      write(b, i, bit_and(bit_and(get_byte(b, bit_and(bit_and(x, 127), 15) + 7), 255), 255))
+    put_int32(b, 4, get_int32(c, bit_and(bit_and(x, 255), 15) + 2))
+    put_int32(c, 30, bit_and(get_byte(b, 11), 4294967295))
+  put_int32(b, j, shift_right(shift_left(get_int32(c, j), 32), 32))
+  x = x + get_int32(b, bit_and(get_int32(b, 25), 15) + 4)
+  return x * 31 + y
+
+fn main()
+  let b = bytes(40)
+  let c = bytes(40)
+  let sum = 0
+  for k in 0..4
+    sum = sum * 31 + go0(b, c, k, 3, k, 1)
+    sum = sum * 31 + go1(b, c, k, 3, k, 1)
+    sum = sum * 31 + go2(b, c, k, 3, k, 1)
+    sum = sum * 31 + go3(b, c, k, 3, k, 1)
+    sum = sum * 31 + go4(b, c, k, 3, k, 1)
+    sum = sum * 31 + go5(b, c, k, 3, k, 1)
+    sum = sum * 31 + go6(b, c, k, 3, k, 1)
+    sum = sum * 31 + go7(b, c, k, 3, k, 1)
+    sum = sum * 31 + go8(b, c, k, 3, k, 1)
+    sum = sum * 31 + go9(b, c, k, 3, k, 1)
+    sum = sum * 31 + go10(b, c, k, 3, k, 1)
+    sum = sum * 31 + go11(b, c, k, 3, k, 1)
+    sum = sum * 31 + go12(b, c, k, 3, k, 1)
+    sum = sum * 31 + go13(b, c, k, 3, k, 1)
+    print(text(sum))
+  for k in 0..40
+    sum = sum * 31 + get_byte(b, k) + get_byte(c, k)
+  print(text(sum))

@@ -200,8 +200,8 @@ fn in_runtime(name: text, kind: text) -> text
     return "words"
   if name == "bytes"
     return "@new_bytes"
-  if is_in(["get_byte", "get_int32", "get_number", "get_text", "put_byte", "put_int32", "put_number"], name)
-    return "@" + name + "_in"
+  if name == "get_text"
+    return "@get_text_in"
   if name == "can_read"
     return "is_readable"
   if name == "changed_at"

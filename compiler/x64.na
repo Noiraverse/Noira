@@ -20,7 +20,7 @@ use arm64
 
 # A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
 # how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
-# `stops` are the functions `stop`, `bad_item`, `bad_byte` and `bad_shift`. `pool` has the numbers in `fixed`, and
+# `stops` are the functions in `stops_of_checks`. `pool` has the numbers in `fixed`, and
 # `pool_at` where. `lanes` are the labels of the functions in `lanes.na`. The other lists come from the whole program, from `middle.na` and from `registers.na`.
 record Fast ops:[Op] parts:[Block] order:[int] words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] slots=0 kept:[int] savers:[int] saved:[int] labels:[int] room=0 out=0 late:[Late] pool:[int] pool_at:[int]
 
@@ -109,7 +109,7 @@ fn compile(program: Program, system: text) -> Code
   if not a.arm and not inside
     add_question(a)
   let stops: [int] = []
-  for name in ["stop", "bad_item", "bad_byte", "bad_shift"]
+  for name in stops_of_checks()
     push(stops, function_named(whole, true, name))
   let r = registers()
   if a.arm
@@ -1182,7 +1182,7 @@ fn write_change(f: Fast, a: Code, o: Op)
 fn write_check(f: Fast, a: Code, v: int)
   let o = f.ops[v]
   let late = new_label(a)
-  if o.kind == "check_index" or o.kind == "check_byte"
+  if is_in(checks_of_size(), o.kind)
     # Below 0 counts as very large here. cmp index, size; jae late
     int_op(f, a, 7, held(f, a, o.args[0], 0), o.args[1])
     jump_when(f, a, below() + 1, late)
@@ -1200,6 +1200,14 @@ fn write_check(f: Fast, a: Code, v: int)
     add(a.code, max_calls() - o.tag, 4)
     jump_when(f, a, not_above() + 1, late)
   push(f.late, Late(label=late, op=v))
+
+# These stop when the first value isn't from 0 to below the second one.
+fn checks_of_size() -> [text]
+  return ["check_index", "check_byte", "check_part", "check_fits"]
+
+# The functions of the runtime that say what is wrong.
+fn stops_of_checks() -> [text]
+  return ["stop", "bad_item", "bad_byte", "bad_shift", "bad_part", "bad_fit"]
 
 fn whole_zero(f: Fast) -> int
   return const_of(f, 0)
@@ -1224,6 +1232,12 @@ fn write_late(f: Fast, a: Code, v: int)
   else if o.kind == "check_shift"
     stop = 3
     args = [o.args[0]]
+  else if o.kind == "check_part"
+    stop = 4
+    args = [o.args[2], o.args[0], const_of(f, o.size)]
+  else if o.kind == "check_fits"
+    stop = 5
+    args = [o.args[2], const_of(f, o.size)]
   else if o.kind == "check_zero"
     what = "this divides by 0."
   else

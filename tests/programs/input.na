@@ -35,6 +35,6 @@ fn read(how: text)
 
 fn pipe(file: text, how: text)
   if platform() == "windows"
-    run("cmd", ["/c", "type " + file + " | input.exe read " + how])
+    run("cmd", ["/c", "type " + file + " | .\\input.exe read " + how])
   else
     run("sh", ["-c", "cat " + file + " | \"$0\" read " + how, own_path()])

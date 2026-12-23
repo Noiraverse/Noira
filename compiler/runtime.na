@@ -501,38 +501,21 @@ fn new_bytes(size: int, at: int) -> text
     stop(at, "bytes can't have a size of " + text(size) + ".")
   return text_at(new_text(size))
 
-# The address of `count` bytes that are certain to be there.
-fn part_of(block: text, from: int, count: int, at: int) -> int
-  if from < 0 or from > length(block) - count
-    stop(at, "there are " + many(length(block), "byte") + ", counted from 0, and " + text(count) + " at " + text(from) + " don't fit.")
-  return address(block) + 8 + from
+# `lower.na` writes most of what reads and changes them. These are for when it can't.
+fn bad_part(block: text, from: int, count: int, at: int)
+  stop(at, "there are " + many(length(block), "byte") + ", counted from 0, and " + text(count) + " at " + text(from) + " don't fit.")
 
-fn get_byte_in(block: text, from: int, at: int) -> int
-  return load_byte(part_of(block, from, 1, at))
-
-fn get_int32_in(block: text, from: int, at: int) -> int
-  return load_small(part_of(block, from, 4, at))
-
-fn get_number_in(block: text, from: int, at: int) -> number
-  return number_at(load_small(part_of(block, from, 4, at)))
+# Colors and the like often use all 32 bits without a sign.
+fn bad_fit(n: int, count: int, at: int)
+  if count == 1
+    stop(at, "a byte goes from 0 to 255, and this is " + text(n) + ".")
+  stop(at, text(n) + " doesn't fit in 32 bits.")
 
 # The text at an address that a library put there.
 fn get_text_in(block: text, from: int, at: int) -> text
-  return text_from_library(load(part_of(block, from, 8, at)))
-
-fn put_byte_in(block: text, from: int, n: int, at: int)
-  if n < 0 or n > 255
-    stop(at, "a byte goes from 0 to 255, and this is " + text(n) + ".")
-  store_byte(part_of(block, from, 1, at), n)
-
-# Colors and the like often use all 32 bits without a sign.
-fn put_int32_in(block: text, from: int, n: int, at: int)
-  if n < -2147483648 or n > 4294967295
-    stop(at, text(n) + " doesn't fit in 32 bits.")
-  store_small(part_of(block, from, 4, at), n)
-
-fn put_number_in(block: text, from: int, n: number, at: int)
-  store_small(part_of(block, from, 4, at), bits(n))
+  if from < 0 or from > length(block) - 8
+    bad_part(block, from, 8, at)
+  return text_from_library(load(address(block) + 8 + from))
 
 # What `lower.na` needs around the call of a library. The copies of texts for it are given back after the call.
 

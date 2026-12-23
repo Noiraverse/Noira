@@ -51,11 +51,11 @@ fn fold_address(m: Maker, o: Op)
   let kind = o.kind
   if not (kind == "load" or kind == "load_byte" or kind == "store" or kind == "store_byte" or kind == "item" or kind == "set_item")
     return
-  let which = 0
-  let by = 1
   if kind == "item" or kind == "set_item"
-    which = 1
-    by = o.size
+    fold_into(m, o, 1, o.size)
+  fold_into(m, o, 0, 1)
+
+fn fold_into(m: Maker, o: Op, which: int, by: int)
   while true
     let inner = m.ops[o.args[which]]
     if inner.kind != "add" or not is_const(m, inner.args[1])

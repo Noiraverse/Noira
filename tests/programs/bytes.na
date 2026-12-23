@@ -2,6 +2,9 @@ noira 1
 # Bytes, as libraries take them. This part works on every system.
 record Holder block:bytes size=3
 
+fn change(b: bytes, n: int)
+  put_byte(b, 0, n)
+
 fn main()
   let b = bytes(12)
   print(text(length(b)) + text(length(bytes(0))) + text(get_int32(b, 8)))
@@ -22,6 +25,19 @@ fn main()
     put_byte(b, i % 12, i % 256)
     sum += get_byte(b, (i + 5) % 12)
   print(text(sum))
+  # What was read before counts only as long as nothing writes there.
+  let c = bytes(8)
+  put_int32(c, 0, 1)
+  let first = get_int32(c, 0)
+  change(c, 5)
+  let second = get_int32(c, 0)
+  put_byte(c, 1, 1)
+  let third = get_int32(c, 0)
+  let again = 0
+  for i in 0..3
+    again = again * 10 + get_byte(c, 0)
+    change(c, i)
+  print(text(first) + " " + text(second) + " " + text(third) + " " + text(again))
   let words = args()
   if length(words) == 0
     return
@@ -38,3 +54,7 @@ fn main()
     bytes(-1)
   if words[0] == "text"
     print(get_text(bytes(7), 0))
+  if words[0] == "short"
+    print(text(get_number(bytes(3), at - at)))
+  if words[0] == "far"
+    print(text(get_int32(b, shift_left(1, 62) * 2)))

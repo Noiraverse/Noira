@@ -31,6 +31,8 @@ use check
 #   more_pages     makes the memory of WebAssembly larger
 #   check_index    stops when the first value isn't below the second one, or is below 0. `n` is the place in the file
 #   check_byte     the same for texts
+#   check_part, check_fits     the same for `size` bytes in a block, and for what goes into them. The third value is the
+#                  block or what goes in, which only matters for the message
 #   check_zero, check_shift                      stop when the value is 0, or isn't from 0 to 63
 #   check_depth    stops when there are too many calls inside each other. `tag` says how many are inlined here
 #
@@ -125,7 +127,7 @@ fn pure(m: Maker, o: Op) -> int
   return out
 
 fn same_op(a: Op, b: Op) -> bool
-  if a.kind != b.kind or a.n != b.n or a.number != b.number or a.tag != b.tag or a.version != b.version
+  if a.kind != b.kind or a.n != b.n or a.size != b.size or a.number != b.number or a.tag != b.tag or a.version != b.version
     return false
   if length(a.args) != length(b.args)
     return false

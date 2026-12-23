@@ -626,7 +626,7 @@ fn arm_change(f: Fast, a: Code, o: Op, to: int)
 fn arm_check(f: Fast, a: Code, v: int)
   let o = f.ops[v]
   let late = new_label(a)
-  if o.kind == "check_index" or o.kind == "check_byte"
+  if is_in(checks_of_size(), o.kind)
     # Below 0 counts as very large here.
     arm_compare_ints(f, a, o.args[0], o.args[1])
     arm_jump_when(a, 2, late)

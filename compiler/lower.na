@@ -48,6 +48,9 @@ fn new_whole(program: Program, runtime: Program) -> Whole
     push(w.writes, writes)
     push(w.sizes, look_at_body(w, i, w.functions[i].body, writes, w.callees[i]))
     w.ends[i] = is_in(["quit", "stop"], w.functions[i].name) and w.owners[i]
+    if w.functions[i].outside != ""
+      # Nobody knows what a library does with the bytes it gets.
+      w.writes[i][w.own] = true
   # What a function does through others.
   let more = true
   while more
@@ -223,6 +226,8 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     let tag = tag_of_list(w, e.args[0].type)
     writes[tag] = true
     writes[tag + 1] = true
+  if starts_with(without_mark(e.name), "put_")
+    writes[w.own] = true
   if e.name == "@clear" and length(e.args) == 2
     push(callees, function_named(w, true, "drop_each_" + text(e.args[1].value)))
   if e.name == "wide_store"
@@ -615,7 +620,7 @@ fn pure_check(m: Maker, o: Op)
   let i = m.heads[hash]
   while i >= 0
     let other = m.ops[i]
-    if other.kind == o.kind and other.args[0] == o.args[0] and other.args[1] == o.args[1] and above(m, other.part, m.at)
+    if other.kind == o.kind and other.args[0] == o.args[0] and other.args[1] == o.args[1] and other.size == o.size and above(m, other.part, m.at)
       return
     i = other.next
   o.next = m.heads[hash]
@@ -1013,6 +1018,7 @@ fn lower_outside(w: Whole, m: Maker, p: Place, f: Function, args: [int], e: Expr
     else
       push(given, args[i])
   let out = add_op(m, Op(kind="windows", number=is_number(f.gives), args=given, n=length(windows()) + 1 + f.slot))
+  changed(m, w.own)
   let gives = f.gives
   if gives and gives.what == "int32"
     out = both(m, "sar", false, both(m, "shl", false, out, whole_number(m, 32)), whole_number(m, 32))
@@ -1074,6 +1080,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if name == "shift_left"
       return both(m, "shl", false, args[0], args[1])
     return both(m, "sar", false, args[0], args[1])
+  if is_in(["get_byte", "get_int32", "get_number", "put_byte", "put_int32", "put_number"], name)
+    return lower_bytes(w, m, name, args, packed_place(e))
   if name == "length" and (kind == "text" or kind == "bytes")
     return pure(m, Op(kind="field", args=args))
   if name == "length"
@@ -1144,6 +1152,57 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if m.at >= 0 and is_number(e.type) and not m.ops[out].number
     return one(m, "number_at", true, out)
   return out
+
+# Reads or writes 1 or 4 bytes. `args` are the block, the place in it and what to write.
+fn lower_bytes(w: Whole, m: Maker, name: text, args: [int], at: int) -> int
+  let size = 4
+  if name == "get_byte" or name == "put_byte"
+    size = 1
+  if name == "put_byte"
+    check_fits(m, args[2], args[2], 256, size, at)
+  else if name == "put_int32"
+    # The upper 33 bits are -1, 0 or 1 for everything that fits, with a sign or without one.
+    check_fits(m, args[2], both(m, "add", false, both(m, "sar", false, args[2], whole_number(m, 31)), whole_number(m, 1)), 3, size, at)
+  # One more than the last place where it still fits. The length never changes, so in a loop this is only done once.
+  let end = pure(m, Op(kind="field", args=[args[0]]))
+  if size > 1
+    end = both(m, "add", false, end, whole_number(m, 1 - size))
+    # 0 when it is below that.
+    end = both(m, "sub", false, end, both(m, "and", false, end, both(m, "sar", false, end, whole_number(m, 63))))
+  pure_check(m, Op(kind="check_part", args=[args[1], end, args[0]], size=size, n=at))
+  # Adding an int to an address is free, so that comes last.
+  let from = args[1]
+  let more = 8
+  let inner = m.ops[from]
+  if inner.kind == "add" and is_const(m, inner.args[1])
+    from = inner.args[0]
+    more += m.ops[inner.args[1]].n
+  let place = both(m, "add", false, both(m, "add", false, args[0], from), whole_number(m, more))
+  if starts_with(name, "get_")
+    return pure(m, Op(kind="item", number=name == "get_number", args=[place, whole_number(m, 0)], size=size, tag=w.own, version=m.parts[m.at].versions[w.own]))
+  let what = args[2]
+  let o = m.ops[what]
+  if o.kind == "const" and not o.number
+    # Only as many bits as there is room for. With 32 of them, processors take it with a sign.
+    if size == 1
+      what = whole_number(m, bit_and(o.n, 255))
+    else
+      what = whole_number(m, shift_right(shift_left(o.n, 32), 32))
+  let out = add_op(m, Op(kind="set_item", args=[place, whole_number(m, 0), what], size=size))
+  changed(m, w.own)
+  return out
+
+# Stops when `part` of the value `v` isn't from 0 to below `end`. Nobody has to ask about what was read from as many bytes.
+fn check_fits(m: Maker, v: int, part: int, end: int, size: int, at: int)
+  let o = m.ops[part]
+  if o.kind == "const" and o.n >= 0 and o.n < end
+    return
+  let from = m.ops[v]
+  if from.kind == "item" and from.size <= size or from.kind == "byte" or from.kind == "load_byte"
+    return
+  if from.kind == "and" and is_const(m, from.args[1]) and m.ops[from.args[1]].n >= 0 and m.ops[from.args[1]].n < shift_left(1, size * 8)
+    return
+  pure_check(m, Op(kind="check_fits", args=[part, whole_number(m, end), v], size=size, n=at))
 
 # How `lists.na` compares the fields of records: 0 for ints, 1 for texts and 2 for numbers.
 fn way_to_sort(type: Type?) -> int

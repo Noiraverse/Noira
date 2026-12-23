@@ -251,6 +251,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.63
+
+- Reading and writing `bytes` is about as fast as with a list. `get_byte`, `get_int32`, `get_number` and the `put_` functions took 4.1 to 4.5 nanoseconds each, and now take 0.65 to 1.0 on a Ryzen 7 5700X3D. They still stop the program when the place isn't inside.
+
 ### 0.1.62
 
 - **New in programs:** a line that looks like Python, Rust, Go, C or JavaScript gets the right line as its answer. For `l.append(4)` that is: in Noira this line is `push(l, 4)`.
