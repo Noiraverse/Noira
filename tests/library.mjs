@@ -80,6 +80,8 @@ function event(name, frame, held, pressed) {
   });
   [ids, freeRows, [], asked(held), asked(pressed), [], [], ...has, ...given].forEach((list, i) => {
     const at = room((list.length + 5) * items[i].size);
+    // The rules may read a little more than there is, but it can't matter what that is.
+    bytes.fill(171, at, at + (list.length + 5) * items[i].size + 8);
     list.forEach((item, j) => items[i].set(at + j * items[i].size, item));
     [list.length, list.length + 5, at].forEach((n, j) => set(places[i] + j * 8, n));
   });

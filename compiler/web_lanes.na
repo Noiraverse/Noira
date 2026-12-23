@@ -22,7 +22,8 @@ fn plain_both_bits(a: [bool], b: [bool], from: int, to: int) -> int
   let out = 0
   let at = 0
   while at < count
-    let both = bit_and(load(first + at), load(second + at))
+    # Those past the end can be anything, and would change the others below.
+    let both = bit_and(bit_and(load(first + at), load(second + at)), 72340172838076673)
     if both != 0
       # This moves the 8 ones next to each other, into the highest byte.
       let bits = bit_and(shift_right(both * 72624976668147840, 56), 255)

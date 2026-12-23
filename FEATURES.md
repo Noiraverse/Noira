@@ -45,6 +45,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.20
+
+- **Fixed:** the rules in a library for the web could go wrong, such as skip things or say that a thing has no `Counter`, depending on what else was in the memory of the page. It happened when the rules looked through things while the memory after a list held something else than zeros and ones. Every version since 0.0.89 has this mistake. Windows, Linux, macOS and phones don't.
+
 ### 0.1.19
 
 - **Changed:** a `whole` field is a real whole number from -2,147,483,648 to 2,147,483,647. It counts exactly, so 20,000,000 + 1 is 20,000,001, and it can go below 0. `+`, `-` and `*` stop at the two limits. Before, a `whole` field stopped the game below 0 and above 16,777,216. Use `max(coins, 0)` if yours must not go below 0.
