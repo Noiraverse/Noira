@@ -22,14 +22,37 @@ fn game_lex(source: text, before: int) -> GameLines
       end += 1
     number += 1
     let raw = slice(source, start, end)
-    let reader = Reader(text=without_end(raw), line=number, game=true)
-    read_line(reader, out.lines)
+    let reader = Reader(text=without_end(raw), line=number)
+    read_game_line(reader, out.lines)
     let mistake = reader.mistake
     if mistake
       push(out.lines, Line(indent=broken_indent(raw), line=number, col=mistake.col, broken=true))
       add_line_mistake(out.mistakes, mistake)
     start = end + 1
   return out
+
+# Games have fewer signs, no ints and no `\\` in texts.
+fn read_game_line(r: Reader, lines: [Line])
+  let line = started_line(r)
+  if not line
+    return
+  while more_tokens(r)
+    let c = r.text[r.at]
+    let token = started_token(r)
+    if is_letter(c) or c == 95
+      read_word(r, token)
+    else if is_digit(c)
+      read_game_number(r, token)
+    else if c == 34
+      read_game_text(r, token)
+    else if c == 35
+      read_color(r, token)
+    else
+      read_sign(r, token, [])
+    push(line.tokens, token)
+    if r.mistake
+      return
+  push(lines, line)
 
 # A file with the wrong indents has them everywhere, and once is enough to say so.
 fn add_line_mistake(mistakes: [Mistake], mistake: Mistake)

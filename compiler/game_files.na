@@ -80,7 +80,7 @@ fn add_file(program: Program, files: Loaded, part: Game, game: Game, mistakes: [
 
 # Gives the functions of libraries their full names, such as `patrol.turn`, wherever one is called.
 fn settle_game(program: Program, game: Game) -> [Mistake]
-  let n = Names(program=program, known=game_builtins(), game=true)
+  let n = Names(program=program, known=game_builtins())
   for f in game.functions
     f.name = full_name(program, f.line / file_step(), f.name)
     push(program.functions, Function(file=f.line / file_step(), name=f.name))
@@ -88,31 +88,57 @@ fn settle_game(program: Program, game: Game) -> [Mistake]
   let theirs: [text] = []
   for call in game.calls
     let file = call.line / file_step()
-    call.text = settled_name(n, file, call.line, call.col, call.text, true)
+    call.text = name_of_call(n, file, call.line, call.col, call.text)
     if program.homes[file] != "" and short_name(call.text) == call.text
       push(theirs, call.text)
-  # The calls had every mistake.
+  # The calls had every mistake, so what comes after this has none that is new.
   let mistakes = n.mistakes
   n.mistakes = []
-  for e in game.events
-    settle_body(n, e.body)
-  for f in game.functions
-    settle_body(n, f.body)
+  let renamed: [text] = []
   for f in game.functions
     if is_in(theirs, f.name)
-      n.own = true
-      push(n.renamed, f.name)
+      push(renamed, f.name)
       f.name = "main." + f.name
-  if n.own
-    for call in game.calls
-      if program.homes[call.line / file_step()] == "" and is_in(n.renamed, call.text)
-        call.text = "main." + call.text
-    for e in game.events
-      settle_body(n, e.body)
-    for f in game.functions
-      if program.homes[f.line / file_step()] == ""
-        settle_body(n, f.body)
+  for call in game.calls
+    if program.homes[call.line / file_step()] == "" and is_in(renamed, call.text)
+      call.text = "main." + call.text
+  let calls: [Expr] = []
+  for e in game.events
+    calls_in(e.body, calls)
+  for f in game.functions
+    calls_in(f.body, calls)
+  for call in calls
+    call.name = name_of_call(n, call.file, call.line, call.col, call.name)
+    if program.homes[call.file] == "" and is_in(renamed, call.name)
+      call.name = "main." + call.name
   return mistakes
+
+# Components have no full names, because the scene uses them too. So this is only for calls.
+fn name_of_call(n: Names, file: int, line: int, col: int, name: text) -> text
+  let full = settled_name(n, file, line, col, name, true)
+  # `@` is for programs with a function of their own that has the name of a new one of Noira.
+  if starts_with(full, "@")
+    return name
+  return full
+
+fn calls_in(body: [Stmt], out: [Expr])
+  for s in body
+    for e in s.args
+      calls_in_value(e, out)
+    for arm in s.arms
+      if arm.condition
+        calls_in_value(arm.condition, out)
+      calls_in(arm.body, out)
+    calls_in(s.body, out)
+
+fn calls_in_value(e: Expr, out: [Expr])
+  if e.kind == "call"
+    push(out, e)
+  for arg in e.args
+    calls_in_value(arg, out)
+  for g in e.given
+    if g.value
+      calls_in_value(g.value, out)
 
 # Whether this line is in a library.
 fn in_library(game: Game?, line: int) -> bool

@@ -1140,7 +1140,7 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Mis
         take_in_body(program.kinds, f.body)
   if length(mistakes) > 0
     return mistakes
-  let made = Program(made=true)
+  let made = Program(runtime_functions=true)
   let lexed = lex(owner_source(program, runtime))
   let mistake = lexed.mistake
   if not mistake

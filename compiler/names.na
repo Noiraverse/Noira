@@ -5,8 +5,7 @@ use lex
 use parse
 use check
 
-# For a game, `renamed` are its own functions that a library would take for built-in ones, once `own` is true.
-record Names program:Program known:[Builtin] mistakes:[Mistake] game=false own=false renamed:[text]
+record Names program:Program known:[Builtin] mistakes:[Mistake]
 
 # Gives back what is wrong with the names. A program without libraries has none of that.
 fn settle_names(program: Program) -> [Mistake]
@@ -53,10 +52,7 @@ fn settle_body(n: Names, body: [Stmt])
     settle_body(n, s.body)
 
 fn settle_expr(n: Names, e: Expr)
-  if n.own and e.kind == "call" and is_in(n.renamed, e.name)
-    e.name = "main." + e.name
-  # Components have no full names, because the scene uses them too.
-  if not n.own and (e.kind == "call" and length(e.given) == 0 or e.kind == "new" and not n.game)
+  if e.kind == "call" and length(e.given) == 0 or e.kind == "new"
     e.name = settled_name(n, e.file, e.line, e.col, e.name, e.kind == "call")
   for arg in e.args
     settle_expr(n, arg)
@@ -94,7 +90,7 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
       for b in n.known
         if b.name == name
           # The program may have its own one, and this isn't the program.
-          if not n.game and is_newer(name) and find_function(program, name)
+          if is_newer(name) and find_function(program, name)
             return "@" + name
           return name
     push(n.mistakes, Mistake(file=file, line=line, col=col, message="there is no " + what + " `" + name + "` in this library." + did_you_mean(name, names_in(program, home, call, false))))

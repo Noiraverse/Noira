@@ -1094,3 +1094,16 @@ fn has_break(body: [Stmt]) -> bool
       if has_break(arm.body)
         return true
   return false
+
+# What a function with `export` can take and give.
+fn check_export(c: Checker, f: Function)
+  let program = c.program
+  if program and program.homes[f.file] != ""
+    mistake(c, f.file, f.line, f.col, "only the files of the program itself can have this. Leave out `export` here.")
+  for p in f.params
+    if p.taken
+      mistake(c, p.file, p.line, p.col, "whoever calls this keeps `" + p.name + "`, so leave out `take`.")
+    if p.type and not is_in(["int", "number", "bool", "bytes"], p.type.kind)
+      mistake(c, p.file, p.line, p.col, "a function with `export` can take int, int32, number, bool and bytes, and not " + written(p.type) + ".")
+  if f.gives and not is_in(["int", "number", "bool", "nothing"], f.gives.kind)
+    mistake(c, f.file, f.line, f.col, "a function with `export` can give back int, int32, number and bool, and not " + written(f.gives) + ". For more, let it take `bytes` and write into them.")

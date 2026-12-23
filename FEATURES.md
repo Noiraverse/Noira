@@ -174,6 +174,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.51
+
+- **For tools that write programs:** `noira shared FOLDER` writes the files of the compiler that such a tool can use into a new folder, and `noira build LIST --runtime-functions --out FILE` builds what the tool wrote. That program can read and write memory without a check, so only use it for text that a tool of yours made. It can't use libraries. NoirEngine will need both when the part for games moves there.
+- Nothing changes for games and programs. The compiler makes the same bytes from them as 0.1.50.
+
 ### 0.1.50
 
 - **New in games:** `int` works in functions that say their types, and means the same as in programs. One library with `fn middle(items: [int]) -> int` now gives the same results in both. `length(list)`, `int(x)` and `number(x)` are new in games too.

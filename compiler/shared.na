@@ -1,0 +1,25 @@
+noira 1
+# Gives a tool the files of this compiler that it shares with it, so that it never has a copy from another version. The
+# part of an engine that turns rules into a program is such a tool.
+use systems
+
+# They only use each other.
+fn write_shared(folder: text)
+  if exists(folder)
+    print_error("there is already something at " + folder + ". Give this a new folder, so that it can't write over your files.")
+    exit(1)
+  make_folder(folder)
+  if not exists(folder)
+    print_error("can't make the folder " + folder)
+    exit(2)
+  write_file(folder + "/lex.na", embed("lex.na"))
+  write_file(folder + "/parse.na", embed("parse.na"))
+  write_file(folder + "/load.na", embed("load.na"))
+  write_file(folder + "/check.na", embed("check.na"))
+  write_file(folder + "/names.na", embed("names.na"))
+  write_file(folder + "/tree.na", embed("tree.na"))
+  write_file(folder + "/systems.na", embed("systems.na"))
+  write_file(folder + "/version.txt", embed("version.txt"))
+  # What every program with `sqrt` and the like needs at run time.
+  write_file(folder + "/math.na", embed("math.na"))
+  print(folder)

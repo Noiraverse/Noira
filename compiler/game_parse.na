@@ -22,6 +22,13 @@ record Component line=0 col=0 name="" fields:[Field]
 # kind where none is. `ints` says that a function with types uses ints, so its values are those of a program.
 record Rule line=0 col=0 ints=false name="" params:[Token] body:[Stmt] first=0 last=0 types:[Type] gives:Type said:[Type] said_gives:Type
 
+# Lines and values are those of `parse.na`, and games have these too:
+#
+# near      a line. name, args: the list, a thing and how far, and body
+# spawn     a line. args, one `new` for each component
+# color     a value. value: its 4 bytes
+# all       a value. name
+# The checker says in `meaning` what `thing.name` means, such as `Velocity.x`.
 record ParsedGame game:Game mistakes:[Mistake]
 
 fn game_parse(source: text) -> ParsedGame

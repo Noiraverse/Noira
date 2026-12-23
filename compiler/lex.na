@@ -1,20 +1,19 @@
 noira 1
-# Splits a program's file into indented lines of tokens, and the lines of a game with `game_lex`.
+# Splits a program's file into indented lines of tokens.
 
 # The kind is word, int, number, text, color or sign. A number keeps its bits in `value`, and a color its 4 bytes.
 record Token kind="" text="" value=0 line=0 col=0
 
 # `indent` counts levels of two spaces. `line` and `col` are just past the last token. A `broken` line has a mistake that
-# keeps it from being split up. Only games go on after one.
+# keeps it from being split up. `lex` ends at one, and other notations can go on.
 record Line indent=0 line=0 col=0 tokens:[Token] broken=false
 
 record Mistake file=0 line=0 col=0 message=""
 
 record Lexed lines:[Line] mistake:Mistake
 
-# Everything that is known about the line at hand. `text` has no spaces at its end. Games have fewer signs, no whole
-# numbers and no `\\` in texts. `col` is the column of the last token, which began at `counted`.
-record Reader text="" line=0 at=0 mistake:Mistake game=false counted=0 col=1
+# Everything that is known about the line at hand. `text` has no spaces at its end. `col` is the column of the last token, which began at `counted`.
+record Reader text="" line=0 at=0 mistake:Mistake counted=0 col=1
 
 fn lex(source: text) -> Lexed
   let out = Lexed()
@@ -44,29 +43,38 @@ fn is_blank(c: int) -> bool
   return c == 32 or c == 9 or c == 13
 
 fn read_line(r: Reader, lines: [Line])
+  let line = started_line(r)
+  if not line
+    return
+  while more_tokens(r)
+    read_token(r, line.tokens)
+    if r.mistake
+      return
+  push(lines, line)
+
+# The line without its tokens, or none when there is nothing on it or its start is wrong.
+fn started_line(r: Reader) -> Line?
   let size = length(r.text)
   let spaces = 0
   while spaces < size and r.text[spaces] == 32
     spaces += 1
   if spaces == size or is_comment(r.text, spaces)
-    return
+    return none
   for i in 0..size
     if r.text[i] == 9
       wrong(r, i, "use spaces, not tabs. Indent with two spaces per level.")
-      return
+      return none
   if spaces % 2 != 0
     wrong(r, spaces, "indent with two spaces per level; this line has " + text(spaces) + ".")
-    return
-  let line = Line(indent=spaces / 2, line=r.line, col=column(r.text, size))
+    return none
   r.at = spaces
-  while r.at < size and not is_comment(r.text, r.at)
-    if r.text[r.at] == 32
-      r.at += 1
-      continue
-    read_token(r, line.tokens)
-    if r.mistake
-      return
-  push(lines, line)
+  return Line(indent=spaces / 2, line=r.line, col=column(r.text, size))
+
+# Goes to the next token on this line, if there is one.
+fn more_tokens(r: Reader) -> bool
+  while r.at < length(r.text) and r.text[r.at] == 32
+    r.at += 1
+  return r.at < length(r.text) and not is_comment(r.text, r.at)
 
 # `# ` starts a comment and `#4cb05a` is a color.
 fn is_comment(line: text, at: int) -> bool
@@ -89,64 +97,60 @@ fn is_letter(c: int) -> bool
   return c >= 65 and c <= 90 or c >= 97 and c <= 122
 
 fn read_token(r: Reader, tokens: [Token])
-  let start = r.at
-  let c = r.text[start]
-  # Counting on from the last token keeps long lines fast.
-  for i in r.counted..start
-    if r.text[i] < 128 or r.text[i] > 191
-      r.col += 1
-  r.counted = start
-  let token = Token(line=r.line, col=r.col)
+  let c = r.text[r.at]
+  let token = started_token(r)
   if is_letter(c) or c == 95
-    while r.at < length(r.text) and is_in_word(r.text[r.at])
-      r.at += 1
-    token.kind = "word"
-    token.text = slice(r.text, start, r.at)
+    read_word(r, token)
   else if is_digit(c)
-    if r.game
-      read_game_number(r, token)
-    else
-      read_number(r, token)
+    read_number(r, token)
   else if c == 34
-    if r.game
-      read_game_text(r, token)
-    else
-      read_text(r, token)
+    read_text(r, token)
   else if c == 35
     read_color(r, token)
   else
-    token.kind = "sign"
-    token.text = sign_at(r.text, start, r.game)
-    r.at += length(token.text)
-    if token.text == ""
-      # The whole character, which can be up to 4 bytes.
-      let end = start + 1
-      while end < length(r.text) and r.text[end] >= 128 and r.text[end] <= 191
-        end += 1
-      wrong(r, start, "Noira doesn't use `" + slice(r.text, start, end) + "`.")
+    read_sign(r, token, ["->", "?"])
   push(tokens, token)
+
+fn started_token(r: Reader) -> Token
+  # Counting on from the last token keeps long lines fast.
+  for i in r.counted..r.at
+    if r.text[i] < 128 or r.text[i] > 191
+      r.col += 1
+  r.counted = r.at
+  return Token(line=r.line, col=r.col)
+
+fn read_word(r: Reader, token: Token)
+  let start = r.at
+  while r.at < length(r.text) and is_in_word(r.text[r.at])
+    r.at += 1
+  token.kind = "word"
+  token.text = slice(r.text, start, r.at)
+
+# `more` are signs that not every notation has.
+fn read_sign(r: Reader, token: Token, more: [text])
+  let start = r.at
+  token.kind = "sign"
+  token.text = sign_at(r.text, start, more)
+  r.at += length(token.text)
+  if token.text == ""
+    # The whole character, which can be up to 4 bytes.
+    let end = start + 1
+    while end < length(r.text) and r.text[end] >= 128 and r.text[end] <= 191
+      end += 1
+    wrong(r, start, "Noira doesn't use `" + slice(r.text, start, end) + "`.")
 
 fn is_in_word(c: int) -> bool
   return is_letter(c) or is_digit(c) or c == 95
 
 # Longer signs come first, so `<=` isn't read as `<`.
-fn sign_at(line: text, at: int, game: bool) -> text
-  let more = [["->"], ["?"]]
-  if game
-    more = [[""], [""]]
-  if at + 2 <= length(line)
-    let two = slice(line, at, at + 2)
-    if two == more[0][0]
-      return two
-    for sign in [ "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", ".."]
-      if sign == two
-        return sign
-  let one = slice(line, at, at + 1)
-  if one == more[1][0]
-    return one
-  for sign in ["+", "-", "*", "/", "%", "<", ">", "=", "(", ")", "[", "]", ",", ".", ":", "!"]
-    if sign == one
-      return sign
+fn sign_at(line: text, at: int, more: [text]) -> text
+  for size in [2, 1]
+    if at + size <= length(line)
+      let here = slice(line, at, at + size)
+      for signs in [more, ["==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", ".."], ["+", "-", "*", "/", "%", "<", ">", "=", "(", ")", "[", "]", ",", ".", ":", "!"]]
+        for sign in signs
+          if sign == here
+            return sign
   return ""
 
 fn read_number(r: Reader, token: Token)

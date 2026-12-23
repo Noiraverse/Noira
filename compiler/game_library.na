@@ -3,6 +3,7 @@ noira 1
 # fields, and calls the rules once for each event. `inside.na` says how the two find each other.
 use parse
 use check
+use systems
 use game_parse
 use game_scene
 use game_check
@@ -162,14 +163,6 @@ fn where_is(l: text, what: text) -> int
     if l[i] == what[0] and stands_at(l, i, what)
       return i
   return -1
-
-# Which version of Noira this compiler is, such as `0.1.0`.
-fn version() -> text
-  let file = embed("version.txt")
-  let end = 0
-  while end < length(file) and file[end] > 32
-    end += 1
-  return slice(file, 0, end)
 
 # What the engine calls. The game and its world are made once, and `globals + 48` keeps where they are.
 fn write_inside(w: GameWriter, uses: [ColumnUse], file: text)

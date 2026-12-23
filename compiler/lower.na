@@ -24,7 +24,7 @@ record Place function=0 base=0 counted=false out:Join yes:Join no:Join depth=0 e
 record Lower whole:Whole maker:Maker
 
 fn new_whole(program: Program, runtime: Program) -> Whole
-  let w = Whole(program=program, runtime=runtime, free=program.made, frees=program.rules == 2)
+  let w = Whole(program=program, runtime=runtime, free=program.runtime_functions, frees=program.rules == 2)
   for p in [program, runtime]
     for f in p.functions
       push(w.functions, f)
@@ -259,7 +259,7 @@ fn gives_number(e: Expr) -> bool
   return is_number(e.type) or e.kind == "number" or e.kind == "neg" and e.args[0].kind == "number"
 
 # The program starts here: it keeps the names of its files, plays `main` and ends.
-# A library runs this for every event, and has no list of files when it has the rules of a game, because only mistakes in programs need one.
+# A library runs this for every event, and has no list of files when a tool wrote it, because that says itself where a mistake is.
 # `quits` is false when it only has to come back.
 fn lower_start(w: Whole, files: [text], inside: bool, quits: bool) -> Maker
   let m = new_maker(w.tags)

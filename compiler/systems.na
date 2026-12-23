@@ -1,0 +1,49 @@
+noira 1
+# Which systems there are, and which version of Noira this is.
+use load
+
+# What it can build for.
+fn systems() -> [text]
+  return ["windows", "linux", "linux-arm", "mac", "mac-intel", "web"]
+
+# The system that this compiler runs on. Only Linux has the first file, which is the compiler itself. It says for which
+# processor it is.
+fn this_system() -> text
+  if exists("/proc/self/exe")
+    if read_file("/proc/self/exe")[18] == 183
+      return "linux-arm"
+    return "linux"
+  # What loads every program on a Mac.
+  if exists("/usr/lib/dyld")
+    return "mac"
+  return "windows"
+
+# Which version of Noira this compiler is, such as `0.1.0`.
+fn version() -> text
+  let file = embed("version.txt")
+  let end = 0
+  while end < length(file) and file[end] > 32
+    end += 1
+  return slice(file, 0, end)
+
+fn make_folder(folder: text)
+  if exists(folder)
+    return
+  if this_system() != "windows"
+    run("mkdir", [folder])
+  else
+    # `mkdir` there takes what follows a `/` as an option.
+    let path: [int] = []
+    for i in 0..length(folder)
+      if folder[i] == 47
+        push(path, 92)
+      else
+        push(path, folder[i])
+    run("cmd", ["/c", "mkdir", from_bytes(path)])
+
+# A file in the same folder as another.
+fn beside(file: text, name: text) -> text
+  let end = length(file)
+  while end > 0 and file[end - 1] != 47 and file[end - 1] != 92
+    end -= 1
+  return slice(file, 0, end) + name

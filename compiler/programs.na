@@ -1,0 +1,226 @@
+noira 1
+# Reads, checks and builds programs. Nothing here knows about games.
+use lex
+use parse
+use load
+use check
+use names
+use tree
+use systems
+use x64
+use pe
+use library
+use elf
+use macho
+use wasm
+use owner
+use exports
+
+fn library_kind(system: text) -> text
+  let kind = "library"
+  if system == "windows"
+    kind = "library-windows"
+  if system == "linux-arm"
+    kind = "library-arm"
+  if system == "mac"
+    kind = "library-mac"
+  if system == "mac-intel"
+    kind = "library-mac-intel"
+  if system == "web"
+    kind = "library-web"
+  return kind
+
+# A program whose functions with `export` others can call.
+fn program_to_call(path: text) -> Program
+  let program = checked(path)
+  let count = length(exports_of(program))
+  if count == 0 or count > 255
+    print_error(path + " is a program, and a library needs 1 to 255 functions that others can call. Write `export fn` for those.")
+    exit(1)
+  for l in program.libraries
+    print_error(program.folder + program.files[l.file] + ":" + text(l.line) + ":" + text(l.col) + ": only programs can have `library` so far, so this can't be a library itself.")
+    exit(1)
+  # Checking writes into a program, so this gets a new one.
+  let again = load(path).program
+  if not again
+    exit(1)
+    return program
+  let mistake = add_start(again)
+  if mistake
+    stop_made(again, [mistake])
+  let wrong = settle_names(again)
+  if length(wrong) == 0
+    wrong = check_with(again, export_builtins())
+  if length(wrong) == 0 and again.rules == 2
+    wrong = check_owners(again, again.kinds)
+  stop_made(again, wrong)
+  return again
+
+# A program that only has functions for others can't run.
+fn checked_to_run(path: text) -> Program
+  let program = checked(path)
+  if not find_function(program, "main")
+    print_error(path + " has no `fn main()`, so it can't run. `noira build " + path + " --library` makes a library of it.")
+    exit(1)
+  return program
+
+fn write_program(out: text, program: Program, system: text)
+  if system == "web"
+    write_bytes(out, wasm(program, false))
+  else if system != "windows"
+    if this_system() == "mac"
+      # A Mac remembers the signature of a file that it ran, so new bytes in the same file would not run.
+      run("rm", ["-f", out])
+    if starts_with(system, "mac")
+      write_bytes(out, macho(program, system))
+    else
+      write_bytes(out, elf(program, system))
+    # Linux and Macs only run files that are marked as programs.
+    if this_system() != "windows" and run("chmod", ["+x", out]) != 0
+      print_error("can't mark " + out + " as a program")
+      exit(2)
+  else
+    write_bytes(out, exe(program))
+
+# Builds what a tool wrote. `list` is a file with the names of its files, one on each line, from the folder that it is in.
+# They are read in that order, which also decides where everything is in the program.
+fn build_listed(list: text, out: text, system: text, for_others: bool)
+  if not exists(list)
+    print_error("can't read " + list)
+    exit(2)
+  let sources: [text] = []
+  let names: [text] = []
+  let listed = read_file(list)
+  let start = 0
+  for i in 0..length(listed) + 1
+    if i == length(listed) or listed[i] == 10
+      let end = i
+      while end > start and is_blank(listed[end - 1])
+        end -= 1
+      if end > start
+        let name = slice(listed, start, end)
+        if not exists(folder_of(list) + name)
+          print_error("can't read " + folder_of(list) + name)
+          exit(2)
+        push(names, name)
+        push(sources, read_file(folder_of(list) + name))
+      start = i + 1
+  if length(names) == 0
+    print_error(list + " has no names of files.")
+    exit(1)
+  let program = with_runtime_functions(sources, names)
+  if for_others
+    write_bytes(out, library(program, library_kind(system)))
+  else
+    if not find_function(program, "main")
+      print_error("the files of " + list + " have no `fn main()`, so this can't run.")
+      exit(1)
+    write_program(out, program, system)
+  print(out)
+
+# A program that a tool wrote, from the text of its files. It can use what only runtimes have, so nothing checks what it
+# does with memory. That's why every file it uses has to be one of these, and none can be a library that somebody installed.
+fn with_runtime_functions(sources: [text], names: [text]) -> Program
+  let program = Program(runtime_functions=true)
+  for i in 0..length(names)
+    push(program.files, names[i])
+    let lexed = lex(sources[i])
+    let mistake = lexed.mistake
+    if not mistake
+      mistake = parse(lexed.lines, i, program)
+    if mistake
+      mistake.file = i
+      stop_made(program, [mistake])
+  for u in program.uses
+    if not has(names, u.name + ".na")
+      stop_made(program, [Mistake(file=u.file, line=u.line, col=u.col, message="`" + u.name + "` isn't one of these files, and this can't use libraries.")])
+  stop_made(program, check_with(program, machine()))
+  return program
+
+# Whatever is wrong here isn't the fault of the game.
+fn stop_made(program: Program, mistakes: [Mistake])
+  for m in mistakes
+    print_error("Noira made a mistake of its own. Please report it: " + program.files[m.file] + ":" + said(m))
+  if length(mistakes) > 0
+    exit(3)
+
+# Reads a program, or stops with everything that is wrong with it.
+fn checked(path: text) -> Program
+  let loaded = load(path)
+  let mistakes = all_mistakes(loaded)
+  if loaded.unreadable != ""
+    print_error(loaded.unreadable)
+    exit(2)
+  for m in mistakes
+    print_error(loaded.paths[m.file] + ":" + said(m))
+  let program = loaded.program
+  if length(mistakes) > 0 or not program
+    exit(1)
+    return Program()
+  return program
+
+# The checker only looks at a program that could be read and parsed.
+fn all_mistakes(loaded: Loaded) -> [Mistake]
+  if loaded.mistake
+    return [loaded.mistake]
+  let program = loaded.program
+  if loaded.unreadable != "" or not program
+    return []
+  let wrong = settle_names(program)
+  if length(wrong) > 0
+    return wrong
+  wrong = check(program)
+  if length(wrong) == 0 and program.rules == 2
+    return check_owners(program, program.kinds)
+  if length(wrong) == 0 and has_newer(program)
+    # Nothing is freed in this program, but its library also has to work where it is. That writes into the program, so
+    # it gets another one.
+    let other = load(loaded.paths[0]).program
+    if other
+      settle_names(other)
+      check(other)
+      return check_owners(other, other.kinds)
+  return wrong
+
+# A program with its types, or everything that is wrong with it.
+fn typed(path: text) -> text
+  let loaded = load(path)
+  let mistakes = all_mistakes(loaded)
+  if loaded.unreadable != ""
+    return "unreadable"
+  let out: [text] = []
+  for m in mistakes
+    push(out, text(m.file) + ":" + said(m))
+  let program = loaded.program
+  if length(out) > 0 or not program
+    return join(out, "\n")
+  return tree(program)
+
+# What the compiler makes of one file, or the first mistake in it.
+fn shown(path: text, whole: bool) -> text
+  if not exists(path)
+    print_error("can't read " + path)
+    exit(2)
+  let lexed = lex(read_file(path))
+  if lexed.mistake
+    return said(lexed.mistake)
+  if not whole
+    return tokens_of(lexed.lines)
+  let program = Program()
+  let mistake = parse(lexed.lines, 0, program)
+  if mistake
+    return said(mistake)
+  return tree(program)
+
+fn tokens_of(lines: [Line]) -> text
+  let out: [text] = []
+  for line in lines
+    for token in line.tokens
+      let what = text(token.value)
+      if token.kind == "word" or token.kind == "sign"
+        what = token.text
+      else if token.kind == "text"
+        what = escaped(token.text)
+      push(out, place(token.line, token.col) + " " + token.kind + " " + what)
+    push(out, place(line.line, line.col) + " end " + text(line.indent))
+  return join(out, "\n")

@@ -2,7 +2,7 @@ noira 1
 # `noira run`: builds a game and starts it. Without a number of frames or a replay, it then watches the files of the
 # game. When one is saved, it builds a new program, and that goes on from the state of the old one.
 use commands
-use reload
+use game_reload
 use game_files
 
 # One `noira run`. `place` is where its programs are, and `id` tells it from others. `said` is when it last said that the
@@ -64,28 +64,6 @@ fn is_count(what: text) -> bool
     if what[i] < 48 or what[i] > 57
       return false
   return length(what) > 0 and length(what) < 11
-
-fn make_folder(folder: text)
-  if exists(folder)
-    return
-  if this_system() != "windows"
-    run("mkdir", [folder])
-  else
-    # `mkdir` there takes what follows a `/` as an option.
-    let path: [int] = []
-    for i in 0..length(folder)
-      if folder[i] == 47
-        push(path, 92)
-      else
-        push(path, folder[i])
-    run("cmd", ["/c", "mkdir", from_bytes(path)])
-
-# A file in the same folder as another.
-fn beside(file: text, name: text) -> text
-  let end = length(file)
-  while end > 0 and file[end - 1] != 47 and file[end - 1] != 92
-    end -= 1
-  return slice(file, 0, end) + name
 
 # Builds the game into `build` next to it for the first time, in a place that no other noira uses. The same game can be
 # played several times at once, so the places have numbers: `play-NAME-1`, `play-NAME-2` and so on. A program can't be

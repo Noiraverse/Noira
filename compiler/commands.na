@@ -1,27 +1,14 @@
 noira 1
-# What the compiler does when it is started. `first.na` and `main.na` both start here.
-use lex
-use parse
-use load
+# What the compiler does when it is started. `first.na` and `main.na` both start here. This and `main.na` are the only
+# files that know both games and programs.
 use check
-use names
-use tree
-use x64
-use pe
-use game_parse
-use game_scene
-use game_check
-use game_write
-use game_library
-use library
+use load
+use systems
+use programs
+use game_commands
+use game_files
 use game_plan
 use game_speed
-use game_files
-use elf
-use macho
-use wasm
-use owner
-use exports
 
 fn do_command(words: [text])
   if length(words) == 3 and words[0] == "check" and words[1] == "--speed"
@@ -55,6 +42,9 @@ fn do_command(words: [text])
     program.careful = true
     write_program(words[3], program, words[5])
     return
+  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and has(["--runtime-functions", "--runtime-library"], words[4]) and has(systems(), words[5])
+    build_listed(words[1], words[3], words[5], words[4] == "--runtime-library")
+    return
   if length(words) >= 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])
     build_library(words[1], words[3], words[5], after(words, "--engine"), after(words, "--scenes"))
     return
@@ -84,134 +74,6 @@ fn do_command(words: [text])
       print(typed(words[i]))
     else
       print(shown(words[i], words[0] == "tree"))
-
-# A game's rules, everything that it can have, and what its scene starts with. Or everything that is wrong with them, as
-# lines that say in which file it is. `paths` are all files of its rules. `note` is for whoever builds it, and doesn't stop anything.
-record ReadGame file="" paths:[text] game:Game components:[Component] starts:[Start] mistakes:[text] note="" skipped=""
-
-fn is_game(path: text) -> bool
-  if not exists(path)
-    return false
-  let source = read_file(path)
-  let start = true
-  for i in 0..length(source)
-    if start and i + 8 <= length(source) and (slice(source, i, i + 8) == "fn main(" or slice(source, i, i + 8) == "export f")
-      return false
-    start = source[i] == 10
-  return true
-
-# Reads a game and the scene next to it.
-fn read_game(path: text) -> ReadGame
-  return read_game_for(path, "", "")
-
-# The same for an engine with components of its own. The file `engine` has them, declared as in a game. `scenes` is a
-# file with all things of the game's other scenes. Both can be empty.
-fn read_game_for(path: text, engine: text, scenes: text) -> ReadGame
-  let place = folder_of(path) + "main.scene"
-  let out = ReadGame(file=path, components=engine_components())
-  let usual = length(out.components)
-  for file in [engine, scenes]
-    if file != "" and not exists(file)
-      print_error("can't read " + file)
-      exit(2)
-  if engine != ""
-    let more = game_parse(read_file(engine))
-    add_mistakes(out, engine, more.mistakes)
-    if length(out.mistakes) > 0
-      return out
-    let theirs = more.game
-    if theirs
-      mark_engine(theirs.components)
-      for part in theirs.components
-        if index_of_component(out.components, part.name) < 0
-          push(out.components, part)
-  let entities: [Entity] = []
-  if exists(place)
-    let scene = read_scene(read_file(place))
-    if scene.mistake
-      add_mistakes(out, place, [scene.mistake])
-      return out
-    entities = scene.entities
-  else
-    out.note = "note: no " + place + " here, so no scene ids are known."
-  let others: [Entity] = []
-  if scenes != ""
-    let more = read_scene(read_file(scenes))
-    if more.mistake
-      add_mistakes(out, scenes, [more.mistake])
-      return out
-    others = more.entities
-  let parsed = load_game(path)
-  out.paths = parsed.paths
-  for m in parsed.mistakes
-    push(out.mistakes, said_in(out.paths, m))
-  let game = parsed.game
-  if not game or length(out.mistakes) > 0
-    return out
-  out.game = game
-  for m in check_game(game, out.components, entities, others)
-    push(out.mistakes, said_in(out.paths, m))
-  if length(out.mistakes) > 0
-    return out
-  # The game only needs those that its rules use.
-  let used: [Component] = []
-  let tree = game_tree(game)
-  for i in 0..length(out.components)
-    if i < usual or has_word(tree, out.components[i].name)
-      push(used, out.components[i])
-  out.components = used
-  let engines = length(used)
-  for part in game.components
-    push(out.components, part)
-  let starts = read_starts(out.components, engines, entities)
-  add_mistakes(out, place, starts.mistakes)
-  out.starts = starts.starts
-  let skipped = skipped_parts(out.components, entities)
-  if length(out.mistakes) == 0 and length(skipped) > 0
-    out.skipped = "note: the scene also has " + join(skipped, ", ") + ", which Noira doesn't run yet."
-  return out
-
-# Whether a text has this name in it, and not only as a part of a longer one.
-fn has_word(whole: text, name: text) -> bool
-  let last = length(whole) - length(name)
-  for i in 0..last + 1
-    if whole[i] == name[0] and slice(whole, i, i + length(name)) == name
-      if (i == 0 or not is_name(whole[i - 1])) and (i == last or not is_name(whole[i + length(name)]))
-        return true
-  return false
-
-fn add_mistakes(game: ReadGame, path: text, mistakes: [Mistake])
-  for m in mistakes
-    push(game.mistakes, path + ":" + said(m))
-
-fn say_skipped(game: ReadGame)
-  if game.skipped != ""
-    print_error(game.skipped)
-
-# Says what is wrong with a game, and stops if anything is.
-fn stop_with(game: ReadGame)
-  if game.note != ""
-    print_error(game.note)
-  for m in game.mistakes
-    print_error(m)
-  if length(game.mistakes) > 0
-    exit(1)
-
-# What it can build for.
-fn systems() -> [text]
-  return ["windows", "linux", "linux-arm", "mac", "mac-intel", "web"]
-
-# The system that this compiler runs on. Only Linux has the first file, which is the compiler itself. It says for which
-# processor it is.
-fn this_system() -> text
-  if exists("/proc/self/exe")
-    if read_file("/proc/self/exe")[18] == 183
-      return "linux-arm"
-    return "linux"
-  # What loads every program on a Mac.
-  if exists("/usr/lib/dyld")
-    return "mac"
-  return "windows"
 
 # `window` is for a program that opens windows itself.
 fn build(path: text, out: text, system: text, window: bool)
@@ -254,77 +116,6 @@ fn build_library(path: text, out: text, system: text, engine: text, scenes: text
   write_bytes(out, library(library_program(game), library_kind(system)))
   print(out)
 
-fn library_kind(system: text) -> text
-  let kind = "library"
-  if system == "windows"
-    kind = "library-windows"
-  if system == "linux-arm"
-    kind = "library-arm"
-  if system == "mac"
-    kind = "library-mac"
-  if system == "mac-intel"
-    kind = "library-mac-intel"
-  if system == "web"
-    kind = "library-web"
-  return kind
-
-# A program whose functions with `export` others can call.
-fn program_to_call(path: text) -> Program
-  let program = checked(path)
-  let count = length(exports_of(program))
-  if count == 0 or count > 255
-    print_error(path + " is a program, and a library needs 1 to 255 functions that others can call. Write `export fn` for those.")
-    exit(1)
-  for l in program.libraries
-    print_error(program.folder + program.files[l.file] + ":" + text(l.line) + ":" + text(l.col) + ": only programs can have `library` so far, so this can't be a library itself.")
-    exit(1)
-  # Checking writes into a program, so this gets a new one.
-  let again = load(path).program
-  if not again
-    exit(1)
-    return program
-  let mistake = add_start(again)
-  if mistake
-    stop_made(again, [mistake])
-  let wrong = settle_names(again)
-  if length(wrong) == 0
-    wrong = check_with(again, export_builtins())
-  if length(wrong) == 0 and again.rules == 2
-    wrong = check_owners(again, again.kinds)
-  stop_made(again, wrong)
-  return again
-
-# A program that only has functions for others can't run.
-fn checked_to_run(path: text) -> Program
-  let program = checked(path)
-  if not find_function(program, "main")
-    print_error(path + " has no `fn main()`, so it can't run. `noira build " + path + " --library` makes a library of it.")
-    exit(1)
-  return program
-
-fn write_program(out: text, program: Program, system: text)
-  if system == "web"
-    write_bytes(out, wasm(program, false))
-  else if system != "windows"
-    if this_system() == "mac"
-      # A Mac remembers the signature of a file that it ran, so new bytes in the same file would not run.
-      run("rm", ["-f", out])
-    if starts_with(system, "mac")
-      write_bytes(out, macho(program, system))
-    else
-      write_bytes(out, elf(program, system))
-    # Linux and Macs only run files that are marked as programs.
-    if this_system() != "windows" and run("chmod", ["+x", out]) != 0
-      print_error("can't mark " + out + " as a program")
-      exit(2)
-  else
-    write_bytes(out, exe(program))
-
-fn source_of(game: ReadGame) -> text
-  if game.game
-    return write_game(game.game, game.components, game.starts, game.file)
-  return ""
-
 # The program that plays a game, together with the runtime for games.
 fn game_program(game: ReadGame) -> Program
   let source = source_of(game)
@@ -337,166 +128,8 @@ fn game_program(game: ReadGame) -> Program
   else
     push(sources, embed("game_rows.na"))
     push(names, "game_rows.na")
-  return made_program(sources, names)
-
-fn has_line(source: text, line: text) -> bool
-  let end = 10
-  for i in 0..smaller(length(source), 300)
-    if i + length(line) < length(source) and source[i + length(line)] == end and slice(source, i, i + length(line)) == line
-      return true
-  return false
-
-fn smaller(a: int, b: int) -> int
-  if a < b
-    return a
-  return b
+  return with_runtime_functions(sources, names)
 
 # The same for an engine that plays it.
 fn library_program(game: ReadGame) -> Program
-  return made_program([library_source(game), embed("game_runtime.na"), embed("math.na"), embed("game_rows.na")], ["game.na", "game_runtime.na", "math.na", "game_rows.na"])
-
-fn library_source(game: ReadGame) -> text
-  # Players get the library too, and don't need to know in which folder it was made.
-  let name = slice(game.file, length(folder_of(game.file)), length(game.file))
-  if game.game
-    return write_library(game.game, game.components, game.starts, name)
-  return ""
-
-fn made_program(sources: [text], names: [text]) -> Program
-  let program = Program(made=true)
-  for i in 0..length(names)
-    push(program.files, names[i])
-    let lexed = lex(sources[i])
-    let mistake = lexed.mistake
-    if not mistake
-      mistake = parse(lexed.lines, i, program)
-    if mistake
-      mistake.file = i
-      stop_made(program, [mistake])
-  stop_made(program, check_with(program, machine()))
-  return program
-
-# Whatever is wrong here isn't the fault of the game.
-fn stop_made(program: Program, mistakes: [Mistake])
-  for m in mistakes
-    print_error("Noira made a mistake of its own. Please report it: " + program.files[m.file] + ":" + said(m))
-  if length(mistakes) > 0
-    exit(3)
-
-# Reads a program, or stops with everything that is wrong with it.
-fn checked(path: text) -> Program
-  let loaded = load(path)
-  let mistakes = all_mistakes(loaded)
-  if loaded.unreadable != ""
-    print_error(loaded.unreadable)
-    exit(2)
-  for m in mistakes
-    print_error(loaded.paths[m.file] + ":" + said(m))
-  let program = loaded.program
-  if length(mistakes) > 0 or not program
-    exit(1)
-    return Program()
-  return program
-
-# The checker only looks at a program that could be read and parsed.
-fn all_mistakes(loaded: Loaded) -> [Mistake]
-  if loaded.mistake
-    return [loaded.mistake]
-  let program = loaded.program
-  if loaded.unreadable != "" or not program
-    return []
-  let wrong = settle_names(program)
-  if length(wrong) > 0
-    return wrong
-  wrong = check(program)
-  if length(wrong) == 0 and program.rules == 2
-    return check_owners(program, program.kinds)
-  if length(wrong) == 0 and has_newer(program)
-    # Nothing is freed in this program, but its library also has to work where it is. That writes into the program, so
-    # it gets another one.
-    let other = load(loaded.paths[0]).program
-    if other
-      settle_names(other)
-      check(other)
-      return check_owners(other, other.kinds)
-  return wrong
-
-# A program with its types, or everything that is wrong with it.
-fn typed(path: text) -> text
-  let loaded = load(path)
-  let mistakes = all_mistakes(loaded)
-  if loaded.unreadable != ""
-    return "unreadable"
-  let out: [text] = []
-  for m in mistakes
-    push(out, text(m.file) + ":" + said(m))
-  let program = loaded.program
-  if length(out) > 0 or not program
-    return join(out, "\n")
-  return tree(program)
-
-# What the compiler makes of one file, or the first mistake in it.
-fn shown(path: text, whole: bool) -> text
-  if not exists(path)
-    print_error("can't read " + path)
-    exit(2)
-  let lexed = lex(read_file(path))
-  if lexed.mistake
-    return said(lexed.mistake)
-  if not whole
-    return tokens_of(lexed.lines)
-  let program = Program()
-  let mistake = parse(lexed.lines, 0, program)
-  if mistake
-    return said(mistake)
-  return tree(program)
-
-# What the parser makes of a game, or everything that is wrong with it.
-fn shown_game(path: text) -> text
-  let parsed = game_parse(read_file(path))
-  let game = parsed.game
-  if length(parsed.mistakes) > 0 or not game
-    return join(said_all(parsed.mistakes), "\n")
-  return game_tree(game)
-
-# A game with what everything in it means, or everything that is wrong with it or with the scene next to it.
-fn typed_game(path: text) -> text
-  let scene = read_scene(read_file(folder_of(path) + "main.scene"))
-  if scene.mistake
-    return "scene " + said(scene.mistake)
-  let parsed = game_parse(read_file(path))
-  let game = parsed.game
-  if length(parsed.mistakes) > 0 or not game
-    return join(said_all(parsed.mistakes), "\n")
-  let engine = engine_components()
-  let mistakes = check_game(game, engine, scene.entities, [])
-  if length(mistakes) > 0
-    return join(said_all(mistakes), "\n")
-  for c in game.components
-    push(engine, c)
-  let starts = read_starts(engine, length(engine) - length(game.components), scene.entities)
-  if length(starts.mistakes) > 0
-    return "scene " + join(said_all(starts.mistakes), "\nscene ")
-  return game_tree(game) + "\n" + starts_tree(starts.starts)
-
-fn said_all(mistakes: [Mistake]) -> [text]
-  let out: [text] = []
-  for m in mistakes
-    push(out, said(m))
-  return out
-
-fn said(m: Mistake) -> text
-  return place(m.line, m.col) + ": " + m.message
-
-fn tokens_of(lines: [Line]) -> text
-  let out: [text] = []
-  for line in lines
-    for token in line.tokens
-      let what = text(token.value)
-      if token.kind == "word" or token.kind == "sign"
-        what = token.text
-      else if token.kind == "text"
-        what = escaped(token.text)
-      push(out, place(token.line, token.col) + " " + token.kind + " " + what)
-    push(out, place(line.line, line.col) + " end " + text(line.indent))
-  return join(out, "\n")
+  return with_runtime_functions([library_source(game), embed("game_runtime.na"), embed("math.na"), embed("game_rows.na")], ["game.na", "game_runtime.na", "math.na", "game_rows.na"])

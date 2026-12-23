@@ -2,7 +2,8 @@ noira 1
 # Noira's compiler, written in Noira. It checks and builds games and programs. `first.na` builds it, so this file and
 # those that only it uses can have what is new in Noira right away.
 use commands
-use play
+use game_play
+use shared
 use game_components
 
 fn main()
@@ -25,6 +26,8 @@ fn main()
     do_command(["check", named_file(slice(words, 1, length(words)))])
   else if what == "components" and length(words) == 2
     say_components(words[1])
+  else if what == "shared" and length(words) == 2
+    write_shared(words[1])
   else if what == "build"
     build_file(slice(words, 1, length(words)))
   else if length(words) > 1 and has(["tokens", "tree", "typed", "game-tree", "game-typed", "game-source"], what)
@@ -53,7 +56,8 @@ fn named_file(words: [text]) -> text
       exit(2)
   return file
 
-# `words` are what comes after `noira build`: `[file] [--out FILE] [--for SYSTEM] [--library] [--engine FILE] [--scenes FILE]`.
+# `words` are what comes after `noira build`: `[file] [--out FILE] [--for SYSTEM] [--library] [--engine FILE] [--scenes FILE]`,
+# or `LIST --runtime-functions --out FILE [--for SYSTEM] [--library]` for what a tool wrote.
 fn build_file(words: [text])
   let named: [text] = []
   let out = ""
@@ -62,6 +66,8 @@ fn build_file(words: [text])
   let window = false
   # Only for tests, so the help doesn't say it.
   let careful = false
+  # For tools, so the help doesn't say it either.
+  let runtime_functions = false
   let engine = ""
   let scenes = ""
   let i = 0
@@ -85,6 +91,9 @@ fn build_file(words: [text])
     else if word == "--careful" and not careful
       careful = true
       i += 1
+    else if word == "--runtime-functions" and not runtime_functions
+      runtime_functions = true
+      i += 1
     else if word == "--engine" and engine == "" and next != ""
       engine = next
       i += 2
@@ -96,7 +105,7 @@ fn build_file(words: [text])
       i += 1
     else
       wrong_words()
-  if (engine != "" or scenes != "") and not library or window and library or careful and (window or library)
+  if (engine != "" or scenes != "") and not library or window and library or careful and (window or library) or runtime_functions and (careful or window or engine != "" or scenes != "" or out == "" or length(named) == 0)
     wrong_words()
   let file = named_file(named)
   if window and is_game(file)
@@ -121,6 +130,10 @@ fn build_file(words: [text])
     how = "--window"
   if careful
     how = "--careful"
+  if runtime_functions
+    how = "--runtime-functions"
+    if library
+      how = "--runtime-library"
   let command = ["build", file, "--out", out, how, system]
   if engine != ""
     push(command, "--engine")

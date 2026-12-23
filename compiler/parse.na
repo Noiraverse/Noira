@@ -4,12 +4,13 @@ use lex
 
 # `files` has the names of the files, from `folder` on. Everything says which of them it is in. `homes` has the library
 # that each file belongs to, or an empty text, and `fronts` a 1 for the file of a library whose names others can use.
-# `made` is for a game that became a program, which can also use what only runtimes have.
-# `exports` are the names of the functions that a library gives to others, unless it has the rules of a game.
+# `runtime_functions` is for what a tool wrote, such as the program of a game. It can use what only runtimes have, which
+# reads and writes memory without a check, and its lines can be of any length.
+# `exports` are the names of the functions that a library gives to others.
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
 # after `noira`, and `extras` are the files of the runtime that only some programs need, such as `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that.
-record Program made=false window=false rules=0 newer:[int] extras:[text] careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function] exports:[text]
+record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false kinds:[Type] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] functions:[Function] exports:[text]
 
 # A file with functions that somebody else made, and what they are called in there.
 record Library file=0 line=0 col=0 name="" functions:[text]
@@ -31,7 +32,7 @@ record Param file=0 line=0 col=0 name="" type:Type taken=false
 
 # The kind is int, number, bool, text, list, record, maybe or nothing. A record has a name, and a list an item.
 # A program also has bytes. `what` is `int32` for an int that a library keeps in 32 bits.
-# Games have other kinds, which `game_check` lists. It uses `what` and `var`.
+# Another notation can have more kinds, and `var` is only for those.
 record Type kind="" name="" item:Type what="" var=0
 
 # let       name, type (nothing when none is written) and args: the value
@@ -40,8 +41,6 @@ record Type kind="" name="" item:Type what="" var=0
 # while     args: the condition, and body
 # each      name, args: the list, and body. The op is `take` when it hands over each item
 # range     name, args: from and to, and body
-# near      only in games: name, args: the list, a thing and how far, and body
-# spawn     only in games: args, one `new` for each component
 # call      args: the call
 # return    args: the value, if there is one
 # break and continue have nothing else.
@@ -51,7 +50,7 @@ record Arm condition:Expr body:[Stmt]
 
 # int, number, bool    value: the number, its bits, or 1 and 0
 # text, name           name
-# color                value: its 4 bytes. Only in games, like `all` with a name
+# color                value: its 4 bytes
 # none
 # list                 args
 # new                  name and given
@@ -61,7 +60,7 @@ record Arm condition:Expr body:[Stmt]
 # neg, not             args: one
 # take                 args: a name, a field or an item, which is empty after that
 # Everything else is an operator, such as `+` or `and`, with two args.
-# The checker fills in the type. In games it also says what `thing.name` means, such as `Velocity.x`.
+# The checker fills in the type. `meaning` is for the checker of another notation.
 # `own` and `after` are what `owner.na` finds out: `own` is `dup` for one more user of a text and `move` for a name that
 # hands over what it has, and `after` is the function that frees this once it was used.
 record Expr file=0 line=0 col=0 kind="" name="" value=0 type:Type args:[Expr] given:[Given] meaning="" own="" after=""
@@ -72,14 +71,14 @@ record Given file=0 line=0 col=0 name="" value:Expr
 # still being read ends by itself. Only the first mistake counts. The parser for games puts it with the others in
 # `mistakes` and goes on. `calls` has every call that it read. Noira itself can nest as deeply as it wants to.
 # `signs` is how many operators the line `signs_line` has so far.
-record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake mistakes:[Mistake] calls:[Token] made=false signs=0 signs_line=0 rules=1
+record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Mistake mistakes:[Mistake] calls:[Token] any_length=false signs=0 signs_line=0 rules=1
 
 # How deeply a file can nest, and how long `1 + 1 + 1` can get.
 fn max_depth() -> int
   return 64
 # How long a sum can be. What Noira wrote itself can have several inside each other as one long one.
 fn longest(p: Parser) -> int
-  if p.made
+  if p.any_length
     return 1000000
   return max_chain()
 
@@ -102,7 +101,7 @@ fn parse(lines: [Line], file: int, program: Program) -> Mistake?
     return Mistake(file=file, line=first.line, col=1, message="this program begins with `noira 2`, so this library has to begin with it too. Programs with `noira 1` can still use it then.")
   if not library and program.rules != rules
     return Mistake(file=file, line=first.line, col=1, message="all files of a program need the same first line, and the first file has `noira " + text(program.rules) + "`.")
-  let p = Parser(lines=lines, file=file, made=program.made, rules=rules)
+  let p = Parser(lines=lines, file=file, any_length=program.runtime_functions, rules=rules)
   while p.line < length(lines) and not p.mistake
     p.at = 0
     let start = peek(p)
@@ -240,7 +239,7 @@ fn indent(p: Parser) -> int
 
 # Goes one level down if that is still allowed. Whoever calls this goes up again with `p.depth -= 1`.
 fn deeper(p: Parser) -> bool
-  if p.depth == max_depth() and not p.made
+  if p.depth == max_depth() and not p.any_length
     fail(p, peek(p), "this is nested too deeply; split it up.")
   if p.mistake
     return false

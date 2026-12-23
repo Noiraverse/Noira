@@ -55,8 +55,8 @@ fn main()
     let folder = t.folder + "/" + name
     make_folder(folder)
     if name == "random_reloads"
-      copy_with_uses("compiler", "reload.na", t.folder, [])
-      copy_with_uses("tests/play", "merging.na", t.folder, [t.folder + "/reload.na"])
+      copy_with_uses("compiler", "game_reload.na", t.folder, [])
+      copy_with_uses("tests/play", "merging.na", t.folder, [t.folder + "/game_reload.na"])
       built(t, t.folder + "/merging.na", name + "/merging")
     compare(t, "tests/all/" + name + ".out", [], folder)
   test_runtime(t)
@@ -71,6 +71,7 @@ fn main()
     test_features(t)
     test_source(t)
     test_bootstrap(t)
+    test_boundary(t)
     test_huge(t)
     test_itself(t)
     test_live(t)
@@ -326,7 +327,7 @@ fn test_runtime(t: Tests)
   make_folder(folder)
   let names: [text] = []
   copy_with_uses("compiler", "first.na", folder, names)
-  let right = replaced(folder + "/commands.na", "wrong = check(program)", "wrong = check_with(program, machine())")
+  let right = replaced(folder + "/programs.na", "wrong = check(program)", "wrong = check_with(program, machine())")
   right = replaced(folder + "/lower.na", "if owner or w.free", "if true") and right
   check_that(t, "the lines that make an open compiler", right, "they changed, so change them in tests/all.na too")
   let given = t.compiler
@@ -629,6 +630,51 @@ fn test_source(t: Tests)
 
 # The golden rule. `bootstrap.bat` has to accept an honest compiler, and refuse one that was changed or that hides a
 # backdoor. The one with the backdoor does no harm, and is only made in the folder of the tests.
+# The compiler works without its files for games, and those work with the few that `noira shared` gives away. A tool
+# that writes programs gets the same ones as `noira build`.
+fn test_boundary(t: Tests)
+  let alone = t.folder + "/alone"
+  make_folder(alone)
+  copy_with_uses("compiler", "programs.na", alone, [])
+  check_that(t, "no game in programs.na", not exists(alone + "/game_parse.na"), "")
+  write_file(alone + "/main.na", "noira 1\nuse programs\n\nfn main()\n  print(typed(args()[0]))\n")
+  built(t, alone + "/main.na", "alone/main")
+  let shared = t.folder + "/shared"
+  let said = t.folder + "/shared.said"
+  let code = exit_code(start(t.compiler, ["shared", shared], "", said))
+  check_that(t, "noira shared", code == 0 and exists(shared + "/check.na"), read_file(said))
+  code = exit_code(start(t.compiler, ["shared", shared], "", said))
+  check_that(t, "noira shared keeps what is there", code == 1 and says(read_file(said), "already something"), read_file(said))
+  # Whatever else `game_commands.na` uses has to be there now.
+  let done: [text] = []
+  for name in ["lex.na", "parse.na", "load.na", "check.na", "names.na", "tree.na", "systems.na", "version.txt", "math.na"]
+    push(done, shared + "/" + name)
+  copy_with_uses("compiler", "game_commands.na", shared, done)
+  check_that(t, "only game files are left", not exists(shared + "/programs.na") and not exists(shared + "/exports.na"), "")
+  write_file(shared + "/main.na", "noira 1\nuse game_commands\n\nfn main()\n  let game = read_game(args()[0])\n  stop_with(game)\n  write_file(args()[1], source_of(game))\n")
+  let tool = built(t, shared + "/main.na", "shared/main")
+  if tool == ""
+    return
+  let tried = t.folder + "/tried"
+  make_folder(tried)
+  exit_code(start(tool, ["examples/swarm/main.na", tried + "/game.na"], "", said))
+  let list = "game.na\n"
+  let rows = "game_rows.na"
+  if says(read_file(tried + "/game.na"), "\nuse game_slots\n")
+    rows = "game_slots.na"
+  for name in ["game_runtime.na", "math.na", "game_live.na", rows]
+    write_file(tried + "/" + name, read_file("compiler/" + name))
+    list += name + "\n"
+  write_file(tried + "/list.txt", list)
+  for system in ["windows", "linux-arm", "web"]
+    exit_code(start(t.compiler, ["build", "examples/swarm/main.na", "--out", tried + "/one", "--for", system], "", said))
+    code = exit_code(start(t.compiler, ["build", tried + "/list.txt", "--runtime-functions", "--out", tried + "/two", "--for", system], "", said))
+    check_that(t, "a tool's program for " + system, code == 0 and read_file(tried + "/one") == read_file(tried + "/two"), read_file(said))
+  write_file(tried + "/game.na", "noira 1\nuse other\n\nfn main()\n  print(1)\n")
+  write_file(tried + "/list.txt", "game.na\n")
+  code = exit_code(start(t.compiler, ["build", tried + "/list.txt", "--runtime-functions", "--out", tried + "/two"], "", said))
+  check_that(t, "runtime functions and libraries don't mix", code == 3 and says(read_file(said), "can't use libraries"), read_file(said))
+
 fn test_bootstrap(t: Tests)
   if not on_windows()
     return
