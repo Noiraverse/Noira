@@ -473,6 +473,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   let outer = length(m.values)
   let list = -1
   let to = -1
+  let count = -1
   let sets: [int] = []
   find_sets(m, p, s.body, sets)
   if s.kind != "while"
@@ -495,6 +496,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     let limit = to
     if s.kind == "each"
       limit = length_of(w, m, list, tag_of_list(w, s.args[0].type))
+      count = limit
     split(m, both(m, "lt", false, m.values[outer], limit), yes, end)
   land(m, yes)
   let next = new_join(m)
@@ -524,6 +526,17 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   land(m, next)
   pop(p.ends)
   pop(p.nexts)
+  if m.at >= 0 and count >= 0 and s.op != "take" and w.frees and not w.owners[p.function]
+    # With fewer items than at the start of this round, the next one would be skipped.
+    let now = length_of(w, m, list, tag_of_list(w, s.args[0].type))
+    if now != count
+      let fine = new_join(m)
+      let short = new_join(m)
+      split(m, both(m, "lt", false, now, count), short, fine)
+      land(m, short)
+      if m.at >= 0
+        call_named(w, m, p, "got_shorter", [whole_number(m, packed_place(s.args[0]))], s.args[0])
+      land(m, fine)
   if m.at >= 0 and s.kind != "while"
     m.values[outer] = both(m, "add", false, m.values[outer], whole_number(m, 1))
   end_loop(m, loop, sets)

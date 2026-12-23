@@ -305,7 +305,14 @@ fn plain_text(what: text) -> text
 
 # Numbers.
 
+# Spaces and new lines around an int or a number don't count.
+fn has_blank_ends(what: text) -> bool
+  let end = length(what)
+  return end > 0 and (is_blank(what[0]) or is_blank(what[end - 1]))
+
 fn is_int_text(what: text) -> bool
+  if has_blank_ends(what)
+    return is_int_text(trimmed(what))
   let start = after_sign(what)
   if start == length(what)
     return false
@@ -334,13 +341,25 @@ fn try_int_of_text(what: text) -> int
   return 0
 
 fn try_number_of_text(what: text) -> number
-  if is_number_text(what)
-    return number_of_text(what, 0)
-  note_mistake("`" + what + "` isn't a number.")
+  if has_blank_ends(what)
+    return try_number_of_text(trimmed(what))
+  if looks_like_number(what)
+    let n = closest_number(what)
+    if is_finite(n)
+      return n
+  note_mistake("`" + what + "`" + not_a_number(what))
   keep_kind(3)
   return 0.0
 
+# Why `is_number_text` said no.
+fn not_a_number(what: text) -> text
+  if looks_like_number(what)
+    return " is too large for a number."
+  return " isn't a number."
+
 fn int_of_text(what: text, at: int) -> int
+  if has_blank_ends(what)
+    return int_of_text(trimmed(what), at)
   if not is_int_text(what)
     stop(at, "`" + what + "` isn't an int. `is_int` says whether a text is one.")
   let n = 0
@@ -356,8 +375,27 @@ fn after_digits(what: text, i: int) -> int
     i += 1
   return i
 
-# Such as `2`, `-0.5`, `.5` or `1.5e-3`.
 fn is_number_text(what: text) -> bool
+  if has_blank_ends(what)
+    return is_number_text(trimmed(what))
+  return looks_like_number(what) and is_finite(closest_number(what))
+
+fn is_finite(n: number) -> bool
+  let largest = number_at(2139095039)
+  return n <= largest and n >= -largest
+
+fn number_of_text(what: text, at: int) -> number
+  if has_blank_ends(what)
+    return number_of_text(trimmed(what), at)
+  if looks_like_number(what)
+    let n = closest_number(what)
+    if is_finite(n)
+      return n
+  stop(at, "`" + what + "`" + not_a_number(what) + " `is_number` says whether a text is one.")
+  return 0.0
+
+# Such as `2`, `-0.5`, `.5` or `1.5e-3`.
+fn looks_like_number(what: text) -> bool
   let start = after_sign(what)
   let i = after_digits(what, start)
   let digits = i - start
@@ -378,9 +416,7 @@ fn is_number_text(what: text) -> bool
   return i == length(what)
 
 # The closest number that 32 bits can hold.
-fn number_of_text(what: text, at: int) -> number
-  if not is_number_text(what)
-    stop(at, "`" + what + "` isn't a number. `is_number` says whether a text is one.")
+fn closest_number(what: text) -> number
   let sign = 0
   if what[0] == 45
     sign = 2147483648

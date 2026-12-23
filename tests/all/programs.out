@@ -2499,3 +2499,52 @@ main.na:7:9: a text can hold a text, a number, true, false or a choice, and this
 main.na:8:9: a text can hold a text, a number, true, false or a choice, and this is `none`.
 `noira fix main.na` can put 1 of these right. With Noi it's `noi fix`.
 exit 1
+@ main.na
+|fn cut(list: [int])
+|  remove(list, 0)
+|fn main()
+|  let list = [1, 2, 3]
+|  for x in list
+|    push(list, x)
+|    if length(list) > 6
+|      break
+|  for x in list
+|    if x == 2
+|      remove(list, 1)
+|      break
+|  let other = [[1], [2, 3]]
+|  for x in other[1]
+|    print(x)
+|  print(length(list))
+|  for x in list
+|    print(x)
+|    if x == 3
+|      cut(list)
+$ noira run main.na
+2
+3
+6
+1
+3
+main.na:17:12: something was taken out of this list while the loop went through it. Make a new list with what stays, or leave the loop right after it.
+exit 1
+@ main.na
+|fn main()
+|  let list = [1, 2, 3]
+|  for x in list
+|    if x == 1
+|      remove(list, 0)
+|  for x in list
+|    print(pop(list))
+|    if x > 1
+|      insert(list, 0, x)
+|  if not create_folder("a")
+|    print("no")
+|  delete_file("a")
+$ noira check main.na
+main.na:5:7: this loop goes through `list`, so taking something out of it here would skip or repeat items. Make a new list with what stays, or leave the loop right after it. The same: line 7.
+main.na:9:7: this loop goes through `list`, so putting something into it here would skip or repeat items. Make a new list with what stays, or leave the loop right after it.
+main.na:10:10: `create_folder` gives nothing back, but it can go wrong. Write `create_folder(...) else problem` as a line of its own, and what to do then in a block under it.
+main.na:12:3: `delete_file` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
+`noira fix main.na` can put 1 of these right. With Noi it's `noi fix`.
+exit 1

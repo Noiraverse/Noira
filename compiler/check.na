@@ -561,6 +561,8 @@ fn goes_through(path: text, field: text) -> bool
 
 # The type of an expression that has to have a value. `want` tells what `[]` is a list of.
 fn value_of(c: Checker, e: Expr, want: text) -> text
+  if e.kind == "call" and is_in(["create_folder", "delete_file"], e.name) and not find_function(c.program, e.name) and is_newest(c, e.file)
+    return wrong_value(c, e, "`" + e.name + "` gives nothing back, but it can go wrong. Write `" + e.name + "(...) else problem` as a line of its own, and what to do then in a block under it.")
   let type = type_of(c, e, want)
   if is_kind(type, "nothing")
     return wrong_value(c, e, "this function gives no value back.")
@@ -1012,7 +1014,7 @@ fn type_of_call(c: Checker, e: Expr) -> text
 fn can_go_wrong(name: text, kind: text) -> bool
   if name == "int" or name == "number"
     return kind == "text"
-  return is_in(["list_folder", "read_file", "rename_file", "run", "write_bytes", "write_file"], name)
+  return is_in(["create_folder", "delete_file", "list_folder", "read_file", "rename_file", "run", "write_bytes", "write_file"], name)
 
 fn is_mistake(type: text) -> bool
   return kind_of(type) == "record" and name_of(type) == "mistake"
@@ -1161,6 +1163,10 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
   if b.name == "split" and length(e.args) == 1
     # At spaces.
     b = builtin("split:t:T")
+  let own = c.program
+  if is_in(["create_folder", "delete_file"], b.name) and own and rules_in(own, e.file) >= 2
+    # Older files get true or false, and the program goes on.
+    b = builtin(b.name + ":t:-")
   if not has_count(c, e, length(b.takes))
     return ""
   if b.name == "embed"
@@ -1211,7 +1217,7 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
       let item = item_of(got)
       if item != "" and (letter == "S" and not is_one_of("V", kind_of(item)) or letter == "O" and not is_one_of("C", kind_of(item)))
         return wrong_value(c, arg, "expected " + what + ", but this is " + described(got) + ".")
-  if can_go_wrong(b.name, kind_of(first))
+  if can_go_wrong(b.name, kind_of(first)) and b.gives != "b"
     leave_to_first(c, before)
     note_risk(c, e, false, covered)
   let program = c.program
@@ -1655,6 +1661,8 @@ fn check_stmt(c: Checker, s: Stmt)
       let item = item_of(got)
       enter_loop(c, s.body)
       check_loop(c, s, [], item)
+      if is_newest(c, s.file) and s.op != "take"
+        look_for_changes(c, list, s.body)
   else if kind == "range"
     let whole = plain("int")
     if wanted(c, s.args[0], whole) != "" and wanted(c, s.args[1], whole) != ""

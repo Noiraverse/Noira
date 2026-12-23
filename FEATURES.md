@@ -69,7 +69,7 @@ These give something back:
 | `without_accents("Đặng Huệ")` | `"Dang Hue"`. For Latin letters, so that a search for `hue` can find `Huệ` |
 | `slice("banana", 1, 3)` | `"an"`, from byte 1 up to byte 3. `slice(names, 0, 2)` has the first two items |
 | `int("-12")`, `number("1.5e3")` | `-12`, `1500.0`. Anything else goes wrong |
-| `is_int("12a")`, `is_number("1.5")` | `false`, `true` |
+| `is_int("12a")`, `is_number("1.5")` | `false`, `true`. Spaces and new lines around a number don't count, also not for `int` and `number` |
 
 `find` and `contains` look for ints, numbers, texts, `true` or `false` in a list. If your program has a function with one of the names that came in 0.1.46 or later, that one is used.
 
@@ -170,10 +170,11 @@ fn rgb(red: int, green: int, blue: int) -> int
 | `list_folder("levels")` | The names of the files and folders in it, sorted |
 | `exists("levels")`, `is_folder("levels")` | Whether something with this name is there, and whether it is a folder |
 | `can_read("notes.txt")` | Whether `read_file` would work right now |
-| `delete_file("a.txt")`, `create_folder("a/b")` | `true` when the file was there and is gone, and when the folder is there |
+| `delete_file("a.txt")` | Deletes the file. When it may be gone already, ask `exists` first |
+| `create_folder("a/b")` | Makes a folder and the ones around it. One that is there already is fine |
 | `platform()` | The system the program was built for, as `--for` calls it: `"windows"`, `"linux"`, `"linux-arm"`, `"mac"` or `"web"`. Empty in a library |
 
-The first four can go wrong, as the next part explains. A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
+`read_file`, `write_file`, `rename_file`, `list_folder`, `delete_file` and `create_folder` can go wrong, as the next part explains. The message says why: `can't read `a.txt`, because it isn't there.` A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
 
 ```
 fn save(path: text, what: text) or mistake
@@ -393,6 +394,14 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.2.24
+
+- **`create_folder` and `delete_file` can go wrong now**, like `write_file`. Before, they gave `false`, and most programs didn't look. `noira fix` puts `try` in front of them.
+- A mistake with a file or program says why: it isn't there, it's a folder, or the system doesn't allow it.
+- **Taking something out of a list while a loop goes through it** is a mistake, because the loop would skip the next item. `noira check` finds it where it can, and otherwise the program stops. It is fine when the loop ends right after that.
+- `number("1e99")` is a mistake, and no longer `inf`. `is_number` gives `false` for it.
+- `int(" 7\n")` and `number(" 1.5")` ignore spaces and new lines around the number.
 
 ### 0.2.23
 

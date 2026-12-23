@@ -175,6 +175,29 @@ fn look_for_removes(c: Checker, list: Expr, body: [Stmt])
       look_for_removes(c, list, arm.body)
     look_for_removes(c, list, s.body)
 
+# The same for a list. Adding at its end is fine, because the loop comes to that as well.
+fn look_for_changes(c: Checker, list: Expr, body: [Stmt])
+  let name = path_of(list)
+  if name == "" or never_goes_on(body, true)
+    return
+  for s in body
+    for e in s.args
+      look_for_change(c, name, e)
+    for arm in s.arms
+      if arm.condition
+        look_for_change(c, name, arm.condition)
+      look_for_changes(c, list, arm.body)
+    look_for_changes(c, list, s.body)
+
+fn look_for_change(c: Checker, name: text, e: Expr)
+  for arg in e.args
+    look_for_change(c, name, arg)
+  if e.kind == "call" and is_in(["pop", "@remove", "@clear", "@insert"], e.name) and path_of(e.args[0]) == name
+    let what = "taking something out of it"
+    if e.name == "@insert"
+      what = "putting something into it"
+    mistake(c, e.file, e.line, e.col, "this loop goes through `" + name + "`, so " + what + " here would skip or repeat items. Make a new list with what stays, or leave the loop right after it.")
+
 # After the checker.
 
 # `count` is for names that no program can have.

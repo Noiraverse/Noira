@@ -131,6 +131,9 @@ fn push_item(list: int, item: int)
 fn bad_pop(at: int)
   stop(at, "this list is empty, so nothing can be taken from it.")
 
+fn got_shorter(at: int)
+  stop(at, "something was taken out of this list while the loop went through it. Make a new list with what stays, or leave the loop right after it.")
+
 fn check_slice(from: int, to: int, size: int, at: int)
   if from < 0 or to < from or to > size
     stop(at, "a slice from " + text(from) + " to " + text(to) + " doesn't fit in " + text(size) + ".")
@@ -503,22 +506,48 @@ fn keep_kind(kind: int)
 fn kind_of_mistake() -> int
   return load(globals() + 112)
 
-# Something is wrong with a file or a program. It counts as missing when it isn't there, or when its folder isn't, for one
-# that would be new.
+# Something is wrong with a file or a program.
 fn cannot_use(what: text, path: text)
   cannot(what, path)
-  let place = path
-  if what == "write"
-    let end = length(path)
-    while end > 0 and not ends_folder(path[end - 1])
-      end -= 1
-    place = slice(path, 0, end)
-  else if what == "run"
-    place = find_program(path)
-  if is_there(place) or what == "write" and place == ""
-    keep_kind(2)
-  else
+  if is_missing(what, path)
     keep_kind(1)
+  else
+    keep_kind(2)
+
+# It counts as missing when it isn't there, or when its folder isn't, for one that would be new.
+fn is_missing(what: text, path: text) -> bool
+  if what == "make the folder"
+    return false
+  if what == "write"
+    let place = folder_above(path)
+    return place != "" and not is_there(place)
+  if what == "run"
+    return not is_there(find_program(path))
+  return not is_there(path)
+
+fn folder_above(path: text) -> text
+  let end = length(path)
+  while end > 0 and not ends_folder(path[end - 1])
+    end -= 1
+  return slice(path, 0, end)
+
+# The end of `can't read x`, which says why.
+fn why_not(what: text, path: text) -> text
+  if is_missing(what, path)
+    if what == "write"
+      return ", because there is no folder `" + folder_above(path) + "`."
+    return ", because it isn't there."
+  if path == "" or has_zero(path)
+    return ", because that can't be a name."
+  if what == "list" and not is_folder(path) or what == "make the folder" and is_there(path)
+    return ", because it's a file."
+  if is_folder(path) and needs_file(what)
+    return ", because it's a folder."
+  return ". The system doesn't allow it, or something else uses it."
+
+# What works on files alone.
+fn needs_file(what: text) -> bool
+  return what == "read" or what == "write" or what == "delete"
 
 fn went_wrong() -> bool
   return load(globals() + 96) != 0
@@ -578,6 +607,14 @@ fn write_text(path: text, what: text, at: int)
 fn rename_or_stop(old: text, new: text, at: int)
   if not rename_file(old, new)
     stop_file(at, "rename", old)
+
+fn try_make_folders(path: text)
+  if not make_folders(path)
+    cannot_use("make the folder", path)
+
+fn try_remove_file(path: text)
+  if not remove_file(path)
+    cannot_use("delete", path)
 
 # Makes a folder and those around it. Gives back whether it is there now.
 fn make_folders(path: text) -> bool
