@@ -81,6 +81,14 @@ fn escaped(what: text) -> text
       push(out, c)
   return from_bytes(out)
 
+# The first ones are enough to work on. One wrong name can be behind all the others.
+fn print_mistakes(lines: [text])
+  for i in 0..length(lines)
+    if i == 30
+      print_error("and " + text(length(lines) - i) + " more.")
+      return
+    print_error(lines[i])
+
 fn said_all(mistakes: [Mistake]) -> [text]
   let out: [text] = []
   for m in mistakes

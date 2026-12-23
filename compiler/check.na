@@ -133,6 +133,9 @@ fn check_with(program: Program, more: [text]) -> [Mistake]
   check_records(c, program)
   check_signatures(c, program, length(more) == 0)
   for f in program.functions
+    if f.broken
+      # What is missing there would look like more mistakes.
+      continue
     c.gives = f.gives
     for p in f.params
       let type = p.type

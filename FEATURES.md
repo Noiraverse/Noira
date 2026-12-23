@@ -207,6 +207,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.54
+
+- **Changed in programs:** `noira check` and `noira build` list every mistake at once, as they already did for games. When one function can't be read, the others are still checked. After 30 mistakes, the rest are only counted, in games too.
+- **Changed:** a file without `fn main()` or `export fn` that has a `record` or a `library` is checked as a program. Before, it was taken for a game, and nearly every line of it was wrong.
+
 ### 0.1.53
 
 - **New in programs:** `library` works on Linux and Macs too, with the name of the file on each system: `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`. "Libraries in C" above says more.

@@ -18,16 +18,25 @@ use game_files
 # lines that say in which file it is. `paths` are all files of its rules. `note` is for whoever builds it, and doesn't stop anything.
 record ReadGame file="" paths:[text] game:Game components:[Component] starts:[Start] mistakes:[text] note="" skipped=""
 
+# A program has `fn main()` or `export fn`. Without those, what else starts at the left edge says what it was meant to be.
 fn is_game(path: text) -> bool
   if not exists(path)
     return false
   let source = read_file(path)
   let start = true
+  let game = false
+  let program = false
   for i in 0..length(source)
-    if start and i + 8 <= length(source) and (slice(source, i, i + 8) == "fn main(" or slice(source, i, i + 8) == "export f")
-      return false
+    if start and i + 8 <= length(source)
+      let here = slice(source, i, i + 8)
+      if here == "fn main(" or here == "export f"
+        return false
+      if here == "componen" or slice(here, 0, 3) == "on "
+        game = true
+      if here == "library " or slice(here, 0, 7) == "record "
+        program = true
     start = source[i] == 10
-  return true
+  return game or not program
 
 # Reads a game and the scene next to it.
 fn read_game(path: text) -> ReadGame
@@ -121,8 +130,7 @@ fn say_skipped(game: ReadGame)
 fn stop_with(game: ReadGame)
   if game.note != ""
     print_error(game.note)
-  for m in game.mistakes
-    print_error(m)
+  print_mistakes(game.mistakes)
   if length(game.mistakes) > 0
     exit(1)
 

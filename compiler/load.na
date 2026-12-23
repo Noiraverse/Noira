@@ -4,7 +4,8 @@ use lex
 use parse
 
 # `paths` says where each file is, and `program.files` how it is called. `unreadable` says which file can't be read.
-record Loaded program:Program paths:[text] mistake:Mistake unreadable=""
+# `mistake` is what `find_used` found, until `load` adds it to the others.
+record Loaded program:Program paths:[text] mistake:Mistake mistakes:[Mistake] unreadable=""
 
 fn load(path: text) -> Loaded
   let folder = folder_of(path)
@@ -13,7 +14,7 @@ fn load(path: text) -> Loaded
   # Files that are found on the way are added to the end.
   for i in 0..1000000
     if i == length(out.paths)
-      out.mistake = circle_in(program)
+      keep_found(out, circle_in(program))
       return out
     let file = out.paths[i]
     if not exists(file)
@@ -21,20 +22,30 @@ fn load(path: text) -> Loaded
       return out
     push(program.files, slice(file, length(folder), length(file)))
     let lexed = lex(read_file(file))
-    let mistake = lexed.mistake
-    if not mistake
-      mistake = parse(lexed.lines, i, program)
-    if mistake
-      mistake.file = i
-      out.mistake = mistake
-      return out
-    push(program.newer, lexed.lines[0].tokens[1].value)
+    let begins = length(out.mistakes)
+    for m in lexed.mistakes
+      m.file = i
+      push(out.mistakes, m)
+    for m in parse_all(lexed.lines, i, program)
+      # Whatever keeps the first line from being read was said already.
+      if begins == length(out.mistakes) or out.mistakes[begins].line != m.line
+        push(out.mistakes, m)
+    let rules = 1
+    if length(lexed.lines) > 0 and length(lexed.lines[0].tokens) == 2
+      rules = lexed.lines[0].tokens[1].value
+    push(program.newer, rules)
     for u in program.uses
       if u.file == i
         find_used(out, program, u)
-    if out.mistake
-      return out
+        keep_found(out, out.mistake)
+        out.mistake = none
   return out
+
+fn keep_found(out: Loaded, mistake: Mistake?)
+  let program = out.program
+  if mistake and program
+    program.broken = true
+    push(out.mistakes, mistake)
 
 # A program's own file is next to its first one, and a library in the folder `libraries` there. It is a single file, or a
 # folder with one that has the same name. The other files in such a folder belong to the library too.

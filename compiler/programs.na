@@ -148,28 +148,31 @@ fn stop_made(program: Program, mistakes: [Mistake])
 fn checked(path: text) -> Program
   let loaded = load(path)
   let mistakes = all_mistakes(loaded)
+  let lines: [text] = []
+  for m in mistakes
+    push(lines, loaded.paths[m.file] + ":" + said(m))
+  print_mistakes(lines)
   if loaded.unreadable != ""
     print_error(loaded.unreadable)
     exit(2)
-  for m in mistakes
-    print_error(loaded.paths[m.file] + ":" + said(m))
   let program = loaded.program
   if length(mistakes) > 0 or not program
     exit(1)
     return Program()
   return program
 
-# The checker only looks at a program that could be read and parsed.
+# The checker leaves out functions that couldn't be read, and only looks at a program when the rest of it could.
 fn all_mistakes(loaded: Loaded) -> [Mistake]
-  if loaded.mistake
-    return [loaded.mistake]
   let program = loaded.program
-  if loaded.unreadable != "" or not program
-    return []
-  let wrong = settle_names(program)
-  if length(wrong) > 0
-    return wrong
-  wrong = check(program)
+  let wrong = loaded.mistakes
+  if loaded.unreadable != "" or not program or program.broken
+    return sorted(wrong)
+  let names = settle_names(program)
+  if length(names) == 0
+    names = check(program)
+  for m in names
+    push(wrong, m)
+  sorted(wrong)
   if length(wrong) == 0 and program.rules == 2
     return check_owners(program, program.kinds)
   if length(wrong) == 0 and has_newer(program)

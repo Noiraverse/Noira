@@ -585,8 +585,7 @@ exit 1
 |library "a.dll"
 |  fn main() = "One"
 $ noira check library.na
-note: no main.scene here, so no scene ids are known.
-library.na:2:1: a line here starts with `component`, `on`, `fn` or `use`, not `library`.
+library.na:3:3: `main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.
 exit 1
 @ library.na
 |noira 1
@@ -637,14 +636,12 @@ exit 0
 @ library.na
 |library "a.so", "b.so.1"
 $ noira check library.na
-note: no main.scene here, so no scene ids are known.
-library.na:1:1: the first line must be `noira 1`.
+library.na:1:1: the first line must be `noira 1`, or `noira 2` to give memory back.
 exit 1
 @ library.na
 |library "a.so.b"
 $ noira check library.na
-note: no main.scene here, so no scene ids are known.
-library.na:1:1: the first line must be `noira 1`.
+library.na:1:1: the first line must be `noira 1`, or `noira 2` to give memory back.
 exit 1
 $ noira build library.na --window --library
 usage: noira check [--speed] [main.na]
@@ -848,4 +845,155 @@ stop.exe
 exit 0
 $ stop.exe
 stop.na:3:11: `` isn't a number. `is_number` says whether a text is one.
+exit 1
+@ main.na
+|noira 2
+|use b
+|
+|record Job name="" size=0
+|
+|fn one(j: Job) -> int
+|  let x = j.nam
+|	let y = 3
+|  if x = 3
+|    print(z
+|  else
+|    let q = 1 +
+|  return x
+|
+|fn two() -> int
+|  let a = 5 $ 3
+|  let s = "abc
+|  foo(
+|    3)
+|  return a
+|
+|fn three()
+|  prnt("x")
+|  let n: int = "a"
+|  for i in 0.5
+|    print(1)
+|
+|fn main()
+|  one(4)
+|  two(1)
+|  three()
+@ b.na
+|noira 2
+|fn b_one()
+|  let k = @
+|fn b_two(
+|  print("k")
+$ noira check main.na
+main.na:8:1: use spaces, not tabs. Indent with two spaces per level.
+main.na:9:8: expected the end of the line, not `=`.
+main.na:10:12: expected `,` or `)`, but the line ends here.
+main.na:12:16: expected a value, but the line ends here.
+main.na:16:13: Noira doesn't use `$`.
+main.na:17:11: this text has no closing `"` on its line.
+main.na:18:7: expected a value, but the line ends here.
+b.na:3:11: Noira doesn't use `@`.
+b.na:4:10: expected a name, but the line ends here.
+exit 1
+@ b.na
+|noira 2
+|fn b_one()
+|  let k = @
+|fn b_two()
+|  print("k")
+$ noira check main.na
+main.na:8:1: use spaces, not tabs. Indent with two spaces per level.
+main.na:9:8: expected the end of the line, not `=`.
+main.na:10:12: expected `,` or `)`, but the line ends here.
+main.na:12:16: expected a value, but the line ends here.
+main.na:16:13: Noira doesn't use `$`.
+main.na:17:11: this text has no closing `"` on its line.
+main.na:18:7: expected a value, but the line ends here.
+main.na:23:3: there is no function `prnt`. Did you mean `print`?
+main.na:24:16: expected an int, but this is text.
+main.na:25:12: expected a list, but this is a number.
+main.na:29:7: expected a `Job`, but this is an int.
+main.na:30:3: `two` takes 0 values, but this gives it 1.
+b.na:3:11: Noira doesn't use `@`.
+exit 1
+@ main.na
+|noira 2
+|record Point x=0
+|fn far(p: Point) -> int
+|  return p.y
+|fn near(p: Point)
+|  p.x = "a"
+$ noira check main.na
+main.na:1:1: a program starts at `fn main()`, and this one has none.
+main.na:4:12: `Point` has no field `y`. Its fields are x.
+main.na:6:9: expected an int, but this is text.
+exit 1
+@ main.na
+|noira 2
+|fn main()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+|  a()
+$ noira check main.na
+main.na:3:3: there is no function `a`.
+main.na:4:3: there is no function `a`.
+main.na:5:3: there is no function `a`.
+main.na:6:3: there is no function `a`.
+main.na:7:3: there is no function `a`.
+main.na:8:3: there is no function `a`.
+main.na:9:3: there is no function `a`.
+main.na:10:3: there is no function `a`.
+main.na:11:3: there is no function `a`.
+main.na:12:3: there is no function `a`.
+main.na:13:3: there is no function `a`.
+main.na:14:3: there is no function `a`.
+main.na:15:3: there is no function `a`.
+main.na:16:3: there is no function `a`.
+main.na:17:3: there is no function `a`.
+main.na:18:3: there is no function `a`.
+main.na:19:3: there is no function `a`.
+main.na:20:3: there is no function `a`.
+main.na:21:3: there is no function `a`.
+main.na:22:3: there is no function `a`.
+main.na:23:3: there is no function `a`.
+main.na:24:3: there is no function `a`.
+main.na:25:3: there is no function `a`.
+main.na:26:3: there is no function `a`.
+main.na:27:3: there is no function `a`.
+main.na:28:3: there is no function `a`.
+main.na:29:3: there is no function `a`.
+main.na:30:3: there is no function `a`.
+main.na:31:3: there is no function `a`.
+main.na:32:3: there is no function `a`.
+and 3 more.
 exit 1
