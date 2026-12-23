@@ -2277,3 +2277,120 @@ exit 0
 $ near.exe --frames 120
 120 frames, hash f09e1d9e60c173e6
 exit 0
+@ taken/main.na
+|noira 1
+|component Bug hp:whole=9
+|component Ball harm=0
+|
+|on start
+|  for i in 0..40
+|    spawn
+|      Position x=i * 2 y=0
+|      Bug hp=i + 3
+|  spawn
+|    Position x=40 y=0
+|    Ball harm=2
+|  spawn
+|    Position x=30 y=0
+|    Ball harm=3
+|
+|on tick
+|  for ball in all Ball
+|    for bug in all Bug near ball within 15
+|      bug.hp -= ball.harm
+@ taken/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=1536 y=764
+|Velocity x=90 y=60
+$ noira build taken/main.na --out taken.exe
+note: the scene also has Game, which Noira doesn't run yet.
+taken.exe
+exit 0
+$ taken.exe --frames 60
+60 frames, hash 3302915ecfaeb646
+exit 0
+@ halves/main.na
+|noira 1
+|component Bug hp:whole=9
+|component Ball harm=0
+|
+|on start
+|  for i in 0..40
+|    spawn
+|      Position x=i * 2 y=0
+|      Bug hp=i + 3
+|  spawn
+|    Position x=40 y=0
+|    Ball harm=2
+|  spawn
+|    Position x=30 y=0
+|    Ball harm=0.5
+|
+|on tick
+|  for ball in all Ball
+|    for bug in all Bug near ball within 15
+|      bug.hp -= ball.harm
+|      if frame() > 5
+|        bug.hp = bug.hp * 0.5
+@ halves/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=1536 y=764
+|Velocity x=90 y=60
+$ noira build halves/main.na --out halves.exe
+note: the scene also has Game, which Noira doesn't run yet.
+halves.exe
+exit 0
+$ halves.exe --frames 60
+the game stopped in frame 0:
+halves/main.na:20:11: `hp` holds a whole number from -2147483648 to 2147483647, and this is 10.5. `floor` and `round` drop the part after the dot.
+exit 1
+@ later/main.na
+|noira 1
+|component Bug hp:whole=9
+|component Ball harm=0
+|
+|on start
+|  for i in 0..40
+|    spawn
+|      Position x=i * 2 y=0
+|      Bug hp=i + 3
+|  spawn
+|    Position x=40 y=0
+|    Ball harm=2
+|  spawn
+|    Position x=30 y=0
+|    Ball harm=3
+|
+|on tick
+|  for ball in all Ball
+|    for bug in all Bug near ball within 15
+|      bug.hp -= ball.harm
+|      if frame() > 5
+|        bug.hp = bug.hp * 0.5
+@ later/main.scene
+|noir-scene 1
+|
+|[game]
+|Game
+|
+|[player]
+|Position x=1536 y=764
+|Velocity x=90 y=60
+$ noira build later/main.na --out later.exe
+note: the scene also has Game, which Noira doesn't run yet.
+later.exe
+exit 0
+$ later.exe --frames 60
+the game stopped in frame 6:
+later/main.na:22:13: `hp` holds a whole number from -2147483648 to 2147483647, and this is -7.5. `floor` and `round` drop the part after the dot.
+exit 1

@@ -23,7 +23,7 @@ use game_touch
 # `seen` those that `count_seen` looked at. `wanted` are the functions that something calls, and `helpers` the ones for a
 # type of list. `actions` are those that rules ask for by name, and "" is in there when one is worked out while it plays.
 # `gives` is what the function at hand gives back.
-record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false notes:[LoopNote] gives:Type
+record GameWriter game:Game components:[Component] entities:[Entity] lines:[text] indent=0 count=0 locals:[GameName] loops:[text] wanted:[text] helpers:[Helper] known:[KnownRow] tallies:[Tally] seen:[Tally] actions:[text] noted=0 usual=0 exact=false births=false sorted=-1 in_event=false tidied=0 blocked=false pools:[text] searched:[int] sized=false boxed=false notes:[LoopNote] gives:Type later="" stops=false
 
 # A loop that only counts what is near, for every thing of the loop around it. `place` is where the game has it, and
 # `list` what the program calls the counts.
@@ -832,7 +832,7 @@ fn write_set(w: GameWriter, s: Stmt)
   if own and turns
     value = code_as(w, s.args[1], plain("number"))
     if s.op == "="
-      value = whole_from(target, at.name, value)
+      value = set_whole(w, target, at.name, value)
   else
     value = code_as(w, s.args[1], at.type)
   let thing = code(w, thing_of(w, target))
@@ -854,7 +854,7 @@ fn write_set(w: GameWriter, s: Stmt)
       row = keep(w, "row", row)
     let now = read_code(list, "trusted(" + row + ")", at.type)
     if turns
-      value = whole_from(target, at.name, "number(" + now + ") " + sign_of_set(s) + " " + value)
+      value = set_whole(w, target, at.name, "number(" + now + ") " + sign_of_set(s) + " " + value)
     else if own
       value = whole_math(sign_of_set(s), now, value, s.args[1])
     else
@@ -973,8 +973,13 @@ fn write_each(w: GameWriter, s: Stmt, near: Expr?, far_off: Expr?)
       open_block(w, "for " + at + " in 0.." + count)
       known.row = keep(w, "row", found + "[trusted(" + at + ")]")
       known.thing = keep(w, "at", thing_code(w, known.row))
+      w.later = known.thing
+      w.stops = false
       write_round(w, s, item, known, "")
+      w.later = ""
       w.indent = outside
+      if w.stops
+        line(w, "stop_at_first(w)")
       w.known = after_body(w, before, s.body)
       return
     line(w, "let " + list + " = near_things(w, " + kind + ", " + spot_code + ")")
@@ -1406,9 +1411,9 @@ fn find_changes(w: GameWriter, r: Rounds, body: [Stmt]) -> bool
       let at = field_at(w, s.args[0])
       if of.kind != "name" or of.name != r.own or at.index != r.kind or at.index < 8
         return false
-      # A number may turn out not to be whole, and then the first one stops the game. Whole ones only stop at their
-      # limits, and each thing has a single turn.
-      if at.whole and (not is_kind(at.type, "whole") or turns_whole(w, s))
+      # Whole ones only stop at their limits, and each thing has a single turn. A number may turn out not to be whole,
+      # and then the first one stops the game, so `whole_later` finds out which. An engine can see how far a library got.
+      if at.whole and (not is_kind(at.type, "whole") or w.exact and turns_whole(w, s))
         return false
       push(r.written, field_code(at))
     else if s.kind == "if"
@@ -1666,6 +1671,13 @@ fn whole_math(sign: text, a: text, b: text, at: Expr) -> text
 # A number that has to be whole to go into this field.
 fn whole_from(at: Expr, field: text, value: text) -> text
   return "whole_of(w, " + place_code(at) + ", " + quoted(field) + ", " + value + ")"
+
+# The same for a line of a loop. One that runs in any order can only stop the game when it is done.
+fn set_whole(w: GameWriter, at: Expr, field: text, value: text) -> text
+  if w.later == ""
+    return whole_from(at, field, value)
+  w.stops = true
+  return "whole_later(w, " + place_code(at) + ", " + quoted(field) + ", " + value + ", " + w.later + ")"
 
 # A value for a place of this type. Only between whole and number, there is something to do.
 fn piece_as(w: GameWriter, e: Expr, type: Type?) -> Piece

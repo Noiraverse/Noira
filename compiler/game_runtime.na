@@ -15,7 +15,7 @@ noira 1
 # things at once, and `both_bits` gives a bit for each place in a list where something is true. `lowest_bit` says which place comes first.
 # `list[trusted(i)]` doesn't check whether the list has a place `i`, so that has to be certain.
 
-record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text] births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int]
+record World frame=0 random=0 file="" files:[text] ids:[int] free:[int] names:[text] scene:[text] named:[int] live="" has:[[bool]] position=-1 x:[number] y:[number] squares:[Squares] searched=false tallies:[[number]] lists:[[int]] taken=0 held:[text] pressed:[text] sounds:[text] volumes:[number] changes:[int] inside=false count=0 circle:[int] rest=0 counts:[int] labels:[text] shown:[text] births=0 born:[int] things:[int] slots:[number] store:[Slots] boxes:[Boxes] aims=0 aimed:[int] aimed_at:[int] wrong_field="" wrong_row=0 wrong_line=0 wrong_col=0 wrong=0.0
 
 # `scene` has the ids in the scene and `named` the things that go by them. The game fills both when it starts. A reload
 # can give a thing from the scene any row, so rules have to look there for it.
@@ -566,6 +566,24 @@ fn whole_of(w: World, line: int, col: int, field: text, n: number) -> int
     message += text(n) + "."
   stop_game(w, line, col, message)
   return 0
+
+# The same in a loop that takes things in any order. The first of them in the usual order stops the game, so this only
+# remembers it, and `stop_at_first` comes after the loop.
+fn whole_later(w: World, line: int, col: int, field: text, n: number, thing: int) -> int
+  if is_whole(n) and n >= -2147483648.0 and n < 2147483648.0
+    return int(n)
+  let row = row_in(thing)
+  if w.wrong_field == "" or row < w.wrong_row
+    w.wrong_field = field
+    w.wrong_row = row
+    w.wrong_line = line
+    w.wrong_col = col
+    w.wrong = n
+  return 0
+
+fn stop_at_first(w: World)
+  if w.wrong_field != ""
+    whole_of(w, w.wrong_line, w.wrong_col, w.wrong_field, w.wrong)
 
 fn rest_of(w: World, line: int, col: int, a: int, b: int) -> int
   if b == 0

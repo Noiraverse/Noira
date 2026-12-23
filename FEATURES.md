@@ -108,6 +108,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.37
+
+- For games, a loop over what is near can add a plain number to a `whole` field about as fast as another `whole` one.
+
 ### 0.1.36
 
 - **New in games:** a game and its libraries can begin with `noira 2` too. That changes nothing in a game, but one library can now be for games and programs. `take` and `copy` do nothing there, because lists never change in a game. `for take`, and `take` in front of a field or an item, are only for programs.
