@@ -84,6 +84,67 @@ fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> in
   pop(m.names)
   return start
 
+# A loop that only counts how often a letter is in a text, such as `for i in 0..length(a)` with `if a[i] == 10` and
+# `n += 1` in it. The runtime does that for eight letters at once. Gives back where the usual
+# loop starts.
+fn lower_letters(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
+  if w.owners[p.function] or w.free or length(s.body) != 1 or length(s.body[0].arms) != 1
+    return from
+  let arm = s.body[0].arms[0]
+  if s.body[0].kind != "if" or length(arm.body) != 1
+    return from
+  let adds = arm.body[0]
+  if adds.kind != "set" or adds.op != "+=" or adds.args[0].kind != "name" or not is_kind(adds.args[0].type, "int")
+    return from
+  if adds.args[1].kind != "int" or adds.args[1].value != 1
+    return from
+  let count = adds.args[0].name
+  let at = variable(m, p, count)
+  if count == s.name or at < p.base or m.names[at] != count
+    return from
+  let by = arm.condition
+  if by
+    if by.kind != "==" or not is_plain(by) or not is_kind(by.args[1].type, "int")
+      return from
+    let l = Eights(name=s.name, made=[count])
+    let letter = by.args[0]
+    let other = by.args[1]
+    if not stays_same(l, other, 8) or has_index(other) or not is_plain(letter)
+      return from
+    if letter.kind != "index" or not is_kind(letter.args[0].type, "text") or not stays_same(l, letter.args[0], 8)
+      return from
+    let index = letter.args[1]
+    if has_index(letter.args[0]) or index.kind != "name" or index.name != s.name or not is_plain(index)
+      return from
+    let what = value(w, m, p, letter.args[0])
+    let one = value(w, m, p, other)
+    let outer = length(m.values)
+    add_variable(m, "", from)
+    let end = new_join(m)
+    # With fewer, the call takes longer than it saves.
+    go_on_if(m, both(m, "lt", false, whole_number(m, 15), both(m, "sub", false, to, from)), end)
+    go_on_unless(m, both(m, "lt", false, from, whole_number(m, 0)), end)
+    go_on_unless(m, both(m, "lt", false, length_of(w, m, what, tag_of_list(w, letter.args[0].type)), to), end)
+    let found = call_named(w, m, p, "count_letters", [what, from, to, one], by)
+    m.values[at] = both(m, "add", false, m.values[at], found)
+    m.values[outer] = to
+    leave(m, end, -1)
+    land(m, end)
+    let start = m.values[outer]
+    pop(m.values)
+    pop(m.names)
+    return start
+  return from
+
+# Whether working this out can stop the program.
+fn has_index(e: Expr) -> bool
+  if e.kind == "index"
+    return true
+  for arg in e.args
+    if has_index(arg)
+      return true
+  return false
+
 # Goes on only when this is true, and otherwise in `no`.
 fn go_on_if(m: Maker, by: int, no: Join)
   let yes = new_join(m)

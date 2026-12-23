@@ -1,0 +1,102 @@
+noira 2
+# Loops that count a letter in a text do so for eight at once. The results have to be the same as one at a time, which is
+# how `while` still runs, and so do mistakes.
+
+record Page words="a,b,,c" n=0
+
+fn count(what: text, from: int, to: int, letter: int) -> int
+  let n = 5
+  for i in from..to
+    if what[i] == letter
+      n += 1
+  return n
+
+fn count_slowly(what: text, from: int, to: int, letter: int) -> int
+  let n = 5
+  let i = from
+  while i < to
+    if letter == what[i]
+      n += 1
+    i += 1
+  return n
+
+# These look alike, but the letter changes on the way, or more happens than counting.
+fn others(what: text) -> text
+  let n = 40
+  for i in 0..length(what)
+    if what[i] == n
+      n += 1
+  let m = 0
+  for i in 0..length(what)
+    if what[i] == i + 40
+      m += 1
+  let twice = 0
+  for i in 0..length(what)
+    if what[i] == 44
+      twice += 2
+  let not_there = 0
+  for i in 0..length(what)
+    if what[i] != 44
+      not_there += 1
+  let first = 0
+  for i in 0..length(what)
+    if what[i] == 44
+      first += 1
+      break
+  let both = 0
+  for i in 0..length(what)
+    if what[i] == 44
+      both += 1
+    else
+      both -= 1
+  return text(n) + " " + text(m) + " " + text(twice) + " " + text(not_there) + " " + text(first) + " " + text(both)
+
+fn main()
+  let bytes: [int] = []
+  let n = 7
+  for i in 0..5000
+    n = (n * 48271 + 11) % 2147483647
+    if n % 3 == 0
+      push(bytes, 44)
+    else
+      push(bytes, n / 7 % 127 + 1)
+  let long = from_bytes(bytes)
+  let bad = 0
+  for size in 0..40
+    let short = slice(long, size, size * 2)
+    for letter in [44, 45, 1, 127, 0, 128, 255, 256, 300, -1, -212]
+      for from in 0..size + 1
+        for to in from..size + 1
+          if count(short, from, to, letter) != count_slowly(short, from, to, letter)
+            bad += 1
+  # Around 255 rounds of eight, where a byte is full.
+  for size in 2030..2060
+    let same = slice(repeated(44, 5000), 0, size)
+    if count(same, 0, size, 44) != size + 5 or count(same, 3, size, 44) != size + 2 or count(same, 0, size, 45) != 5
+      bad += 1
+    if count(long, 1, size * 2, 44) != count_slowly(long, 1, size * 2, 44)
+      bad += 1
+  print(text(bad) + " bad, " + text(count(long, 0, 5000, 44)))
+  # Every byte, also those of letters that take more than one.
+  let wide = "é漢🦀, é漢🦀, é漢🦀"
+  for letter in [195, 169, 230, 240, 44]
+    print(text(count(wide, 0, length(wide), letter)) + " " + text(count_slowly(wide, 0, length(wide), letter)))
+  print(others("(),-./()*,,"))
+  print(text(count("abc", 2, 1, 97)) + " " + text(count("", 0, 0, 97)))
+  let page = Page()
+  let commas = 0
+  for i in 0..length(page.words)
+    if page.words[i] == 44
+      commas += 1
+  for i in 0..length(page.words)
+    if page.words[i] == 44
+      page.n += 1
+  print(text(commas) + " " + text(page.n))
+  # The usual loop runs into this.
+  print(text(count("a,b", 0, 4, 44)))
+
+fn repeated(letter: int, size: int) -> text
+  let out: [int] = []
+  for i in 0..size
+    push(out, letter)
+  return from_bytes(out)

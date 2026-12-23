@@ -450,7 +450,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     else
       let from = value(w, m, p, s.args[0])
       to = value(w, m, p, s.args[1])
-      add_variable(m, "", lower_eights(w, m, p, s, from, to))
+      add_variable(m, "", lower_letters(w, m, p, s, lower_eights(w, m, p, s, from, to), to))
     push(sets, outer)
   let end = new_join(m)
   end.size = outer

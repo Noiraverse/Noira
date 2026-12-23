@@ -194,6 +194,33 @@ fn same_text(a: int, b: int) -> bool
     at += 8
   return true
 
+# How often a letter is in a text from one place to another. All of the places have to be there.
+fn count_letters(a: int, from: int, to: int, letter: int) -> int
+  if letter < 0 or letter > 255
+    return 0
+  let out = 0
+  let at = a + 8 + from
+  let end = a + 8 + to
+  # 8 bytes at a time. Each byte of `others` counts those with something else, which it can do 255 times.
+  let ones = 72340172838076673
+  let low = ones * 127
+  let same = ones * letter
+  while end - at >= 8
+    let last = at + smaller((end - at) / 8, 255) * 8
+    out += last - at
+    let others = 0
+    while at < last
+      let x = bit_xor(load(at), same)
+      others += bit_and(shift_right(bit_or(bit_and(x, low) + low, x), 7), ones)
+      at += 8
+    let pairs = bit_and(others, 71777214294589695) + bit_and(shift_right(others, 8), 71777214294589695)
+    out -= bit_and(shift_right(pairs * 281479271743489, 48), 65535)
+  while at < end
+    if load_byte(at) == letter
+      out += 1
+    at += 1
+  return out
+
 fn add_text(a: int, b: int) -> int
   let out = new_text(load(a) + load(b))
   copy(a + 8, out + 8, load(a))

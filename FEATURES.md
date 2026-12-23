@@ -333,6 +333,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.1.82
+
+- A loop that only counts how often a letter is in a text looks at eight letters at once, such as `for i in 0..length(a)` with `if a[i] == 10` and `n += 1` in it. Counting the lines of a file with 115 MB takes 15 milliseconds on a Ryzen 7 5700X3D, and took 73.
+
 ### 0.1.81
 
 - An `if` that only picks between a few ints takes no jump any more on Intel and AMD processors, such as `if b > a` with `out = b` in it. The processor can't guess wrong there, which costs the most when it's a matter of chance.

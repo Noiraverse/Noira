@@ -189,7 +189,7 @@ fn run_group(t: Tests, group: text)
 
 fn test_small(t: Tests)
   # Programs run in the folder, because some write files.
-  for name in ["language", "stops", "bytes", "block", "division", "sorting", "bits", "eights", "choose", "math", "texts", "everywhere", "tries", "lending"]
+  for name in ["language", "stops", "bytes", "block", "division", "sorting", "bits", "eights", "choose", "letters", "math", "texts", "everywhere", "tries", "lending"]
     let program = built(t, "tests/programs/" + name + ".na", name)
     compare(t, "tests/programs/" + name + ".out", [program], t.folder)
   test_everywhere(t)
@@ -650,7 +650,7 @@ fn test_web(t: Tests)
     return
   t.web = true
   write_file(t.folder + "/web.mjs", read_file("tests/web.mjs"))
-  for place in ["programs/language", "programs/stops", "programs/bytes", "programs/block", "programs/division", "programs/sorting", "programs/bits", "programs/eights", "programs/choose", "all/numbers"]
+  for place in ["programs/language", "programs/stops", "programs/bytes", "programs/block", "programs/division", "programs/sorting", "programs/bits", "programs/eights", "programs/choose", "programs/letters", "all/numbers"]
     let name = slice(place, last_slash(place) + 1, length(place))
     let program = built(t, "tests/programs/" + name + ".na", name)
     compare(t, "tests/" + place + ".out", [program], t.folder)
