@@ -2403,3 +2403,33 @@ exit 1
 $ noira run main.na
 main.na:3:15: `split` needs something to split at, and this is an empty text. `split(line)` splits at spaces.
 exit 1
+@ libraries/paint.na
+|enum Color red blue
+|
+|fn count(list: [Color]) -> {Color: int}
+|  let out: {Color: int} = {}
+|  for c in list
+|    out[c] = get(out, c, 0) + 1
+|  return out
+@ main.na
+|use paint
+|
+|fn main()
+|  for c, n in paint.count([paint.Color.red, paint.Color.blue, paint.Color.red])
+|    print(f"{c} {n}")
+|  let all: {paint.Color: int} = {paint.Color.red: 2}
+|  print(text(all[paint.Color.red]))
+$ noira run main.na
+red 2
+blue 1
+2
+exit 0
+$ noira outline main.na paint.Color
+libraries/paint.na:1 enum Color red blue
+  used in
+    main.na:4 main: for c, n in paint.count([paint.Color.red, paint.Color.blue, paint.Color.red])
+    main.na:6 main: let all: {paint.Color: int} = {paint.Color.red: 2}
+    main.na:7 main: print(text(all[paint.Color.red]))
+    libraries/paint.na:3 fn count(list: [Color]) -> {Color: int}
+    libraries/paint.na:4 paint.count: let out: {Color: int} = {}
+exit 0

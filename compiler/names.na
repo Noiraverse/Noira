@@ -77,6 +77,7 @@ fn settle_type(n: Names, file: int, line: int, col: int, type: Type?)
   if not type
     return
   settle_type(n, file, line, col, type.item)
+  settle_type(n, file, line, col, type.key)
   if type.kind == "record" or type.kind == "maybe"
     if type.name == "mistake"
       # Noira has this one itself.

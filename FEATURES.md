@@ -393,6 +393,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.10
+
+- **Fixed:** a library can use its own `enum` as the key of a dictionary, such as `{Color: int}`. Before, `noira check` said that there is no type `Color`.
+
 ### 0.2.9
 
 - `noira help` and the README said that Noira files can also end in `.noi` or `.noira`. Since 0.2.3 only `.na` works, and both say so now. Without a name, `noira` only looks for `main.na`.

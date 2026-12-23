@@ -248,7 +248,7 @@ fn is_constant(o: Outline, e: Expr) -> bool
 fn names_type(type: Type?, name: text) -> bool
   if not type
     return false
-  return type.name == name or names_type(type.item, name)
+  return type.name == name or names_type(type.item, name) or names_type(type.key, name)
 
 # A line that uses it more than once is printed once.
 fn print_use(o: Outline, file: int, line: int)
