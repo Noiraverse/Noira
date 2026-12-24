@@ -7,6 +7,7 @@ use check
 use middle
 use builtins
 use eights
+use dots
 
 # Everything that is known about the whole program. `owners` says of each function whether it is the runtime's.
 # `writes` has the kinds of memory that each function changes, also through others. `flat` are those that never end up
@@ -490,7 +491,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     else
       let from = value(w, m, p, s.args[0])
       to = value(w, m, p, s.args[1])
-      add_variable(m, "", lower_letters(w, m, p, s, lower_eights(w, m, p, s, from, to), to))
+      add_variable(m, "", lower_letters(w, m, p, s, lower_dots(w, m, p, s, lower_eights(w, m, p, s, from, to), to), to))
     push(sets, outer)
   let end = new_join(m)
   m.joins[end].size = outer

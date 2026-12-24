@@ -1,0 +1,108 @@
+# Loops over the dots of a picture run for eight at once where they can. The results have to be the same as one at a time,
+# which is how `while` still runs, and so do mistakes.
+
+fn mix(to: bytes, at: int, from: bytes, start: int, first: int, last: int)
+  for i in first..last
+    let s = get_int32(from, start + i * 4)
+    let left = 256 - bit_and(s // 16777216, 255)
+    if left == 1
+      put_int32(to, at + i * 4, s)
+    else if left < 256
+      let d = get_int32(to, at + i * 4)
+      let rb = bit_and(bit_and(d, 16711935) * left // 256, 16711935)
+      let g = bit_and(bit_and(d, 65280) * left // 256, 65280)
+      put_int32(to, at + i * 4, s + rb + g)
+
+fn mix_slowly(to: bytes, at: int, from: bytes, start: int, first: int, last: int)
+  let i = first
+  while i < last
+    let s = get_int32(from, start + i * 4)
+    let left = 256 - bit_and(s // 16777216, 255)
+    if left == 1
+      put_int32(to, at + i * 4, s)
+    else if left < 256
+      let d = get_int32(to, at + i * 4)
+      let rb = bit_and(bit_and(d, 16711935) * left // 256, 16711935)
+      let g = bit_and(bit_and(d, 65280) * left // 256, 65280)
+      put_int32(to, at + i * 4, s + rb + g)
+    i += 1
+
+fn color(to: bytes, at: int, much: bytes, start: int, first: int, last: int, c: int)
+  for i in first..last
+    let a = get_byte(much, start + i)
+    if a == 255
+      put_int32(to, at + i * 4, c)
+    else if a > 0 and not (a >= 250 and a != 251) or a < 0
+      let d = get_int32(to, at + i * 4)
+      let rb = bit_and((bit_and(d, 16711935) * (256 - a) + bit_and(c, 16711935) * a) // 256, 16711935)
+      let g = bit_and(shift_right(bit_and(d, 65280) * (256 - a) + bit_and(c, 65280) * a, 8), 65280)
+      put_int32(to, at + i * 4, bit_or(rb, g))
+    else
+      put_int32(to, at + i * 4, bit_xor(shift_right(get_int32(to, at + i * 4), 3), shift_left(a % 16, 20)))
+
+fn color_slowly(to: bytes, at: int, much: bytes, start: int, first: int, last: int, c: int)
+  let i = first
+  while i < last
+    let a = get_byte(much, start + i)
+    if a == 255
+      put_int32(to, at + i * 4, c)
+    else if a > 0 and not (a >= 250 and a != 251) or a < 0
+      let d = get_int32(to, at + i * 4)
+      let rb = bit_and((bit_and(d, 16711935) * (256 - a) + bit_and(c, 16711935) * a) // 256, 16711935)
+      let g = bit_and(shift_right(bit_and(d, 65280) * (256 - a) + bit_and(c, 65280) * a, 8), 65280)
+      put_int32(to, at + i * 4, bit_or(rb, g))
+    else
+      put_int32(to, at + i * 4, bit_xor(shift_right(get_int32(to, at + i * 4), 3), shift_left(a % 16, 20)))
+    i += 1
+
+fn fill(to: bytes, at: int, count: int, c: int)
+  for i in 0..count
+    put_int32(to, at + i * 4, c)
+
+fn noise(size: int, seed: int) -> bytes
+  let out = bytes(size)
+  let n = seed + 1
+  for i in 0..size
+    n = (n * 48271 + 11) % 2147483647
+    # Many of the first and the last value, because loops ask about those.
+    put_byte(out, i, clamp(n // 1024 % 400 - 70, 0, 255))
+  return out
+
+fn main()
+  let word = ""
+  if length(args()) > 0
+    word = args()[0]
+  let bad = 0
+  let sum = 0
+  if word == ""
+    for size in 0..70
+      for first in 0..3
+        for place in 0..3
+          let to = noise(400, size)
+          let other = noise(400, size)
+          let from = noise(400, size + 100)
+          mix(to, place * 4, from, place * 5, first, first + size)
+          mix_slowly(other, place * 4, from, place * 5, first, first + size)
+          color(to, place * 3, from, place, first, first + size, 4278190335 - size)
+          color_slowly(other, place * 3, from, place, first, first + size, 4278190335 - size)
+          # Out of the same block, where a round reads what an earlier one wrote.
+          mix(to, 4 + place * 4, to, 0, first, first + size)
+          mix_slowly(other, 4 + place * 4, other, 0, first, first + size)
+          if to != other
+            bad += 1
+          for i in 0..100
+            sum = (sum * 31 + get_int32(to, i * 4)) % 1000000007
+    print(f"{bad} differ, {sum}")
+  let block = bytes(100)
+  if word == "end"
+    fill(block, 4, 25, 7)
+  if word == "start"
+    fill(block, -4, 20, 7)
+  if word == "far"
+    fill(block, shift_left(1, 62), 20, 7)
+  if word == "large"
+    fill(block, 0, 20, 4294967296)
+  if word == "many"
+    fill(block, 0, shift_left(1, 61), 7)
+  if word == "other"
+    mix(block, 0, block, 40, 0, 20)

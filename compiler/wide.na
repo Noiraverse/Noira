@@ -5,7 +5,8 @@ noira 1
 # A condition is 8 numbers too: the highest bit of each says whether it is true there.
 #
 # `wide_int_...` works with 8 ints of 32 bits, whose bits are in such a value as if they were numbers. `wide_int_of` makes
-# them from numbers, without the part after the dot, and `wide_int_to` makes numbers from them.
+# them from numbers, without the part after the dot, and `wide_int_to` makes numbers from them. `wide_bytes` makes them from
+# 8 bytes, and `wide_steps` is 0 to 7.
 use lex
 use parse
 use check
@@ -62,6 +63,23 @@ fn write_wide(f: Fast, a: Code, o: Op)
     if kind == "wide_int_of"
       pre = 2
     wide_reg(a, 1, pre, 91, to, 0, held_wide(f, a, o.args[0], 16))
+  else if kind == "wide_steps"
+    # vpmovzxbd to, [fixed]
+    put_wide(a, 2, 1, 49, to, 0, 0, 0)
+    push(a.code, bit_and(to, 7) * 8 + 5)
+    fix(a, "fixed", steps_in_pool(a))
+  else if kind == "wide_bytes"
+    # vpmovzxbd
+    wide_spot(a, 2, 1, 49, to, 0, spot_of(f, a, o))
+  else if kind == "wide_int_left" or kind == "wide_int_right" or kind == "wide_int_down"
+    # vpslld, vpsrld or vpsrad. The last one keeps the sign.
+    let which = 6
+    if kind == "wide_int_right"
+      which = 2
+    else if kind == "wide_int_down"
+      which = 4
+    wide_reg(a, 1, 1, 114, which, to, held_wide(f, a, o.args[0], 16))
+    push(a.code, o.n)
   else if kind == "wide_int_mul"
     # vpmulld
     wide_with(f, a, 2, 1, 64, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
@@ -107,6 +125,20 @@ fn write_wide(f: Fast, a: Code, o: Op)
   if o.place >= 32
     # vmovups
     wide_spot(a, 1, 0, 17, to, 0, stack_spot(f, o.place))
+
+# The bytes 0 to 7, as two numbers next to each other.
+fn steps_in_pool(a: Code) -> int
+  for i in 1..length(a.pool)
+    if a.pool[i - 1] == 50462976 and a.pool[i] == 117835012 and a.pool_at[i] == a.pool_at[i - 1] + 4
+      return a.pool_at[i - 1]
+  while length(a.fixed) % 4 != 0
+    push(a.fixed, 0)
+  let at = length(a.fixed)
+  for n in [50462976, 117835012]
+    push(a.pool, n)
+    push(a.pool_at, length(a.fixed))
+    add(a.fixed, n, 4)
+  return at
 
 # vandps, vandnps, vorps, vxorps, vaddps, vmulps, vsubps, vminps, vdivps and vmaxps. `wide_not_but(a, b)` is b where a
 # isn't true.

@@ -397,6 +397,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.28
+
+- **Loops that mix dots in `bytes` run for eight at once** on Windows and Linux, as a program does when it draws without a graphics card. This works for loops such as `for i in 0..count` that end in `put_int32(to, at + i * 4, ...)`, with `get_int32`, `get_byte`, `if`, sums, products and the bit functions. The results are the same to the last bit. A loop that doesn't fit runs one at a time as before.
+- On a Ryzen 7 5700X3D, 10,000 see-through pictures of 32 x 32 dots take 5.7 ms (36.6 with 0.2.27), 10,000 letters of 8 x 12 take 1.9 ms (4.3), and 10,000 boxes of 20 x 12 take 0.65 ms (2.3).
+
 ### 0.2.27
 
 - Programs need fewer checks for ints that get too large, because Noira now knows more values that always fit: a byte, 32 bits out of `bytes`, and what is left when one of those is subtracted. Programs still stop at the same places.

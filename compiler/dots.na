@@ -1,0 +1,425 @@
+noira 1
+# Loops that work out 32 bits at a time for one row of `bytes`, such as mixing the dots of a picture, for eight at once.
+# The last dots of a row also are eight, of which only some change, because rows can be short. Everything goes to the usual
+# loop instead when something could be wrong, such as a row that is too long, as in `eights.na`.
+#
+# The usual loop has ints with 64 bits, and here each has 32. So this works out how large every value can be, and gives up
+# when a sum could get too large, or when 32 bits don't say enough. It goes through the loop twice: first only to see
+# whether all of it can be done, and then to write it.
+use lex
+use parse
+use check
+use middle
+use lower
+use eights
+
+# A value for eight dots. `low` and `high` are the lowest and the highest that it can be. The 32 bits are the last ones of
+# it. For a condition, all bits of a dot are 1 when it's true.
+record Dot fits=false v=-1 low=0 high=0
+
+# One place in `bytes` that goes on with the loop. `parts` are the block and where it starts there, without `more`. It goes
+# on by `size` every round.
+record Row parts:[Expr] more=0 size=0 v=0 at=0
+
+# `writes` is the row that changes, and `held` what it has in this round. It is written at the end of the round.
+record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] whole:[int] wide_whole:[int] rows:[Row] writes=-1 held=-1 at=0
+
+# Gives back where the usual loop starts.
+fn lower_dots(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
+  if w.owners[p.function] or w.free or not w.choose or m.at < 0 or m.parts[m.at].gone
+    return from
+  let l = Dots(name=s.name)
+  if not dots_of_body(w, m, l, s.body, -1) or l.writes < 0
+    return from
+  let outer = length(m.values)
+  add_variable(m, "", from)
+  let end = new_join(m)
+  # All of these have to be 0 or more, so one look at the highest bit of them together is enough.
+  let bad = both(m, "sub", false, read_op(m, "load", false, [pure(m, Op(kind="globals"))], 72, w.own, false), whole_number(m, 1))
+  let count = both(m, "sub", false, to, from)
+  # With fewer, the usual loop is as fast.
+  bad = also(m, bad, both(m, "sub", false, count, whole_number(m, 4)))
+  # Where the last eight end. They have to be in the block too.
+  let up = both(m, "add", false, from, both(m, "and", false, both(m, "add", false, count, whole_number(m, 7)), whole_number(m, -8)))
+  bad = also(m, also(m, bad, from), to)
+  bad = also(m, bad, both(m, "sub", false, whole_number(m, shift_left(1, 40)), to))
+  for row in l.rows
+    row.v = steady(w, m, p, row.parts[0], end)
+    let base = both(m, "add", false, steady(w, m, p, row.parts[1], end), whole_number(m, row.more))
+    let size = whole_number(m, row.size)
+    let last = both(m, "add", false, base, both(m, "mul", false, up, size))
+    bad = also(m, bad, both(m, "add", false, base, both(m, "mul", false, from, size)))
+    bad = also(m, bad, last)
+    bad = also(m, bad, both(m, "sub", false, pure(m, Op(kind="field", args=[row.v])), last))
+    row.at = both(m, "add", false, both(m, "add", false, row.v, base), whole_number(m, 8))
+  # Another place in the block that changes could have what an earlier round wrote.
+  for i in 0..length(l.rows)
+    if i != l.writes
+      let same = both(m, "eq", false, l.rows[i].v, l.rows[l.writes].v)
+      bad = also(m, bad, both(m, "sub", false, whole_number(m, 0), same))
+  let ones: [int] = []
+  for e in l.ones
+    let v = steady(w, m, p, e, end)
+    push(ones, one(m, "number_at", true, v))
+    let more = both(m, "add", false, v, whole_number(m, 2147483648))
+    bad = also(m, also(m, bad, more), both(m, "sub", false, whole_number(m, 6442450943), more))
+  go_on_unless(m, both(m, "lt", false, bad, whole_number(m, 0)), end)
+  if m.at >= 0 and not m.parts[m.at].gone
+    let last = both(m, "add", false, to, whole_number(m, -7))
+    let left = both(m, "and", false, count, whole_number(m, 7))
+    let few = one(m, "number_at", true, left)
+    # Nothing that isn't wide may come between these, because changing between the two takes long.
+    for v in ones
+      push(l.wide, wide_op(m, "wide_all", [v]))
+    for n in l.whole
+      push(l.wide_whole, wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, n))]))
+    # Those of the last eight that belong to the row.
+    let some = wide_op(m, "wide_int_less", [wide_op(m, "wide_steps", []), wide_op(m, "wide_all", [few])])
+    let done = new_join(m)
+    let sets = [outer]
+    let loop = start_loop(m, sets, find_writes(w, p, s))
+    go_on_if(m, both(m, "lt", false, m.values[outer], last), done)
+    l.at = m.values[outer]
+    l.making = true
+    write_dots(w, m, l, s.body, -1)
+    m.values[outer] = both(m, "add", false, l.at, whole_number(m, 8))
+    end_loop(m, loop, sets)
+    land(m, done)
+    let none_left = new_join(m)
+    go_on_if(m, both(m, "lt", false, whole_number(m, 0), left), none_left)
+    if m.at >= 0 and not m.parts[m.at].gone
+      l.at = m.values[outer]
+      l.held = -1
+      write_dots(w, m, l, s.body, some)
+      leave(m, none_left, -1)
+    land(m, none_left)
+    m.values[outer] = to
+    add_op(m, Op(kind="wide_end"))
+  leave(m, end, -1)
+  land(m, end)
+  let start = m.values[outer]
+  pop(m.values)
+  pop(m.names)
+  return start
+
+fn write_dots(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int)
+  if dots_of_body(w, m, l, body, mask)
+    add_op(m, Op(kind="wide_store", args=[l.rows[l.writes].at, l.at, l.held], size=4))
+  changed(m, w.own)
+
+fn also(m: Maker, bad: int, v: int) -> int
+  if is_const(m, v) and m.ops[v].n >= 0
+    return bad
+  return both(m, "or", false, bad, v)
+
+# Whether all of this can be done for eight. `mask` says for which dots it happens, and -1 is all of them.
+fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
+  let before = length(l.made)
+  for s in body
+    if s.kind == "let" and length(s.arms) == 0 and s.name != "" and s.name != l.name
+      let d = dot_of(w, m, l, s.args[0])
+      if not d.fits
+        return false
+      push(l.made, s.name)
+      push(l.now, d)
+    else if s.kind == "call" and length(s.arms) == 0 and is_built_in(w, s.args[0], "put_int32")
+      let e = s.args[0]
+      let row = row_of(l, e, 4)
+      if row < 0 or l.writes >= 0 and l.writes != row
+        return false
+      l.writes = row
+      let d = dot_of(w, m, l, e.args[2])
+      if not d.fits or d.low < -2147483648 or d.high > 4294967295
+        return false
+      if l.making and mask >= 0
+        l.held = wide_op(m, "wide_pick", [mask, d.v, held_dots(m, l)])
+      else
+        l.held = d.v
+    else if s.kind == "if"
+      # The dots that no arm has taken yet.
+      let left = mask
+      for arm in s.arms
+        let by = arm.condition
+        if by
+          let d = condition_of(w, m, l, by)
+          if not d.fits
+            return false
+          let here = d.v
+          if l.making and left >= 0
+            here = wide_op(m, "wide_and", [d.v, left])
+          if not dots_of_body(w, m, l, arm.body, here)
+            return false
+          let every = left
+          if every < 0
+            every = whole_dots(l, -1)
+          left = dots_op(m, l, "wide_not_but", d.v, every)
+        else if not dots_of_body(w, m, l, arm.body, left)
+          return false
+    else
+      return false
+  while length(l.made) > before
+    pop(l.made)
+    pop(l.now)
+  return true
+
+fn is_built_in(w: Whole, e: Expr, name: text) -> bool
+  return e.kind == "call" and is_plain(e) and without_mark(e.name) == name and callee_of(w, false, e) < 0
+
+fn dots_op(m: Maker, l: Dots, kind: text, a: int, b: int) -> int
+  if not l.making
+    return -1
+  return wide_op(m, kind, [a, b])
+
+fn shifted(m: Maker, l: Dots, kind: text, a: int, by: int) -> int
+  if not l.making or by == 0
+    return a
+  return add_op(m, Op(kind=kind, args=[a], n=by, number=true, wide=true))
+
+# The same int for all eight.
+fn whole_dots(l: Dots, n: int) -> int
+  let i = 0
+  while i < length(l.whole) and l.whole[i] != n
+    i += 1
+  if l.making
+    return l.wide_whole[i]
+  if i == length(l.whole)
+    push(l.whole, n)
+  return -1
+
+# What is in the row that changes.
+fn held_dots(m: Maker, l: Dots) -> int
+  if l.held < 0 and l.making
+    l.held = add_op(m, Op(kind="wide_load", args=[l.rows[l.writes].at, l.at], number=true, wide=true, size=4))
+  return l.held
+
+# Whether this has the same value in all rounds, and is easy to work out.
+fn is_steady(l: Dots, e: Expr) -> bool
+  if not is_plain(e)
+    return false
+  if e.kind == "name"
+    return e.name != l.name and not is_in(l.made, e.name)
+  return e.kind == "int" or e.kind == "field" and is_steady(l, e.args[0])
+
+fn same_steady(a: Expr, b: Expr) -> bool
+  if a.kind != b.kind or a.name != b.name or a.value != b.value or length(a.args) != length(b.args)
+    return false
+  return length(a.args) == 0 or same_steady(a.args[0], b.args[0])
+
+# The row that `get_int32(block, base + i * 4)` or `get_byte(block, base + i)` goes along, or -1.
+fn row_of(l: Dots, e: Expr, size: int) -> int
+  let block = e.args[0]
+  let at = e.args[1]
+  if not is_steady(l, block) or not is_plain(at)
+    return -1
+  let more = 0
+  while at.kind == "+" and at.args[1].kind == "int" and is_plain(at.args[0]) and at.args[1].value < 1000000
+    more += at.args[1].value
+    at = at.args[0]
+  let base = Expr(kind="int", type="int")
+  if not is_round(l, at, size)
+    if at.kind != "+"
+      return -1
+    if is_round(l, at.args[1], size)
+      base = at.args[0]
+    else if is_round(l, at.args[0], size)
+      base = at.args[1]
+    else
+      return -1
+    if not is_steady(l, base) or base.kind == "int" and base.value > 1000000000
+      return -1
+  for i in 0..length(l.rows)
+    let row = l.rows[i]
+    if row.size == size and row.more == more and same_steady(row.parts[0], block) and same_steady(row.parts[1], base)
+      return i
+  push(l.rows, Row(parts=[block, base], more=more, size=size))
+  return length(l.rows) - 1
+
+# `i`, or `i * 4`.
+fn is_round(l: Dots, e: Expr, size: int) -> bool
+  if not is_plain(e)
+    return false
+  if size == 1
+    return e.kind == "name" and e.name == l.name
+  return e.kind == "*" and is_round(l, e.args[0], 1) and e.args[1].kind == "int" and e.args[1].value == size
+
+fn dot_of(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
+  let none_of_it = Dot()
+  if not is_plain(e)
+    return none_of_it
+  if e.kind == "int"
+    if e.value < -2147483648 or e.value > 4294967295
+      return none_of_it
+    return Dot(fits=true, v=whole_dots(l, e.value), low=e.value, high=e.value)
+  if e.kind == "name"
+    for i in 0..length(l.made)
+      if l.made[i] == e.name
+        return l.now[i]
+  if e.kind == "name" or e.kind == "field"
+    if not is_kind(e.type, "int") or not is_steady(l, e)
+      return none_of_it
+    let i = 0
+    while i < length(l.ones) and not same_steady(l.ones[i], e)
+      i += 1
+    let out = Dot(fits=true, low=-2147483648, high=4294967295)
+    if l.making
+      out.v = l.wide[i]
+    else if i == length(l.ones)
+      push(l.ones, e)
+    return out
+  if is_built_in(w, e, "get_int32")
+    let row = row_of(l, e, 4)
+    if row < 0
+      return none_of_it
+    let out = Dot(fits=true, low=-2147483648, high=2147483647)
+    if l.making and row == l.writes
+      out.v = held_dots(m, l)
+    else if l.making
+      out.v = add_op(m, Op(kind="wide_load", args=[l.rows[row].at, l.at], number=true, wide=true, size=4))
+    return out
+  if is_built_in(w, e, "get_byte")
+    let row = row_of(l, e, 1)
+    if row < 0
+      return none_of_it
+    let out = Dot(fits=true, high=255)
+    if l.making
+      out.v = add_op(m, Op(kind="wide_bytes", args=[l.rows[row].at, l.at], number=true, wide=true, size=1))
+    return out
+  if is_built_in(w, e, "bit_and")
+    return dots_and(w, m, l, e.args[0], e.args[1])
+  if is_built_in(w, e, "bit_or") or is_built_in(w, e, "bit_xor")
+    let a = dot_of(w, m, l, e.args[0])
+    let b = dot_of(w, m, l, e.args[1])
+    let kind = "wide_or"
+    if without_mark(e.name) == "bit_xor"
+      kind = "wide_xor"
+    if not a.fits or not b.fits
+      return none_of_it
+    if a.low >= 0 and b.low >= 0
+      # Two ints have no more bits together than their sum.
+      return sum_of(m, l, kind, a, b, 0, a.high, b.high)
+    if not has_sign(a) or not has_sign(b)
+      return none_of_it
+    return Dot(fits=true, v=dots_op(m, l, kind, a.v, b.v), low=-2147483648, high=2147483647)
+  if is_built_in(w, e, "shift_left")
+    let by = e.args[1]
+    let a = dot_of(w, m, l, e.args[0])
+    if not a.fits or by.kind != "int" or by.value < 0 or by.value > 31 or a.high > shift_left(1, 30) or a.low < -shift_left(1, 30)
+      return none_of_it
+    return Dot(fits=true, v=shifted(m, l, "wide_int_left", a.v, by.value), low=a.low * shift_left(1, by.value), high=a.high * shift_left(1, by.value))
+  let by = bits_down(w, e)
+  if by >= 0
+    let a = dot_of(w, m, l, e.args[0])
+    let kind = "wide_int_down"
+    if a.low >= 0
+      kind = "wide_int_right"
+    else if not has_sign(a)
+      return none_of_it
+    if not a.fits or a.high > 4294967295
+      return none_of_it
+    return Dot(fits=true, v=shifted(m, l, kind, a.v, by), low=shift_right(a.low, by), high=shift_right(a.high, by))
+  if e.kind == "mod" and power_of(e.args[1]) >= 0
+    let rest = Expr(kind="int", type="int", value=e.args[1].value - 1)
+    return dots_and(w, m, l, e.args[0], rest)
+  if e.kind != "+" and e.kind != "-" and e.kind != "*"
+    return none_of_it
+  let a = dot_of(w, m, l, e.args[0])
+  let b = dot_of(w, m, l, e.args[1])
+  if not a.fits or not b.fits
+    return none_of_it
+  if e.kind == "+"
+    return sum_of(m, l, "wide_int_add", a, b, a.low + b.low, a.high, b.high)
+  if e.kind == "-"
+    return sum_of(m, l, "wide_int_sub", a, b, a.low - b.high, a.high, -b.low)
+  # Each is so small that the product fits, whatever its sign.
+  let large = shift_left(1, 33)
+  let one = furthest(a)
+  let two = furthest(b)
+  if one > large or two > shift_left(1, 28) and one > shift_left(1, 28) or two > large
+    return none_of_it
+  let out = Dot(fits=true, v=dots_op(m, l, "wide_int_mul", a.v, b.v), high=one * two)
+  if a.low < 0 or b.low < 0
+    out.low = -out.high
+  return out
+
+fn sum_of(m: Maker, l: Dots, kind: text, a: Dot, b: Dot, low: int, one: int, two: int) -> Dot
+  let far = shift_left(1, 61)
+  if one > far or two > far or low < -far
+    return Dot()
+  return Dot(fits=true, v=dots_op(m, l, kind, a.v, b.v), low=low, high=one + two)
+
+fn furthest(d: Dot) -> int
+  if -d.low > d.high
+    return -d.low
+  return d.high
+
+# Whether the 32 bits say all of it, when the first is the sign.
+fn has_sign(d: Dot) -> bool
+  return d.low >= -2147483648 and d.high <= 2147483647
+
+# Which power of 2 this is, up to 2^31, or -1.
+fn power_of(e: Expr) -> int
+  for i in 0..32
+    if e.kind == "int" and e.value == shift_left(1, i)
+      return i
+  return -1
+
+# By how many bits this moves its first value down, or -1.
+fn bits_down(w: Whole, e: Expr) -> int
+  if e.kind == "//"
+    return power_of(e.args[1])
+  if is_built_in(w, e, "shift_right") and e.args[1].kind == "int" and e.args[1].value >= 0 and e.args[1].value < 32
+    return e.args[1].value
+  return -1
+
+fn dots_and(w: Whole, m: Maker, l: Dots, left: Expr, right: Expr) -> Dot
+  let b = dot_of(w, m, l, right)
+  if not b.fits
+    return b
+  let by = bits_down(w, left)
+  if by >= 0 and is_plain(left) and right.kind == "int" and right.value >= 0 and right.value < shift_left(1, 32 - by)
+    # Only bits that come from the last 32 are left, so it can be as large as it wants.
+    let a = dot_of(w, m, l, left.args[0])
+    if not a.fits
+      return a
+    return Dot(fits=true, v=dots_op(m, l, "wide_and", shifted(m, l, "wide_int_right", a.v, by), b.v), high=b.high)
+  let a = dot_of(w, m, l, left)
+  if not a.fits
+    return a
+  let out = Dot(fits=true, v=dots_op(m, l, "wide_and", a.v, b.v))
+  if a.low >= 0 and (b.low < 0 or a.high < b.high)
+    out.high = a.high
+  else if b.low >= 0
+    out.high = b.high
+  else if has_sign(a) and has_sign(b)
+    out.low = -2147483648
+    out.high = 2147483647
+  else
+    return Dot()
+  return out
+
+fn condition_of(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
+  if not is_plain(e)
+    return Dot()
+  if e.kind == "and" or e.kind == "or"
+    let a = condition_of(w, m, l, e.args[0])
+    let b = condition_of(w, m, l, e.args[1])
+    return Dot(fits=a.fits and b.fits, v=dots_op(m, l, "wide_" + e.kind, a.v, b.v))
+  if e.kind == "not"
+    let a = condition_of(w, m, l, e.args[0])
+    return Dot(fits=a.fits, v=dots_op(m, l, "wide_xor", a.v, whole_dots(l, -1)))
+  if not is_in(["==", "!=", "<", "<=", ">", ">="], e.kind) or not is_kind(e.args[0].type, "int")
+    return Dot()
+  let a = dot_of(w, m, l, e.args[0])
+  let b = dot_of(w, m, l, e.args[1])
+  if not a.fits or not b.fits or not has_sign(a) or not has_sign(b)
+    return Dot()
+  let v = 0
+  if e.kind == "==" or e.kind == "!="
+    v = dots_op(m, l, "wide_int_equal", a.v, b.v)
+  else if e.kind == "<" or e.kind == ">="
+    v = dots_op(m, l, "wide_int_less", a.v, b.v)
+  else
+    v = dots_op(m, l, "wide_int_less", b.v, a.v)
+  if e.kind == "!=" or e.kind == "<=" or e.kind == ">="
+    v = dots_op(m, l, "wide_xor", v, whole_dots(l, -1))
+  return Dot(fits=true, v=v)
