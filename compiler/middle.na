@@ -47,9 +47,10 @@ use check
 # the op reads, and `version` counts how often that has changed. `safe` says that it can be read at any time, because
 # its address is certain to be one. `wide` says that the value is 8 numbers. `address` says that the value is such an
 # address. `most` is the most that this int can be when it's certain to be 0 or more and somebody knows that already, and
-# otherwise -1. `next` is the next op with the same `hash`. The rest is for `registers.na`: where the value is used first
+# otherwise -1. `made` is how many fields the record has that this call makes, when none of them has to be freed, and `drops`
+# is for a call that frees something. `next` is the next op with the same `hash`. The rest is for `registers.na`: where the value is used first
 # and last, how often, and where it is.
-record Op kind="" number=false args:[int] n=0 size=8 tag=-1 version=0 part=-1 safe=false next=-1 used=false start=-1 end=-1 weight=0.0 place=-1 address=false wide=false most=-1
+record Op kind="" number=false args:[int] n=0 size=8 tag=-1 version=0 part=-1 safe=false next=-1 used=false start=-1 end=-1 weight=0.0 place=-1 address=false wide=false most=-1 made=-1 drops=false
 
 # `how` it ends: `jump` to `yes`, `branch` to `yes` or `no` by `by`, `return` with `by`, or `stop`, when nothing gets
 # there. Nothing at all gets to one that is `gone`. `above` is the part that is always run before this one, and `depth` counts those. `fact` is an op that is known

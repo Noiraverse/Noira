@@ -1,0 +1,152 @@
+noira 1
+# Small records that never leave their function, such as a vector that is made only to add it to another one. Those need no
+# memory: each field becomes a value of its own, which can stay in a register. This looks at a function when all of it is
+# there, also what was put into it from others.
+#
+# It works for a record when only its fields are read, and when they are all set right where it's made. A name can hold
+# several of these, one after the other or one for each way that leads there.
+use lex
+use parse
+use check
+use middle
+
+# For each op, `leaves` says that the record has to stay in memory, and `about` whether it is a record at all. `moved` has
+# the value to take instead, or -1. `fields` has the ops with the fields of a record, and `ways` the new ops of a part.
+record Loose about:[bool] leaves:[bool] moved:[int] fields:[[int]] ways:[[int]]
+
+fn settle_records(m: Maker)
+  let some = false
+  for o in m.ops
+    some = some or o.made >= 0
+  if not some
+    return
+  let l = Loose()
+  for o in m.ops
+    push(l.about, o.kind == "call" and o.made >= 0)
+    push(l.leaves, false)
+    push(l.moved, -1)
+    push(l.fields, [])
+  find_records(m, l)
+  if not is_any_loose(l)
+    return
+  for part in m.parts
+    push(l.ways, [])
+  take_fields(m, l)
+  for v in 0..length(l.about)
+    let o = m.ops[v]
+    if length(o.args) > 0 and stays_loose(l, o.args[0]) or stays_loose(l, v)
+      # Making it, setting its fields, reading them and freeing it.
+      o.kind = "const"
+      o.args = []
+      o.n = 0
+      o.number = false
+  for o in m.ops
+    for j in 0..length(o.args)
+      o.args[j] = after_all(l, o.args[j])
+  for i in 0..length(m.parts)
+    let part = m.parts[i]
+    if part.by >= 0
+      part.by = after_all(l, part.by)
+    if length(l.ways[i]) > 0
+      for v in part.ops
+        push(l.ways[i], v)
+      part.ops = l.ways[i]
+
+fn is_any_loose(l: Loose) -> bool
+  for v in 0..length(l.about)
+    if stays_loose(l, v)
+      return true
+  return false
+
+fn stays_loose(l: Loose, v: int) -> bool
+  return v >= 0 and v < length(l.about) and l.about[v] and not l.leaves[v]
+
+fn after_all(l: Loose, v: int) -> int
+  while v >= 0 and v < length(l.moved) and l.moved[v] >= 0
+    v = l.moved[v]
+  return v
+
+fn find_records(m: Maker, l: Loose)
+  let more = true
+  while more
+    more = false
+    for v in 0..length(m.ops)
+      let o = m.ops[v]
+      if o.kind == "phi" and not l.about[v]
+        for arg in o.args
+          if l.about[arg] and not l.about[v]
+            l.about[v] = true
+            more = true
+  for o in m.ops
+    for i in 0..length(o.args)
+      let v = o.args[i]
+      if l.about[v] and not is_use_of_field(m, o, i)
+        l.leaves[v] = true
+  for part in m.parts
+    if part.by >= 0
+      l.leaves[part.by] = true
+  # Where ways come together, all of them have to be such a record, or none is.
+  more = true
+  while more
+    more = false
+    for v in 0..length(m.ops)
+      let o = m.ops[v]
+      if o.kind == "phi" and l.about[v]
+        for arg in o.args
+          if not l.about[arg] or l.leaves[arg] != l.leaves[v]
+            more = more or not l.leaves[v] or not l.leaves[arg]
+            l.leaves[v] = true
+            l.leaves[arg] = true
+
+fn is_use_of_field(m: Maker, o: Op, which: int) -> bool
+  if o.kind == "phi"
+    return true
+  if which != 0
+    return false
+  if o.kind == "field" or o.kind == "call" and o.drops
+    return true
+  let holder = m.ops[o.args[0]]
+  return o.kind == "set_field" and holder.kind == "call" and holder.part == o.part
+
+# Finds the value for each time that a field is read.
+fn take_fields(m: Maker, l: Loose)
+  let count = length(m.ops)
+  # In the part where a record is made, a field can be read before it gets its last value.
+  for part in m.parts
+    for v in part.ops
+      let o = m.ops[v]
+      if stays_loose(l, v) and o.kind == "call"
+        for i in 0..o.made
+          push(l.fields[v], -1)
+      else if length(o.args) > 0 and stays_loose(l, o.args[0]) and m.ops[o.args[0]].kind == "call"
+        let place = shift_right(o.n, 3)
+        if o.kind == "set_field"
+          l.fields[o.args[0]][place] = o.args[1]
+        else if o.kind == "field" and m.ops[o.args[0]].part == o.part
+          l.moved[v] = field_of(m, l, o.args[0], place, o.number)
+  for v in 0..count
+    let o = m.ops[v]
+    if o.kind == "field" and l.moved[v] < 0 and stays_loose(l, o.args[0])
+      l.moved[v] = field_of(m, l, o.args[0], shift_right(o.n, 3), o.number)
+
+# The value of a field at the end of the part where the record `v` comes from.
+fn field_of(m: Maker, l: Loose, v: int, place: int, number: bool) -> int
+  let o = m.ops[v]
+  let fields = l.fields[v]
+  while length(fields) <= place
+    push(fields, -1)
+  if fields[place] >= 0
+    return fields[place]
+  if o.kind == "call"
+    push(m.ops, Op(kind="const", number=number, part=0))
+    push(m.parts[0].ops, length(m.ops) - 1)
+    fields[place] = length(m.ops) - 1
+    return fields[place]
+  let way = Op(kind="phi", number=number, part=o.part)
+  push(m.ops, way)
+  # Known from here on, because in a loop this can lead back to itself.
+  fields[place] = length(m.ops) - 1
+  push(l.ways[o.part], fields[place])
+  for arg in slice(o.args, 0, length(o.args))
+    push(way.args, field_of(m, l, arg, place, number))
+  return fields[place]

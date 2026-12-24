@@ -1,0 +1,64 @@
+# Small records that never leave their function need no memory. These do the same as records in a list, which always do.
+record Vec x=0.0 y=0.0 z=0.0 hits=0 seen=false
+
+fn add(a: Vec, b: Vec) -> Vec
+  return Vec(x=a.x + b.x, y=a.y + b.y, z=a.z + b.z, hits=a.hits + b.hits, seen=a.seen or b.seen)
+
+fn times(a: Vec, by: number) -> Vec
+  return Vec(x=a.x * by, y=a.y * by, z=a.z * by, hits=a.hits)
+
+# Two ways to one record.
+fn unit(a: Vec) -> Vec
+  let size = sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+  if size == 0.0
+    return Vec(seen=true)
+  return times(a, 1.0 / size)
+
+fn moves(count: int) -> Vec
+  let place = Vec(z=1.0)
+  let speed = Vec(x=0.5, y=0.25, hits=1)
+  for i in 0..count
+    let before = place
+    place = add(before, speed)
+    if place.x > 5.0
+      place = Vec(y=place.y * 0.5, hits=place.hits, seen=true)
+    else if i % 7 == 3
+      speed = unit(add(speed, Vec(x=place.y)))
+      speed.hits = 2
+      speed.y += 0.125
+  return place
+
+fn moves_in_list(count: int) -> Vec
+  let both = [Vec(z=1.0), Vec(x=0.5, y=0.25, hits=1)]
+  for i in 0..count
+    both[0] = add(both[0], both[1])
+    if both[0].x > 5.0
+      both[0] = Vec(y=both[0].y * 0.5, hits=both[0].hits, seen=true)
+    else if i % 7 == 3
+      both[1] = unit(add(both[1], Vec(x=both[0].y)))
+      both[1].hits = 2
+      both[1].y += 0.125
+  return copy(both[0])
+
+# A record that is read before it changes, and one that starts as nothing but 0.
+fn changes(n: int) -> text
+  let a = Vec(hits=n)
+  let old = a.hits
+  a.hits = old + 5
+  let b = copy(a)
+  a.hits += b.hits
+  let empty = Vec()
+  while empty.hits < n
+    empty.hits += 2
+  return f"{old} {a.hits} {b.hits} {empty.hits} {empty.x} {empty.seen}"
+
+fn main()
+  let bad = 0
+  for count in 0..200
+    if moves(count) != moves_in_list(count)
+      bad += 1
+  let last = moves(200)
+  print(f"{bad} differ, {last.x} {last.y} {last.z} {last.hits} {last.seen}")
+  print(changes(7))
+  let still = unit(Vec())
+  print(f"{still.x} {still.seen}")

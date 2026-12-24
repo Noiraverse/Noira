@@ -8,6 +8,7 @@ use middle
 use builtins
 use eights
 use dots
+use loose
 
 # Everything that is known about the whole program. `owners` says of each function whether it is the runtime's.
 # `writes` has the kinds of memory that each function changes, also through others. `flat` are those that never end up
@@ -220,7 +221,10 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     push(callees, function_named(w, true, slice(e.after, 1, length(e.after))))
   if e.kind == "take"
     look_at_take(w, e.args[0], writes)
-  if e.kind == "new" or e.kind == "list"
+  if e.kind == "new" and is_plain_record(w.records[record_index(w, e.type)])
+    # `loose.na` often leaves these out.
+    size += 3
+  else if e.kind == "new" or e.kind == "list"
     size += 10
   if e.kind == "entry"
     push(callees, function_named(w, true, runtime_entry(e)))
@@ -346,6 +350,7 @@ fn lower_function(w: Whole, index: int) -> Maker
     add_variable(m, f.params[i].name, v)
   lower_body(w, m, p, f.body)
   end_function(m, -1)
+  settle_records(m)
   return m
 
 # Whether a value of this type is always the address of something.
@@ -1106,29 +1111,47 @@ fn truth_split(w: Whole, m: Maker, p: Place, e: Expr, yes: int, no: int)
       split(m, both(m, "eq", false, v, whole_number(m, 0)), no, yes)
 
 # Memory starts as 0, so an empty record is already there.
+# Whether nothing in it has to be freed.
+fn is_plain_record(r: Record) -> bool
+  for f in r.fields
+    let type = f.type
+    if type == "" or needs_care(type)
+      return false
+  return true
+
 fn make_record(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let index = record_index(w, e.type)
   let r = w.records[index]
   let maker = "alloc"
   if w.frees
     maker = "new_record"
-  let out = call_named(w, m, p, maker, [whole_number(m, length(r.fields) * 8)], e)
+  # The fields come first, so that all of them are set right where the record is made.
+  let places: [int] = []
+  let values: [int] = []
   for i in 0..length(r.fields)
     let f = r.fields[i]
     let default = f.default
     let given = false
     for g in e.given
       given = given or g.name == f.name
+    if not given and (is_kind(f.type, "bytes") or is_kind(f.type, "list") or default)
+      push(places, i)
     if not given and is_kind(f.type, "bytes")
-      start_field(m, out, i, call_named(w, m, p, "new_bytes", [whole_number(m, 0), whole_number(m, 0)], e))
+      push(values, call_named(w, m, p, "new_bytes", [whole_number(m, 0), whole_number(m, 0)], e))
     else if not given and is_kind(f.type, "list")
-      start_field(m, out, i, nothing_of(w, m, p, f.type, e))
+      push(values, nothing_of(w, m, p, f.type, e))
     else if not given and default
-      start_field(m, out, i, value(w, m, p, default))
+      push(values, value(w, m, p, default))
   for g in e.given
     let v = g.value
     if v
-      start_field(m, out, place_in_record(r, g.name), value(w, m, p, v))
+      push(places, place_in_record(r, g.name))
+      push(values, value(w, m, p, v))
+  let out = call_named(w, m, p, maker, [whole_number(m, length(r.fields) * 8)], e)
+  if is_plain_record(r) and m.ops[out].kind == "call"
+    m.ops[out].made = length(r.fields)
+  for i in 0..length(places)
+    start_field(m, out, places[i], values[i])
   return out
 
 # Nothing can have read this memory before, so it doesn't count as a change.
@@ -1194,7 +1217,7 @@ fn call_function(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int
   let depth = -1
   if counts_calls(w, p, callee)
     depth = p.depth + 1
-  let out = add_op(m, Op(kind="call", number=is_number(f.gives), args=given, n=callee, tag=depth, version=at, address=is_address(f.gives)))
+  let out = add_op(m, Op(kind="call", number=is_number(f.gives), args=given, n=callee, tag=depth, version=at, address=is_address(f.gives), drops=w.owners[callee] and starts_with(f.name, "drop_")))
   for tag in 0..w.tags
     if w.writes[callee][tag] or w.owners[p.function] and tag >= w.lists_at
       changed(m, tag)

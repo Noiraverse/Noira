@@ -397,6 +397,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.29
+
+- **Small records that a function only uses on the spot need no memory any more.** Their fields stay in the processor's registers. This is for records with only ints, numbers, choices, and true and false, such as a vector that is made to add it to another one. It also works when a function gives such a record back, if that function is short.
+- 10 million rounds with three such vectors each take 19 ms, and took 265. Moving a point along takes 13 ms (176), and making vectors one long takes 36 (231), on a Ryzen 7 5700X3D.
+- A record still takes memory when it goes into a list or another record, when a longer function gets it, or when a field changes inside an `if` or a loop that the record was made outside of.
+
 ### 0.2.28
 
 - **Loops that mix dots in `bytes` run for eight at once** on Windows and Linux, as a program does when it draws without a graphics card. This works for loops such as `for i in 0..count` that end in `put_int32(to, at + i * 4, ...)`, with `get_int32`, `get_byte`, `if`, sums, products and the bit functions. The results are the same to the last bit. A loop that doesn't fit runs one at a time as before.
