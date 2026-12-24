@@ -71,3 +71,26 @@ $ always
 first
 ints.na:99:33: 9223372036854775807 + 1 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_add(a, b)` starts again at the other end instead.
 exit 1
+$ ranges
+-9223372036854775808 9223372032559808512 -9223372036854775808 -2147483649 -9223372036854775807 -35
+-1 0
+255 0
+exit 0
+$ low
+ints.na:116:17: -2147483648 * 4294967297 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_mul(a, b)` starts again at the other end instead.
+exit 1
+$ high
+ints.na:118:18: 2147483647 * 4294967299 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_mul(a, b)` starts again at the other end instead.
+exit 1
+$ byte
+ints.na:120:26: -257 * 36028797018963968 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_mul(a, b)` starts again at the other end instead.
+exit 1
+$ above
+ints.na:122:5: 4294967296 doesn't fit in 32 bits.
+exit 1
+$ below
+ints.na:124:5: -2147483649 doesn't fit in 32 bits.
+exit 1
+$ small
+ints.na:126:5: a byte goes from 0 to 255, and this is 256.
+exit 1

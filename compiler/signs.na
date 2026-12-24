@@ -15,7 +15,7 @@ record Signs moved:[int] halved:[bool] most:[int] zero=-1 steps=0
 fn settle_signs(m: Maker)
   let some = false
   for o in m.ops
-    if is_sum_check(o)
+    if is_sum_check(o) or o.kind == "check_fits"
       some = true
     if o.kind == "sar" and is_number_op(m, o.args[1], 63)
       some = true
@@ -51,7 +51,7 @@ fn settle_signs(m: Maker)
     if part.by >= 0
       part.by = goes(s, part.by)
   for o in m.ops
-    if is_sum_check(o) and always_fits(m, s, o)
+    if (is_sum_check(o) or o.kind == "check_fits") and always_fits(m, s, o)
       # Nothing needs this.
       o.kind = "const"
       o.args = []
@@ -60,26 +60,68 @@ fn is_sum_check(o: Op) -> bool
   return o.kind == "check_add" or o.kind == "check_sub" or o.kind == "check_mul"
 
 fn always_fits(m: Maker, s: Signs, o: Op) -> bool
-  let one = m.ops[goes(s, o.args[0])]
-  let two = m.ops[goes(s, o.args[1])]
-  if one.kind == "const" and two.kind == "const"
-    return fits(o.kind, one.n, two.n)
-  let a = asked(m, s, o.args[0])
-  if o.kind == "check_mul"
-    if a < 0
-      return false
-    let b = asked(m, s, o.args[1])
-    return b >= 0 and (b == 0 or a <= highest_int() / b)
-  if two.kind == "const"
-    if two.n < 0 and o.kind == "check_sub"
-      return a >= 0 and a <= highest_int() + two.n
-    if two.n < 0 or o.kind == "check_sub"
-      return a >= 0
-    return a >= 0 and a <= highest_int() - two.n
-  if a < 0
-    return false
-  let b = asked(m, s, o.args[1])
-  return b >= 0 and (o.kind == "check_sub" or a <= highest_int() - b)
+  s.steps = 100
+  let a = range_of(m, s, o.args[0])
+  let b = range_of(m, s, o.args[1])
+  if o.kind == "check_fits"
+    return a.low >= 0 and a.high < b.low
+  return both_fit(o.kind, a, b)
+
+# The lowest and the highest that a value can be.
+record Range low=0 high=0
+
+fn any_int() -> Range
+  return Range(low=-highest_int() - 1, high=highest_int())
+
+# Whether this sum or product fits, whatever the two are.
+fn both_fit(kind: text, a: Range, b: Range) -> bool
+  if kind == "check_add"
+    return fits(kind, a.low, b.low) and fits(kind, a.high, b.high)
+  if kind == "check_sub"
+    return fits(kind, a.low, b.high) and fits(kind, a.high, b.low)
+  return fits(kind, a.low, b.low) and fits(kind, a.low, b.high) and fits(kind, a.high, b.low) and fits(kind, a.high, b.high)
+
+fn range_of(m: Maker, s: Signs, v: int) -> Range
+  let o = m.ops[goes(s, v)]
+  if o.kind == "const"
+    return Range(low=o.n, high=o.n)
+  let most = most_of(m, s, v)
+  if most >= 0
+    return Range(high=most)
+  if s.steps < 0
+    return any_int()
+  if o.kind == "item" and o.size == 4
+    return Range(low=-2147483648, high=2147483647)
+  if o.kind == "sar" and is_const(m, o.args[1])
+    let a = range_of(m, s, o.args[0])
+    let by = m.ops[o.args[1]].n
+    return Range(low=shift_right(a.low, by), high=shift_right(a.high, by))
+  if o.kind == "choose"
+    let a = range_of(m, s, o.args[2])
+    let b = range_of(m, s, o.args[3])
+    return with_value(with_value(a, b.low), b.high)
+  if o.kind != "add" and o.kind != "sub" and o.kind != "mul"
+    return any_int()
+  let a = range_of(m, s, o.args[0])
+  let b = range_of(m, s, o.args[1])
+  if not both_fit("check_" + o.kind, a, b)
+    return any_int()
+  if o.kind == "add"
+    return Range(low=a.low + b.low, high=a.high + b.high)
+  if o.kind == "sub"
+    return Range(low=a.low - b.high, high=a.high - b.low)
+  let out = Range(low=a.low * b.low, high=a.low * b.low)
+  for n in [a.low * b.high, a.high * b.low, a.high * b.high]
+    out = with_value(out, n)
+  return out
+
+# The same range, or a larger one that has `n` too.
+fn with_value(r: Range, n: int) -> Range
+  if n < r.low
+    return Range(low=n, high=r.high)
+  if n > r.high
+    return Range(low=r.low, high=n)
+  return r
 
 fn goes(s: Signs, v: int) -> int
   while v >= 0 and s.moved[v] >= 0
@@ -140,7 +182,7 @@ fn most_of(m: Maker, s: Signs, v: int) -> int
     if o.n < 0
       return -1
     return o.n
-  if kind == "byte" or kind == "load_byte"
+  if kind == "byte" or kind == "load_byte" or kind == "item" and o.size == 1 and not o.number
     return 255
   if is_in(["eq", "lt", "feq", "flt", "fle", "not"], kind)
     return 1
@@ -223,7 +265,7 @@ fn most_of_phi(m: Maker, s: Signs, v: int) -> int
         return -1
   if not counts
     return out
-  # In such small steps, counting from here to 2^61 takes years.
-  if out > shift_left(1, 60)
+  # In such small steps, counting from here to 2^60 takes months.
+  if out > shift_left(1, 59)
     return -1
-  return shift_left(1, 61)
+  return shift_left(1, 60)

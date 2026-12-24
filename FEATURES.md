@@ -397,6 +397,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.2.27
+
+- Programs need fewer checks for ints that get too large, because Noira now knows more values that always fit: a byte, 32 bits out of `bytes`, and what is left when one of those is subtracted. Programs still stop at the same places.
+- Drawing see-through pictures into `bytes` takes 36.6 ms, for 10,000 of them with 32 x 32 dots. It took 43.4 with 0.2.26, and 39.1 with 0.2.22, which had no such checks.
+
 ### 0.2.26
 
 - **A library of C can take a list of numbers**, as `corners: [number]`, and gets the numbers themselves without a copy. `slice(corners, a, b)` in such a call isn't copied either.

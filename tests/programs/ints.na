@@ -97,3 +97,30 @@ fn main()
   if word == "always"
     print("first")
     print(9223372036854775807 + 1)
+  # These are certain to fit, or just don't. The compiler works that out from how large each part can be.
+  let block = bytes(8)
+  put_int32(block, 0, -2147483648)
+  put_int32(block, 4, 2147483647)
+  let low = get_int32(block, 0)
+  let high = get_int32(block, 4)
+  let byte = get_byte(block, 0)
+  if word == "ranges"
+    print(f"{low * 4294967296} {high * 4294967296} {(byte - 256) * 36028797018963968} {low - 1} {shift_right(low, 31) * most} {(5 - byte) * (byte - 7)}")
+    put_int32(block, 0, high + 2147483648)
+    put_int32(block, 4, low + 2147483648)
+    print(f"{get_int32(block, 0)} {get_int32(block, 4)}")
+    put_byte(block, 0, 255 - byte)
+    put_byte(block, 1, shift_right(low, 24) + 128)
+    print(f"{get_byte(block, 0)} {get_byte(block, 1)}")
+  if word == "low"
+    print(low * 4294967297)
+  if word == "high"
+    print(high * 4294967299)
+  if word == "byte"
+    print((byte - 257) * 36028797018963968)
+  if word == "above"
+    put_int32(block, 0, high + 2147483649)
+  if word == "below"
+    put_int32(block, 0, low - 1)
+  if word == "small"
+    put_byte(block, 0, 256 - byte)
