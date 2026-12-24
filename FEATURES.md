@@ -397,6 +397,23 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.0
+
+The big update for speed. It brings together everything since 0.2.22, and each part has its own entry below.
+
+**What programs have to change**
+
+- **An int that gets too large stops the program**, with the place and the two ints. Hashes and random numbers that relied on starting again at the other end use `wrapping_add`, `wrapping_sub` and `wrapping_mul` now.
+- **`create_folder` and `delete_file` can go wrong**, like `write_file`. They need `try` or `else`, and `noira fix` puts `try` in front of them.
+- Taking something out of a list while a loop goes through it is a mistake, unless the loop ends right after that.
+- `number("1e99")` is a mistake, and no longer `inf`.
+
+**What is faster**, on a Ryzen 7 5700X3D and compared with 0.2.22
+
+- Drawing into `bytes` without a graphics card: 10,000 see-through pictures take 5.7 ms (39.1), 10,000 letters 1.9 ms (4.8), and 10,000 boxes 0.64 ms (2.9).
+- The big drawing board of Noice takes 10.4 ms a frame (15.9), with a trial copy of Noice that uses the new functions.
+- Sums with small records, such as vectors, are 6 to 14 times as fast as with 0.2.28 when the records are only used on the spot.
+
 ### 0.2.29
 
 - **Small records that a function only uses on the spot need no memory any more.** Their fields stay in the processor's registers. This is for records with only ints, numbers, choices, and true and false, such as a vector that is made to add it to another one. It also works when a function gives such a record back, if that function is short.
