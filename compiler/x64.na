@@ -117,9 +117,11 @@ fn compile(program: Program, system: text) -> Code
   let own: [int] = []
   for name in lanes()
     push(own, new_label(a))
-  # For `copy`, and `same_bytes` on ARM.
+  # For `copy`.
   push(own, new_label(a))
-  if a.arm
+  # `same_bytes`, and on x64 `same_numbers`.
+  push(own, new_label(a))
+  if not a.arm
     push(own, new_label(a))
   a.words = whole.words
   a.ends = whole.ends
@@ -158,6 +160,12 @@ fn compile(program: Program, system: text) -> Code
   fill_up(a, 64)
   set_label(a, own[7])
   add_copy(a)
+  fill_up(a, 64)
+  set_label(a, own[8])
+  add_same_bytes(a)
+  fill_up(a, 64)
+  set_label(a, own[9])
+  add_same_numbers(a)
   return a
 
 # Linux gives a program less stack than the deepest calls need, so this gets 1 GB, which only takes memory once it is
@@ -866,18 +874,19 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     write_choose(f, a, o)
   else if kind == "call"
     write_call(f, a, v)
-  else if kind == "copy" or kind == "same_bytes"
+  else if kind == "copy" or kind == "same_bytes" or kind == "same_numbers"
     write_saves(f, a, o, true)
     bring(f, a, 1, o.args[2])
     move_all(f, a, [new_move(f, 6, o.args[0]), new_move(f, 7, o.args[1])])
-    if kind == "copy"
-      # call
-      jump(a, "e8", a.lanes[length(lanes())])
-    else
-      # xor eax, eax; repe cmpsb; sete al. The xor makes two empty texts the same.
-      put(a, "31 c0 f3 a6 0f 94 c0")
-    write_saves(f, a, o, false)
+    let which = length(lanes())
     if kind == "same_bytes"
+      which += 1
+    else if kind == "same_numbers"
+      which += 2
+    # call
+    jump(a, "e8", a.lanes[which])
+    write_saves(f, a, o, false)
+    if kind != "copy"
       move(f, a, o.place, 0)
   else if is_lanes(o)
     write_saves(f, a, o, true)

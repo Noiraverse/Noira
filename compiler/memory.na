@@ -14,10 +14,15 @@ noira 1
 fn pieces() -> int
   let at = load(globals() + 80)
   if at == 0
-    at = more_memory(at_once())
-    store(globals() + 80, at)
-    store(at, at + 2048)
-    store(at + 8, at + at_once() - 64)
+    return first_pieces()
+  return at
+
+# Apart, so that `pieces` stays short.
+fn first_pieces() -> int
+  let at = more_memory(at_once())
+  store(globals() + 80, at)
+  store(at, at + 2048)
+  store(at + 8, at + at_once() - 64)
   return at
 
 # Up to 1024 bytes in steps of 16, and then in four steps until it is twice as much.
@@ -158,6 +163,12 @@ fn make_room(list: int, size: int)
   free(load(list + 16), load(list + 8) * size)
   store(list + 8, room)
   store(list + 16, items)
+
+fn new_items(size: int) -> int
+  return piece(size)
+
+fn let_go(at: int, size: int)
+  free(at, size)
 
 # Texts never change, so a second one is only counted.
 fn dup_text(at: int) -> int

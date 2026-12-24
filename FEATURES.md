@@ -20,12 +20,12 @@ A test fails when a word or function is missing here.
 | Mistakes | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `if`, `else`, `match`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
 | Operators | `+ - * / // %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\r`, `\t`, `\"` and `\\` work inside quotes, and `f"{name} is {age}"` puts values into a text |
-| Lists | `push`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
+| Lists | `push(list, a)` or `push(list, a, b, c)`, `push_all(list, other)`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
 | Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
 | Conversion | `int`, `number`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295 |
-| Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number` |
+| Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `write`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
@@ -300,6 +300,7 @@ libraries/noice/pixel.na
 - A library can `use` others from `libraries`. The program doesn't see those unless it uses them too. Two libraries can't use each other.
 - Games in NoirEngine can use the same libraries, when they only use what games have too. [Its guide](https://github.com/Noiraverse/NoirEngine/blob/main/docs/noira.md) says what that is.
 - `physics.load()` also works when `physics.na` is a file of your own next to the program. `load()` is enough there.
+- A library can have functions with names that Noira has too, such as `clear`. `noira.clear(list)` is then the one of Noira.
 - When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
 
 ### Libraries in C
@@ -328,9 +329,10 @@ Building for Linux leaves out the call, the library and every function that only
 
 The program looks for the file next to itself first, and then where the system keeps its libraries. It doesn't start if the file or one of the functions is missing.
 
-- A function can take `int`, `int32`, `number`, `bool`, `text` and `bytes`, and give back all of these except `bytes`. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`, and only works here. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
+- A function can take `int`, `int32`, `number`, `bool`, `text`, `bytes` and `[number]`, and give back all of these except the last two. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`, and only works here. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
 - A library gets a copy of a text, and only for this call. A text with a 0 in it stops the program. A text that comes back is copied too.
 - `bytes(96)` makes 96 bytes that start as 0. `put_number(corners, 8, 0.5)` writes a number at byte 8, and `get_int32(event, 0)` reads 32 bits at byte 0. They stop the program when the place isn't inside. `length(corners)` is 96.
+- `corners: [number]` gives the library the numbers themselves, in 32 bits each, without a copy. `draw(slice(corners, 80, 160), 10)` hands over a part, also without one. The library doesn't learn how many there are, so tell it, and it can't make the list longer. It may only use the address during the call.
 - `get_text(event, 24)` is the text at an address that the library wrote at byte 24.
 - Noira can't check what a library does. A wrong type or an old address can crash the program.
 - On Linux, a program with such a library also needs the usual C library of Linux, `glibc`. Alpine Linux has another one. Programs without such libraries need nothing.
@@ -394,6 +396,17 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.2.26
+
+- **A library of C can take a list of numbers**, as `corners: [number]`, and gets the numbers themselves without a copy. `slice(corners, a, b)` in such a call isn't copied either.
+- `push(list, a, b, c)` puts several values into a list. With 8 numbers, it takes half as long as 8 lines with `push`.
+- **New:** `push_all(list, other)` puts everything from another list to the end of one. It works for ints, numbers, texts, choices, and true and false.
+- **New:** `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` write many values into `bytes` at once. For 1.84 million numbers, `put_numbers` takes 0.3 ms.
+- **New:** `noira.clear(list)` is the `clear` of Noira, for libraries that have a `clear` of their own. That goes for every built-in function.
+- Comparing long `bytes`, texts and lists of ints or numbers takes a small part of the time: 8.3 MB went from 8.0 ms to 0.2.
+- Small lists, records and texts are made and freed a little faster. The big drawing board of Noice takes 10.5 ms a frame with all of this, and took 15.9 with 0.2.22, on a Ryzen 7 5700X3D.
+- `slice` of `bytes` crashed the program. Now it gives a part of them.
 
 ### 0.2.25
 

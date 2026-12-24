@@ -133,6 +133,14 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
             return short
           return home + "." + short
         message = "`" + library + ".na` has no " + what + " `" + short + "`." + did_you_mean(short, names_of_file(program, library, home, call))
+  if library == "noira" and call and starts_with(message, "there is no library")
+    # The built-in one, for a library or program that has another one with this name.
+    if is_newer(short)
+      return "@" + short
+    for b in n.known
+      if b.name == short
+        return short
+    message = "Noira has no function `" + short + "`."
   push(n.mistakes, Finding(file=file, line=line, col=col, message=message))
   return name
 

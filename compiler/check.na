@@ -60,7 +60,13 @@ fn newer() -> [text]
     push(out, f)
   for f in for_lists()
     push(out, f)
+  for f in for_blocks()
+    push(out, f)
   return out
+
+# Those that move many items or bytes at once. `block_view` in `lower.na` keeps a `slice` for them from making a list.
+fn for_blocks() -> [text]
+  return ["fill_int32:Biii:-", "push_all:l=:-", "put_bytes:BiB:-", "put_numbers:BiM:-"]
 
 fn for_files() -> [text]
   return ["is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "write:t:-"]
@@ -1167,6 +1173,11 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
   if is_in(["create_folder", "delete_file"], b.name) and own and rules_in(own, e.file) >= 2
     # Older files get true or false, and the program goes on.
     b = builtin(b.name + ":t:-")
+  if b.name == "push" and length(e.args) > 2
+    let takes = "le"
+    for i in 2..length(e.args)
+      takes += "e"
+    b = Builtin(name="push", takes=takes, gives="-")
   if not has_count(c, e, length(b.takes))
     return ""
   if b.name == "embed"
@@ -1217,6 +1228,8 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
       let item = item_of(got)
       if item != "" and (letter == "S" and not is_one_of("V", kind_of(item)) or letter == "O" and not is_one_of("C", kind_of(item)))
         return wrong_value(c, arg, "expected " + what + ", but this is " + described(got) + ".")
+  if b.name == "push_all" and not is_one_of("V", kind_of(item_of(first)))
+    return wrong_value(c, e.args[1], "`push_all` would put the same ones into both lists, and this is " + described(first) + ". Copy each one in a loop: `for x in more` and `push(list, copy(x))`.")
   if can_go_wrong(b.name, kind_of(first)) and b.gives != "b"
     leave_to_first(c, before)
     note_risk(c, e, false, covered)
@@ -1337,6 +1350,8 @@ fn type_of_letter(letter: text, first: text) -> text
     return plain("text")
   if letter == "B"
     return plain("bytes")
+  if letter == "M"
+    return list_of(plain("number"))
   if letter == "I"
     return list_of(plain("int"))
   if letter == "T"
@@ -1505,7 +1520,7 @@ fn expr_has_effects(c: Checker, f: Function, e: Expr, own: [text]) -> bool
       if other.name != f.name and (is_kind(other.gives, "nothing") or does_more(c, other))
         return true
     else if not is_capital(name) and not only_gives(name) and not find_constant(c.program, name)
-      if not is_in(["push", "pop", "insert", "remove", "clear", "sort", "reverse"], name) or not is_made_here(e, own)
+      if not is_in(["push", "push_all", "pop", "insert", "remove", "clear", "sort", "reverse"], name) or not is_made_here(e, own)
         return true
   for arg in e.args
     if expr_has_effects(c, f, arg, own)
@@ -1562,7 +1577,7 @@ fn add_called(e: Expr, out: [text])
 
 # The built-in functions that do nothing but give something back.
 fn only_gives(name: text) -> bool
-  if has_builtin(for_lists(), name)
+  if has_builtin(for_lists(), name) or has_builtin(for_blocks(), name)
     return false
   for f in ["@count_entries", "@get_entry", "@has_entry", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text"]
     if f == name

@@ -561,8 +561,12 @@ fn read_outside_type(p: Parser, gives: bool) -> text
   let type = read_type(p)
   if gives and kind_of(type) == "bytes"
     fail(p, place, "a library can't give bytes back. Give it some to fill, or take their address as an `int`.")
+  if kind_of(type) == "list" and is_kind(item_of(type), "number")
+    if gives
+      fail(p, place, "a library can't give a list back. Give it one to fill, or take the address as an `int`.")
+    return type
   if kind_of(type) == "list" or kind_of(type) == "dictionary" or kind_of(type) == "record" or kind_of(type) == "maybe"
-    fail(p, place, "a library knows `int`, `int32`, `number`, `bool`, `text` and `bytes`.")
+    fail(p, place, "a library knows `int`, `int32`, `number`, `bool`, `text`, `bytes` and `[number]`.")
   return type
 
 fn read_function(p: Parser, start: Token, outside: bool, exported: bool) -> Function

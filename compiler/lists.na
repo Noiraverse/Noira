@@ -82,6 +82,8 @@ fn first_other(a: int, b: int, layout: int) -> int
   let plain = layout == 0 or layout > 2 and layout < 8
   if plain and same_bytes(ours, theirs, count * size)
     return -1
+  if layout == 1 and same_numbers(ours, theirs, count * 4)
+    return -1
   for i in 0..count
     let x = item_of(ours + i * size, size)
     let y = item_of(theirs + i * size, size)

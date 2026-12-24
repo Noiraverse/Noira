@@ -11,6 +11,7 @@ noira 1
 #   load_byte, store_byte    one byte
 #   load_small, store_small  an int of 32 bits
 #   copy, same_bytes         from, to and count
+#   same_numbers             the same for a list of numbers. It is always `false` where nothing does that at once
 #   address, text_at         a text or list as its address, and back
 #   bits, number_at          the 32 bits of a number, and back
 #   truncated                a number without the part after its dot
@@ -144,6 +145,49 @@ fn make_room(list: int, size: int)
   copy(load(list + 16), items, count * size)
   store(list + 8, room)
   store(list + 16, items)
+
+# The same for `more` items at once.
+fn make_room_for(list: int, size: int, more: int)
+  let old = load(list + 16)
+  let room = load(list + 8)
+  move_items(list, size, more)
+  let_go(old, room * size)
+
+# This leaves the old items where they are.
+fn move_items(list: int, size: int, more: int)
+  let count = load(list)
+  let room = count * 2 + more
+  let items = new_items(room * size)
+  copy(load(list + 16), items, count * size)
+  store(list + 8, room)
+  store(list + 16, items)
+
+# `memory.na` has these two for memory that it frees.
+fn new_items(size: int) -> int
+  return alloc(size)
+
+fn let_go(at: int, size: int)
+  return
+
+# `from` can be inside the same list, so the old items have to stay until the new ones are there.
+fn push_items(list: int, from: int, count: int, size: int)
+  let old = load(list + 16)
+  let room = load(list + 8)
+  let before = load(list)
+  let moves = room - before < count
+  if moves
+    move_items(list, size, count)
+  copy(from, load(list + 16) + before * size, count * size)
+  store(list, before + count)
+  if moves
+    let_go(old, room * size)
+
+fn push_texts(list: int, from: int, count: int, size: int)
+  let before = load(list)
+  push_items(list, from, count, size)
+  let items = load(list + 16)
+  for i in before..before + count
+    share_text(load(items + i * 8), 1)
 
 # For a list with 8 bytes for each item, of which only the address is known.
 fn push_item(list: int, item: int)
@@ -682,6 +726,52 @@ fn new_bytes(size: int, at: int) -> text
 # `lower.na` writes most of what reads and changes them. These are for when it can't.
 fn bad_part(block: text, from: int, count: int, at: int)
   stop(at, "there are " + many(length(block), "byte") + ", counted from 0, and " + text(count) + " at " + text(from) + " don't fit.")
+
+# Puts bytes into a block, which may come from the same one.
+fn put_part(block: text, at: int, from: int, count: int, place: int)
+  if at < 0 or at > length(block) - count
+    bad_part(block, at, count, place)
+  let to = address(block) + 8 + at
+  let far = to - from
+  if far <= -count or far >= count
+    copy(from, to, count)
+    return
+  # `copy` can't do blocks that overlap, so this goes in steps that don't.
+  let done = 0
+  if far < 0
+    while done < count
+      let step = -far
+      if step > count - done
+        step = count - done
+      copy(from + done, to + done, step)
+      done += step
+  if far > 0
+    let left = count
+    while left > 0
+      let step = far
+      if step > left
+        step = left
+      left -= step
+      copy(from + left, to + left, step)
+
+# The same 4 bytes `count` times.
+fn fill_part(block: text, at: int, count: int, n: int, place: int)
+  if count < 0 or count > length(block) or at < 0 or at > length(block) - count * 4
+    bad_part(block, at, count * 4, place)
+  if n < -2147483648 or n > 4294967295
+    bad_fit(n, 4, place)
+  if count == 0
+    return
+  let to = address(block) + 8 + at
+  store_small(to, n)
+  let done = 4
+  while done < count * 4
+    # Twice as much each time.
+    let step = done
+    if step > count * 4 - done
+      step = count * 4 - done
+    copy(to, to + done, step)
+    done += step
 
 # Colors and the like often use all 32 bits without a sign.
 fn bad_fit(n: int, count: int, at: int)

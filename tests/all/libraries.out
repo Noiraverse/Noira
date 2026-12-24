@@ -474,3 +474,30 @@ exit 0
 $ noira test libraries/vectors.na
 libraries/vectors.na:1:1: a program starts at `fn main()`, and this one has none. To check a library, check a program that uses it, or give it a `fn test_...()`.
 exit 1
+@ libraries/paint.na
+|# It has a `clear` and a `find` of its own.
+|fn clear(l: [number], x: number)
+|  noira.clear(l)
+|  noira.push(l, x)
+|fn find(l: [number]) -> int
+|  return noira.find(l, 2.0) + noira.length(l) * 10
+|fn wrong()
+|  noira.paint()
+@ room.na
+|use paint
+|fn main()
+|  let l = [1.0]
+|  paint.clear(l, 2.0)
+|  print(text(paint.find(l)))
+$ noira run room.na
+libraries/paint.na:8:3: Noira has no function `paint`.
+exit 1
+@ libraries/paint.na
+|fn clear(l: [number], x: number)
+|  noira.clear(l)
+|  noira.push(l, x)
+|fn find(l: [number]) -> int
+|  return noira.find(l, 2.0) + noira.length(l) * 10
+$ noira run room.na
+10
+exit 0

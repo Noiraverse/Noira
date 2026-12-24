@@ -1,0 +1,116 @@
+# Whole blocks at once: `push` with more than one item, `push_all`, `put_numbers`, `put_bytes` and `fill_int32`.
+enum Color red green blue
+
+record Dot x=0.0 name=""
+
+record Shape corners:[number] names:[text]
+
+fn all(l: [number]) -> text
+  let out = ""
+  for x in l
+    out += f"{x} "
+  return trim(out)
+
+fn some(l: [text]) -> text
+  return join(l, ",")
+
+fn main()
+  let l = [1.0, 2.0]
+  push(l, 3.0, 4.0, l[0])
+  push(l, 5.0)
+  print(all(l))
+  push_all(l, slice(l, 1, 3))
+  push_all(l, l)
+  push_all(l, [])
+  print(all(l))
+  let names = ["a" + text(length(l)), "b"]
+  push(names, "c" + text(length(l)), names[0], "d")
+  push_all(names, names)
+  push_all(names, slice(names, 0, 1))
+  names[0] = "z"
+  print(some(names))
+  let ints = [1]
+  for i in 0..5
+    push(ints, i, -i, ints[0])
+    push_all(ints, slice(ints, 0, 2))
+  print(f"{length(ints)} {ints[length(ints) - 1]} {ints[length(ints) - 3]} {ints[25]}")
+  let yes = [true]
+  push(yes, false, true)
+  push_all(yes, yes)
+  print(f"{length(yes)} {yes[4]} {yes[5]}")
+  let colors = [Color.red]
+  push(colors, Color.blue, Color.green)
+  push_all(colors, slice(colors, 1, 2))
+  print(f"{colors[3]} {length(colors)}")
+  let dots: [Dot] = []
+  push(dots, Dot(x=1.0, name="one" + text(length(ints))), Dot(x=2.0))
+  print(f"{length(dots)} {dots[0].name} {dots[1].x}")
+  let shape = Shape()
+  push(shape.corners, 1.0, 2.0, 3.0)
+  push_all(shape.corners, shape.corners)
+  push_all(shape.names, split("x y", " "))
+  print(all(shape.corners) + " " + some(shape.names))
+
+  let b = bytes(24)
+  put_numbers(b, 4, slice(l, 1, 4))
+  put_numbers(b, 16, [7.5])
+  put_numbers(b, 24, [])
+  print(f"{get_number(b, 0)} {get_number(b, 4)} {get_number(b, 12)} {get_number(b, 16)} {get_number(b, 20)}")
+  fill_int32(b, 4, 3, 4294967295)
+  fill_int32(b, 16, 2, -5)
+  fill_int32(b, 24, 0, 1)
+  print(f"{get_int32(b, 0)} {get_int32(b, 4)} {get_int32(b, 12)} {get_int32(b, 20)}")
+  for i in 0..24
+    put_byte(b, i, i)
+  # In the same block, in both directions, by more and by fewer bytes than there are.
+  for by in [1, 3, 9]
+    let c = copy(b)
+    put_bytes(c, by, slice(c, 0, 12))
+    let d = copy(b)
+    put_bytes(d, 0, slice(d, by, by + 12))
+    for i in 0..24
+      let up = i
+      if i >= by and i < by + 12
+        up = i - by
+      let down = i
+      if i < 12
+        down = i + by
+      expect(get_byte(c, i) == up)
+      expect(get_byte(d, i) == down)
+  let part = slice(b, 4, 8)
+  print(f"{length(part)} {get_byte(part, 0)} {part == slice(b, 4, 8)} {part == slice(b, 5, 9)}")
+
+  every_length()
+  numbers_that_differ()
+
+# Comparing goes through 64 and 16 bytes at a time, so each length and each place for the difference is another way through.
+fn every_length()
+  for size in 0..150
+    let a = bytes(size)
+    let b = bytes(size)
+    let l: [number] = []
+    for i in 0..size
+      put_byte(a, i, i)
+      put_byte(b, i, i)
+      push(l, number(i))
+    let m = copy(l)
+    expect(a == b)
+    expect(l == m)
+    for i in 0..size
+      put_byte(b, i, 255)
+      m[i] = -1.0
+      expect(a != b)
+      expect(l != m)
+      put_byte(b, i, i)
+      m[i] = number(i)
+
+fn numbers_that_differ()
+  let zero = 0.0
+  for size in [1, 4, 5, 16, 33]
+    let l = filled(size, zero)
+    let m = filled(size, -zero)
+    expect(l == m)
+    m[size - 1] = zero / zero
+    let n = copy(m)
+    expect(m != n)
+  print("compared")

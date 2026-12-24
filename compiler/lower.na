@@ -234,12 +234,17 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
   let callee = callee_of(w, owner, e)
   if callee >= 0
     push(callees, callee)
+    if w.functions[callee].outside != ""
+      # A library may write into a list.
+      for param in w.functions[callee].params
+        if is_kind(param.type, "list")
+          writes[tag_of_list(w, param.type) + 1] = true
     return size + 1
-  if is_in(["push", "pop", "@insert", "@remove", "@clear", "@reverse", "@sort"], e.name)
+  if is_in(["push", "push_all", "pop", "@insert", "@remove", "@clear", "@reverse", "@sort"], e.name)
     let tag = tag_of_list(w, e.args[0].type)
     writes[tag] = true
     writes[tag + 1] = true
-  if starts_with(without_mark(e.name), "put_")
+  if starts_with(without_mark(e.name), "put_") or without_mark(e.name) == "fill_int32"
     writes[w.own] = true
   if (e.name == "@remove" or e.name == "@clear") and is_dictionary(e.args[0].type)
     let by = key_kind(e.args[0].type)
@@ -1234,7 +1239,8 @@ fn inline_call(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int, 
   let v = land_value(m, out)
   return v
 
-# Calls a function of a library. What `check.na` lets through is what C has too, so only text and bytes change on the way.
+# Calls a function of a library. What `check.na` lets through is what C has too, so only text changes on the way. `args` are
+# from `views_of`, so bytes and lists are the address of what is in them.
 fn lower_outside(w: Whole, m: Maker, p: Place, f: Function, args: [int], e: Expr) -> int
   let copies = false
   for param in f.params
@@ -1250,8 +1256,6 @@ fn lower_outside(w: Whole, m: Maker, p: Place, f: Function, args: [int], e: Expr
   for i in 0..length(args)
     if is_kind(f.params[i].type, "text")
       push(given, call_named(w, m, p, "text_for_library", [args[i], whole_number(m, packed_place(e))], e))
-    else if is_kind(f.params[i].type, "bytes")
-      push(given, both(m, "add", false, args[i], whole_number(m, 8)))
     else
       push(given, args[i])
   let out = add_op(m, Op(kind="windows", number=is_number(f.gives), args=given, n=length(windows()) + 1 + f.slot))
@@ -1274,10 +1278,20 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     let program = w.program
     if program
       return words(w, m, read_file(embedded(program, e.args[0])))
-  let args = values_of(w, m, p, e)
   let callee = callee_of(w, owner, e)
   if callee >= 0 and w.functions[callee].outside != ""
-    return lower_outside(w, m, p, w.functions[callee], args, e)
+    let f = w.functions[callee]
+    let given: [int] = []
+    for each in views_of(w, m, p, e)
+      push(given, each.at)
+    let out = lower_outside(w, m, p, f, given, e)
+    for param in f.params
+      if is_kind(param.type, "list")
+        wrote(w, m, p, tag_of_list(w, param.type) + 1)
+    return out
+  if callee < 0 and not owner and is_in(["push_all", "put_bytes", "put_numbers"], without_mark(e.name))
+    return lower_block(w, m, p, e, without_mark(e.name))
+  let args = values_of(w, m, p, e)
   if callee >= 0 and starts_with(e.name, "@get_by_") and is_number(e.type)
     # `dictionary.na` has numbers as their bits.
     let out = call_function(w, m, p, callee, [args[0], args[1], one(m, "bits", false, args[2])], packed_place(e))
@@ -1348,11 +1362,11 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if name == "pop"
     return lower_pop(w, m, p, args[0], e)
   if name == "push"
-    lower_push(w, m, p, args[0], args[1], e)
+    lower_push(w, m, p, args, e)
     return whole_number(m, 0)
   if name == "insert"
     call_named(w, m, p, "check_insert", [args[0], args[1], whole_number(m, packed_place(e))], e)
-    lower_push(w, m, p, args[0], args[2], e)
+    lower_push(w, m, p, [args[0], args[2]], e)
     call_named(w, m, p, "move_last_to", [args[0], args[1], whole_number(m, size_of_item(e.args[0].type))], e)
     wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)
     return whole_number(m, 0)
@@ -1518,22 +1532,108 @@ fn lower_int(w: Whole, m: Maker, p: Place, v: int, e: Expr) -> int
   return out
 
 # Most of the time, there is room for one more item.
-fn lower_push(w: Whole, m: Maker, p: Place, list: int, item: int, e: Expr)
+# The first value is the list, and all others go to its end.
+fn lower_push(w: Whole, m: Maker, p: Place, args: [int], e: Expr)
+  let list = args[0]
+  let more = length(args) - 1
   let tag = tag_of_list(w, e.args[0].type)
+  let size = size_of_item(e.args[0].type)
   let count = length_of(w, m, list, tag)
   let full = new_join(m)
   let fine = new_join(m)
-  split(m, both(m, "eq", false, count, read_op(m, "field", false, [list], 8, tag, false)), full, fine)
+  let room = read_op(m, "field", false, [list], 8, tag, false)
+  if more == 1
+    split(m, both(m, "eq", false, count, room), full, fine)
+  else
+    split(m, both(m, "lt", false, room, both(m, "add", false, count, whole_number(m, more))), full, fine)
   land(m, full)
   if m.at >= 0
-    call_named(w, m, p, "make_room", [list, whole_number(m, size_of_item(e.args[0].type))], e)
+    if more == 1
+      call_named(w, m, p, "make_room", [list, whole_number(m, size)], e)
+    else
+      call_named(w, m, p, "make_room_for", [list, whole_number(m, size), whole_number(m, more)], e)
     wrote(w, m, p, tag)
   leave(m, fine, -1)
   land(m, fine)
-  add_op(m, Op(kind="set_item", args=[items_of(w, m, list, tag), count, item], size=size_of_item(e.args[0].type)))
+  let items = items_of(w, m, list, tag)
+  for i in 0..more
+    add_op(m, Op(kind="set_item", args=[items, both(m, "add", false, count, whole_number(m, i)), args[i + 1]], size=size))
   wrote(w, m, p, tag + 1)
-  add_op(m, Op(kind="set_field", args=[list, both(m, "add", false, count, whole_number(m, 1))]))
+  add_op(m, Op(kind="set_field", args=[list, both(m, "add", false, count, whole_number(m, more))]))
   wrote(w, m, p, tag)
+
+# A value of a call. For a list and for bytes, `at` is where the first item is that the call may see, `count` is how many there
+# are, and `whole` is the list itself.
+record View at=0 count=0 whole=0 from=-1 to=0
+
+# The values of a call that works on whole blocks of memory. A `slice` of numbers or bytes isn't copied for it, unless a value
+# after it could change them.
+fn views_of(w: Whole, m: Maker, p: Place, e: Expr) -> [View]
+  let out: [View] = []
+  for i in 0..length(e.args)
+    let arg = e.args[i]
+    let quiet = arg.kind == "call" and arg.name == "slice" and is_block(arg.type)
+    for k in i + 1..length(e.args)
+      quiet = quiet and only_reads(e.args[k])
+    if quiet
+      let inner = values_of(w, m, p, arg)
+      push(out, View(whole=inner[0], from=inner[1], to=inner[2]))
+    else
+      let v = value(w, m, p, arg)
+      push(out, View(at=v, whole=v))
+  # Nothing runs between this and the call, so no list can move.
+  for i in 0..length(out)
+    let type = e.args[i].type
+    let view = out[i]
+    let size = 1
+    if type != "" and kind_of(type) == "list"
+      let tag = tag_of_list(w, type)
+      view.at = items_of(w, m, view.whole, tag)
+      view.count = length_of(w, m, view.whole, tag)
+      size = size_of_item(type)
+    else if is_kind(type, "bytes")
+      view.at = both(m, "add", false, view.whole, whole_number(m, 8))
+      view.count = pure(m, Op(kind="field", args=[view.whole]))
+    if view.from >= 0
+      call_named(w, m, p, "check_slice", [view.from, view.to, view.count, whole_number(m, packed_place(e.args[i]))], e)
+      view.at = both(m, "add", false, view.at, both(m, "mul", false, view.from, whole_number(m, size)))
+      view.count = both(m, "sub", false, view.to, view.from)
+  return out
+
+# Whether only plain items or bytes are in it, so that a part of it can be used where it is.
+fn is_block(type: text) -> bool
+  return is_kind(type, "bytes") or is_kind(type, "list") and is_number(item_of(type))
+
+# Whether working this out can't change a list. `false` when that takes a closer look.
+fn only_reads(e: Expr) -> bool
+  if e.kind == "take" or e.kind == "new" or e.kind == "call" and not is_in(["int", "length", "max", "min", "number", "slice"], e.name)
+    return false
+  for arg in e.args
+    if not only_reads(arg)
+      return false
+  return true
+
+# `push_all`, `put_bytes` and `put_numbers`.
+fn lower_block(w: Whole, m: Maker, p: Place, e: Expr, name: text) -> int
+  let views = views_of(w, m, p, e)
+  if m.at < 0
+    return whole_number(m, 0)
+  if name == "push_all"
+    let type = e.args[0].type
+    let tag = tag_of_list(w, type)
+    let what = "push_items"
+    if is_kind(item_of(type), "text")
+      what = "push_texts"
+    call_named(w, m, p, what, [views[0].whole, views[1].at, views[1].count, whole_number(m, size_of_item(type))], e)
+    wrote(w, m, p, tag)
+    wrote(w, m, p, tag + 1)
+    return whole_number(m, 0)
+  let count = views[2].count
+  if name == "put_numbers"
+    count = both(m, "shl", false, count, whole_number(m, 2))
+  call_named(w, m, p, "put_part", [views[0].whole, views[1].at, views[2].at, count, whole_number(m, packed_place(e))], e)
+  changed(m, w.own)
+  return whole_number(m, 0)
 
 fn lower_pop(w: Whole, m: Maker, p: Place, list: int, e: Expr) -> int
   let type = e.args[0].type
@@ -1637,6 +1737,10 @@ fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
     return v
   if name == "same_bytes"
     return add_op(m, Op(kind="same_bytes", args=args))
+  if name == "same_numbers"
+    if not w.choose
+      return whole_number(m, 0)
+    return add_op(m, Op(kind="same_numbers", args=args))
   let kind = ""
   let n = 0
   if name == "store_small"

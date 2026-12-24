@@ -11,9 +11,26 @@ library "ucrtbase.dll", "libc.so.6", "libSystem.B.dylib"
   fn number_in(what: text) -> int32 = "atoi"
   fn read_whole(what: text, end: int, base: int32) -> int = "strtoll"
 
+library "ucrtbase.dll", "libc.so.6", "libSystem.B.dylib"
+  fn copy_out(to: bytes, from: [number], size: int) -> int = "memcpy"
+  fn copy_in(to: [number], from: bytes, size: int) -> int = "memcpy"
+
 library "ucrtbase.dll", "libm.so.6", "libSystem.B.dylib"
   fn power(a: number, b: number) -> number = "powf"
   fn sum_of(a: number, b: number, c: number) -> number = "fmaf"
+
+# Changes the list while the other values are worked out.
+fn grown(l: [number]) -> int
+  l[0] = 9.0
+  for i in 0..100
+    push(l, 1.0)
+  return 8
+
+fn sum_after(l: [number], b: bytes) -> number
+  let before = l[1]
+  # The compiler has to read the item again after this.
+  copy_in(l, b, 8)
+  return before + l[1]
 
 fn main()
   print(text(absolute(-5)) + " " + text(number_in("-17")) + " " + text(wide_absolute(-5000000000)) + " " + text(order("a", "b") < 0))
@@ -45,4 +62,16 @@ fn main()
   for i in 0..1000000
     count += size_of("a text of some length, so that a leak would show")
   print(text(count))
+  lists_for_c()
   size_of("a" + from_bytes([0]))
+
+fn lists_for_c()
+  let l = [1.0, 2.0, 3.0, 4.0]
+  let b = bytes(8)
+  copy_out(b, l, 8)
+  copy_out(b, slice(l, 2, 4), 8)
+  print(f"{get_number(b, 0)} {get_number(b, 4)}")
+  print(text(sum_after(l, b)))
+  # A value after the slice changes the list, so the slice is a list of its own.
+  copy_out(b, slice(l, 0, 2), grown(l))
+  print(f"{get_number(b, 0)} {l[0]}")

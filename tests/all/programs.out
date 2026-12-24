@@ -493,7 +493,7 @@ exit 1
 |fn main()
 |  print("x")
 $ noira check library.na
-library.na:2:13: a library knows `int`, `int32`, `number`, `bool`, `text` and `bytes`.
+library.na:2:13: a library knows `int`, `int32`, `number`, `bool`, `text`, `bytes` and `[number]`.
 exit 1
 @ library.na
 |library "a.dll"
@@ -2548,4 +2548,73 @@ main.na:9:7: this loop goes through `list`, so putting something into it here wo
 main.na:10:10: `create_folder` gives nothing back, but it can go wrong. Write `create_folder(...) else problem` as a line of its own, and what to do then in a block under it.
 main.na:12:3: `delete_file` can go wrong. Write `try` before it to hand that on, or `else` and what to do then at the end of the line.
 `noira fix main.na` can put 1 of these right. With Noi it's `noi fix`.
+exit 1
+@ library.na
+|library "a.dll"
+|  fn one() -> [number] = "One"
+|fn main()
+|  print("x")
+$ noira check library.na
+library.na:2:15: a library can't give a list back. Give it one to fill, or take the address as an `int`.
+exit 1
+@ blocks.na
+|record A x=0
+|fn main()
+|  let l = [A()]
+|  push_all(l, [A()])
+|  let n = [1]
+|  push_all(n, [1.0])
+|  push(n, 1, "a")
+|  push(n)
+|  put_numbers(bytes(4), 0, n)
+|  put_bytes(bytes(4), 0, n)
+$ noira check blocks.na
+blocks.na:4:15: `push_all` would put the same ones into both lists, and this is a list `[A]`. Copy each one in a loop: `for x in more` and `push(list, copy(x))`.
+blocks.na:6:16: expected an int, but this is a number. `int(...)` drops the part after the dot.
+blocks.na:7:14: expected an int, but this is text.
+blocks.na:8:3: `push` takes 2 values, but this gives it 1.
+blocks.na:9:28: expected a list `[number]`, but this is a list `[int]`.
+blocks.na:10:26: expected bytes, but this is a list `[int]`.
+exit 1
+@ blocks.na
+|fn main()
+|  put_numbers(bytes(8), 4, [1.0, 2.0])
+$ noira run blocks.na
+blocks.na:2:3: there are 8 bytes, counted from 0, and 8 at 4 don't fit.
+exit 1
+@ blocks.na
+|fn main()
+|  put_bytes(bytes(8), -1, bytes(1))
+$ noira run blocks.na
+blocks.na:2:3: there are 8 bytes, counted from 0, and 1 at -1 don't fit.
+exit 1
+@ blocks.na
+|fn main()
+|  fill_int32(bytes(8), 0, 3, 1)
+$ noira run blocks.na
+blocks.na:2:3: there are 8 bytes, counted from 0, and 12 at 0 don't fit.
+exit 1
+@ blocks.na
+|fn main()
+|  fill_int32(bytes(8), 0, -1, 1)
+$ noira run blocks.na
+blocks.na:2:3: there are 8 bytes, counted from 0, and -4 at 0 don't fit.
+exit 1
+@ blocks.na
+|fn main()
+|  fill_int32(bytes(8), 0, 1, 4294967296)
+$ noira run blocks.na
+blocks.na:2:3: 4294967296 doesn't fit in 32 bits.
+exit 1
+@ blocks.na
+|fn main()
+|  put_numbers(bytes(8), 0, slice([1.0], 0, 2))
+$ noira run blocks.na
+blocks.na:2:28: a slice from 0 to 2 doesn't fit in 1.
+exit 1
+@ blocks.na
+|fn main()
+|  print(text(length(slice(bytes(8), 5, 9))))
+$ noira run blocks.na
+blocks.na:2:21: a slice from 5 to 9 doesn't fit in 8.
 exit 1

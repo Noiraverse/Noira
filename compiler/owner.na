@@ -368,7 +368,10 @@ fn reach_in(r: Reach, e: Expr)
       reach_in(r, g.value)
   if e.kind == "call" and length(e.args) > 1
     # What goes into a list can still be reached with its name.
-    if e.name == "push" or without_mark(e.name) == "insert"
+    if e.name == "push"
+      for i in 1..length(e.args)
+        both_inside(r, e.args[i], e.args[0])
+    if without_mark(e.name) == "insert"
       both_inside(r, e.args[length(e.args) - 1], e.args[0])
 
 # A name is wherever the other one is, and the other way round.
@@ -1096,15 +1099,13 @@ fn forget_given(o: Owner, out: [Stmt], count: int, depth: int, file: int, line: 
 fn look_builtin(o: Owner, e: Expr)
   let kept: [Held] = []
   let list_from: Lent? = none
-  let gift: Expr? = none
-  let followers: [Held] = []
+  let followers: [[Held]] = []
   for i in 0..length(e.args)
     let arg = e.args[i]
     let from: Lent? = none
-    if e.name == "push" and i == 1 or e.name == "@insert" and i == 2
-      followers = borrowers_of(o, arg)
+    if e.name == "push" and i > 0 or e.name == "@insert" and i == 2
+      push(followers, borrowers_of(o, arg))
       hand_over(o, arg, "a list")
-      gift = arg
     else
       from = use_value_owned(o, arg)
       if i == 0
@@ -1115,8 +1116,10 @@ fn look_builtin(o: Owner, e: Expr)
       push(from.via, kept[0].number)
       free_inside(o, from, ["[" + item_name(arg.type) + "]"], e.line)
   release(o, kept, e.args)
-  if gift and list_from
-    still_reach(o, gift, further(list_from, "[" + item_name(e.args[0].type) + "]"), followers)
+  if list_from
+    for k in 0..length(followers)
+      # They are the last values.
+      still_reach(o, e.args[length(e.args) - length(followers) + k], further(list_from, "[" + item_name(e.args[0].type) + "]"), followers[k])
   if not o.sure
     return
   let type = e.type
