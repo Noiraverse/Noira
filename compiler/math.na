@@ -148,7 +148,17 @@ fn arc_tangent(n: number) -> number
 # Sine and cosine, with the same bits as Rust's libm 0.2.16 for every number there is. The constants and the order of
 # every sum come from there, and from FreeBSD's msun before it. 64-bit numbers are kept as their bits in an int.
 
-# From here on, `many_quarters` has to work out where in the circle a number is, and that needs lists.
+fn sin_of(n: number) -> number
+  if bit_and(bits(n), 2147483647) >= 1305022427
+    return far_wave(n, 0)
+  return near_sine_of(n)
+
+fn cos_of(n: number) -> number
+  if bit_and(bits(n), 2147483647) >= 1305022427
+    return far_wave(n, 1)
+  return near_wave(n, 1)
+
+# NoirEngine has these three in its games, together with `many_quarters` and `sine_after`, because those keep their lists.
 fn is_far(n: number) -> bool
   let size = bit_and(bits(n), 2147483647)
   return size >= 1305022427 and size < 2139095040
@@ -161,32 +171,47 @@ fn near_sine_of(n: number) -> number
     return n
   if size >= 2139095040
     return n - n
-  let turns = quarters(n)
-  return sine_after(turns, rest_after(n, turns))
+  return near_wave(n, 0)
 
 fn near_cosine_of(n: number) -> number
-  let size = bit_and(bits(n), 2147483647)
-  if size < 964689920
-    return 1.0
-  if size >= 2139095040
+  if bit_and(bits(n), 2147483647) >= 2139095040
     return n - n
-  let turns = quarters(n)
-  return sine_after(turns + 1, rest_after(n, turns))
+  return near_wave(n, 1)
 
-# For a program. Games keep their lists.
-fn sin_of(n: number) -> number
-  if not is_far(n)
-    return near_sine_of(n)
+# For so large a number, `many_quarters` has to work out where in the circle it is, and that needs lists.
+fn far_wave(n: number, more: int) -> number
+  if bit_and(bits(n), 2147483647) >= 2139095040
+    return n - n
   let digits: [int] = []
   let turns = many_quarters(two_over_pi(), digits, n)
-  return sine_after(turns, pop(digits))
+  return sine_after(turns + more, pop(digits))
 
-fn cos_of(n: number) -> number
-  if not is_far(n)
-    return near_cosine_of(n)
-  let digits: [int] = []
-  let turns = many_quarters(two_over_pi(), digits, n)
-  return sine_after(turns + 1, pop(digits))
+# The sine of a number and `more` quarters of a circle. Both curves are worked out and one is taken without a jump, because
+# a wrong guess of the processor takes longer than the sums. These are `near_sine` and `near_cosine` below, put together.
+fn near_wave(n: number, more: int) -> number
+  let far = f64_of_number(n)
+  # The nearest quarter. Adding 1.5 * 2^52 and taking it away again rounds to a whole number.
+  let large = halves(1127743488, 0)
+  let quarter = f64_subtract(f64_add(f64_multiply(far, halves(1071931184, 1841940611)), large), large)
+  # pi / 2 in two parts. For the first few quarters, the small one ends where 64 bits for all of pi / 2 end. That matters
+  # for the number closest to pi.
+  let little = halves(1045500084, 1629119075)
+  if bit_and(bits(n), 2147483647) <= 1088565717
+    little = halves(1045500084, 1610612736)
+  let x = f64_subtract(f64_subtract(far, f64_multiply(quarter, halves(1073291771, 1342177280))), f64_multiply(quarter, little))
+  let turns = f64_to_int(quarter) + more
+  let z = f64_multiply(x, x)
+  let zz = f64_multiply(z, z)
+  let s = f64_multiply(z, x)
+  let a = f64_add(halves(3207201017, 3804948340), f64_multiply(z, halves(1053216135, 2352694951)))
+  let b = f64_add(halves(3217380693, 1422634103), f64_multiply(z, halves(1065423120, 2305751986)))
+  let sine = bits(f64_to_number(f64_add(f64_add(x, f64_multiply(s, b)), f64_multiply(f64_multiply(s, zz), a))))
+  let c = f64_add(halves(3210133639, 3893304871), f64_multiply(z, halves(1056543554, 3773714537)))
+  let d = f64_add(halves(1072693248, 0), f64_multiply(z, halves(3219128319, 4245446273)))
+  let e = f64_add(d, f64_multiply(zz, halves(1067799891, 3775216194)))
+  let cosine = bits(f64_to_number(f64_add(e, f64_multiply(f64_multiply(zz, z), c))))
+  let out = bit_xor(sine, bit_and(bit_xor(sine, cosine), -bit_and(turns, 1)))
+  return number_at(bit_xor(out, shift_left(bit_and(turns, 2), 30)))
 
 # The sine of so many quarters of a circle and a rest. The cosine is the sine of one quarter more.
 fn sine_after(turns: int, rest: int) -> number
@@ -199,37 +224,7 @@ fn sine_after(turns: int, rest: int) -> number
     return -near_sine(rest)
   return -near_cosine(rest)
 
-# How many quarters of a circle this is, to the nearest one.
-fn quarters(n: number) -> int
-  let size = bit_and(bits(n), 2147483647)
-  if size <= 1061752794
-    return 0
-  if size <= 1088565717
-    let turns = 4
-    if size <= 1075235811
-      turns = 1
-    else if size <= 1081824209
-      turns = 2
-    else if size <= 1085271519
-      turns = 3
-    if n < 0.0
-      return -turns
-    return turns
-  # Adding 1.5 * 2^52 and taking it away again rounds to a whole number.
-  let large = halves(1127743488, 0)
-  return f64_to_int(f64_subtract(f64_add(f64_multiply(f64_of_number(n), halves(1071931184, 1841940611)), large), large))
-
-# What is left of a number after that.
-fn rest_after(n: number, turns: int) -> int
-  let x = f64_of_number(n)
-  if turns == 0
-    return x
-  if bit_and(bits(n), 2147483647) <= 1088565717
-    return f64_subtract(x, f64_multiply(f64_of_int(turns), halves(1073291771, 1413754136)))
-  let rest = f64_subtract(x, f64_multiply(f64_of_int(turns), halves(1073291771, 1342177280)))
-  return f64_subtract(rest, f64_multiply(f64_of_int(turns), halves(1045500084, 1629119075)))
-
-# The same for numbers from 2^28 quarters up, where whole circles are left out. What is left is added to `digits`, which
+# How many quarters of a circle a number is, from 2^28 of them up, where whole circles are left out. What is left is added to `digits`, which
 # starts out empty. This multiplies by 2 / pi exactly, in the digits of 24 bits that `circle` has.
 fn many_quarters(circle: [int], digits: [int], n: number) -> int
   let size = bit_and(bits(n), 2147483647)

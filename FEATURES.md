@@ -397,6 +397,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.1
+
+- **`sin` and `cos` take a third to a half of the time**, on Windows and Linux. With the loop around it, a sine takes 9.7 nanoseconds instead of 33 for numbers in no order, and 9.6 instead of 22.6 for numbers that go up step by step, on a Ryzen 7 5700X3D.
+- The results are the same to the last bit. We compared both functions for all 4.3 billion numbers there are.
+
 ### 0.3.0
 
 The big update for speed. It brings together everything since 0.2.22, and each part has its own entry below.

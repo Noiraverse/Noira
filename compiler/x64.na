@@ -349,10 +349,13 @@ fn in_pool(a: Code, n: int) -> int
   for i in 0..length(a.pool)
     if a.pool[i] == n
       return a.pool_at[i]
-  while length(a.fixed) % 4 != 0
+  let size = 4
+  if not fits_number(n)
+    size = 8
+  while length(a.fixed) % size != 0
     push(a.fixed, 0)
   let at = length(a.fixed)
-  add(a.fixed, n, 4)
+  add(a.fixed, n, size)
   push(a.pool, n)
   push(a.pool_at, at)
   return at
@@ -390,11 +393,12 @@ fn move(f: Fast, a: Code, to: int, from: int)
       # movaps
       op_reg(a, 0, false, 3880, to - 16, from - 16)
     else
-      op_place(f, a, 243, false, 3856, to - 16, from, 0)
+      # movsd, because it can be a number with 64 bits
+      op_place(f, a, 242, false, 3856, to - 16, from, 0)
   else if from < 16
     op_place(f, a, 0, true, 137, from, to, 0)
   else if from < 32
-    op_place(f, a, 243, false, 3857, from - 16, to, 0)
+    op_place(f, a, 242, false, 3857, from - 16, to, 0)
   else
     op_place(f, a, 0, true, 139, 2, from, 0)
     op_place(f, a, 0, true, 137, 2, to, 0)
@@ -474,6 +478,8 @@ fn move_all(f: Fast, a: Code, moves: [Move])
 
 fn write_code(a: Code, m: Maker, r: Registers)
   let f = Fast()
+  if not a.arm
+    find_longs(m)
   let places = give_places(m, r)
   f.ops = m.ops
   f.parts = m.parts
@@ -919,10 +925,10 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     # movzx
     op_reg(a, 0, false, 4022, to, 0)
     move(f, a, o.place, to)
-  else if o.number and length(o.args) == 2
-    write_number_op(f, a, o)
   else if starts_with(kind, "f64_")
     write_f64(f, a, o)
+  else if o.number and length(o.args) == 2
+    write_number_op(f, a, o)
   else if length(o.args) == 2
     write_int_op(f, a, o)
   else
@@ -1156,56 +1162,134 @@ fn write_number_op(f: Fast, a: Code, o: Op)
   number_op(f, a, 243, op, to, right)
   move(f, a, o.place, to)
 
-# Numbers with 64 bits, which are kept as ints.
+# Numbers with 64 bits are ints for the rest of the compiler. Where only sums with 64 bits use one, it stays in a register
+# for numbers, because going back and forth takes longer than the sum.
+fn find_longs(m: Maker)
+  for o in m.ops
+    o.long = is_in(["f64_add", "f64_subtract", "f64_multiply", "f64_divide", "f64_of_number", "f64_of_int"], o.kind)
+  for part in m.parts
+    if part.by >= 0
+      m.ops[part.by].long = false
+  for o in m.ops
+    if not starts_with(o.kind, "f64_") or o.kind == "f64_of_int"
+      for v in o.args
+        m.ops[v].long = false
+  for o in m.ops
+    if o.long
+      o.number = true
+
+# The register for numbers that has these 64 bits. When none does, they go to `free`.
+fn held_long(f: Fast, a: Code, v: int, free: int) -> int
+  let place = place_of(f, v)
+  if place >= 16 and place < 32
+    return place
+  if place >= 32 or is_long_const(f, v)
+    # movsd free, [place]
+    long_op(f, a, 3856, free, v)
+  else
+    # movq free, v
+    op_reg(a, 102, true, 3950, free - 16, held(f, a, v, 0))
+  return free
+
+# Whether `in_pool` has all 64 bits of this constant.
+fn is_long_const(f: Fast, v: int) -> bool
+  return f.ops[v].kind == "const" and not fits_number(f.ops[v].n)
+
+# Whether these can be the bits of a number with 32 bits.
+fn fits_number(n: int) -> bool
+  return n >= 0 and n <= 4294967295
+
+# An instruction for 64 bits with a value that is in a register for numbers or in memory.
+fn long_op(f: Fast, a: Code, op: int, reg: int, v: int)
+  if is_long_const(f, v)
+    put_op(a, 242, false, op, reg - 16, 0, 0)
+    push(a.code, bit_and(reg, 7) * 8 + 5)
+    fix(a, "fixed", in_pool(a, f.ops[v].n))
+  else
+    op_place(f, a, 242, false, op, reg - 16, f.ops[v].place, 0)
+
 fn write_f64(f: Fast, a: Code, o: Op)
   let kind = o.kind
-  if length(o.args) == 2
-    # movq xmm0, left; movq xmm1, right
-    op_reg(a, 102, true, 3950, 0, held(f, a, o.args[0], 0))
-    op_reg(a, 102, true, 3950, 1, held(f, a, o.args[1], 0))
-    if kind == "f64_less"
-      # ucomisd xmm1, xmm0; seta al; movzx eax, al
-      put(a, "66 0f 2e c8 0f 97 c0 0f b6 c0")
-    else if kind == "f64_same"
-      # ucomisd xmm0, xmm1; setnp cl; sete al; and al, cl; movzx eax, al
-      put(a, "66 0f 2e c1 0f 9b c1 0f 94 c0 20 c8 0f b6 c0")
-    else
-      # addsd, subsd, mulsd or divsd xmm0, xmm1; movq rax, xmm0
-      if kind == "f64_add"
-        put(a, "f2 0f 58 c1")
-      else if kind == "f64_subtract"
-        put(a, "f2 0f 5c c1")
-      else if kind == "f64_multiply"
-        put(a, "f2 0f 59 c1")
-      else
-        put(a, "f2 0f 5e c1")
-      put(a, "66 48 0f 7e c0")
-    move(f, a, o.place, 0)
-    return
+  let to = 16
+  if o.number and o.place < 32
+    to = o.place
   if kind == "f64_of_number"
-    # cvtss2sd xmm0, v; movq rax, xmm0
-    number_op(f, a, 243, 3930, 16, o.args[0])
-    put(a, "66 48 0f 7e c0")
-    move(f, a, o.place, 0)
-    return
-  if kind == "f64_of_int"
-    # xorps xmm0, xmm0; cvtsi2sd xmm0, v; movq rax, xmm0
+    # xorps to, to; cvtss2sd to, v
+    if place_of(f, o.args[0]) != to
+      op_reg(a, 0, false, 3927, to - 16, to - 16)
+    number_op(f, a, 243, 3930, to, o.args[0])
+  else if kind == "f64_of_int"
+    # xorps to, to; cvtsi2sd to, v
     let reg = held(f, a, o.args[0], 0)
-    put(a, "0f 57 c0")
-    op_reg(a, 242, true, 3882, 0, reg)
-    put(a, "66 48 0f 7e c0")
+    op_reg(a, 0, false, 3927, to - 16, to - 16)
+    op_reg(a, 242, true, 3882, to - 16, reg)
+  else if kind == "f64_to_int"
+    # cvttsd2si rax, v
+    op_reg(a, 242, true, 3884, 0, held_long(f, a, o.args[0], 16) - 16)
     move(f, a, o.place, 0)
     return
-  # movq xmm0, v
-  op_reg(a, 102, true, 3950, 0, held(f, a, o.args[0], 0))
-  if kind == "f64_to_int"
-    # cvttsd2si rax, xmm0
-    put(a, "f2 48 0f 2c c0")
-    move(f, a, o.place, 0)
+  else if kind == "f64_to_number"
+    # xorps to, to; cvtsd2ss to, v. Without the first, it waits for what was in the register before.
+    let from = held_long(f, a, o.args[0], 17)
+    if from != to
+      op_reg(a, 0, false, 3927, to - 16, to - 16)
+    op_reg(a, 242, false, 3930, to - 16, from - 16)
+    move(f, a, o.place, to)
+    return
   else
-    # cvtsd2ss xmm0, xmm0
-    put(a, "f2 0f 5a c0")
-    move(f, a, o.place, 16)
+    if kind == "f64_add" or kind == "f64_multiply"
+      if is_long_const(f, o.args[0])
+        o.args = [o.args[1], o.args[0]]
+    let left = held_long(f, a, o.args[0], 16)
+    let right = left
+    if is_long_const(f, o.args[1]) and o.args[1] != o.args[0] and kind != "f64_less" and kind != "f64_same"
+      move(f, a, to, left)
+      long_op(f, a, sum_of_longs(kind), to, o.args[1])
+      settle_long(f, a, o, to)
+      return
+    if o.args[1] != o.args[0]
+      right = held_long(f, a, o.args[1], 17)
+    if kind == "f64_less"
+      # ucomisd right, left; seta al; movzx eax, al
+      op_reg(a, 102, false, 3886, right - 16, left - 16)
+      put(a, "0f 97 c0 0f b6 c0")
+      move(f, a, o.place, 0)
+      return
+    if kind == "f64_same"
+      # ucomisd left, right; setnp cl; sete al; and al, cl; movzx eax, al
+      op_reg(a, 102, false, 3886, left - 16, right - 16)
+      put(a, "0f 9b c1 0f 94 c0 20 c8 0f b6 c0")
+      move(f, a, o.place, 0)
+      return
+    if right == to and left != to
+      if kind == "f64_add" or kind == "f64_multiply"
+        right = left
+        left = to
+      else
+        move(f, a, 17, right)
+        right = 17
+    move(f, a, to, left)
+    # addsd, subsd, mulsd or divsd to, right
+    op_reg(a, 242, false, sum_of_longs(kind), to - 16, right - 16)
+  settle_long(f, a, o, to)
+
+# addsd, subsd, mulsd or divsd
+fn sum_of_longs(kind: text) -> int
+  if kind == "f64_add"
+    return 3928
+  if kind == "f64_subtract"
+    return 3932
+  if kind == "f64_multiply"
+    return 3929
+  return 3934
+
+fn settle_long(f: Fast, a: Code, o: Op, to: int)
+  if o.number
+    move(f, a, o.place, to)
+  else
+    # movq rax, to
+    op_reg(a, 102, true, 3966, to - 16, 0)
+    move(f, a, o.place, 0)
 
 # Ops with one value.
 fn write_change(f: Fast, a: Code, o: Op)
