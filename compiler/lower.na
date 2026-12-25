@@ -623,8 +623,7 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
       v = call_named(w, m, p, "grow_text", [read_field(w, m, holder, r, place), v], right)
     else if op != ""
       v = operation(w, m, p, op, target, right, read_field(w, m, holder, r, place), v)
-    let args = [holder, v]
-    add_op(m, Op(kind="set_field", args=args, n=place * 8))
+    set_field(w, m, r, place, holder, v)
     wrote(w, m, p, w.firsts[r] + place)
     if s.name != "" and not grows(s)
       free_with(w, m, p, s.name, old)
@@ -708,9 +707,16 @@ fn item_at(w: Whole, m: Maker, list: int, index: int, tag: int, type: text) -> i
 
 fn read_field(w: Whole, m: Maker, holder: int, r: int, place: int) -> int
   let type = w.records[r].fields[place].type
-  let v = read_op(m, "field", is_number(type), [holder], place * 8, w.firsts[r] + place, m.ops[holder].address)
+  let tag = w.firsts[r] + place
+  let o = Op(kind="field", number=is_number(type), args=[holder], n=byte_place(w.records[r], place), size=size_of_field(type), tag=tag, safe=m.ops[holder].address)
+  o.version = m.parts[m.at].versions[tag]
+  let v = pure(m, o)
   known_address(m, v, type)
   return v
+
+fn set_field(w: Whole, m: Maker, r: int, place: int, holder: int, v: int)
+  let about = w.records[r]
+  add_op(m, Op(kind="set_field", args=[holder, v], n=byte_place(about, place), size=size_of_field(about.fields[place].type)))
 
 fn known_address(m: Maker, v: int, type: text)
   if is_address(type)
@@ -776,7 +782,7 @@ fn lower_take(w: Whole, m: Maker, p: Place, from: Expr) -> int
     let r = record_index(w, from.args[0].type)
     let place = place_in_record(w.records[r], from.name)
     let out = read_field(w, m, holder, r, place)
-    add_op(m, Op(kind="set_field", args=[holder, nothing_of(w, m, p, type, from)], n=place * 8))
+    set_field(w, m, r, place, holder, nothing_of(w, m, p, type, from))
     wrote(w, m, p, w.firsts[r] + place)
     return out
   let index = value(w, m, p, from.args[1])
@@ -1279,17 +1285,17 @@ fn make_record(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if v
       push(places, place_in_record(r, g.name))
       push(values, value(w, m, p, v))
-  let out = call_named(w, m, p, maker, [whole_number(m, length(r.fields) * 8)], e)
+  let out = call_named(w, m, p, maker, [whole_number(m, size_of_record(r))], e)
   if is_plain_record(r) and m.ops[out].kind == "call"
-    m.ops[out].made = length(r.fields)
+    m.ops[out].made = size_of_record(r)
   for i in 0..length(places)
-    start_field(m, out, places[i], values[i])
+    start_field(w, m, index, places[i], out, values[i])
   return out
 
 # Nothing can have read this memory before, so it doesn't count as a change.
-fn start_field(m: Maker, holder: int, place: int, v: int)
+fn start_field(w: Whole, m: Maker, r: int, place: int, holder: int, v: int)
   if not is_const(m, v) or m.ops[v].n != 0
-    add_op(m, Op(kind="set_field", args=[holder, v], n=place * 8))
+    set_field(w, m, r, place, holder, v)
 
 fn make_list(w: Whole, m: Maker, p: Place, items: [int], tag: int, size: int) -> int
   let list = call_function(w, m, p, function_named(w, true, "new_list"), [whole_number(m, length(items)), whole_number(m, size)], 0)
@@ -1557,7 +1563,7 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if type != ""
       let r = w.records[record_index(w, item_of(type))]
       let by = place_in_record(r, e.given[0].name)
-      push(args, whole_number(m, by * 8))
+      push(args, whole_number(m, byte_place(r, by)))
       push(args, whole_number(m, way_to_sort(r.fields[by].type)))
   if name == "reverse"
     push(args, whole_number(m, size_of_item(e.args[0].type)))

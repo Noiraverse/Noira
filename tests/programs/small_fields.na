@@ -1,0 +1,102 @@
+# In a record, a number takes 4 bytes and a bool 1, and the fields with 8 bytes come first. Each field has to keep its own
+# value, whatever is written next to it.
+
+enum Kind circle square
+
+record Mixed on=false size=1.5 name="" off=true count=7 x=0.0 seen=false inner:Mixed? y=-2.25 kind=Kind.square last=true many:[int] z=0.5
+
+record Tiny a=true b=false c=true
+
+record Flat x=0.0 y=0.0 up=false
+
+fn said(m: Mixed) -> text
+  let out = f"{m.on} {m.size} {m.name} {m.off} {m.count} {m.x} {m.seen} {m.y} {m.kind == Kind.square} {m.last} {length(m.many)} {m.z}"
+  let inner = m.inner
+  if inner
+    out += " (" + said(inner) + ")"
+  return out
+
+fn flat(n: int) -> Flat
+  return Flat(x=number(n), y=number(-n), up=n % 2 == 0)
+
+fn sum(a: Flat, b: Flat) -> Flat
+  return Flat(x=a.x + b.x, y=a.y + b.y, up=a.up and b.up)
+
+fn main()
+  let m = Mixed()
+  print(said(m))
+  m.on = true
+  m.x = -1.0
+  print(said(m))
+  m.seen = true
+  m.off = false
+  m.name = "a" + text(m.count)
+  m.count = -1
+  print(said(m))
+  m.size = 0.0 / 1.0 - 0.0
+  m.z = -0.0
+  m.kind = Kind.circle
+  push(m.many, 3, 4)
+  m.last = not m.last
+  m.count -= 9223372036854775807
+  print(said(m))
+  m.inner = Mixed(name="in", x=9.0, last=false)
+  let other = copy(m)
+  print(text(other == m) + " " + said(other))
+  # Each field on its own makes the two different.
+  let same = 0
+  for i in 0..9
+    let one = copy(m)
+    if i == 0
+      one.on = not one.on
+    if i == 1
+      one.off = not one.off
+    if i == 2
+      one.seen = not one.seen
+    if i == 3
+      one.last = not one.last
+    if i == 4
+      one.y += 0.5
+    if i == 5
+      one.z = 3.0
+    if i == 6
+      one.count += 1
+    if i == 7
+      let inner = one.inner
+      if inner
+        inner.last = true
+    if one == m
+      same += 1
+  print(text(same) + " the same")
+  let tiny = Tiny(b=true, c=false)
+  let twin = copy(tiny)
+  print(f"{tiny.a} {tiny.b} {tiny.c} {tiny == twin}")
+  twin.b = false
+  print(f"{tiny.b} {twin.a} {twin.b} {twin.c} {tiny == twin}")
+  let list: [Mixed] = []
+  for i in 0..300
+    let n = i * 7919 % 301
+    push(list, Mixed(name=f"n{n}", count=n - 150, size=number(150 - n) / 4.0, z=number(n % 5), on=n % 2 == 0, last=n % 3 == 0))
+  sort(list, by=size)
+  let wrong = 0
+  for i in 1..length(list)
+    if list[i].size < list[i - 1].size
+      wrong += 1
+  sort(list, by=z)
+  for i in 1..length(list)
+    if list[i].z < list[i - 1].z or list[i].z == list[i - 1].z and list[i].size < list[i - 1].size
+      wrong += 1
+  sort(list, by=count)
+  for i in 0..length(list)
+    let n = list[i].count + 150
+    if i > 0 and list[i].count <= list[i - 1].count or list[i].on != (n % 2 == 0) or list[i].last != (n % 3 == 0) or list[i].size != number(150 - n) / 4.0
+      wrong += 1
+  sort(list, by=name)
+  print(f"{wrong} wrong, {list[0].name} {list[299].name}")
+  let named = {"one": Flat(x=1.0, up=true)}
+  named["two"] = flat(2)
+  let total = Flat(up=true)
+  for i in 0..10
+    total = sum(total, flat(i * 2))
+  let both = sum(total, named["one"])
+  print(f"{total.x} {total.y} {total.up} {both.x} {both.up} {named["two"].y} {named["two"].up}")

@@ -1712,7 +1712,7 @@ fn yes_or_no(what: bool) -> text
 fn write_record_functions(out: [text], program: Program, runtime: Program, i: int, type: text, circle: bool)
   let id = text(i)
   let r = record_named(program, runtime, name_of(type))
-  let size = text(length(r.fields) * 8)
+  let size = text(size_of_record(r))
   push(out, "fn drop_" + id + "(at: int)")
   push(out, "  if at == 0")
   push(out, "    return")
@@ -1723,19 +1723,26 @@ fn write_record_functions(out: [text], program: Program, runtime: Program, i: in
   for k in 0..length(r.fields)
     let field = r.fields[k].type
     if field != "" and needs_care(field)
-      push(out, "  " + drop_call(program.kinds, field, "load(at + " + text(k * 8) + ")"))
+      push(out, "  " + drop_call(program.kinds, field, "load(at + " + text(byte_place(r, k)) + ")"))
   push(out, "  free(at, " + size + ")")
   push(out, "fn copy_" + id + "(at: int) -> int")
   push(out, "  if at == 0")
   push(out, "    return 0")
   push(out, "  let out = new_record(" + size + ")")
+  # The small ones are behind the others, and several go at once.
+  let small = 0
   for k in 0..length(r.fields)
-    let place = text(k * 8)
-    let value = "load(at + " + place + ")"
     let field = r.fields[k].type
-    if field != "" and needs_care(field)
-      value = copy_call(program.kinds, field, value)
-    push(out, "  store(out + " + place + ", " + value + ")")
+    if size_of_field(field) == 8
+      let place = text(byte_place(r, k))
+      let value = "load(at + " + place + ")"
+      if field != "" and needs_care(field)
+        value = copy_call(program.kinds, field, value)
+      push(out, "  store(out + " + place + ", " + value + ")")
+      small += 8
+  while small < size_of_record(r)
+    push(out, "  store(out + " + text(small) + ", load(at + " + text(small) + "))")
+    small += 8
   push(out, "  return out")
 
 # Comparing what is in two lists. Lists of plain values have `same_list` for that.
@@ -1789,13 +1796,16 @@ fn write_same_record(out: [text], kinds: [text], i: int, type: text, r: Record)
     chain = is_kind(last, "maybe") and name_of(type) == name_of(last)
   for k in 0..count
     let field = r.fields[k].type
-    let place = text(k * 8)
+    let place = text(byte_place(r, k))
+    let load = "load"
+    if size_of_field(field) == 1
+      load = "load_byte"
     if field != "" and not (chain and k == count - 1)
-      push(out, "    if not " + same_call(kinds, field, "load(a + " + place + ")", "load(b + " + place + ")"))
+      push(out, "    if not " + same_call(kinds, field, load + "(a + " + place + ")", load + "(b + " + place + ")"))
       push(out, "      return false")
   if chain
-    push(out, "    a = load(a + " + text(count * 8 - 8) + ")")
-    push(out, "    b = load(b + " + text(count * 8 - 8) + ")")
+    push(out, "    a = load(a + " + text(byte_place(r, count - 1)) + ")")
+    push(out, "    b = load(b + " + text(byte_place(r, count - 1)) + ")")
   else
     push(out, "    return true")
   push(out, "  return true")

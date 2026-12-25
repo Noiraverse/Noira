@@ -167,7 +167,7 @@ fn run_group(t: Tests, group: text) or mistake
 
 fn test_small(t: Tests) or mistake
   # Programs run in the folder, because some write files.
-  for name in ["language", "stops", "bytes", "block", "division", "sorting", "bits", "blocks", "eights", "dots", "choose", "letters", "signs", "ints", "vectors", "math", "texts", "everywhere", "tries", "lending", "same", "rounding", "choices", "kinds", "constants", "filled", "dictionaries", "text_loops"]
+  for name in ["language", "stops", "bytes", "block", "division", "sorting", "bits", "blocks", "eights", "dots", "choose", "letters", "signs", "ints", "vectors", "math", "texts", "everywhere", "tries", "lending", "same", "rounding", "choices", "kinds", "constants", "filled", "dictionaries", "text_loops", "short_texts", "added_texts", "small_fields"]
     let program = try built(t, "tests/programs/" + name + ".na", name)
     try compare(t, "tests/programs/" + name + ".out", [program], t.folder)
   try test_everywhere(t)
@@ -837,7 +837,7 @@ fn test_broken(t: Tests, part: int) or mistake
   let random = 1
   let before = lines_of(try read_file("tests/all/broken.out"))
   let now: [text] = []
-  let names = ["language", "texts", "tries", "lending"]
+  let names = ["language", "texts", "tries", "lending", "short_texts", "added_texts", "small_fields"]
   for n in 0..length(names)
     let name = names[n]
     if part >= 0 and part != n

@@ -272,6 +272,30 @@ fn name_hash(name: text) -> int
     hash = bit_and(hash * 31 + name[i], 16777215)
   return bit_and(hash + shift_right(hash, 11), 4095)
 
+# How many bytes a field takes. A number has 32 bits, and a bool needs only one.
+fn size_of_field(type: text) -> int
+  if is_kind(type, "number")
+    return 4
+  if is_kind(type, "bool")
+    return 1
+  return 8
+
+# Where a field is in its record. Those with 8 bytes come first, then the numbers and then the bools, so each is at a place
+# that its own size divides. After the last field, this is how many bytes all of them take.
+fn byte_place(r: Record, place: int) -> int
+  let size = 0
+  if place < length(r.fields)
+    size = size_of_field(r.fields[place].type)
+  let at = 0
+  for i in 0..length(r.fields)
+    let other = size_of_field(r.fields[i].type)
+    if other > size or other == size and i < place
+      at += other
+  return at
+
+fn size_of_record(r: Record) -> int
+  return bit_and(byte_place(r, length(r.fields)) + 7, -8)
+
 fn find_record(program: Program?, name: text) -> Record?
   let out: Record? = none
   if program

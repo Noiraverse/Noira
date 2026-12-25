@@ -179,7 +179,7 @@ fn sort_texts(items: [text])
 
 # `by` is where the field is in each record. `way` is 0 for ints, 1 for texts and 2 for numbers.
 fn sort_records(list: int, by: int, way: int)
-  sort_places(load(list + 16), load(list), by + 8 + way)
+  sort_places(load(list + 16), load(list), by * 8 + 8 + way)
 
 # As ints in the same order: -0 comes before 0, and what isn't a number at the end.
 fn sort_numbers(items: [number])
@@ -319,8 +319,7 @@ fn comes_first(a: int, b: int, way: int) -> bool
   if way == 0
     return a < b
   if way >= 8
-    # Fields take 8 bytes each, so the rest says how to compare them.
-    let by = way / 8 * 8 - 8
+    let by = way / 8 - 1
     way = way % 8
     a = load(a + by)
     b = load(b + by)

@@ -397,6 +397,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.7
+
+- **Records take less memory.** A number in a record takes 4 bytes and a bool 1, where each took 8 before. The order of the fields in the program doesn't matter for that. In Noice, the record `Input` with its 50 fields went from 400 bytes to 184.
+- Loops over many records with numbers or bools take 5 to 30% less time for it, and making such records about 20% less, on a Linux computer in the cloud. Programs whose records hold only ints, texts and lists stay as fast as they were.
+
 ### 0.3.6
 
 - **Putting texts together takes less than half the time**, as in `f"{name} is {age}"` or `a + ", " + b`. The program works out how long the text gets, and writes it once in one place, where it made a new text for every `+` before.
