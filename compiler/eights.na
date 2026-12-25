@@ -14,7 +14,7 @@ use lower
 # What a loop needs. `made` are its own names, and `now` their values in this round. `lists` are the lists that it reads
 # with its place, and `ones` what stays the same in all rounds. `items` and `wide` are what was worked out for those. `at`
 # is the place.
-record Eights name="" made:[text] now:[int] lists:[Expr] items:[int] ones:[Expr] wide:[int] at=0
+record Eights name="" made:[text] now:[int] lists:[Expr] items:[int] ones:[Expr] wide:[int] at=0 values:[int] shifts:[int] written:[bool]
 
 # Gives back where the usual loop starts.
 fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
@@ -27,6 +27,7 @@ fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> in
       push(l.made, inner.name)
     else if inner.kind == "set" and inner.name == "" and is_own_item(l, inner.args[0]) and fits_wide(w, l, inner.args[1])
       push(l.lists, inner.args[0])
+      push(l.written, true)
       writes = true
     else
       return from
@@ -47,8 +48,32 @@ fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> in
   for e in l.lists
     let list = steady(w, m, p, e.args[0], end)
     let tag = tag_of_list(w, e.args[0].type)
-    go_on_unless(m, both(m, "lt", false, length_of(w, m, list, tag), to), end)
-    push(l.items, items_of(w, m, list, tag))
+    let shift = shift_of(l, e)
+    if shift
+      let by = steady(w, m, p, shift, end)
+      # Nothing that is added here can get too large then.
+      let limit = whole_number(m, shift_left(1, 40))
+      go_on_if(m, both(m, "lt", false, by, limit), end)
+      go_on_unless(m, both(m, "lt", false, by, zero), end)
+      go_on_if(m, both(m, "lt", false, to, limit), end)
+      go_on_unless(m, both(m, "lt", false, length_of(w, m, list, tag), both(m, "add", false, by, to)), end)
+      push(l.items, both(m, "add", false, items_of(w, m, list, tag), both(m, "shl", false, by, whole_number(m, 2))))
+      push(l.shifts, by)
+    else
+      go_on_unless(m, both(m, "lt", false, length_of(w, m, list, tag), to), end)
+      push(l.items, items_of(w, m, list, tag))
+      push(l.shifts, zero)
+    push(l.values, list)
+  # The same list at two places could read what an earlier round wrote.
+  for i in 0..length(l.lists)
+    if l.written[i]
+      for k in 0..length(l.lists)
+        if l.shifts[i] != l.shifts[k]
+          let apart = new_join(m)
+          split(m, both(m, "eq", false, l.values[i], l.values[k]), end, apart)
+          land(m, apart)
+          if m.at < 0
+            nowhere(m)
   # First all numbers and then all wide values, because changing between the two takes long.
   let ones: [int] = []
   for e in l.ones
@@ -178,7 +203,27 @@ fn is_own_item(l: Eights, e: Expr) -> bool
   if e.kind != "index" or not is_plain(e) or not is_number(e.type)
     return false
   let index = e.args[1]
-  return index.kind == "name" and index.name == l.name and is_plain(index) and stays_same(l, e.args[0], 8)
+  if not is_plain(index) or not stays_same(l, e.args[0], 8)
+    return false
+  return index.kind == "name" and index.name == l.name or shift_of(l, e) != none
+
+# What is added to the place of the loop, as `at` in `list[at + i]`.
+fn shift_of(l: Eights, e: Expr) -> Expr?
+  let index = e.args[1]
+  if index.kind != "+" or not is_plain(index)
+    return none
+  let a = index.args[0]
+  let b = index.args[1]
+  if b.kind == "name" and b.name == l.name and is_plain(b) and is_shift(l, a)
+    return a
+  if a.kind == "name" and a.name == l.name and is_plain(a) and is_shift(l, b)
+    return b
+  return none
+
+fn is_shift(l: Eights, e: Expr) -> bool
+  if e.kind == "*" and is_plain(e) and is_kind(e.type, "int")
+    return stays_same(l, e.args[0], 8) and stays_same(l, e.args[1], 8)
+  return stays_same(l, e, 8)
 
 # Whether this has the same value in all rounds, and is easy to work out. Only numbers in lists change in this loop.
 fn stays_same(l: Eights, e: Expr, far: int) -> bool
@@ -204,6 +249,7 @@ fn fits_wide(w: Whole, l: Eights, e: Expr) -> bool
     return true
   if is_own_item(l, e)
     push(l.lists, e)
+    push(l.written, false)
     return true
   if stays_same(l, e, 8)
     push(l.ones, e)
@@ -245,10 +291,22 @@ fn steady(w: Whole, m: Maker, p: Place, e: Expr, no: int) -> int
     let r = record_index(w, e.args[0].type)
     return read_field(w, m, first, r, place_in_record(w.records[r], e.name))
   let second = steady(w, m, p, e.args[1], no)
+  if e.kind == "+" or e.kind == "-"
+    # So that nothing gets too large here. One at a time stops the program then.
+    let limit = whole_number(m, shift_left(1, 61))
+    for v in [first, second]
+      go_on_if(m, both(m, "lt", false, v, limit), no)
+      go_on_unless(m, both(m, "lt", false, v, whole_number(m, -shift_left(1, 61))), no)
   if e.kind == "+"
     return both(m, "add", false, first, second)
   if e.kind == "-"
     return both(m, "sub", false, first, second)
+  if e.kind == "*"
+    let limit = whole_number(m, 1048576)
+    for v in [first, second]
+      go_on_unless(m, both(m, "lt", false, v, whole_number(m, 0)), no)
+      go_on_if(m, both(m, "lt", false, v, limit), no)
+    return both(m, "mul", false, first, second)
   let tag = tag_of_list(w, e.args[0].type)
   go_on_unless(m, both(m, "lt", false, second, whole_number(m, 0)), no)
   go_on_if(m, both(m, "lt", false, second, length_of(w, m, first, tag)), no)

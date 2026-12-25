@@ -397,6 +397,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.5
+
+- **Loops over tables that are kept in one list run up to 9 times as fast**, on Windows and Linux. A loop could work on eight numbers at once for `list[j]`, and now also for `list[at + j]` and `list[row * width + j]`. Multiplying two tables of 300 by 300 numbers takes 2.6 milliseconds instead of 25, on a Linux computer in the cloud. The results are the same to the last bit.
+
 ### 0.3.4
 
 - **Functions that call themselves or many others are up to 3 times as fast**, on Windows and Linux. How many calls are inside each other stays in a register of the processor now, where each call wrote it to memory before. `fib(35)` takes 33 milliseconds instead of 108, on a Linux computer in the cloud. Too many calls still stop the program as before.
