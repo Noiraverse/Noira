@@ -1,0 +1,154 @@
+# Comparing with a text that is written there. Up to 16 bytes, that needs no call. Each one is compared with itself, and with
+# texts that differ in one byte or in their size.
+
+# One byte at a time, so nothing here is known before the program runs.
+fn same(a: text, b: text) -> bool
+  if length(a) != length(b)
+    return false
+  for i in 0..length(a)
+    if a[i] != b[i]
+      return false
+  return true
+
+fn is_written(k: int, a: text) -> bool
+  if k == 0
+    return a == ""
+  if k == 1
+    return a == "a"
+  if k == 2
+    return a == "ab"
+  if k == 3
+    return a == "abc"
+  if k == 4
+    return a == "abcd"
+  if k == 5
+    return a == "abcde"
+  if k == 6
+    return a == "abcdef"
+  if k == 7
+    return a == "abcdefg"
+  if k == 8
+    return a == "abcdefgh"
+  if k == 9
+    return a == "abcdefghi"
+  if k == 10
+    return a == "abcdefghij"
+  if k == 11
+    return a == "abcdefghijk"
+  if k == 12
+    return a == "abcdefghijkl"
+  if k == 13
+    return a == "abcdefghijklm"
+  if k == 14
+    return a == "abcdefghijklmn"
+  if k == 15
+    return a == "abcdefghijklmno"
+  if k == 16
+    return a == "abcdefghijklmnop"
+  if k == 17
+    return a == "abcdefghijklmnopq"
+  if k == 18
+    return a == "é"
+  if k == 19
+    return a == "né en 1999"
+  return false
+
+fn is_other(k: int, a: text) -> bool
+  if k == 0
+    if a != "" and k >= 0
+      return true
+  if k == 1
+    if a != "a" and k >= 0
+      return true
+  if k == 2
+    if a != "ab" and k >= 0
+      return true
+  if k == 3
+    if a != "abc" and k >= 0
+      return true
+  if k == 4
+    if a != "abcd" and k >= 0
+      return true
+  if k == 5
+    if a != "abcde" and k >= 0
+      return true
+  if k == 6
+    if a != "abcdef" and k >= 0
+      return true
+  if k == 7
+    if a != "abcdefg" and k >= 0
+      return true
+  if k == 8
+    if a != "abcdefgh" and k >= 0
+      return true
+  if k == 9
+    if a != "abcdefghi" and k >= 0
+      return true
+  if k == 10
+    if a != "abcdefghij" and k >= 0
+      return true
+  if k == 11
+    if a != "abcdefghijk" and k >= 0
+      return true
+  if k == 12
+    if a != "abcdefghijkl" and k >= 0
+      return true
+  if k == 13
+    if a != "abcdefghijklm" and k >= 0
+      return true
+  if k == 14
+    if a != "abcdefghijklmn" and k >= 0
+      return true
+  if k == 15
+    if a != "abcdefghijklmno" and k >= 0
+      return true
+  if k == 16
+    if a != "abcdefghijklmnop" and k >= 0
+      return true
+  if k == 17
+    if a != "abcdefghijklmnopq" and k >= 0
+      return true
+  if k == 18
+    if a != "é" and k >= 0
+      return true
+  if k == 19
+    if a != "né en 1999" and k >= 0
+      return true
+  return false
+
+fn near(word: text) -> [text]
+  let out = [word, word + "a", "a" + word, word + from_bytes([0]), "", word + word]
+  for i in 0..length(word)
+    push(out, slice(word, 0, i))
+    push(out, slice(word, i, length(word)))
+    for by in [1, 128]
+      let bytes: [int] = []
+      for k in 0..length(word)
+        push(bytes, word[k])
+      bytes[i] = bit_xor(bytes[i], by)
+      push(out, from_bytes(bytes))
+  return out
+
+# Also for a text that is only there for the comparison.
+fn kind_of(k: int) -> text
+  if "k" + text(k) == "k1"
+    return "one"
+  if slice("two and three", 0, max(k, 0)) == "two"
+    return "two"
+  if text(k) == "-1" or text(k) != "7"
+    return "other"
+  return "seven"
+
+fn main()
+  let words = ["", "a", "ab", "abc", "abcd", "abcde", "abcdef", "abcdefg", "abcdefgh", "abcdefghi", "abcdefghij", "abcdefghijk", "abcdefghijkl", "abcdefghijklm", "abcdefghijklmn", "abcdefghijklmno", "abcdefghijklmnop", "abcdefghijklmnopq", "é", "né en 1999"]
+  let bad = 0
+  let count = 0
+  for k in 0..length(words)
+    for word in words
+      for a in near(word)
+        count += 1
+        let right = same(a, words[k])
+        if is_written(k, a) != right or is_other(k, a) == right
+          bad += 1
+  print(text(bad) + " bad of " + text(count))
+  print(kind_of(1) + " " + kind_of(3) + " " + kind_of(-1) + " " + kind_of(7) + " " + kind_of(8))

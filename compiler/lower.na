@@ -890,7 +890,7 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
       return one(m, "fneg", true, v)
     check_sum(w, m, p, "check_sub", 3, whole_number(m, 0), v, e.args[0])
     return one(m, "neg", false, v)
-  if kind == "not" or kind == "and" or kind == "or"
+  if kind == "not" or kind == "and" or kind == "or" or is_word_test(e)
     let yes = new_join(m)
     let no = new_join(m)
     let end = new_join(m)
@@ -914,6 +914,56 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
       return one(m, "not", false, same)
     return same
   return operation(w, m, p, kind, e.args[0], e.args[1], left, right)
+
+# Whether this compares a text with a short one that is written there.
+fn is_word_test(e: Expr) -> bool
+  if e.kind != "==" and e.kind != "!=" or e.value != 0 or e.own != "" or e.after != ""
+    return false
+  if not is_kind(e.args[0].type, "text") or e.args[0].own != "" or e.args[0].after != ""
+    return false
+  let word = e.args[1]
+  return word.kind == "text" and word.own == "" and word.after == "" and length(word.name) <= 16
+
+# The size comes first, and then 8 bytes at a time. The last 8 can begin in the size, which is the same by then.
+fn split_word(w: Whole, m: Maker, p: Place, e: Expr, yes: int, no: int)
+  if e.kind == "!="
+    let other = yes
+    yes = no
+    no = other
+  let what = value(w, m, p, e.args[0])
+  let word = e.args[1].name
+  let count = length(word)
+  let more = new_join(m)
+  split(m, both(m, "eq", false, pure(m, Op(kind="field", args=[what])), whole_number(m, count)), more, no)
+  land(m, more)
+  if m.at < 0
+    return
+  if count > 8
+    let last = new_join(m)
+    split(m, both(m, "eq", false, word_part(w, m, what, 8), whole_number(m, eight_bytes(word, 8))), last, no)
+    land(m, last)
+    if m.at < 0
+      return
+  if count == 0
+    leave(m, yes, -1)
+  else
+    split(m, both(m, "eq", false, word_part(w, m, what, count), whole_number(m, eight_bytes(word, count))), yes, no)
+
+fn word_part(w: Whole, m: Maker, what: int, at: int) -> int
+  return read_op(m, "load", false, [both(m, "add", false, what, whole_number(m, at))], 0, w.own, false)
+
+# 8 bytes from place `at` of a text as it is in memory, with its size in front.
+fn eight_bytes(word: text, at: int) -> int
+  let out = 0
+  for i in 0..8
+    let k = at + i
+    let c = 0
+    if k >= 8
+      c = word[k - 8]
+    else
+      c = bit_and(shift_right(length(word), k * 8), 255)
+    out = bit_or(out, shift_left(c, i * 8))
+  return out
 
 # There has to be a value even when nothing gets here.
 fn land_value(m: Maker, j: int) -> int
@@ -1111,6 +1161,8 @@ fn truth_split(w: Whole, m: Maker, p: Place, e: Expr, yes: int, no: int)
     land(m, more)
     if m.at >= 0
       truth_split(w, m, p, e.args[1], yes, no)
+  else if is_word_test(e)
+    split_word(w, m, p, e, yes, no)
   else if e.after != ""
     # Whether it is there. After that, nobody needs it.
     let outer = length(m.used_up)

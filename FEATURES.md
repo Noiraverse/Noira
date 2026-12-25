@@ -397,6 +397,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.3
+
+- **Comparing a text with a short one that is written there takes half the time or less**, as in `if kind == "circle"`. For up to 16 bytes the program compares the bytes on the spot, 8 at a time, where it called a function before. Asking a text for three names in a row takes 1.9 nanoseconds instead of 4.3, on a Linux computer in the cloud.
+
 ### 0.3.2
 
 - **The compiler builds itself in 0.86 seconds instead of 1.24**, on a Linux computer in the cloud. It finds functions and texts by a hash of their name now, where it went through all of them before. What it builds is the same to the last byte.
