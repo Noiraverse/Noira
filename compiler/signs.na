@@ -15,7 +15,7 @@ record Signs moved:[int] halved:[bool] most:[int] zero=-1 steps=0
 fn settle_signs(m: Maker)
   let some = false
   for o in m.ops
-    if is_sum_check(o) or o.kind == "check_fits"
+    if is_sum_check(o) or o.kind == "check_fits" or o.kind == "check_index" or o.kind == "check_byte"
       some = true
     if o.kind == "sar" and is_number_op(m, o.args[1], 63)
       some = true
@@ -55,6 +55,25 @@ fn settle_signs(m: Maker)
       # Nothing needs this.
       o.kind = "const"
       o.args = []
+    else if (o.kind == "check_index" or o.kind == "check_byte") and is_inside(m, s, o)
+      o.kind = "const"
+      o.args = []
+
+# Whether a loop or an `if` around this has already found out that the index is below the length, and it can't be below 0.
+fn is_inside(m: Maker, s: Signs, o: Op) -> bool
+  let at = o.part
+  let far = 0
+  while at >= 0 and far < 40
+    let part = m.parts[at]
+    if part.fact >= 0 and part.truth
+      let fact = m.ops[part.fact]
+      if fact.kind == "lt" and fact.args[0] == o.args[0] and fact.args[1] == o.args[1]
+        return asked(m, s, o.args[0]) >= 0
+    if part.above == at
+      return false
+    at = part.above
+    far += 1
+  return false
 
 fn is_sum_check(o: Op) -> bool
   return o.kind == "check_add" or o.kind == "check_sub" or o.kind == "check_mul"

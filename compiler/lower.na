@@ -902,6 +902,11 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if m.at >= 0
       leave(m, end, whole_number(m, 0))
     return land_value(m, end)
+  if kind == "+" and is_kind(e.type, "text") and w.frees
+    let pieces: [Expr] = []
+    text_pieces(e, pieces)
+    if (has_int_piece(pieces) or length(pieces) > 2) and pieces_stay(w, pieces)
+      return lower_pieces(w, m, p, e, pieces)
   let left = value(w, m, p, e.args[0])
   let right = value(w, m, p, e.args[1])
   if (kind == "==" or kind == "!=") and e.value != 0
@@ -963,6 +968,62 @@ fn eight_bytes(word: text, at: int) -> int
     else
       c = bit_and(shift_right(length(word), k * 8), 255)
     out = bit_or(out, shift_left(c, i * 8))
+  return out
+
+# The texts that are added up here, from left to right. What only stands for `text(n)` stays as it is.
+fn text_pieces(e: Expr, out: [Expr])
+  if e.kind == "+" and is_kind(e.type, "text") and e.own == ""
+    text_pieces(e.args[0], out)
+    text_pieces(e.args[1], out)
+  else
+    push(out, e)
+
+fn is_int_piece(e: Expr) -> bool
+  return e.kind == "call" and e.name == "text" and length(e.args) == 1 and e.own == "" and kind_of(e.args[0].type) == "int"
+
+# Whether every text is still there when all of them are worked out. In `person.name + rename(person)`, the first one may be
+# freed by then.
+fn pieces_stay(w: Whole, pieces: [Expr]) -> bool
+  let lent = false
+  for e in pieces
+    if lent and not (only_reads(w, e) or e.kind == "call" and e.name == "text" and only_reads(w, e.args[0]))
+      return false
+    if not is_int_piece(e) and e.kind != "text" and e.own == "" and e.after == ""
+      lent = true
+  return true
+
+fn has_int_piece(pieces: [Expr]) -> bool
+  for e in pieces
+    if is_int_piece(e)
+      return true
+  return false
+
+# One text for all of them. First everything is worked out, then how long it gets, and then each piece is written once.
+fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr]) -> int
+  let values: [int] = []
+  for piece in pieces
+    if is_int_piece(piece)
+      push(values, value(w, m, p, piece.args[0]))
+    else
+      push(values, value(w, m, p, piece))
+  let size = whole_number(m, 0)
+  let sizes: [int] = []
+  for i in 0..length(pieces)
+    let piece = pieces[i]
+    if is_int_piece(piece)
+      push(sizes, call_named(w, m, p, "size_of_int", [values[i]], piece))
+    else
+      push(sizes, pure(m, Op(kind="field", args=[values[i]])))
+    size = both(m, "add", false, size, sizes[i])
+  let out = call_named(w, m, p, "text_for_pieces", [size], e)
+  let to = both(m, "add", false, out, whole_number(m, 8))
+  for i in 0..length(pieces)
+    let piece = pieces[i]
+    if is_int_piece(piece)
+      call_named(w, m, p, "put_int_piece", [to, values[i], sizes[i]], piece)
+    else
+      call_named(w, m, p, "put_text_piece", [to, values[i], sizes[i]], piece)
+    to = both(m, "add", false, to, sizes[i])
   return out
 
 # There has to be a value even when nothing gets here.
@@ -1669,7 +1730,7 @@ fn views_of(w: Whole, m: Maker, p: Place, e: Expr) -> [View]
     let arg = e.args[i]
     let quiet = arg.kind == "call" and arg.name == "slice" and is_block(arg.type)
     for k in i + 1..length(e.args)
-      quiet = quiet and only_reads(e.args[k])
+      quiet = quiet and only_reads(w, e.args[k])
     if quiet
       let inner = values_of(w, m, p, arg)
       push(out, View(whole=inner[0], from=inner[1], to=inner[2]))
@@ -1700,11 +1761,14 @@ fn is_block(type: text) -> bool
   return is_kind(type, "bytes") or is_kind(type, "list") and is_number(item_of(type))
 
 # Whether working this out can't change a list. `false` when that takes a closer look.
-fn only_reads(e: Expr) -> bool
+fn only_reads(w: Whole, e: Expr) -> bool
   if e.kind == "take" or e.kind == "new" or e.kind == "call" and not is_in(["int", "length", "max", "min", "number", "slice"], e.name)
     return false
+  # A program can have a `max` of its own, which could do anything.
+  if e.kind == "call" and function_named(w, false, e.name) >= 0
+    return false
   for arg in e.args
-    if not only_reads(arg)
+    if not only_reads(w, arg)
       return false
   return true
 

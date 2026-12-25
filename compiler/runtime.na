@@ -298,6 +298,75 @@ fn add_text(a: int, b: int) -> int
   copy(b + 8, out + 8 + load(a), load(b))
   return out
 
+# For `f"..."` and texts that are added up, when `lower.na` writes all of it at once. There is room for 7 more bytes at the end, so
+# that whole words can be written.
+fn text_for_pieces(size: int) -> int
+  let out = new_text(size + 8)
+  store(out, size)
+  return out
+
+fn put_text_piece(to: int, from: int, size: int)
+  if size > 32
+    copy(from + 8, to, size)
+    return
+  let i = 0
+  while i < size
+    store(to + i, load(from + 8 + i))
+    i += 8
+
+fn size_of_int(n: int) -> int
+  let size = 1
+  if n < 0
+    if n < -999999999999999999
+      return 20
+    size = 2
+    n = -n
+  while n >= 10000
+    n = n / 10000
+    size += 4
+  if n >= 1000
+    return size + 3
+  if n >= 100
+    return size + 2
+  if n >= 10
+    return size + 1
+  return size
+
+# Up to 8 digits go into one word, because a processor waits when it reads a word that was written byte by byte just before.
+fn put_int_piece(to: int, n: int, size: int)
+  let left = n
+  if n < 0
+    if n < -999999999999999999
+      # The smallest int has no positive twin, so every digit is made positive by itself.
+      let last = to + 19
+      while last > to
+        store_byte(last, 48 - n % 10)
+        n = n / 10
+        last -= 1
+      store_byte(to, 45)
+      return
+    left = -n
+  if size <= 8
+    let word = 0
+    while left >= 10
+      let rest = left / 10
+      word = word * 256 + 48 + left - rest * 10
+      left = rest
+    word = word * 256 + 48 + left
+    if n < 0
+      word = word * 256 + 45
+    store(to, word)
+    return
+  let at = to + size - 1
+  while left >= 10
+    let rest = left / 10
+    store_byte(at, 48 + left - rest * 10)
+    left = rest
+    at -= 1
+  store_byte(at, 48 + left)
+  if n < 0
+    store_byte(to, 45)
+
 fn join_texts(texts: [text], between: text) -> text
   let size = 0
   for part in texts
@@ -330,29 +399,10 @@ fn text_of_bool(yes: bool) -> text
   return "false"
 
 fn text_of_int(n: int) -> text
-  let size = 1
-  if n < 0
-    size = 2
-  let rest = n / 10
-  while rest != 0
-    size += 1
-    rest /= 10
-  let out = new_text(size)
-  if n < 0
-    store_byte(out + 8, 45)
-  # The smallest int has no positive twin, so every digit is made positive by itself.
-  rest = n
-  let to = out + 7 + size
-  while true
-    let digit = rest % 10
-    if digit < 0
-      digit = -digit
-    store_byte(to, 48 + digit)
-    to -= 1
-    rest /= 10
-    if rest == 0
-      return text_at(out)
-  return ""
+  let size = size_of_int(n)
+  let out = text_for_pieces(size)
+  put_int_piece(out + 8, n, size)
+  return text_at(out)
 
 # Numbers.
 

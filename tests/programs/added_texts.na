@@ -1,0 +1,83 @@
+# Texts that are added up in one go. What a function does in between must not be seen in the texts before it, and nothing may
+# be freed too early.
+
+record Person name="" age=0
+
+fn rename(p: Person) -> text
+  p.name = f"new {length(p.name)}"
+  let junk: [text] = []
+  for i in 0..5
+    push(junk, f"junk {i} {i}")
+  return "c"
+
+# Takes the place of the one that is built in.
+fn max(p: Person, by: int) -> int
+  p.name = f"max {by}"
+  p.age += by
+  return p.age
+
+fn drop(names: [text]) -> text
+  clear(names)
+  return f"gone {length(names)}"
+
+# One digit at a time.
+fn digits(n: int) -> text
+  if n >= 0 and n < 10
+    return from_bytes([48 + n])
+  if n < 0
+    let last = 0
+    let rest = n
+    while rest % 10 != 0
+      rest += 1
+      last += 1
+    if rest == 0
+      return "-" + digits(last)
+    return "-" + digits(-(rest // 10)) + digits(last)
+  return digits(n // 10) + digits(n % 10)
+
+fn word(size: int) -> text
+  let out: [int] = []
+  for i in 0..size
+    push(out, 97 + i % 26)
+  return from_bytes(out)
+
+fn main()
+  let n = 7
+  let p = Person(name=f"first {n}")
+  print(p.name + "x" + rename(p))
+  print(f"{p.name} and {rename(p)} and {p.name}")
+  print(f"{n}{p.name}{rename(p)}{n}")
+  print(f"{p.name} {max(p, 5)} {p.age} {p.name}")
+  let names = [f"a{n}", f"b{n}"]
+  print(names[0] + "-" + names[1] + drop(names))
+  let s = f"s{n}"
+  for i in 0..3
+    s = s + "," + s + f"{i}"
+  s += "a" + "b" + s
+  print(s)
+  print(f"{true} {2.5} {s[0]} " + text(length(s)) + "")
+  let bad = 0
+  let least = -9223372036854775807 - 1
+  let ints = [0, least, least + 1, least + 9, 9223372036854775807]
+  let power = 1
+  for i in 0..19
+    for by in -1..2
+      push(ints, power + by, -power + by, power * 3 + by, -(power * 7 // 10) + by)
+    if i < 18
+      power *= 10
+  for i in ints
+    let right = digits(i)
+    if text(i) != right or f"{i}" != right or f"<{i}|{i}>" != "<" + right + "|" + right + ">" or length(text(i)) != length(right)
+      bad += 1
+  for size in 0..70
+    let a = word(size)
+    for other in [0, 1, 7, 8, 9, 31, 32, 33, 64, 65]
+      let b = word(other)
+      let whole = a + "-" + b + "-" + a
+      let slow = a + "-"
+      slow += b
+      slow += "-"
+      slow += a
+      if whole != slow or f"{size}{a}{other}{b}" != digits(size) + a + digits(other) + b or length(whole) != size * 2 + other + 2
+        bad += 1
+  print(text(bad) + " bad of " + text(length(ints)) + " ints")
