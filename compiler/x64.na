@@ -37,7 +37,8 @@ fn slots_from() -> int
 
 fn registers() -> Registers
   let r = Registers(ints_kept=6, numbers_kept=6, numbers_from=16, slots_from=32)
-  r.ints = [6, 7, 8, 9, 10, 11, 3, 5, 12, 13, 14, 15]
+  # r15 is how many calls are inside each other.
+  r.ints = [6, 7, 8, 9, 10, 11, 3, 5, 12, 13, 14]
   r.numbers = [18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
   r.takes_ints = [6, 7, 8, 9, 10, 11]
   r.takes_numbers = [18, 19, 20, 21, 22, 23]
@@ -107,6 +108,8 @@ fn compile(program: Program, system: text) -> Code
     # push rax, so that the stack is as if this had been called
     put(a, "50")
   if not a.arm and not inside
+    # xor r15d, r15d
+    put(a, "45 31 ff")
     add_question(a)
   let stops: [int] = []
   for name in stops_of_checks()
@@ -206,13 +209,13 @@ fn add_library_start(a: Code, windows: bool)
   else
     # sub rsp, 8
     put(a, "48 83 ec 08")
-  # mov [globals + 24], rdi; mov [globals + 32], rax; xor ecx, ecx; mov [globals + 64], rcx
+  # mov [globals + 24], rdi; mov [globals + 32], rax
   put(a, "48 89 3d")
   fix(a, "global", 24)
   put(a, "48 89 05")
   fix(a, "global", 32)
-  put(a, "31 c9 48 89 0d")
-  fix(a, "global", 64)
+  # xor r15d, r15d
+  put(a, "45 31 ff")
   # mov rcx, [globals + 40]; test rcx, rcx; mov [globals + 40], rsp; jne known
   put(a, "48 8b 0d")
   fix(a, "global", 40)
@@ -1413,8 +1416,8 @@ fn write_check(f: Fast, a: Code, v: int)
     push(a.code, 63)
     jump_when(f, a, not_above() + 1, late)
   else
-    # cmp [globals + 64], n; ja late
-    op_spot(a, 0, true, 129, 7, Spot(global=true, more=64), 4)
+    # cmp r15, n; ja late
+    op_reg(a, 0, true, 129, 7, 15)
     add(a.code, max_calls() - o.tag, 4)
     jump_when(f, a, not_above() + 1, late)
   push(f.late, Late(label=late, op=v))
@@ -1525,9 +1528,9 @@ fn write_call(f: Fast, a: Code, v: int)
   if not last
     write_saves(f, a, o, true)
   if o.tag >= 0
-    # add [globals + 64], n; cmp [globals + 64], max_calls; ja late
+    # add r15, n; cmp r15, max_calls; ja late
     count_calls(a, 0, o.tag)
-    op_spot(a, 0, true, 129, 7, Spot(global=true, more=64), 4)
+    op_reg(a, 0, true, 129, 7, 15)
     add(a.code, max_calls(), 4)
     let late = new_label(a)
     jump_when(f, a, not_above() + 1, late)
@@ -1547,7 +1550,7 @@ fn write_call(f: Fast, a: Code, v: int)
       move(f, a, o.place, 0)
 
 fn count_calls(a: Code, how: int, by: int)
-  op_spot(a, 0, true, 131, how, Spot(global=true, more=64), 1)
+  op_reg(a, 0, true, 131, how, 15)
   push(a.code, by)
 
 # Linux wants the number of what it should do in rax, and its values in rdi, rsi, rdx, r10, r8 and r9.

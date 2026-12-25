@@ -397,6 +397,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.4
+
+- **Functions that call themselves or many others are up to 3 times as fast**, on Windows and Linux. How many calls are inside each other stays in a register of the processor now, where each call wrote it to memory before. `fib(35)` takes 33 milliseconds instead of 108, on a Linux computer in the cloud. Too many calls still stop the program as before.
+
 ### 0.3.3
 
 - **Comparing a text with a short one that is written there takes half the time or less**, as in `if kind == "circle"`. For up to 16 bytes the program compares the bytes on the spot, 8 at a time, where it called a function before. Asking a text for three names in a row takes 1.9 nanoseconds instead of 4.3, on a Linux computer in the cloud.
