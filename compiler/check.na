@@ -24,7 +24,7 @@ record Local name="" type="" file=0 line=0 col=0 used=false
 
 # `checked` has the records that are known to be there, as written: `node.left`. `unsettled` counts the calls that
 # could have undone that.
-record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside=-1 covered=false trying=false risky=0 constant=false mistakes:[Finding]
+record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside=-1 covered=false trying=false risky=0 constant=false mistakes:[Finding] heads:[int] nexts:[int]
 
 # The records that are there when a condition holds, and when it doesn't.
 record Branch yes:[text] no:[text]
@@ -249,10 +249,28 @@ fn is_in(items: [text], item: text) -> bool
   return false
 
 fn find_builtin(c: Checker, name: text) -> Builtin?
-  for b in c.builtins
-    if b.name == name
-      return b
+  if length(c.heads) == 0
+    for i in 0..1024
+      push(c.heads, -1)
+    for b in c.builtins
+      push(c.nexts, -1)
+    for i in 0..length(c.builtins)
+      let at = length(c.builtins) - 1 - i
+      let hash = bit_and(name_hash(c.builtins[at].name), 1023)
+      c.nexts[at] = c.heads[hash]
+      c.heads[hash] = at
+  let i = c.heads[bit_and(name_hash(name), 1023)]
+  while i >= 0
+    if c.builtins[i].name == name
+      return c.builtins[i]
+    i = c.nexts[i]
   return none
+
+fn name_hash(name: text) -> int
+  let hash = length(name)
+  for i in 0..length(name)
+    hash = bit_and(hash * 31 + name[i], 16777215)
+  return bit_and(hash + shift_right(hash, 11), 4095)
 
 fn find_record(program: Program?, name: text) -> Record?
   let out: Record? = none
@@ -262,13 +280,28 @@ fn find_record(program: Program?, name: text) -> Record?
         out = r
   return out
 
+# Has to be called when functions got other names or places, because `find_function` remembers them.
+fn forget_places(program: Program)
+  program.heads = []
+  program.nexts = []
+
 fn find_function(program: Program?, name: text) -> Function?
-  let out: Function? = none
   if program
-    for f in program.functions
-      if f.name == name
-        out = f
-  return out
+    if length(program.heads) == 0
+      for i in 0..4096
+        push(program.heads, -1)
+    # Functions that were added since the last time.
+    while length(program.nexts) < length(program.functions)
+      let at = length(program.nexts)
+      let hash = name_hash(program.functions[at].name)
+      push(program.nexts, program.heads[hash])
+      program.heads[hash] = at
+    let i = program.heads[name_hash(name)]
+    while i >= 0
+      if program.functions[i].name == name
+        return program.functions[i]
+      i = program.nexts[i]
+  return none
 
 fn find_local(c: Checker, name: text) -> Local?
   for l in c.locals

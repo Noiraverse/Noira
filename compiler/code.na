@@ -11,7 +11,7 @@ use check
 # The rest is what every function needs. `words` and `ends` come from `lower.na`, and `takes_ints` and `takes_numbers` from
 # `registers.na`. `stops` are the functions in `stops_of_checks`. `pool` has the numbers in `fixed`, and `pool_at` where.
 # `lanes` are the labels of the functions in `lanes.na`.
-record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false windows=false leave=-1 exports:[int] names:[text] counted=false words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] pool:[int] pool_at:[int]
+record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false windows=false leave=-1 exports:[int] names:[text] counted=false words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] pool:[int] pool_at:[int] heads:[int]
 
 # The 4 bytes at `at` become the distance to a label, or to a place in `fixed`, among the addresses of the functions of
 # Windows, or among the globals.
@@ -20,7 +20,7 @@ record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm
 # of 4096 bytes that a place is on, and 2 is where it is on that page.
 record Fix at=0 kind="" to=0 how=0
 
-record Constant what="" at=0
+record Constant what="" at=0 next=-1
 
 # Bytes.
 
@@ -113,9 +113,15 @@ fn place_in_arm(a: Code, f: Fix, from: int, to: int)
 
 # Where a text is in `fixed`.
 fn constant(a: Code, what: text) -> int
-  for t in a.texts
-    if t.what == what
-      return t.at
+  if length(a.heads) == 0
+    for i in 0..4096
+      push(a.heads, -1)
+  let hash = name_hash(what)
+  let old = a.heads[hash]
+  while old >= 0
+    if a.texts[old].what == what
+      return a.texts[old].at
+    old = a.texts[old].next
   while length(a.fixed) % 8 != 0
     push(a.fixed, 0)
   if a.counted
@@ -124,5 +130,6 @@ fn constant(a: Code, what: text) -> int
   add(a.fixed, length(what), 8)
   for i in 0..length(what)
     push(a.fixed, what[i])
-  push(a.texts, Constant(what=what, at=at))
+  push(a.texts, Constant(what=what, at=at, next=a.heads[hash]))
+  a.heads[hash] = length(a.texts) - 1
   return at

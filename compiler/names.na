@@ -16,6 +16,7 @@ fn settle_names(program: Program) -> [Finding]
     r.name = full_name(program, r.file, r.name)
   for f in program.functions
     f.name = full_name(program, f.file, f.name)
+  forget_places(program)
   for r in program.enums
     r.name = full_name(program, r.file, r.name)
   for k in program.constants

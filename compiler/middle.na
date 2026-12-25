@@ -334,15 +334,17 @@ fn land(m: Maker, join: int) -> int
   m.at = length(m.parts) - 1
   place_part(m, m.at)
   let ways = m.parts[first].versions
-  for tag in 0..length(ways)
-    let version = ways[tag]
-    for from in j.from
-      if m.parts[from].versions[tag] != version
-        version = -1
-    if version < 0
+  new.versions = slice(ways, 0, length(ways))
+  let versions = new.versions
+  for k in 1..length(j.from)
+    let others = m.parts[j.from[k]].versions
+    for tag in 0..length(ways)
+      if others[tag] != ways[tag]
+        versions[tag] = -1
+  for tag in 0..length(versions)
+    if versions[tag] < 0
       m.version += 1
-      version = m.version
-    push(new.versions, version)
+      versions[tag] = m.version
   for from in j.from
     m.parts[from].yes = m.at
   for i in 0..j.size

@@ -17,7 +17,7 @@ use loose
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
 # `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false frees=false high=false choose=false scratch:[int]
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false frees=false high=false choose=false scratch:[int] heads:[int] nexts:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -41,6 +41,16 @@ fn new_whole(program: Program, runtime: Program) -> Whole
       push(w.records, r)
       push(w.firsts, w.tags)
       w.tags += length(r.fields)
+  # The last one with a hash comes last here, so that the first one with a name is found first.
+  for i in 0..4096
+    push(w.heads, -1)
+  for i in 0..length(w.functions)
+    push(w.nexts, -1)
+  for i in 0..length(w.functions)
+    let at = length(w.functions) - 1 - i
+    let hash = name_hash(w.functions[at].name)
+    w.nexts[at] = w.heads[hash]
+    w.heads[hash] = at
   w.lists_at = w.tags
   # The types of lists are found on the way, and there are never more than this.
   w.own = w.lists_at + 128
@@ -57,16 +67,29 @@ fn new_whole(program: Program, runtime: Program) -> Whole
       w.writes[i][w.own] = true
   # What a function does through others.
   let more = true
+  let seen: [int] = []
+  let moved: [int] = []
+  for i in 0..length(w.functions)
+    push(seen, 0)
+    push(moved, 1)
+  let time = 1
   while more
     more = false
     for i in 0..length(w.functions)
       let flat = true
+      time += 1
+      let last = seen[i]
+      seen[i] = time
       for callee in w.callees[i]
         flat = flat and w.flat[callee]
-        for tag in 0..w.tags
-          if w.writes[callee][tag] and not w.writes[i][tag]
-            w.writes[i][tag] = true
-            more = true
+        if moved[callee] >= last
+          let from = w.writes[callee]
+          let to = w.writes[i]
+          for tag in 0..w.tags
+            if from[tag] and not to[tag]
+              to[tag] = true
+              more = true
+              moved[i] = time
       if flat and not w.flat[i]
         w.flat[i] = true
         # With everything that is inlined into it.
@@ -95,7 +118,7 @@ fn never_comes_back(w: Whole, index: int) -> bool
     if s.kind == "return"
       return false
     if s.kind == "call"
-      let callee = function_named(w, w.owners[index], s.args[0].name)
+      let callee = callee_of(w, w.owners[index], s.args[0])
       if s.args[0].name == "exit" or callee >= 0 and w.ends[callee]
         return true
     if has_return(s)
@@ -116,15 +139,11 @@ fn has_return(s: Stmt) -> bool
 
 # The number of a function, or -1.
 fn function_named(w: Whole, owner: bool, name: text) -> int
-  let p = w.program
-  let first = 0
-  if p and owner
-    first = length(p.functions)
-  for i in first..length(w.functions)
-    if w.owners[i] != owner
-      return -1
-    if w.functions[i].name == name
+  let i = w.heads[name_hash(name)]
+  while i >= 0
+    if w.owners[i] == owner and w.functions[i].name == name
       return i
+    i = w.nexts[i]
   return -1
 
 # The function that a call goes to, or -1. That is only looked up once.
