@@ -594,7 +594,9 @@ fn choose_ways(m: Maker, j: Join) -> bool
   if top.how != "branch" or top.loop != m.loop or one_side.loop != m.loop and one_side.placed or other.loop != m.loop and other.placed
     return false
   let by = m.ops[top.by]
-  if by.kind != "eq" and by.kind != "lt" or not can_compare(m.ops[by.args[1]])
+  # A bool that is in memory.
+  let kept = (by.kind == "item" or by.kind == "field") and by.size == 1
+  if not kept and (by.kind != "eq" and by.kind != "lt" or not can_compare(m.ops[by.args[1]]))
     return false
   let count = 0
   for side in [one_side, other]
@@ -625,21 +627,24 @@ fn choose_ways(m: Maker, j: Join) -> bool
   while length(m.order) > last
     pop(m.order)
   m.at = one_side.from[0]
+  let compare = top.by
+  let first_is_yes = top.yes == j.from[0]
+  if kept
+    compare = both(m, "eq", false, compare, whole_number(m, 0))
+    first_is_yes = not first_is_yes
   let sums: [Kept] = []
   for i in 0..j.size
     note_sum(m, sums, j.values[0][i], j.values[1][i])
   if j.own[0] >= 0
     note_sum(m, sums, j.own[0], j.own[1])
   for side in [one_side, other]
-    let guards = Guards(compare=top.by, truth=side.truth, sums=sums)
+    let guards = Guards(compare=compare, truth=side.truth != kept, sums=sums)
     for v in side.ops
       guard(m, guards, v)
       m.ops[v].part = m.at
       push(top.ops, v)
     side.ops = []
     side.placed = false
-  let compare = top.by
-  let first_is_yes = top.yes == j.from[0]
   top.how = ""
   top.by = -1
   top.yes = -1

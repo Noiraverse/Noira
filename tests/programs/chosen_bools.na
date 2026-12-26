@@ -1,0 +1,41 @@
+# A bool in memory decides what is added, without a guess.
+record Box open=false size=0
+
+fn main()
+  let crossed = filled(200, false)
+  for i in 2..200
+    let j = i * i
+    while j < 200
+      crossed[j] = true
+      j += i
+  let count = 0
+  let sum = 0
+  let last = -1
+  for k in 2..200
+    if not crossed[k]
+      count += 1
+      sum += k
+    if crossed[k]
+      last = k
+  print(f"{count} {sum} {last}")
+  let boxes: [Box] = []
+  for i in 0..9
+    push(boxes, Box(open=i * i % 4 == 1, size=i))
+  let open = 0
+  let closed = 0
+  for b in boxes
+    if b.open
+      open += b.size
+    else
+      closed -= b.size
+  print(f"{open} {closed}")
+  # Only what counts can get too large.
+  let large = 9223372036854775800
+  for k in 100..110
+    if crossed[k]
+      large += 1
+  print(large)
+  for k in 0..200
+    if not crossed[k]
+      large += 1
+  print(large)
