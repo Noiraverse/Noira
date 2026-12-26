@@ -167,6 +167,9 @@ fn can_leave(m: Maker, o: Op, part: int) -> bool
   # These take no time where they are used, and a byte of a text may not be there.
   if o.kind == "const" or o.kind == "words" or o.kind == "globals" or o.kind == "byte"
     return false
+  # Nothing has looked in front of the loop whether this divides by 0.
+  if (o.kind == "div" or o.kind == "rem") and (not is_const(m, o.args[1]) or m.ops[o.args[1]].n == 0)
+    return false
   if o.tag >= 0 and (not o.safe or version_of(m.parts[part], o.tag) != o.version)
     return false
   for v in o.args

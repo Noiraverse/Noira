@@ -430,6 +430,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.32
+
+- `a // b` and `a % b` divide only once when a program needs both and `b` isn't a fixed number. Loops that do little else, such as those that get the row and column of a place in a grid, take 40 to 50% less time.
+
 ### 0.3.31
 
 - Apps for Android can play sound, through a fourth socket to the part in Java.

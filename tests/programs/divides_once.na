@@ -1,0 +1,46 @@
+# `a // b` and `a % b` share one division when `b` is a value. It may only run after it's certain that `b` isn't 0, so it
+# also has to stay in its loop.
+fn main()
+  let words = args()
+  let zero = length(words) - 1
+  let word = words[0]
+  let least = shift_left(1, 63)
+  if word == "right"
+    let wrong = 0
+    for a in [7, -7, 0, 9, -9, 6, least, least + 1, -1 - least]
+      for b in [1, 2, -2, 3, -3, 7, -7, least, -1 - least]
+        let down = a // b
+        let rest = a % b
+        if wrapping_add(wrapping_mul(down, b), rest) != a or rest != 0 and (rest < 0) != (b < 0) or b > 0 and rest >= b or b < 0 and rest <= b
+          wrong += 1
+        if a % b != rest or a // b != down
+          wrong += 1
+    print(text(wrong) + " wrong")
+  else if word == "never"
+    print(text(careful(20, zero, 5)) + " " + text(careful(20, zero + 3, 5)) + " " + text(sides(20, zero)) + " " + text(sides(20, zero + 3)))
+  else if word == "late"
+    # What comes first in the loop still happens, also when nothing in the division changes there.
+    for i in 0..3
+      print("round " + text(i))
+      print(text(7 % zero + 7 // zero))
+  else if word == "least"
+    let by = zero - 1
+    print(text(least % by))
+    print(text(least // by))
+
+# Neither `a` nor `by` changes in the loop.
+fn careful(a: int, by: int, times: int) -> int
+  let sum = 0
+  for i in 0..times
+    if by != 0
+      sum += a // by * 10 + a % by
+  return sum
+
+# Neither way is certain to have run before the other one.
+fn sides(a: int, by: int) -> int
+  let out = 0
+  if by > 2
+    out = a // by
+  if by > 1
+    out += a % by
+  return out

@@ -1163,7 +1163,7 @@ fn operation(w: Whole, m: Maker, p: Place, op: text, left: Expr, right: Expr, a:
       kind = "rem"
     if is_const(m, b) and m.ops[b].n > 0
       return divided(w, m, kind, a, m.ops[b].n)
-    return add_op(m, Op(kind=kind, args=[a, b]))
+    return pure(m, Op(kind=kind, args=[a, b]))
   if op == "=="
     return both(m, "eq", false, a, b)
   if op == "!="
@@ -1205,7 +1205,8 @@ fn divided_down(w: Whole, m: Maker, rest: bool, a: int, b: int) -> int
     out = whole_number(m, m.ops[a].n / by)
     left = whole_number(m, m.ops[a].n % by)
   else
-    out = add_op(m, Op(kind="div", args=[a, b]))
+    # `pure` keeps this once, so `a // b` and `a % b` next to each other only divide once.
+    out = pure(m, Op(kind="div", args=[a, b]))
     left = both(m, "sub", false, a, both(m, "mul", false, out, b))
   let zero = whole_number(m, 0)
   let less = both(m, "and", false, both(m, "lt", false, both(m, "xor", false, left, b), zero), one(m, "not", false, both(m, "eq", false, left, zero)))
