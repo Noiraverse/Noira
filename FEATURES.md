@@ -466,6 +466,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.112
+
+- After `if a and b`, a program often has to guess which way it goes. When b can choose the value directly, only a needs a branch now. An item of a list that was already read isn't read again after choosing its place. Heap sort of 500,000 ints takes 48 ms instead of 65.
+
 ### 0.3.111
 
 - **Fixed:** a home screen for Android came later when it showed widgets of other apps. Now the widgets wait until its first picture is there.

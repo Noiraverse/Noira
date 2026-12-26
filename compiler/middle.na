@@ -145,12 +145,9 @@ fn hash_of(o: Op) -> int
 # Adds an op that only works something out, unless there is one already. It goes as far out of the loops as it can.
 fn pure(m: Maker, o: Op) -> int
   let hash = hash_of(o)
-  let i = m.heads[hash]
-  while i >= 0
-    let other = m.ops[i]
-    if same_op(o, other) and above(m, other.part, m.at)
-      return i
-    i = other.next
+  let i = pure_place(m, o)
+  if i >= 0
+    return i
   let part = m.at
   let loop = m.loop
   while loop >= 0 and can_leave(m, o, m.loops[loop].before)
@@ -163,6 +160,16 @@ fn pure(m: Maker, o: Op) -> int
   m.heads[hash] = out
   push(m.parts[part].ops, out)
   return out
+
+# Where the same op is that has already run, or -1.
+fn pure_place(m: Maker, o: Op) -> int
+  let i = m.heads[hash_of(o)]
+  while i >= 0
+    let other = m.ops[i]
+    if same_op(o, other) and above(m, other.part, m.at)
+      return i
+    i = other.next
+  return -1
 
 fn same_op(a: Op, b: Op) -> bool
   if a.kind != b.kind or a.n != b.n or a.size != b.size or a.number != b.number or a.tag != b.tag or a.version != b.version
@@ -463,6 +470,8 @@ fn land(m: Maker, join: int) -> int
   while length(m.values) > j.size
     pop(m.values)
     pop(m.names)
+  if m.choose and length(j.from) == 2
+    choose_last(m, j)
   let count = length(j.from)
   if count == 0
     m.at = -1
@@ -520,6 +529,58 @@ fn land(m: Maker, join: int) -> int
   if j.own[0] < 0
     return -1
   return meet(m, j.own)
+
+# With `if a and b`, one way comes from `b` alone, and the other one from both. When `b` can choose between them, only `a` needs a
+# branch, so this turns the ways into the ones that skip `b`, and the end of `b`.
+fn choose_last(m: Maker, j: Join)
+  for way in 0..2
+    let met = m.parts[j.from[way]]
+    let side = m.parts[j.from[1 - way]]
+    if length(met.ops) > 0 or length(met.from) < 2 or length(side.from) != 1 or met.loop != m.loop
+      continue
+    let asks = side.from[0]
+    let skipped: [int] = []
+    let direct = -1
+    for from in met.from
+      let part = m.parts[from]
+      if length(part.ops) == 0 and length(part.from) == 1 and part.from[0] == asks
+        direct = from
+      else
+        push(skipped, from)
+    if direct < 0 or length(skipped) + 1 != length(met.from)
+      continue
+    # These ways end up behind the test, which has to be the last part now.
+    let last = length(m.order)
+    let moved: [int] = []
+    while last > 0 and (m.order[last - 1] == j.from[0] or m.order[last - 1] == j.from[1] or place_in(met.from, m.order[last - 1]) >= 0)
+      last -= 1
+      push(moved, m.order[last])
+    if last == 0 or m.order[last - 1] != asks
+      continue
+    for part in moved
+      pop(m.order)
+      m.parts[part].placed = false
+    let two = Join(size=j.size, from=[j.from[1 - way], direct], values=[j.values[1 - way], j.values[way]], own=[j.own[1 - way], j.own[way]])
+    let usual = slice(m.values, 0, length(m.values))
+    if choose_ways(m, two)
+      let values: [[int]] = []
+      let own: [int] = []
+      for from in skipped
+        push(values, j.values[way])
+        push(own, j.own[way])
+      m.parts[asks].how = "jump"
+      push(skipped, asks)
+      push(values, slice(m.values, 0, j.size))
+      push(own, two.own[0])
+      j.from = skipped
+      j.values = values
+      j.own = own
+      m.at = -1
+      return
+    copy_values(m, usual)
+    while length(moved) > 0
+      place_part(m, moved[length(moved) - 1])
+      pop(moved)
 
 # When both ways from a branch only work out a few ints, it takes less time to do both and then choose than to guess the
 # way wrong. Then there is no branch any more, and this gives back true.

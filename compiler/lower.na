@@ -1344,9 +1344,31 @@ fn item_ahead(w: Whole, m: Maker, list: int, index: int, tag: int, type: text, s
     o.size = 4
   else if is_kind(type, "bool")
     o.size = 1
+  if m.ops[index].kind == "choose" and not o.number
+    let known = known_item(m, o, index)
+    if known >= 0
+      return known
   let v = read_ahead(m, o, sure)
   known_address(m, v, type)
   return v
+
+# The item at `index` when it has already been read, or -1. After choosing between two indexes, choosing between their items takes less
+# time than reading again, because that would have to wait for the index.
+fn known_item(m: Maker, o: Op, index: int) -> int
+  let there = written_value(m, o.args[0], index, o.tag)
+  if there >= 0
+    return there
+  let i = pure_place(m, Op(kind=o.kind, args=[o.args[0], index], size=o.size, tag=o.tag, version=o.version))
+  let by = m.ops[index]
+  if i >= 0 or by.kind != "choose"
+    return i
+  let yes = known_item(m, o, by.args[2])
+  if yes < 0
+    return -1
+  let no = known_item(m, o, by.args[3])
+  if no < 0 or not can_choose(m, yes, no)
+    return -1
+  return pure(m, Op(kind="choose", args=[by.args[0], by.args[1], yes, no], n=by.n, address=m.ops[yes].address and m.ops[no].address))
 
 # It goes no further than one loop, because `sure_items` has only asked right there.
 fn read_ahead(m: Maker, o: Op, sure: bool) -> int
@@ -1408,15 +1430,22 @@ fn is_trusted(index: Expr) -> bool
   return index.kind == "call" and index.name == "trusted"
 
 fn pure_check(m: Maker, o: Op)
+  if was_checked(m, o, o.args[0])
+    return
   let hash = hash_check(o)
-  let i = m.heads[hash]
-  while i >= 0
-    let other = m.ops[i]
-    if other.kind == o.kind and other.args[0] == o.args[0] and other.args[1] == o.args[1] and other.size == o.size and above(m, other.part, m.at)
-      return
-    i = other.next
   o.next = m.heads[hash]
   m.heads[hash] = add_op(m, o)
+
+# Whether this check has already been made for `index`. One of two indexes is fine when both of them are.
+fn was_checked(m: Maker, o: Op, index: int) -> bool
+  let i = m.heads[bit_and(index * 31 + o.args[1] * 7 + 5, 1023)]
+  while i >= 0
+    let other = m.ops[i]
+    if other.kind == o.kind and other.args[0] == index and other.args[1] == o.args[1] and other.size == o.size and above(m, other.part, m.at)
+      return true
+    i = other.next
+  let by = m.ops[index]
+  return o.kind == "check_index" and by.kind == "choose" and was_checked(m, o, by.args[2]) and was_checked(m, o, by.args[3])
 
 fn hash_check(o: Op) -> int
   return bit_and(o.args[0] * 31 + o.args[1] * 7 + 5, 1023)
