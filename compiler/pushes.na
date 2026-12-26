@@ -72,7 +72,7 @@ fn count_adds(w: Whole, body: [Stmt], at: int) -> int
       let e = pieces[i]
       if is_int_piece(e)
         e = e.args[0]
-      if e.own != "" or e.after != "" or not only_reads(w, e) or reads_name(e, s.args[0].name)
+      if e.own != "" or e.after != "" and not is_slice_piece(w, e) or not only_reads(w, e) or reads_name(e, s.args[0].name)
         return count
     target = here
     count += 1

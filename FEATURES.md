@@ -466,6 +466,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.115
+
+- `out += slice(word, a, b)` puts the part behind `out` without making a text of it first, also when a short function such as `letter(n)` gives the part back. A program that makes and splits random words takes 330 ms instead of 400, and one that writes JSON answers 238 instead of 285.
+
 ### 0.3.114
 
 - Fields, and the items of lists and dictionaries, can be `int32`: `record Edge to:int32 cost:int32`. They take half the memory of an `int`. A program that builds a tree in one list and adds it up takes 93 ms instead of 126, and 62 MB instead of 100. Storing an int that needs more than 32 bits stops the program.

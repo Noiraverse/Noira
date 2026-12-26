@@ -1,0 +1,60 @@
+# Parts of texts that go behind another text, without becoming texts of their own.
+record Page out="" at=0
+
+const letters = "abcdefghijklmnopqrstuvwxyz"
+
+fn add(p: Page, word: text, from: int, to: int)
+  p.out += slice(word, from, to)
+  p.out += slice(letters, p.at, p.at + 1)
+  p.at += 1
+
+fn twice(t: text) -> text
+  t += slice(t, 0, length(t))
+  return t
+
+fn ends(t: text, n: int) -> text
+  return slice(t, 0, n) + "-" + slice(t, length(t) - n, length(t)) + text(n)
+
+fn main()
+  let out = ""
+  for i in 0..26
+    out += slice(letters, i, i + 1)
+    out += slice(letters, 0, i)
+    if i % 5 == 0
+      out += slice(letters, i, i)
+  print(out)
+  print(length(out))
+  let p = Page()
+  add(p, letters, 3, 20)
+  add(p, "a long text with more than thirty-two letters in it, so that it needs a copy", 2, 70)
+  add(p, p.out, 1, 9)
+  print(p.out)
+  print(twice(twice("añb")))
+  print(ends(letters, 3))
+  print(ends(letters, 26))
+  let keep = out
+  out += slice(out, 0, 5) + slice(keep, 5, 9)
+  print(f"{length(keep)} {length(out)} {slice(out, length(out) - 9, length(out))}")
+  let words = ["one", "two"]
+  words[0] += slice(words[1], 1, 3)
+  words[1] = slice(words[0], 0, 1) + slice(words[1], 0, 1) + words[1]
+  print(join(words, " "))
+  print(more("some words"))
+  print(more(more("fourteen letters")))
+  add(p, "short", 2, 6)
+
+fn letter(n: int) -> text
+  let at = n * 7 % 26
+  return slice(letters, at, at + 1)
+
+fn middle(t: text, n: int) -> text
+  let from = min(n, length(t))
+  return slice(t, from, length(t) - n)
+
+fn more(t: text) -> text
+  let out = "<"
+  for i in 0..30
+    out += letter(i)
+    if i % 10 == 0
+      out += middle(t, i // 5)
+  return out + letter(2) + middle(out, 2) + letter(length(out)) + text(3) + ">"

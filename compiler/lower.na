@@ -1114,13 +1114,13 @@ fn is_quick_truth(w: Whole, p: Place, e: Expr, most: int) -> bool
   return is_kind(e.type, "bool") and is_quick(w, p, e)
 
 # What such a line adds, when all of it can be written behind the text without making another one first. Otherwise nothing.
-fn pieces_to_add(w: Whole, s: Stmt) -> [Expr]
+fn pieces_to_add(w: Whole, p: Place, s: Stmt) -> [Expr]
   let out: [Expr] = []
   if grows(s) and w.frees
     let right = s.args[1]
-    if right.own == "" and (right.kind == "+" or is_int_piece(right) or is_short_word(right))
+    if right.own == "" and (right.kind == "+" or is_int_piece(right) or is_short_word(right) or is_slice_piece(w, right) or part_giver(w, p, right) >= 0)
       text_pieces(right, out)
-      if not pieces_stay(w, out)
+      if not pieces_stay(w, p, out)
         return []
   return out
 
@@ -1135,7 +1135,7 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt, by: Stmt?)
   if target.kind == "name"
     let at = variable(m, p, target.name)
     let outer = length(m.used_up)
-    let more = pieces_to_add(w, s)
+    let more = pieces_to_add(w, p, s)
     if length(more) > 0
       m.values[at] = lower_pieces(w, m, p, right, more, s, -1)
       free_used(w, m, p, outer)
@@ -1158,7 +1158,7 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt, by: Stmt?)
   if target.kind == "field"
     let r = record_index(w, target.args[0].type)
     let place = place_in_record(w.records[r], target.name)
-    let more = pieces_to_add(w, s)
+    let more = pieces_to_add(w, p, s)
     if length(more) > 0
       let longer = lower_pieces(w, m, p, right, more, s, holder)
       set_field(w, m, r, place, holder, longer)
@@ -1642,7 +1642,7 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if kind == "+" and is_kind(e.type, "text") and w.frees
     let pieces: [Expr] = []
     text_pieces(e, pieces)
-    if (has_int_piece(pieces) or length(pieces) > 2) and pieces_stay(w, pieces)
+    if (has_int_piece(pieces) or length(pieces) > 2) and pieces_stay(w, p, pieces)
       return lower_pieces(w, m, p, e, pieces, none, -1)
   let left = value(w, m, p, e.args[0])
   let right = value(w, m, p, e.args[1])
@@ -1719,6 +1719,10 @@ fn text_pieces(e: Expr, out: [Expr])
 fn is_int_piece(e: Expr) -> bool
   return e.kind == "call" and e.name == "text" and length(e.args) == 1 and e.own == "" and kind_of(e.args[0].type) == "int"
 
+# A part of a text, which goes into the new one from where it is.
+fn is_slice_piece(w: Whole, e: Expr) -> bool
+  return e.kind == "call" and e.name == "slice" and length(e.args) == 3 and e.own == "" and is_kind(e.type, "text") and e.args[0].own == "" and e.args[0].after == "" and only_reads(w, e)
+
 # Whether this is always one digit, such as `n % 10`. What is left of a division by something above 0 is never below 0.
 fn is_one_digit(e: Expr) -> bool
   return e.kind == "mod" and e.args[1].kind == "int" and e.args[1].value > 0 and e.args[1].value <= 10
@@ -1729,12 +1733,12 @@ fn is_short_word(e: Expr) -> bool
 
 # Whether every text is still there when all of them are worked out. In `person.name + rename(person)`, the first one may be
 # freed by then.
-fn pieces_stay(w: Whole, pieces: [Expr]) -> bool
+fn pieces_stay(w: Whole, p: Place, pieces: [Expr]) -> bool
   let lent = false
   for e in pieces
     if lent and not (only_reads(w, e) or e.kind == "call" and e.name == "text" and only_reads(w, e.args[0]))
       return false
-    if not is_int_piece(e) and e.kind != "text" and e.own == "" and e.after == ""
+    if not is_int_piece(e) and e.kind != "text" and e.own == "" and (e.after == "" or is_slice_piece(w, e) or part_giver(w, p, e) >= 0)
       lent = true
   return true
 
@@ -1748,9 +1752,32 @@ fn has_int_piece(pieces: [Expr]) -> bool
 # First everything is worked out, then how long it gets, and then each piece is written once.
 fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr], adds: Stmt?, holder: int) -> int
   let values: [int] = []
+  let parts: [int] = []
   for piece in pieces
+    push(parts, -1)
     if is_int_piece(piece)
       push(values, value(w, m, p, piece.args[0]))
+    else if is_slice_piece(w, piece)
+      push(values, lower_part(w, m, p, piece, parts))
+    else if part_giver(w, p, piece) >= 0
+      let callee = part_giver(w, p, piece)
+      let args = values_of(w, m, p, piece)
+      let f = w.functions[callee]
+      let outer = length(m.values)
+      let inner = Place(function=callee, base=outer, depth=p.depth + 1)
+      if counts_calls(w, p, callee) or p.counted
+        inner.counted = true
+        check_depth(m, inner.depth, packed_place(piece))
+      for i in 0..length(args)
+        add_variable(m, f.params[i].name, args[i])
+      let last = length(f.body) - 1
+      for i in 0..last
+        if m.at >= 0
+          lower_stmt(w, m, inner, f.body[i])
+      push(values, lower_part(w, m, inner, f.body[last].args[0], parts))
+      while length(m.values) > outer
+        pop(m.values)
+        pop(m.names)
     else
       push(values, value(w, m, p, piece))
   let size = whole_number(m, 0)
@@ -1766,6 +1793,8 @@ fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr], adds: Stm
       push(sizes, call_named(w, m, p, "size_of_int", [values[i]], piece))
     else if is_short_word(piece)
       push(sizes, whole_number(m, length(piece.name)))
+    else if parts[i] >= 0
+      push(sizes, parts[i])
     else
       push(sizes, pure(m, Op(kind="field", args=[values[i]])))
     size = both(m, "add", false, size, sizes[i])
@@ -1799,6 +1828,9 @@ fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr], adds: Stm
       for at in 0..length(piece.name)
         if at % 8 == 0
           add_op(m, Op(kind="store", args=[both(m, "add", false, to, whole_number(m, at)), whole_number(m, eight_bytes(piece.name, at + 8))]))
+    else if is_const(m, sizes[i]) and m.ops[sizes[i]].n <= 8
+      # What comes after it is written later here as well.
+      add_op(m, Op(kind="store", args=[to, word_part(w, m, values[i], 8)]))
     else
       call_named(w, m, p, "put_text_piece", [to, values[i], sizes[i]], piece)
     to = both(m, "add", false, to, sizes[i])
@@ -1806,6 +1838,68 @@ fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr], adds: Stm
     # Only now, because a piece can be the old text.
     call_named(w, m, p, "ends_here", [old, out, to], e)
   return out
+
+# Where that part begins, 8 bytes further on. The last of `parts` becomes how long it is.
+fn lower_part(w: Whole, m: Maker, p: Place, e: Expr, parts: [int]) -> int
+  let what = value(w, m, p, e.args[0])
+  let start = value(w, m, p, e.args[1])
+  parts[length(parts) - 1] = part_size(w, m, p, e, what, start, value(w, m, p, e.args[2]))
+  return both(m, "add", false, what, start)
+
+# The function that `e` calls, if that only works out where a part of a text is and gives it back, as this one does:
+#
+#   fn letter(n: int) -> text
+#     let at = n % 26
+#     return slice(letters, at, at + 1)
+#
+# Or else -1. Then the part can go where it is wanted without a text of its own.
+fn part_giver(w: Whole, p: Place, e: Expr) -> int
+  if e.kind != "call" or e.own != "" or not is_kind(e.type, "text") or length(e.given) > 0 or not w.frees or w.owners[p.function]
+    return -1
+  let callee = callee_of(w, false, e)
+  if callee < 0 or w.owners[callee] or not can_inline(w, p, callee)
+    return -1
+  for arg in e.args
+    if arg.own != "" or arg.after != ""
+      return -1
+  let body = w.functions[callee].body
+  let last = length(body) - 1
+  if last < 0 or body[last].kind != "return" or length(body[last].args) != 1 or not is_slice_piece(w, body[last].args[0])
+    return -1
+  for i in 0..last
+    let s = body[i]
+    if s.kind != "let" or length(s.arms) > 0 or not is_plain_value(s.args[0].type) or s.args[0].own != "" or s.args[0].after != ""
+      return -1
+  return callee
+
+fn is_plain_value(type: text) -> bool
+  return is_kind(type, "int") or is_kind(type, "number") or is_kind(type, "bool")
+
+# How long the part from `from` to `to` is, once it is sure that `what` has it.
+fn part_size(w: Whole, m: Maker, p: Place, e: Expr, what: int, from: int, to: int) -> int
+  if m.at < 0
+    return whole_number(m, 0)
+  let there = pure(m, Op(kind="field", args=[what]))
+  let wrong = both(m, "lt", false, there, to)
+  let size = -1
+  let o = m.ops[to]
+  if o.kind == "add" and o.args[0] == from and is_const(m, o.args[1]) and m.ops[o.args[1]].n >= 0
+    size = o.args[1]
+  else
+    size = both(m, "sub", false, to, from)
+    wrong = both(m, "or", false, wrong, both(m, "lt", false, to, from))
+  wrong = both(m, "or", false, wrong, both(m, "lt", false, from, whole_number(m, 0)))
+  let bad = new_join(m)
+  let fine = new_join(m)
+  split(m, wrong, bad, fine)
+  land(m, bad)
+  if m.at >= 0
+    call_named(w, m, p, "bad_slice", [from, to, there, whole_number(m, packed_place(e))], e)
+    m.at = -1
+  land(m, fine)
+  if m.at < 0
+    nowhere(m)
+  return size
 
 # There has to be a value even when nothing gets here.
 fn land_value(m: Maker, j: int) -> int
