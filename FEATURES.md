@@ -443,6 +443,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.65
+
+- Sorting 128 or more records by a field, or texts, reads each of them once and sorts what it read next to the addresses. 100,000 records by an int take 3.5 ms instead of 15.8, where C++ takes 13.4 and Rust 5.1. 200,000 texts take 29 ms instead of 83. It needs 24 more bytes for each item while it sorts.
+
 ### 0.3.64
 
 - **New:** `owner` in `app.txt` makes an Android app one that can be the owner of a phone, which pauses other apps and forbids some things. So far, only a stand-in for a phone ran this.

@@ -1,0 +1,55 @@
+# Sorts records and texts, and looks at every pair of neighbours. What is equal has to keep its order.
+
+record P name="" age=0 far=0.0 id=0
+fn below(a: text, b: text) -> bool
+  for i in 0..min(length(a), length(b))
+    if a[i] != b[i]
+      return a[i] < b[i]
+  return length(a) < length(b)
+
+fn check(n: int, kind: int)
+  let all: [P] = []
+  let texts: [text] = []
+  let r = 77 + n
+  for i in 0..n
+    r = (r * 1103515245 + 12345) % 2147483648
+    let v = r // 256
+    let name = ""
+    if kind == 0
+      name = text(v % 5000)
+    else if kind == 1
+      name = "common start " + text(v % 300)
+    else if v % 10 != 0
+      name = slice("zyxwvutsrqponmlkjihgfédcba", v % 9, 9 + v % 13)
+    push(all, P(name=name, age=v % 1000 - 500, far=number(v % 2000 - 1000) / 7.0, id=i))
+    push(texts, name)
+  sort(texts)
+  let bad = 0
+  for i in 1..n
+    if below(texts[i], texts[i - 1])
+      bad += 1
+  sort(all, by=name)
+  for i in 1..n
+    if below(all[i].name, all[i - 1].name) or all[i].name == all[i - 1].name and all[i].id < all[i - 1].id
+      bad += 1
+    if all[i].name != texts[i]
+      bad += 1
+  sort(all, by=id)
+  sort(all, by=age)
+  for i in 1..n
+    if all[i].age < all[i - 1].age or all[i].age == all[i - 1].age and all[i].id < all[i - 1].id
+      bad += 1
+  sort(all, by=id)
+  sort(all, by=far)
+  for i in 1..n
+    if all[i].far < all[i - 1].far or all[i].far == all[i - 1].far and all[i].id < all[i - 1].id
+      bad += 1
+  let sum = 0
+  for i in 0..n
+    sum = (sum * 31 + all[i].id) % 1000003
+  print(f"{n} {kind} {bad} {sum}")
+
+fn main()
+  for kind in 0..3
+    for n in [2, 9, 127, 128, 129, 1000, 1999, 2000, 30000]
+      check(n, kind)

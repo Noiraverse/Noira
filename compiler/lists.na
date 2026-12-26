@@ -204,14 +204,56 @@ fn in_order(b: int) -> int
 
 # `at` has `count` ints, addresses of texts when `way` is 1, or those of records from 8 on. What is equal keeps its order.
 fn sort_places(at: int, count: int, way: int)
-  let to = alloc(count * 8 + 2048)
-  sort_with(at, to, count, way)
+  let to = alloc(count * 32 + 2048)
+  if way == 0 or count < 128 or not sort_by_keys(at, to, count, way)
+    sort_with(at, to, count, way)
   # Nothing took memory after `to`, so all of it is free again, also when it came from the system just now.
   give_back(to, load(globals() + 8))
 
+# Reads each record or text only once: it puts a key next to each address and sorts those pairs. Gives back false, and changes
+# nothing, when comparing them is quicker.
+fn sort_by_keys(at: int, pairs: int, count: int, way: int) -> bool
+  for i in 0..count
+    let item = load(at + i * 8)
+    store(pairs + i * 16, key_of(item, way))
+    store(pairs + i * 16 + 8, item)
+  if not sort_by_bytes(pairs, pairs + count * 16, count, 16)
+    return false
+  for i in 0..count
+    store(at + i * 8, load(pairs + i * 16 + 8))
+  if way % 8 != 1
+    return true
+  # Texts that begin with the same 8 bytes still have to be compared.
+  let start = 0
+  for i in 1..count + 1
+    if i == count or load(pairs + i * 16) != load(pairs + start * 16)
+      if i - start > 1
+        sort_with(at + start * 8, pairs + count * 16, i - start, way)
+      start = i
+  return true
+
+# An int that is smaller for what comes first. For a text it is made of the first 8 bytes.
+fn key_of(item: int, way: int) -> int
+  if way >= 8
+    item = load(item + way / 8 - 1)
+    way = way % 8
+  if way == 0
+    return item
+  if way == 2
+    return in_order(bit_and(item, 4294967295))
+  let x = load(item + 8)
+  let size = load(item)
+  if size < 8
+    x = bit_and(x, shift_left(1, size * 8) - 1)
+  # The first byte counts most, so it goes to the highest place.
+  x = bit_or(shift_left(bit_and(x, 71777214294589695), 8), bit_and(shift_right(x, 8), 71777214294589695))
+  x = bit_or(shift_left(bit_and(x, 281470681808895), 16), bit_and(shift_right(x, 16), 281470681808895))
+  x = bit_or(shift_left(x, 32), bit_and(shift_right(x, 32), 4294967295))
+  return bit_xor(x, shift_left(1, 63))
+
 # `to` has room for as many, and for 2048 bytes behind them.
 fn sort_with(at: int, to: int, count: int, way: int)
-  if way == 0 and count >= 128 and sort_by_bytes(at, to, count)
+  if way == 0 and count >= 128 and sort_by_bytes(at, to, count, 8)
     return
   # Short stretches are quicker this way.
   let start = 0
@@ -244,14 +286,14 @@ fn sort_with(at: int, to: int, count: int, way: int)
     copy(from, at, count * 8)
 
 # Starts with the last byte. Each round keeps the order of those with the same byte, so the rounds before it still count.
-# Gives back false, and changes nothing, when comparing them is quicker.
-fn sort_by_bytes(at: int, to: int, count: int) -> bool
+# Each takes `step` bytes: 8 for an int alone, 16 for one with something behind it that goes along. Gives back false, and changes nothing, when comparing them is quicker.
+fn sort_by_bytes(at: int, to: int, count: int, step: int) -> bool
   let last = load(at)
   let in_all = last
   let in_some = last
   let ready = true
   for i in 0..count
-    let item = load(at + i * 8)
+    let item = load(at + i * step)
     in_all = bit_and(in_all, item)
     in_some = bit_or(in_some, item)
     if item < last
@@ -268,7 +310,7 @@ fn sort_by_bytes(at: int, to: int, count: int) -> bool
   if rounds > 4 and count < 2000
     return false
   let from = at
-  let places = to + count * 8
+  let places = to + count * step
   for k in 0..8
     let by = k * 8
     if bit_and(shift_right(differs, by), 255) != 0
@@ -279,24 +321,27 @@ fn sort_by_bytes(at: int, to: int, count: int) -> bool
       for i in 0..256
         store(places + i * 8, 0)
       for i in 0..count
-        let place = places + bit_and(shift_right(load(from + i * 8), by) + turn, 255) * 8
-        store(place, load(place) + 8)
+        let place = places + bit_and(shift_right(load(from + i * step), by) + turn, 255) * 8
+        store(place, load(place) + step)
       let next = to
       for i in 0..256
         let size = load(places + i * 8)
         store(places + i * 8, next)
         next += size
       for i in 0..count
-        let item = load(from + i * 8)
+        let one = from + i * step
+        let item = load(one)
         let place = places + bit_and(shift_right(item, by) + turn, 255) * 8
         let there = load(place)
         store(there, item)
-        store(place, there + 8)
+        if step == 16
+          store(there + 8, load(one + 8))
+        store(place, there + step)
       let other = from
       from = to
       to = other
   if from != at
-    copy(from, at, count * 8)
+    copy(from, at, count * step)
   return true
 
 fn put_together(from: int, to: int, low: int, middle: int, high: int, way: int)
@@ -329,9 +374,12 @@ fn comes_first(a: int, b: int, way: int) -> bool
     if way != 1
       return a < b
   let size = smaller_count(load(a), load(b))
-  for i in 8..size + 8
-    let one = load_byte(a + i)
-    let two = load_byte(b + i)
-    if one != two
-      return one < two
+  let i = 0
+  while i < size
+    let differs = bit_xor(load(a + i + 8), load(b + i + 8))
+    if differs != 0
+      i += shift_right(lowest_bit(differs), 3)
+      if i < size
+        return load_byte(a + i + 8) < load_byte(b + i + 8)
+    i += 8
   return load(a) < load(b)
