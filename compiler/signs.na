@@ -9,8 +9,9 @@ use check
 use middle
 
 # `moved` has the value to take instead of each one, or -1. `halved` says which sums `divide_faster` has changed, and `most`
-# how large the value can be that they divide. `steps` is how much one question may still look at.
-record Signs moved:[int] halved:[bool] most:[int] zero=-1 steps=0
+# how large the value can be that they divide. `steps` is how much one question may still look at. `checks` has the last check of an
+# index for each value that such an index is so much more or less than, and `older` the one before each check, or -1.
+record Signs moved:[int] halved:[bool] most:[int] zero=-1 steps=0 checks:[int] older:[int]
 
 fn settle_signs(m: Maker)
   let some = false
@@ -50,8 +51,18 @@ fn settle_signs(m: Maker)
   for part in m.parts
     if part.by >= 0
       part.by = goes(s, part.by)
-  for o in m.ops
-    if (is_sum_check(o) or o.kind == "check_fits") and always_fits(m, s, o)
+  for i in 0..length(m.ops)
+    push(s.checks, -1)
+    push(s.older, -1)
+  for i in 0..length(m.ops)
+    let o = m.ops[i]
+    if o.kind == "check_index" or o.kind == "check_byte"
+      let from = base_of(m, o.args[0])
+      s.older[i] = s.checks[from]
+      s.checks[from] = i
+  for i in 0..length(m.ops)
+    let o = m.ops[i]
+    if (is_sum_check(o) or o.kind == "check_fits") and always_fits(m, s, o, i)
       # Nothing needs this.
       o.kind = "const"
       o.args = []
@@ -78,10 +89,15 @@ fn is_inside(m: Maker, s: Signs, o: Op) -> bool
 fn is_sum_check(o: Op) -> bool
   return o.kind == "check_add" or o.kind == "check_sub" or o.kind == "check_mul"
 
-fn always_fits(m: Maker, s: Signs, o: Op) -> bool
+# `at` is the place of the check.
+fn always_fits(m: Maker, s: Signs, o: Op, at: int) -> bool
+  let less = m.ops[o.args[1]]
+  if o.kind == "check_sub" and less.kind == "and" and (goes(s, less.args[0]) == o.args[0] or goes(s, less.args[1]) == o.args[0])
+    # That only takes away bits that are there.
+    return true
   s.steps = 100
-  let a = range_in(m, s, o.args[0], o.part)
-  let b = range_in(m, s, o.args[1], o.part)
+  let a = range_at(m, s, o.args[0], at)
+  let b = range_at(m, s, o.args[1], at)
   if o.kind == "check_fits"
     return a.low >= 0 and a.high < b.low
   return both_fit(o.kind, a, b)
@@ -99,6 +115,40 @@ fn both_fit(kind: text, a: Range, b: Range) -> bool
   if kind == "check_sub"
     return fits(kind, a.low, b.high) and fits(kind, a.high, b.low)
   return fits(kind, a.low, b.low) and fits(kind, a.low, b.high) and fits(kind, a.high, b.low) and fits(kind, a.high, b.high)
+
+# What this is a fixed number more or less than.
+fn base_of(m: Maker, v: int) -> int
+  let o = m.ops[v]
+  if o.kind == "add" and is_const(m, o.args[1])
+    return o.args[0]
+  return v
+
+fn more_than_base(m: Maker, v: int) -> int
+  let o = m.ops[v]
+  if o.kind == "add" and is_const(m, o.args[1])
+    return m.ops[o.args[1]].n
+  return 0
+
+# The same where the op `at` is. After `list[i + 1]`, everybody knows that `i` is from -1 to the largest length.
+fn range_at(m: Maker, s: Signs, v: int, at: int) -> Range
+  let part = m.ops[at].part
+  let out = range_in(m, s, v, part)
+  if is_const(m, v) or out.low >= 0 and out.high < shift_left(1, 60)
+    return out
+  let check = s.checks[base_of(m, v)]
+  let far = 0
+  let small = shift_left(1, 40)
+  while check >= 0 and far < 20
+    let o = m.ops[check]
+    # Checks of one part are in the order in which they were made.
+    if o.kind != "const" and (o.part == part and check < at or o.part != part and above(m, o.part, part))
+      let more = more_than_base(m, v)
+      let there = more_than_base(m, o.args[0])
+      if more > -small and more < small and there > -small and there < small
+        return Range(low=more - there, high=shift_left(1, 47) + more - there)
+    check = s.older[check]
+    far += 1
+  return out
 
 # The same for one part, where a loop or an `if` around it may know more: `i < size` holds inside of `while i < size`.
 fn range_in(m: Maker, s: Signs, v: int, part: int) -> Range
@@ -156,6 +206,8 @@ fn range_of(m: Maker, s: Signs, v: int) -> Range
     let a = range_of(m, s, o.args[2])
     let b = range_of(m, s, o.args[3])
     return with_value(with_value(a, b.low), b.high)
+  if o.kind == "phi" and not o.number and not o.wide and has_small_steps(m, s, goes(s, v))
+    return Range(low=-shift_left(1, 60), high=shift_left(1, 60))
   if o.kind != "add" and o.kind != "sub" and o.kind != "mul"
     return any_int()
   let a = range_of(m, s, o.args[0])
@@ -170,6 +222,40 @@ fn range_of(m: Maker, s: Signs, v: int) -> Range
   for n in [a.low * b.high, a.high * b.low, a.high * b.high]
     out = with_value(out, n)
   return out
+
+# Whether a variable only goes a few up or down at a time, from somewhere near 0. Then it takes months to get far away.
+fn has_small_steps(m: Maker, s: Signs, v: int) -> bool
+  let ways = [v]
+  let i = 0
+  while i < length(ways)
+    s.steps -= 1
+    if s.steps < 0
+      return false
+    let way = m.ops[ways[i]]
+    for j in 0..length(way.args)
+      # What a choice compares doesn't get into the variable.
+      if way.kind == "choose" and j < 2
+        continue
+      let other = goes(s, way.args[j])
+      let o = m.ops[other]
+      if o.kind == "phi" or o.kind == "choose"
+        if not is_among(ways, other)
+          push(ways, other)
+      else if o.kind == "add" and is_const(m, o.args[1]) and is_small_step(m.ops[o.args[1]].n)
+        let from = goes(s, o.args[0])
+        if m.ops[from].kind != "phi" and m.ops[from].kind != "choose"
+          return false
+        if not is_among(ways, from)
+          push(ways, from)
+      else if o.kind != "const" or o.n > shift_left(1, 59) or o.n < -shift_left(1, 59)
+        let most = most_of(m, s, other)
+        if most < 0 or most > shift_left(1, 59)
+          return false
+    i += 1
+  return true
+
+fn is_small_step(n: int) -> bool
+  return n > -9 and n < 9
 
 # The same range, or a larger one that has `n` too.
 fn with_value(r: Range, n: int) -> Range

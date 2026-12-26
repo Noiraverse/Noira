@@ -776,6 +776,15 @@ fn moves_to(f: Fast, from: int) -> [Move]
         push(out, Move(to=o.place, from=place, value=o.args[which]))
   return out
 
+fn only_moves(f: Fast, at: int) -> bool
+  let part = f.parts[at]
+  if part.how != "jump" or length(moves_to(f, at)) > 3
+    return false
+  for v in part.ops
+    if f.ops[v].used and not is_loose(f.ops[v]) and f.ops[v].kind != "phi"
+      return false
+  return true
+
 fn write_end(f: Fast, a: Code, at: int, next: int, again: bool)
   let part = f.parts[at]
   if part.how == "return"
@@ -786,6 +795,10 @@ fn write_end(f: Fast, a: Code, at: int, next: int, again: bool)
     move_all(f, a, moves_to(f, at))
     let to = real_part(f, part.yes)
     if to == next
+      return
+    # Where ways only come together to go on from there, going on right here saves a jump.
+    if again and only_moves(f, to)
+      write_end(f, a, to, next, false)
       return
     # The start of a loop is often short enough to be here once more, which saves a jump each time around.
     if again and f.parts[to].how == "branch" and is_short(f, to)

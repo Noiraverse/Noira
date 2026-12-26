@@ -445,6 +445,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.72
+
+- Sums next to an index that was just used, and variables that only go a few up or down at a time, don't need a check any more whether they still fit in an int, because they always do. Where the ways of an `if` come together only to go around the loop again, each way goes there directly. A small interpreter takes 20% less time.
+
 ### 0.3.71
 
 - A part of a text that a program only looks at, such as `let word = slice(line, 0, end)` before `counts[word]`, `int(word)` or `word == "yes"`, stays where it is and isn't copied. Counting words takes half the time, and reading a table of numbers takes a quarter less.
