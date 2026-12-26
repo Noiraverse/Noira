@@ -56,25 +56,29 @@ fn settle_signs(m: Maker)
     push(s.older, -1)
   for i in 0..length(m.ops)
     let o = m.ops[i]
-    if o.kind == "check_index" or o.kind == "check_byte"
+    if o.kind == "check_index" or o.kind == "check_byte" or is_sum_check(o)
       let from = base_of(m, o.args[0])
       s.older[i] = s.checks[from]
       s.checks[from] = i
+  # Each of them helps to find out about others, so they only go at the end.
+  let gone: [int] = []
   for i in 0..length(m.ops)
     let o = m.ops[i]
-    if (is_sum_check(o) or o.kind == "check_fits") and always_fits(m, s, o, i)
-      # Nothing needs this.
-      o.kind = "const"
-      o.args = []
-    else if o.kind == "check_shift" and shifts_well(m, s, o, i)
-      o.kind = "const"
-      o.args = []
-    else if (o.kind == "check_index" or o.kind == "check_byte") and is_inside(m, s, o)
-      o.kind = "const"
-      o.args = []
+    if is_sum_check(o) or o.kind == "check_fits"
+      if always_fits(m, s, o, i)
+        push(gone, i)
+    else if o.kind == "check_shift"
+      if shifts_well(m, s, o, i)
+        push(gone, i)
+    else if o.kind == "check_index" or o.kind == "check_byte"
+      if is_inside(m, s, o, i)
+        push(gone, i)
+  for i in gone
+    m.ops[i].kind = "const"
+    m.ops[i].args = []
 
 # Whether a loop or an `if` around this has already found out that the index is below the length, and it can't be below 0.
-fn is_inside(m: Maker, s: Signs, o: Op) -> bool
+fn is_inside(m: Maker, s: Signs, o: Op, i: int) -> bool
   let at = o.part
   let far = 0
   while at >= 0 and far < 40
@@ -82,7 +86,7 @@ fn is_inside(m: Maker, s: Signs, o: Op) -> bool
     if part.fact >= 0 and part.truth
       let fact = m.ops[part.fact]
       if fact.kind == "lt" and fact.args[0] == o.args[0] and fact.args[1] == o.args[1]
-        return asked(m, s, o.args[0]) >= 0
+        return asked(m, s, o.args[0]) >= 0 or never_below_0(m, s, o.args[0], o.part, i)
     if part.above == at
       return false
     at = part.above
@@ -125,6 +129,72 @@ fn both_fit(kind: text, a: Range, b: Range) -> bool
   return fits(kind, a.low, b.low) and fits(kind, a.low, b.high) and fits(kind, a.high, b.low) and fits(kind, a.high, b.high)
 
 # What this is a fixed number more or less than.
+# Whether this check is always made before the op `at` in this part. Checks of one part are in the order in which they were made.
+fn made_before(m: Maker, check: int, part: int, at: int) -> bool
+  let there = m.ops[check].part
+  return there == part and check < at or there != part and above(m, there, part)
+
+# Whether this can't be below 0 where the op `at` in `part` is. A variable in a loop isn't when it doesn't begin there, and gets only sums and
+# products of such values: those can only get below 0 by getting too large, and a check has stopped that.
+record Climb ways:[int] steps=60
+
+fn never_below_0(m: Maker, s: Signs, v: int, part: int, at: int) -> bool
+  return climbs(m, s, Climb(), v, part, at)
+
+fn climbs(m: Maker, s: Signs, c: Climb, v: int, part: int, at: int) -> bool
+  v = goes(s, v)
+  let o = m.ops[v]
+  c.steps -= 1
+  if c.steps < 0 or o.number or o.wide
+    return false
+  if o.kind == "const"
+    return o.n >= 0
+  if o.most >= 0
+    return true
+  if o.kind == "phi"
+    if is_among(c.ways, v)
+      return true
+    push(c.ways, v)
+    let from = m.parts[o.part].from
+    if length(from) != length(o.args)
+      return false
+    for i in 0..length(from)
+      if not climbs(m, s, c, o.args[i], from[i], length(m.ops))
+        return false
+    return true
+  if o.kind == "choose"
+    return climbs(m, s, c, o.args[2], part, at) and climbs(m, s, c, o.args[3], part, at)
+  if o.kind == "add" and is_const(m, o.args[1])
+    return climbs(m, s, c, o.args[0], part, at) and is_checked_sum(m, s, o.args[0], m.ops[o.args[1]].n, part, at)
+  if o.kind == "shl" and is_const(m, o.args[1]) and m.ops[o.args[1]].n < 32
+    let by = shift_left(1, m.ops[o.args[1]].n)
+    let check = s.checks[base_of(m, o.args[0])]
+    while check >= 0
+      let k = m.ops[check]
+      if k.kind == "check_mul" and k.args[0] == o.args[0] and is_const(m, k.args[1]) and m.ops[k.args[1]].n == by and made_before(m, check, part, at)
+        return climbs(m, s, c, o.args[0], part, at)
+      check = s.older[check]
+    return false
+  return asked(m, s, v) >= 0
+
+# Whether checks have made sure that `base + more` fits, in one step or in a few.
+fn is_checked_sum(m: Maker, s: Signs, base: int, more: int, part: int, at: int) -> bool
+  if more <= 0
+    return more == 0
+  let check = s.checks[base_of(m, base)]
+  while check >= 0
+    let k = m.ops[check]
+    if k.kind == "check_add" and is_const(m, k.args[1]) and made_before(m, check, part, at)
+      let first = -1
+      if k.args[0] == base
+        first = 0
+      else if m.ops[k.args[0]].kind == "add" and m.ops[k.args[0]].args[0] == base and is_const(m, m.ops[k.args[0]].args[1])
+        first = m.ops[m.ops[k.args[0]].args[1]].n
+      if first >= 0 and first < more and m.ops[k.args[1]].n == more - first
+        return is_checked_sum(m, s, base, first, part, at)
+    check = s.older[check]
+  return false
+
 fn base_of(m: Maker, v: int) -> int
   let o = m.ops[v]
   if o.kind == "add" and is_const(m, o.args[1])
@@ -148,8 +218,7 @@ fn range_at(m: Maker, s: Signs, v: int, at: int) -> Range
   let small = shift_left(1, 40)
   while check >= 0 and far < 20
     let o = m.ops[check]
-    # Checks of one part are in the order in which they were made.
-    if o.kind != "const" and (o.part == part and check < at or o.part != part and above(m, o.part, part))
+    if not is_sum_check(o) and made_before(m, check, part, at)
       let more = more_than_base(m, v)
       let there = more_than_base(m, o.args[0])
       if more > -small and more < small and there > -small and there < small

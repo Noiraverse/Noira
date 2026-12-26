@@ -493,6 +493,10 @@ fn lower_stmt(w: Whole, m: Maker, p: Place, s: Stmt)
     lower_set(w, m, p, s, none)
   else if kind == "if" and sets_one_place(w, m, p, s)
     lower_set(w, m, p, s.arms[0].body[0], s)
+  else if kind == "if" and only_moves_ints(w, m, p, s)
+    let condition = s.arms[0].condition
+    if condition
+      move_ints(w, m, p, condition, s.arms[0].body)
   else if kind == "if"
     let end = new_join(m)
     for arm in s.arms
@@ -735,12 +739,68 @@ fn one_of_two(w: Whole, m: Maker, p: Place, s: Stmt) -> int
     return by
   return chosen(m, both(m, "eq", false, by, whole_number(m, 0)), true, no, yes)
 
+# Whether this is an `if` without an `else` that only gives ints that are already there to variables, when its last question can be
+# asked without going one way or the other. `choose_ways` can turn that into a choice, with nothing to guess.
+fn only_moves_ints(w: Whole, m: Maker, p: Place, s: Stmt) -> bool
+  if not m.choose or length(s.arms) != 1 or length(s.arms[0].body) > 2
+    return false
+  for line in s.arms[0].body
+    if line.kind != "set" or line.name != "" or not is_in(["=", "+=", "-="], line.op) or line.args[0].kind != "name" or not is_kind(line.args[0].type, "int") or not is_quick(w, p, line.args[1])
+      return false
+  let condition = s.arms[0].condition
+  if not condition
+    return false
+  let last = condition
+  if last.kind == "and"
+    last = last.args[1]
+  return is_quick_call(w, m, p, last) or last.kind != condition.kind and is_quick_truth(w, p, last, 5)
+
+# Whether this calls a function that only compares a few fields or ints that it got.
+fn is_quick_call(w: Whole, m: Maker, p: Place, e: Expr) -> bool
+  if e.kind != "call" or not is_kind(e.type, "bool") or not is_all_plain(e)
+    return false
+  let callee = inlined_function(w, m, p, e)
+  if callee < 0 or w.owners[callee]
+    return false
+  let body = w.functions[callee].body
+  if length(body) != 1 or body[0].kind != "return" or length(body[0].args) != 1 or length(body[0].body) > 0
+    return false
+  let sure = p.sure
+  p.sure = []
+  let out = is_quick_truth(w, p, body[0].args[0], 5)
+  p.sure = sure
+  return out
+
+fn move_ints(w: Whole, m: Maker, p: Place, condition: Expr, body: [Stmt])
+  let end = new_join(m)
+  let yes = new_join(m)
+  if condition.kind == "and" and not is_quick_truth(w, p, condition, 5)
+    truth_split(w, m, p, condition.args[0], yes, end)
+    land(m, yes)
+    if m.at >= 0
+      move_ints(w, m, p, condition.args[1], body)
+  else
+    let v = value(w, m, p, condition)
+    if m.ops[v].kind != "eq" and m.ops[v].kind != "lt"
+      v = one(m, "not", false, both(m, "eq", false, v, whole_number(m, 0)))
+    let no = new_join(m)
+    split(m, v, yes, no)
+    land(m, yes)
+    if m.at >= 0
+      lower_body(w, m, p, body)
+    leave(m, end, -1)
+    land(m, no)
+  leave(m, end, -1)
+  land(m, end)
+
 # Whether this is there at any time, so that it can be worked out before anybody knows whether it's needed.
 fn is_quick(w: Whole, p: Place, e: Expr) -> bool
   if not is_plain(e) or not is_kind(e.type, "int") and not is_kind(e.type, "bool")
     return false
   if e.kind == "name" or e.kind == "int" or e.kind == "bool"
     return true
+  if e.kind == "field"
+    return e.args[0].kind == "name" and is_kind(e.args[0].type, "record") and is_plain(e.args[0])
   return e.kind == "index" and is_kind(e.args[0].type, "list") and is_sure(p, e.args[1]) and e.args[0].kind == "name"
 
 fn is_quick_truth(w: Whole, p: Place, e: Expr, most: int) -> bool
@@ -1018,7 +1078,8 @@ fn free_used(w: Whole, m: Maker, p: Place, outer: int)
 
 # Calls the function `by`, such as `@drop_text`.
 fn free_with(w: Whole, m: Maker, p: Place, by: text, what: int)
-  if m.at >= 0
+  # What was handed over is 0.
+  if m.at >= 0 and not (is_const(m, what) and m.ops[what].n == 0)
     call_function(w, m, p, function_named(w, true, slice(by, 1, length(by))), [what], 0)
 
 # Reads a name, a field or an item, and leaves nothing there.
@@ -1530,7 +1591,7 @@ fn truth_split(w: Whole, m: Maker, p: Place, e: Expr, yes: int, no: int)
     free_used(w, m, p, outer)
     if m.at >= 0
       split(m, there, yes, no)
-  else if e.kind == "call" and is_kind(e.type, "bool") and inlined_function(w, m, p, e) >= 0 and frees_nothing(w, p, inlined_function(w, m, p, e))
+  else if e.kind == "call" and is_kind(e.type, "bool") and inlined_function(w, m, p, e) >= 0 and (frees_nothing(w, p, inlined_function(w, m, p, e)) or is_all_plain(e))
     let args = values_of(w, m, p, e)
     inline_call(w, m, p, inlined_function(w, m, p, e), args, packed_place(e), yes, no)
   else
@@ -1608,6 +1669,15 @@ fn values_of(w: Whole, m: Maker, p: Place, e: Expr) -> [int]
   return out
 
 # Whether a call leaves nothing behind that somebody has to free, whatever is in it.
+# Whether nothing has to be freed that is only needed for this.
+fn is_all_plain(e: Expr) -> bool
+  if not is_plain(e) or length(e.given) > 0
+    return false
+  for arg in e.args
+    if not is_all_plain(arg)
+      return false
+  return true
+
 fn frees_nothing(w: Whole, p: Place, callee: int) -> bool
   return not w.frees or w.raw[p.function] and w.raw[callee]
 

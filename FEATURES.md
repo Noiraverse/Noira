@@ -460,6 +460,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.79
+
+- `if i + 1 < length(list) and is_before(list[i + 1], list[i])` with `i += 1` in it asks everything at once and then chooses, so the processor has nothing to guess. An index that a loop only makes larger isn't checked again after `i < length(list)`. Finding shortest paths takes a third less time.
+
 ### 0.3.78
 
 - On x64, `find`, `split` and `lines` look at 16 bytes at a time. `int(slice(line, 0, end)) else 0` doesn't copy the part any more. After `if size > 8` with a `return`, the compiler knows that `size` is at most 8, and leaves out checks of sums and shifts that this makes unneeded. Reading a table of numbers takes a third less time.

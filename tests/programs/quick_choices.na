@@ -1,0 +1,106 @@
+# Choices between two ints after a few questions, and indexes that the compiler knows more about.
+record Step cost=0 place=0 done=false
+
+fn is_before(a: Step, b: Step) -> bool
+  return a.cost < b.cost or a.cost == b.cost and a.place < b.place
+
+fn add_step(heap: [Step], s: Step)
+  push(heap, s)
+  let i = length(heap) - 1
+  while i > 0
+    let up = (i - 1) // 2
+    if not is_before(heap[i], heap[up])
+      break
+    let cost = heap[i].cost
+    let place = heap[i].place
+    heap[i].cost = heap[up].cost
+    heap[i].place = heap[up].place
+    heap[up].cost = cost
+    heap[up].place = place
+    i = up
+
+fn first_step(heap: [Step]) -> Step
+  let out = Step(cost=heap[0].cost, place=heap[0].place)
+  let last = pop(heap)
+  if length(heap) == 0
+    return out
+  let i = 0
+  while true
+    let down = i * 2 + 1
+    if down >= length(heap)
+      break
+    if down + 1 < length(heap) and is_before(heap[down + 1], heap[down])
+      down += 1
+    if not is_before(heap[down], last)
+      break
+    heap[i].cost = heap[down].cost
+    heap[i].place = heap[down].place
+    i = down
+  heap[i].cost = last.cost
+  heap[i].place = last.place
+  return out
+
+# The first question keeps the second one from asking for an item that isn't there.
+fn best_of(list: [Step], from: int) -> int
+  let best = from
+  let count = 0
+  for i in 0..length(list) + 3
+    if i < length(list) and is_before(list[i], list[best])
+      best = i
+      count += 1
+    if i < length(list) and not list[i].done and count >= 0
+      count += 10
+  return best * 1000 + count
+
+fn between(list: [int], low: int, high: int) -> int
+  let count = 0
+  let last = -1
+  for i in 0..length(list)
+    let n = list[i]
+    if n >= low and n < high or n == 100
+      count += 1
+      last = i
+    if n == low and last != 3
+      count -= n
+  return count * 100 + last
+
+# This begins below 0, or gets there.
+fn from(list: [int], start: int, step: int) -> int
+  let i = start
+  let sum = 0
+  while i < length(list)
+    sum += list[i]
+    i = i + step
+  return sum
+
+fn too_far(list: [int], start: int) -> int
+  let i = start
+  let rounds = 0
+  while i * 2 + 1 < length(list)
+    let next = wrapping_add(i, 1)
+    if next + 1 < length(list) and list[next + 1] > list[next]
+      next += 1
+    i = next
+    rounds += 1
+  return rounds * 100 + i
+
+fn main()
+  let heap: [Step] = []
+  let n = 7
+  for i in 0..50
+    n = (n * 1103515245 + 12345) % 2147483648
+    add_step(heap, Step(cost=n // 65536 % 20, place=i))
+  let line = ""
+  while length(heap) > 0
+    let s = first_step(heap)
+    line += f"{s.cost}:{s.place} "
+  print(line)
+  let steps: [Step] = []
+  for i in 0..9
+    push(steps, Step(cost=(i * 5 + 3) % 7, place=9 - i, done=i % 3 == 0))
+  print(best_of(steps, 4))
+  print(between([5, 1, 100, 7, 3, 3, 8], 3, 8))
+  print(from([1, 2, 3, 4], 0, 1))
+  print(from([1, 2, 3, 4], 1, 2))
+  print(too_far([3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5], 0))
+  print(from([1, 2, 3, 4], 3, -1))
