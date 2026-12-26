@@ -132,7 +132,7 @@ fn are_neighbours(w: Whole, a: Expr, b: Expr) -> bool
 fn can_read_pair(w: Whole, m: Maker, holder: int, first: Expr) -> bool
   let o = m.ops[holder]
   # A record that is made here may not need any memory.
-  if o.kind != "item" and o.kind != "field" and o.kind != "param"
+  if o.kind != "item" and o.kind != "field" and o.kind != "param" and not o.flat
     return false
   # With the same record each time, a line further down could have set one of them the last time.
   if m.loop >= 0 and above(m, o.part, m.loops[m.loop].before)

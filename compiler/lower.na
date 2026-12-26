@@ -22,7 +22,7 @@ use apart
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
 # `writes` says of each function what kinds of memory it changes, itself or through others, and `written` has those that it changes. `raw` says whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false arm=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]] mixed:[int]
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false arm=false flat_lists=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]] mixed:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -48,6 +48,8 @@ fn new_whole(program: Program, runtime: Program) -> Whole
       push(w.records, r)
       push(w.firsts, w.tags)
       w.tags += length(r.fields)
+  for r in program.records
+    w.flat_lists = w.flat_lists or r.flat
   # The last one with a hash comes last here, so that the first one with a name is found first.
   for i in 0..4096
     push(w.heads, -1)
@@ -224,6 +226,75 @@ fn size_of_item(type: text) -> int
       return 1
   return 8
 
+# The same for one that may have its records inside, as `flat.na` says.
+fn size_in_list(w: Whole, type: text) -> int
+  let r = flat_record(w, type)
+  if r >= 0
+    return size_of_record(w.records[r])
+  return size_of_item(type)
+
+# The number of the record that is inside such a list, or -1 for every other one.
+fn flat_record(w: Whole, type: text) -> int
+  if not w.flat_lists or type == "" or type[0] != 91 or key_of(type) != "" or not is_kind(item_of(type), "record")
+    return -1
+  let r = record_index(w, item_of(type))
+  if w.records[r].flat
+    return r
+  return -1
+
+# Where item `index` of such a list is.
+fn flat_item(w: Whole, m: Maker, list: int, index: int, tag: int, r: int) -> int
+  let size = size_of_record(w.records[r])
+  let from = both(m, "mul", false, index, whole_number(m, size))
+  for by in 3..7
+    if size == shift_left(1, by)
+      from = both(m, "shl", false, index, whole_number(m, by))
+  let out = both(m, "add", false, items_of(w, m, list, tag), from)
+  m.ops[out].flat = true
+  return out
+
+# Puts what is in one record into another place. `from` has been freed then, but not what is in it.
+fn move_record(w: Whole, m: Maker, p: Place, r: int, from: int, to: int)
+  copy_fields(w, m, p, r, from, to)
+  call_function(w, m, p, function_named(w, true, "drop_shell_" + text(r)), [from], 0)
+
+fn copy_fields(w: Whole, m: Maker, p: Place, r: int, from: int, to: int)
+  let count = length(w.records[r].fields)
+  let values: [int] = []
+  for i in 0..count
+    push(values, read_field(w, m, from, r, i))
+  for i in 0..count
+    set_field(w, m, r, i, to, values[i])
+  for i in 0..count
+    wrote(w, m, p, w.firsts[r] + i)
+
+# Takes a record out of such a list, and gives it a place of its own.
+fn take_out(w: Whole, m: Maker, p: Place, r: int, from: int, e: Expr) -> int
+  let about = w.records[r]
+  let values: [int] = []
+  for i in 0..length(about.fields)
+    push(values, read_field(w, m, from, r, i))
+  let out = call_named(w, m, p, "new_record", [whole_number(m, size_of_record(about))], e)
+  if is_plain_record(about) and m.ops[out].kind == "call"
+    m.ops[out].made = size_of_record(about)
+  for i in 0..length(values)
+    set_field(w, m, r, i, out, values[i])
+  return out
+
+# The records in this list have other places now.
+fn wrote_flat(w: Whole, m: Maker, p: Place, type: text)
+  let r = flat_record(w, type)
+  if r >= 0
+    for i in 0..length(w.records[r].fields)
+      wrote(w, m, p, w.firsts[r] + i)
+
+# Notes that all fields of the records in this list change.
+fn note_flat(w: Whole, type: text, writes: [bool])
+  let r = flat_record(w, type)
+  if r >= 0
+    for i in 0..length(w.records[r].fields)
+      writes[w.firsts[r] + i] = true
+
 fn record_index(w: Whole, type: text) -> int
   if type != ""
     for i in 0..length(w.records)
@@ -257,6 +328,7 @@ fn look_at_body(w: Whole, index: int, body: [Stmt], writes: [bool], callees: [in
         push(callees, function_named(w, true, "found_place_for_" + key_kind(target.args[0].type)))
       else if target.kind == "index"
         writes[tag_of_list(w, target.args[0].type) + 1] = true
+        note_flat(w, target.args[0].type, writes)
       if s.name != ""
         push(callees, function_named(w, true, slice(s.name, 1, length(s.name))))
     if s.kind == "each" and s.op == "take"
@@ -298,6 +370,8 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     look_at_dictionary(w, e.type, writes)
     push(callees, function_named(w, true, "new_dictionary"))
     push(callees, function_named(w, true, "new_place_for_" + key_kind(e.type)))
+  if e.kind == "list"
+    note_flat(w, e.type, writes)
   if e.kind != "call"
     return size
   let owner = w.owners[index]
@@ -314,6 +388,7 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     let tag = tag_of_list(w, e.args[0].type)
     writes[tag] = true
     writes[tag + 1] = true
+    note_flat(w, e.args[0].type, writes)
     if e.name == "@sort" and not owner and not is_among(w.mixed, tag)
       push(w.mixed, tag)
   if starts_with(without_mark(e.name), "put_") or without_mark(e.name) == "fill_int32"
@@ -606,6 +681,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   let to = -1
   let sets: [int] = []
   find_sets(m, p, s.body, sets)
+  let writes = find_writes(w, p, s)
   if s.kind != "while"
     # Where it is now has a name that no variable can have.
     if s.kind == "each"
@@ -615,6 +691,10 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
       let from = value(w, m, p, s.args[0])
       to = value(w, m, p, s.args[1])
       add_variable(m, "", lower_letters(w, m, p, s, lower_dots(w, m, p, s, lower_eights(w, m, p, s, from, to), to), to))
+    if s.kind == "each" and flat_record(w, s.args[0].type) >= 0 and not writes[tag_of_list(w, s.args[0].type)]
+      # The items stay where they are, so the address of each one is just a little more than the last one.
+      add_variable(m, "@at", items_of(w, m, list, tag_of_list(w, s.args[0].type)))
+      push(sets, outer + 1)
     push(sets, outer)
   let end = new_join(m)
   m.joins[end].size = outer
@@ -627,7 +707,6 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     leave(m, end, -1)
     land(m, end)
     return
-  let writes = find_writes(w, p, s)
   if s.kind == "range" or s.kind == "while" or s.kind == "each" and s.first != "" and s.op == "" and not writes[tag_of_list(w, s.args[0].type)]
     let usual = new_join(m)
     let most = to
@@ -650,7 +729,7 @@ fn ask_ahead(w: Whole, m: Maker, list: int, count: int, at: int, type: text)
   if not m.choose or w.arm or type == "" or not is_kind(item_of(type), "record")
     return
   let tag = tag_of_list(w, type)
-  if not is_among(w.mixed, tag)
+  if not is_among(w.mixed, tag) or flat_record(w, type) >= 0
     return
   # Fewer records are near the processor anyway.
   let fine = new_join(m)
@@ -743,7 +822,15 @@ fn write_loop(w: Whole, m: Maker, p: Place, s: Stmt, sets: [int], writes: [bool]
       let item = plain("int")
       if type != "" and item_of(type) != ""
         item = item_of(type)
-      let v = item_at(w, m, list, m.values[outer], tag_of_list(w, type), item)
+      let v = -1
+      let flat = flat_record(w, type)
+      if flat >= 0 and length(m.names) > outer + 1 and m.names[outer + 1] == "@at"
+        v = m.values[outer + 1]
+        m.ops[v].flat = true
+      else if flat >= 0
+        v = flat_item(w, m, list, m.values[outer], tag_of_list(w, type), flat)
+      else
+        v = item_at(w, m, list, m.values[outer], tag_of_list(w, type), item)
       ask_ahead(w, m, list, count, m.values[outer], type)
       if s.op == "take"
         # The list still has as many items, but this one is somebody else's now.
@@ -775,6 +862,8 @@ fn write_loop(w: Whole, m: Maker, p: Place, s: Stmt, sets: [int], writes: [bool]
       land(m, fine)
   if m.at >= 0 and s.kind != "while"
     m.values[outer] = both(m, "add", false, m.values[outer], whole_number(m, 1))
+    if s.kind == "each" and length(m.values) > outer + 1 and m.names[outer + 1] == "@at"
+      m.values[outer + 1] = both(m, "add", false, m.values[outer + 1], whole_number(m, size_in_list(w, s.args[0].type)))
     if length(p.sure) > 0
       add_up_products(m, loop, m.parts[m.loops[loop].first].ops[length(sets) - 1], length(sets))
   end_loop(m, loop, sets)
@@ -894,7 +983,7 @@ fn change_one_place(w: Whole, m: Maker, p: Place, condition: Expr, s: Stmt)
   let nowhere = both(m, "add", false, pure(m, Op(kind="globals")), whole_number(m, globals_size() - 8))
   let items = chosen(m, compare, first, items_of(w, m, list, tag), nowhere)
   let v = value(w, m, p, s.args[1])
-  let size = size_of_item(target.args[0].type)
+  let size = size_in_list(w, target.args[0].type)
   if s.op != "="
     let old = pure(m, Op(kind="item", args=[items, index], size=size, tag=tag + 1, version=version_of(m.parts[m.at], tag + 1)))
     v = operation(w, m, p, slice(s.op, 0, 1), target, s.args[1], old, chosen(m, compare, first, v, zero))
@@ -1077,18 +1166,36 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt, by: Stmt?)
       item = item_of(list)
     if op != ""
       v = operation(w, m, p, op, target, right, item_at(w, m, holder, index, tag, item), v)
+  let flat = -1
+  if target.kind == "index"
+    flat = flat_record(w, target.args[0].type)
+  if flat >= 0
+    set_flat_item(w, m, p, flat, flat_item(w, m, holder, index, tag, flat), v)
+    free_used(w, m, p, outer)
+    return
   let old = -1
   if s.name != "" and target.type != ""
     old = item_at(w, m, holder, index, tag, target.type)
   let items = items_of(w, m, holder, tag)
-  add_op(m, Op(kind="set_item", args=[items, index, v], size=size_of_item(target.args[0].type)))
+  add_op(m, Op(kind="set_item", args=[items, index, v], size=size_in_list(w, target.args[0].type)))
   wrote(w, m, p, tag + 1)
   note_version(m, tag + 1)
-  if target.type != "" and (is_number(target.type) or size_of_item(target.args[0].type) == 8)
+  if target.type != "" and (is_number(target.type) or size_in_list(w, target.args[0].type) == 8)
     note_written(m, items, index, tag + 1, v)
   if s.name != ""
     free_with(w, m, p, s.name, old)
   free_used(w, m, p, outer)
+
+# The new record goes where the old one is. Only the texts of that one have to be freed.
+fn set_flat_item(w: Whole, m: Maker, p: Place, r: int, at: int, v: int)
+  let about = w.records[r]
+  let old: [int] = []
+  for i in 0..length(about.fields)
+    if is_kind(about.fields[i].type, "text")
+      push(old, read_field(w, m, at, r, i))
+  move_record(w, m, p, r, v, at)
+  for each in old
+    call_named(w, m, p, "drop_text", [each], Expr())
 
 # When as many calls had room on the way here, they still have.
 fn check_depth(m: Maker, depth: int, at: int)
@@ -1322,13 +1429,13 @@ fn nothing_of(w: Whole, m: Maker, p: Place, type: text, e: Expr) -> int
     return empty_dictionary(w, m, p, type, e)
   if is_kind(type, "list")
     let nothing: [int] = []
-    return make_list(w, m, p, nothing, tag_of_list(w, type), size_of_item(type))
+    return make_list(w, m, p, nothing, tag_of_list(w, type), size_in_list(w, type))
   if is_kind(type, "bytes")
     return call_named(w, m, p, "new_bytes", [whole_number(m, 0), whole_number(m, 0)], e)
   return whole_number(m, 0)
 
 fn empty_dictionary(w: Whole, m: Maker, p: Place, type: text, e: Expr) -> int
-  return call_named(w, m, p, "new_dictionary", [whole_number(m, size_of_item(type))], e)
+  return call_named(w, m, p, "new_dictionary", [whole_number(m, size_in_list(w, type))], e)
 
 fn lower_dictionary(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let type = e.type
@@ -1343,7 +1450,7 @@ fn lower_dictionary(w: Whole, m: Maker, p: Place, e: Expr) -> int
     let place = call_named(w, m, p, "new_place_for_" + key_kind(type), [out, key, whole_number(m, packed_place(e.args[i]))], e.args[i])
     wrote(w, m, p, tag)
     wrote(w, m, p, tag + 1)
-    add_op(m, Op(kind="set_item", args=[items_of(w, m, out, tag), place, v], size=size_of_item(type)))
+    add_op(m, Op(kind="set_item", args=[items_of(w, m, out, tag), place, v], size=size_in_list(w, type)))
     wrote(w, m, p, tag + 1)
     i += 2
   return out
@@ -1392,6 +1499,9 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if not is_trusted(e.args[1]) and not sure
       check_item(w, m, "check_index", index, length_of(w, m, list, tag), e.args[1])
     let type = e.args[0].type
+    let flat = flat_record(w, type)
+    if flat >= 0
+      return flat_item(w, m, list, index, tag, flat)
     if type != "" and item_of(type) != ""
       return item_ahead(w, m, list, index, tag, item_of(type), sure)
     return list
@@ -1401,7 +1511,10 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
     let items: [int] = []
     for arg in e.args
       push(items, value(w, m, p, arg))
-    return make_list(w, m, p, items, tag_of_list(w, e.type), size_of_item(e.type))
+    let flat = flat_record(w, e.type)
+    if flat >= 0
+      return make_flat_list(w, m, p, items, e.type, flat)
+    return make_list(w, m, p, items, tag_of_list(w, e.type), size_in_list(w, e.type))
   if kind == "entry"
     return lower_entry(w, m, p, e)
   if kind == "dictionary"
@@ -1869,6 +1982,14 @@ fn make_list(w: Whole, m: Maker, p: Place, items: [int], tag: int, size: int) ->
       add_op(m, Op(kind="set_item", args=[at, whole_number(m, i), items[i]], size=size))
   return list
 
+fn make_flat_list(w: Whole, m: Maker, p: Place, items: [int], type: text, r: int) -> int
+  let tag = tag_of_list(w, type)
+  let list = call_function(w, m, p, function_named(w, true, "new_list"), [whole_number(m, length(items)), whole_number(m, size_of_record(w.records[r]))], 0)
+  m.ops[list].address = true
+  for i in 0..length(items)
+    move_record(w, m, p, r, items[i], flat_item(w, m, list, whole_number(m, i), tag, r))
+  return list
+
 # Calls.
 
 fn values_of(w: Whole, m: Maker, p: Place, e: Expr) -> [int]
@@ -2135,7 +2256,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if name == "insert"
     call_named(w, m, p, "check_insert", [args[0], args[1], whole_number(m, packed_place(e))], e)
     lower_push(w, m, p, [args[0], args[2]], e)
-    call_named(w, m, p, "move_last_to", [args[0], args[1], whole_number(m, size_of_item(e.args[0].type))], e)
+    call_named(w, m, p, "move_last_to", [args[0], args[1], whole_number(m, size_in_list(w, e.args[0].type))], e)
+    wrote_flat(w, m, p, e.args[0].type)
     wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)
     return whole_number(m, 0)
   let first: text = ""
@@ -2151,7 +2273,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     wrote(w, m, p, tag_of_list(w, first) + 1)
     return whole_number(m, 0)
   if name == "remove"
-    call_named(w, m, p, "move_to_last", [args[0], args[1], whole_number(m, size_of_item(e.args[0].type)), whole_number(m, packed_place(e))], e)
+    call_named(w, m, p, "move_to_last", [args[0], args[1], whole_number(m, size_in_list(w, e.args[0].type)), whole_number(m, packed_place(e))], e)
+    wrote_flat(w, m, p, e.args[0].type)
     wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)
     return lower_pop(w, m, p, args[0], e)
   if name == "clear"
@@ -2172,11 +2295,11 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
       push(args, whole_number(m, byte_place(r, by)))
       push(args, whole_number(m, way_to_sort(r.fields[by].type)))
   if name == "reverse"
-    push(args, whole_number(m, size_of_item(e.args[0].type)))
+    push(args, whole_number(m, size_in_list(w, e.args[0].type)))
   if name == "slice" and kind == "list"
-    push(args, whole_number(m, size_of_item(e.args[0].type)))
+    push(args, whole_number(m, size_in_list(w, e.args[0].type)))
   if name == "filled"
-    push(args, whole_number(m, size_of_item(e.type)))
+    push(args, whole_number(m, size_in_list(w, e.type)))
     if is_kind(e.args[1].type, "text")
       kind = "text"
   let twin = in_runtime(name, kind)
@@ -2195,6 +2318,7 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   if scratch and m.at >= 0
     call_named(w, m, p, "give_back", [from, end], e)
   if name == "sort" or name == "reverse"
+    wrote_flat(w, m, p, e.args[0].type)
     wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)
   if m.at >= 0 and is_number(e.type) and not m.ops[out].number
     return one(m, "number_at", true, out)
@@ -2211,7 +2335,7 @@ fn lower_remove(w: Whole, m: Maker, p: Place, e: Expr, type: text, args: [int]) 
   let item = item_of(type)
   if item != ""
     out = item_at(w, m, args[0], place, tag, item)
-  add_op(m, Op(kind="set_item", args=[items_of(w, m, args[0], tag), place, whole_number(m, 0)], size=size_of_item(type)))
+  add_op(m, Op(kind="set_item", args=[items_of(w, m, args[0], tag), place, whole_number(m, 0)], size=size_in_list(w, type)))
   let forget = "forget_entry"
   if by == "text"
     forget = "forget_text_entry"
@@ -2319,7 +2443,7 @@ fn lower_push(w: Whole, m: Maker, p: Place, args: [int], e: Expr)
   let list = args[0]
   let more = length(args) - 1
   let tag = tag_of_list(w, e.args[0].type)
-  let size = size_of_item(e.args[0].type)
+  let size = size_in_list(w, e.args[0].type)
   let count = length_of(w, m, list, tag)
   let full = new_join(m)
   let fine = new_join(m)
@@ -2339,6 +2463,10 @@ fn lower_push(w: Whole, m: Maker, p: Place, args: [int], e: Expr)
   land(m, fine)
   let items = items_of(w, m, list, tag)
   let i = 0
+  let flat = flat_record(w, e.args[0].type)
+  if flat >= 0
+    move_record(w, m, p, flat, args[1], flat_item(w, m, list, count, tag, flat))
+    i = more
   while i < more
     let place = both(m, "add", false, count, whole_number(m, i))
     let at_once = numbers_at_once(w, m, args, i + 1)
@@ -2386,7 +2514,7 @@ fn views_of(w: Whole, m: Maker, p: Place, e: Expr) -> [View]
       let tag = tag_of_list(w, type)
       view.at = items_of(w, m, view.whole, tag)
       view.count = length_of(w, m, view.whole, tag)
-      size = size_of_item(type)
+      size = size_in_list(w, type)
     else if is_kind(type, "bytes")
       view.at = both(m, "add", false, view.whole, whole_number(m, 8))
       view.count = pure(m, Op(kind="field", args=[view.whole]))
@@ -2423,7 +2551,7 @@ fn lower_block(w: Whole, m: Maker, p: Place, e: Expr, name: text) -> int
     let what = "push_items"
     if is_kind(item_of(type), "text")
       what = "push_texts"
-    call_named(w, m, p, what, [views[0].whole, views[1].at, views[1].count, whole_number(m, size_of_item(type))], e)
+    call_named(w, m, p, what, [views[0].whole, views[1].at, views[1].count, whole_number(m, size_in_list(w, type))], e)
     wrote(w, m, p, tag)
     wrote(w, m, p, tag + 1)
     return whole_number(m, 0)
@@ -2452,7 +2580,12 @@ fn lower_pop(w: Whole, m: Maker, p: Place, list: int, e: Expr) -> int
   let item = plain("int")
   if type != "" and item_of(type) != ""
     item = item_of(type)
-  let out = item_at(w, m, list, last, tag, item)
+  let flat = flat_record(w, type)
+  let out = -1
+  if flat >= 0
+    out = take_out(w, m, p, flat, flat_item(w, m, list, last, tag, flat), e)
+  else
+    out = item_at(w, m, list, last, tag, item)
   add_op(m, Op(kind="set_field", args=[list, last]))
   wrote(w, m, p, tag)
   return out
@@ -2489,7 +2622,7 @@ fn lower_wide(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
     let type = e.args[0].type
     let tag = tag_of_list(w, type)
     o.args[0] = items_of(w, m, args[0], tag)
-    o.size = size_of_item(type)
+    o.size = size_in_list(w, type)
     if e.name == "wide_store"
       o.number = false
       o.wide = false

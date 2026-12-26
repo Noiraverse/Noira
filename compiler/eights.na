@@ -317,6 +317,9 @@ fn steady(w: Whole, m: Maker, p: Place, e: Expr, no: int) -> int
   go_on_unless(m, both(m, "lt", false, second, whole_number(m, 0)), no)
   go_on_if(m, both(m, "lt", false, second, length_of(w, m, first, tag)), no)
   let type = e.type
+  let flat = flat_record(w, e.args[0].type)
+  if flat >= 0
+    return flat_item(w, m, first, second, tag, flat)
   if type != ""
     return item_at(w, m, first, second, tag, type)
   return first

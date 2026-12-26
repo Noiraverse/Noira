@@ -19,6 +19,7 @@ noira 1
 use lex
 use parse
 use check
+use flat
 
 # What a name holds. `how` is `own`, `lend` for something borrowed, or `plain` when nobody has to free it. A borrowed one
 # comes from the names in `roots`, and `edges` are all fields and lists on the way from there, such as `Ui.last` or `[Job]`.
@@ -1692,7 +1693,14 @@ fn owner_source(program: Program, runtime: Program, compares: bool) -> text
     if key_of(type) != ""
       write_dictionary_functions(out, kinds, i, type)
     else if kind_of(type) == "list"
-      write_list_functions(out, kinds, i, type)
+      let flat = false
+      if kind_of(item_of(type)) == "record"
+        let r = record_named(program, runtime, item_of(type))
+        flat = r.flat
+        if flat
+          write_flat_functions(out, i, r)
+      if not flat
+        write_list_functions(out, kinds, i, type)
     else
       write_record_functions(out, program, runtime, i, type, circle)
     if compares and key_of(type) != ""
@@ -1702,6 +1710,12 @@ fn owner_source(program: Program, runtime: Program, compares: bool) -> text
     else if compares
       write_same_record(out, kinds, i, type, record_named(program, runtime, name_of(type)))
     i += 1
+  for k in 0..length(program.records)
+    let r = program.records[k]
+    if r.flat
+      # What was in it is in a list now.
+      push(out, "fn drop_shell_" + text(k) + "(at: int)")
+      push(out, "  free_class(at, " + text((size_of_record(r) - 1) / 16) + ")")
   if compares
     push(out, "fn same_filled(a: int, b: int) -> bool")
     push(out, "  return load(a) == load(b) and same_bytes(a + 8, b + 8, load(a))")
@@ -1758,6 +1772,47 @@ fn write_list_functions(out: [text], kinds: [text], i: int, type: text)
     push(out, "  for i in 0..to - from")
     push(out, "    store(items + i * 8, " + copy_call(kinds, item, "load(items + i * 8)") + ")")
     push(out, "  return out")
+
+# The same for lists that have their records inside, as `flat.na` says. Only the texts in those can be somewhere else.
+fn write_flat_functions(out: [text], i: int, r: Record)
+  let id = text(i)
+  let size = text(size_of_record(r))
+  let texts: [text] = []
+  for k in 0..length(r.fields)
+    if kind_of(r.fields[k].type) == "text"
+      push(texts, text(byte_place(r, k)))
+  for name in ["drop_", "drop_each_"]
+    push(out, "fn " + name + id + "(list: int)")
+    if name == "drop_"
+      push(out, "  if list == 0")
+      push(out, "    return")
+    if length(texts) > 0
+      push(out, "  let at = load(list + 16)")
+      push(out, "  for i in 0..load(list)")
+      for place in texts
+        push(out, "    drop_text(load(at + " + place + "))")
+      push(out, "    at += " + size)
+    if name == "drop_"
+      push(out, "  drop_items(list, " + size + ")")
+    else if length(texts) == 0
+      push(out, "  return")
+  push(out, "fn copy_" + id + "(list: int) -> int")
+  push(out, "  let out = new_list(load(list), " + size + ")")
+  push(out, "  copy(load(list + 16), load(out + 16), load(list) * " + size + ")")
+  write_more_users(out, texts, size)
+  push(out, "fn slice_" + id + "(list: int, from: int, to: int, at: int) -> int")
+  push(out, "  let out = list_slice(list, from, to, " + size + ", at)")
+  write_more_users(out, texts, size)
+
+# Every text in the new list has one more user.
+fn write_more_users(out: [text], texts: [text], size: text)
+  if length(texts) > 0
+    push(out, "  let next = load(out + 16)")
+    push(out, "  for i in 0..load(out)")
+    for place in texts
+      push(out, "    store(next + " + place + ", dup_text(load(next + " + place + ")))")
+    push(out, "    next += " + size)
+  push(out, "  return out")
 
 fn write_dictionary_functions(out: [text], kinds: [text], i: int, type: text)
   let item = item_of(type)
@@ -1999,6 +2054,7 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Fin
   let mistakes: [Finding] = []
   if program.rules >= 2
     mistakes = check_owners(runtime, program.kinds)
+    find_flat(program)
   else
     for f in program.functions
       if program.newer[f.file] >= 2

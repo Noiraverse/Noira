@@ -13,6 +13,17 @@ fn move_last_to(list: int, index: int, size: int)
   let items = load(list + 16)
   let to = items + index * size
   let last = items + (load(list) - 1) * size
+  if size > 8
+    # A whole record, as `flat.na` says.
+    let saved = new_items(size)
+    copy(last, saved, size)
+    let at = last
+    while at > to
+      at -= 8
+      store(at + size, load(at))
+    copy(saved, to, size)
+    let_go(saved, size)
+    return
   let item = item_of(last, size)
   # From the end, because both places overlap.
   let left = last - to
@@ -32,6 +43,15 @@ fn move_to_last(list: int, index: int, size: int, at: int)
   let items = load(list + 16)
   let from = items + index * size
   let last = items + (count - 1) * size
+  if size > 8
+    let saved = new_items(size)
+    copy(from, saved, size)
+    while from < last
+      store(from, load(from + size))
+      from += 8
+    copy(saved, last, size)
+    let_go(saved, size)
+    return
   let item = item_of(from, size)
   while from + 8 <= last
     store(from, load(from + size))
@@ -60,9 +80,15 @@ fn reverse_list(list: int, size: int)
   let low = load(list + 16)
   let high = low + (load(list) - 1) * size
   while low < high
-    let item = item_of(low, size)
-    set_item_of(low, item_of(high, size), size)
-    set_item_of(high, item, size)
+    if size > 8
+      for i in 0..size / 8
+        let part = load(low + i * 8)
+        store(low + i * 8, load(high + i * 8))
+        store(high + i * 8, part)
+    else
+      let item = item_of(low, size)
+      set_item_of(low, item_of(high, size), size)
+      set_item_of(high, item, size)
     low += size
     high -= size
 

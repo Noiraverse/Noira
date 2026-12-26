@@ -1,0 +1,64 @@
+# Names that borrow a record while its list gets longer, so that the record needs a place of its own. In the last part, records
+# can be in the list itself.
+
+record Card
+  points = 0
+  name = ""
+
+record Dot
+  x = 0
+  y = 0.0
+  on = false
+
+fn best(cards: [Card]) -> Card
+  let out = cards[0]
+  for c in cards
+    if c.points > out.points
+      out = c
+  return out
+
+fn add_many(cards: [Card])
+  for i in 0..100
+    push(cards, Card(points=i, name="more"))
+
+fn far(dots: [Dot], from: Dot) -> int
+  let sum = 0
+  for d in dots
+    if d.on != from.on
+      sum += d.x - from.x
+  return sum
+
+fn main()
+  let cards = [Card(points=3, name="a"), Card(points=9, name="b"), Card(points=5, name="c")]
+  let first = cards[0]
+  let top = best(cards)
+  add_many(cards)
+  first.points = 70
+  top.name += "!"
+  print(f"{cards[0].points} {cards[1].name} {length(cards)} {best(cards).name}")
+
+  let dots: [Dot] = []
+  for i in 0..10
+    push(dots, Dot(x=i * i, y=number(i) / 2.0, on=i % 3 == 0))
+  print(far(dots, dots[2]))
+  let last = pop(dots)
+  insert(dots, 1, last)
+  insert(dots, 0, Dot(x=-1))
+  let gone = remove(dots, 4)
+  dots[2] = gone
+  dots[3].y += 0.25
+  reverse(dots)
+  let some = slice(dots, 2, 6)
+  some[0].x = 1000
+  let all = copy(dots)
+  clear(dots)
+  push(dots, Dot(x=7))
+  for list in [some, all, copy(dots)]
+    for i, d in list
+      print(f"{i} {d.x} {d.y} {d.on}")
+  let groups = [[Dot(x=1), Dot(x=2)], [Dot(x=3)]]
+  for g in groups
+    for d in g
+      d.x *= 10
+  print(groups[0][1].x + groups[1][0].x)
+  print(dots[1].x)

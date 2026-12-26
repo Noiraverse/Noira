@@ -460,6 +460,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.92
+
+- A list can now hold small records itself, one after the other, instead of the address of each one. Noira does this by itself for a kind of record when it can prove that no name still borrows one after its list got longer. The rules and results stay the same.
+- Going through 10,000 records and changing each takes 11.0 ms instead of 13.7. Pushing a record that is made right there needs no memory of its own. Lists that are sorted still have addresses.
+
 ### 0.3.91
 
 - Loops over 16,384 or more records of a kind that the program sorts ask the processor for later ones ahead of time. Grouping 100,000 sorted records takes 8.6 ms instead of 12.5, and adding up a million takes half the time. A very small loop over a short list of such records can take 10 to 20% longer.

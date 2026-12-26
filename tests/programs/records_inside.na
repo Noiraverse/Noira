@@ -1,0 +1,101 @@
+# Records that are in their list, in all kinds of lines. A tool made this up.
+
+record T
+  b = 0
+  y = 0.0
+  c = 0
+  name = ""
+
+record Box
+  items: [T]
+  one: T?
+
+fn at(n: int, size: int) -> int
+  if size == 0
+    return 0
+  return n % size
+
+fn show(p: T) -> text
+  return text(p.b) + " " + text(p.y) + " " + text(p.c) + " " + p.name
+
+fn seen(p: T)
+  print("  " + show(p))
+
+fn say(list: [T])
+  print(length(list))
+  for p in list
+    seen(p)
+
+fn made(n: int, m: int) -> T
+  return T(b=n * 2, name="m" + text(m))
+
+fn change(p: T)
+  p.b = wrapping_add(p.b, 3)
+
+fn best(list: [T]) -> T
+  let out = list[0]
+  for p in list
+    if p.c > out.c
+      out = p
+  return out
+
+fn keep(list: [T], take p: T)
+  push(list, p)
+
+fn grow(list: [T], n: int)
+  for i in 0..n
+    push(list, made(i, n))
+
+fn main()
+  let l1: [T] = []
+  let l2 = [made(1, 2), made(3, 4), made(5, 6)]
+  let box = Box()
+  let deep: [[T]] = [[made(7, 8)], [made(9, 10), made(11, 12)]]
+  let n = 5
+  let m = 3
+  grow(l1, 6)
+  grow(box.items, 3)
+  box.items = copy(deep[1])
+  push(l2, T(y=number(n) * 0.5, c=n, name="abc"))
+  if length(box.items) > 2
+    remove(box.items, at(n + 4, length(box.items)))
+  n = wrapping_add(n * 7 % 1000, m) % 97
+  m = wrapping_add(length(l2), 18) % 50
+  grow(box.items, 9)
+  for i1 in 0..4
+    for i2 in 0..2
+      if length(l2) > 0
+        let q3 = T(b=n, c=length(l1), name="k"+text(n))
+        q3.y += 1.5
+        seen(q3)
+      insert(box.items, at(n + 0, length(box.items)), T(y=number(m) * 0.5, c=13, name="k"+text(n)))
+      keep(deep[1], T(b=n, y=number(length(l2)) * 0.5, c=wrapping_add(length(l2), length(box.items)), name="k"+text(n)))
+      grow(deep[1], 7)
+      if length(box.items) > 2
+        remove(box.items, at(n + 0, length(box.items)))
+      l2 = slice(l2, 0, length(l2) // 2)
+    push(l2, T(y=number(m) * 0.5, c=wrapping_add(19, wrapping_add(length(deep[1]), m)), name="abc"))
+    deep[1] = copy(box.items)
+    for i4 in 0..2
+      for i5 in 0..5
+        if length(box.items) > 0
+          box.items[at(n + 2, length(box.items))].b += 15
+        push(l1, T(b=-4, y=number(n) * 0.5, c=wrapping_add(length(box.items), 16), name="long word that takes room " + text(m)))
+      push(deep[1], made(n, wrapping_add(9, 15)))
+  say(l1)
+  grow(box.items, 3)
+  push(l2, T(y=number(length(box.items)) * 0.5, c=n))
+  for p6 in l1
+    p6.name = "z" + text(p6.b)
+    change(p6)
+    if p6.b > 7
+      break
+  say(l1)
+  say(l2)
+  say(box.items)
+  for d in deep
+    say(d)
+  let last = copy(deep)
+  clear(deep)
+  for d in last
+    say(d)

@@ -249,7 +249,11 @@ fn fixed_value(w: Whole, m: Maker, p: Place, e: Expr, no: int) -> int
       let index = value(w, m, p, e.args[1])
       go_on_unless(m, both(m, "lt", false, index, whole_number(m, 0)), no)
       go_on_if(m, both(m, "lt", false, index, length_of(w, m, holder, tag)), no)
-      out = item_at(w, m, holder, index, tag, item_of(e.args[0].type))
+      let flat = flat_record(w, e.args[0].type)
+      if flat >= 0
+        out = flat_item(w, m, holder, index, tag, flat)
+      else
+        out = item_at(w, m, holder, index, tag, item_of(e.args[0].type))
   # Only an `if` in the loop may know that a record is there.
   if not m.ops[out].address and not is_kind(e.type, "int")
     go_on_unless(m, both(m, "eq", false, out, whole_number(m, 0)), no)
