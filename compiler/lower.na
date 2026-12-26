@@ -8,6 +8,7 @@ use middle
 use builtins
 use eights
 use dots
+use columns
 use sure
 use loose
 use pairs
@@ -711,7 +712,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     else
       let from = value(w, m, p, s.args[0])
       to = value(w, m, p, s.args[1])
-      add_variable(m, "", lower_letters(w, m, p, s, lower_dots(w, m, p, s, lower_eights(w, m, p, s, from, to), to), to))
+      add_variable(m, "", lower_letters(w, m, p, s, lower_columns(w, m, p, s, lower_dots(w, m, p, s, lower_eights(w, m, p, s, from, to), to), to), to))
     if s.kind == "each" and flat_record(w, s.args[0].type) >= 0 and not writes[tag_of_list(w, s.args[0].type)]
       # The items stay where they are, so the address of each one is just a little more than the last one.
       add_variable(m, "@at", items_of(w, m, list, tag_of_list(w, s.args[0].type)))

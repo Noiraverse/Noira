@@ -1,0 +1,80 @@
+# Loops inside loops that add up numbers from tables. Many sums can grow next to each other, but each one adds in the same order.
+
+fn multiply(a: [number], b: [number], c: [number], w: int, h: int, n: int)
+  for i in 0..h
+    for j in 0..w
+      let sum = 0.0
+      for k in 0..n
+        sum += a[i * n + k] * b[k * w + j]
+      c[i * w + j] = sum
+
+# Adds right into the table, with a name for a place.
+fn multiply_into(a: [number], b: [number], c: [number], size: int)
+  for i in 0..size
+    let row = i * size
+    for j in 0..size
+      for k in 0..size
+        let from = k * size
+        c[row + j] += a[row + k] * b[from + j]
+
+# Two loops inside, and places before and after this one.
+fn blur(from: [number], to: [number], weights: [number], w: int, h: int)
+  for y in 1..h - 1
+    for x in 1..w - 1
+      let sum = 0.0
+      let most = 1.0
+      for dy in 0..3
+        for dx in -1..2
+          let v = from[(y + dy - 1) * w + x + dx]
+          sum += v * weights[dy * 3 + dx + 1]
+          most *= 1.0 + v / 100.0
+      to[y * w + x] = sqrt(sum) + most
+
+# Each line needs the one before, so this has to go one after the other.
+fn shift(a: [number], w: int)
+  for x in 0..w - 1
+    let sum = 0.0
+    for k in 0..2
+      sum += a[x + k]
+    a[x + 1] = sum
+
+fn total(what: [number]) -> text
+  let sum = 0
+  for v in what
+    sum = (sum * 31 + int(v * 64.0)) % 1000000007
+  return f"{sum}"
+
+fn table(count: int, by: int) -> [number]
+  let out: [number] = []
+  for i in 0..count
+    push(out, number(i * by % 17) / 4.0)
+  return out
+
+fn main()
+  for w in [1, 7, 8, 9, 31, 32, 33, 41, 64, 75]
+    let c = filled(w * 5, 0.0)
+    multiply(table(5 * 6, 7), table(6 * w, 5), c, w, 5, 6)
+    let square = table(w * w, 3)
+    multiply_into(table(w * w, 7), table(w * w, 5), square, w)
+    let to = filled(w * 9, 0.0)
+    blur(table(w * 9, 3), to, table(9, 5), w, 9)
+    print(f"{w}: {total(c)} {total(square)} {total(to)}")
+
+  # The table that changes is also one of those that it reads.
+  let same = table(40 * 40, 3)
+  for i in 0..40 * 40
+    same[i] = same[i] / 200.0
+  multiply_into(same, same, same, 40)
+  print(total(same))
+  let line = table(60, 7)
+  for i in 0..60
+    line[i] = line[i] / 1024.0
+  shift(line, 20)
+  print(total(line))
+
+  # No rounds inside, and then a table that is too short.
+  let none_of_it = table(40, 3)
+  multiply(table(40, 3), table(40, 3), none_of_it, 40, 1, 0)
+  print(total(none_of_it))
+  let short = table(40 * 40, 3)
+  multiply(table(40 * 40, 3), table(40 * 40 - 3, 3), short, 40, 40, 40)

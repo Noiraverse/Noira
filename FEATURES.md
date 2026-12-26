@@ -464,6 +464,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.104
+
+- A loop over a row that adds up numbers in a loop inside, as when two tables are multiplied or a picture is blurred, works on 32 places at once. Each sum still adds the same numbers in the same order, so the results are the same to the last bit. Multiplying two tables of 160 by 160 five times takes 0.94 ms instead of 9.8.
+
 ### 0.3.103
 
 - `split` at one letter finds all the places in 16 bytes at once, and `join` and short slices copy 16 bytes without a loop. A program that turns the words of many lines around takes 4.6 ms instead of 8.5.

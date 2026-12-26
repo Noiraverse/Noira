@@ -39,7 +39,7 @@ fn arm_wide(f: Fast, a: Code, o: Op)
     arm(a, "d378fe00", to)
     arm_move(f, a, o.place, to)
     return
-  if kind == "wide_load" or kind == "wide_flags" or kind == "wide_all" or kind == "wide_bytes" or kind == "wide_steps"
+  if kind == "wide_load" or kind == "wide_flags" or kind == "wide_all" or kind == "wide_bytes" or kind == "wide_steps" or kind == "wide_one"
     let to = 30
     if o.place < 64
       to = o.place - 32
@@ -54,7 +54,11 @@ fn arm_wide(f: Fast, a: Code, o: Op)
       arm_widen(a, to)
     else
       arm_wide_spot(f, a, o)
-      if kind == "wide_bytes"
+      if kind == "wide_one"
+        # ld1r { to.4s }, [x16]; mov to + 1, to
+        arm(a, "4d40ca00", to)
+        arm_op(a, "4ea01c00", to + 1, to, to)
+      else if kind == "wide_bytes"
         # ldr d30, [x16]
         arm(a, "fd40021e", 0)
         arm_widen(a, to)
