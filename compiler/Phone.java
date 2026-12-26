@@ -82,6 +82,8 @@ public class Phone extends NativeActivity implements Runnable {
     static final int TYPED = 1, WORD = 2, DELETE = 3, KEY = 4;
     // Also to it: there is a new picture of the widget with this number, and the number of one that a person added, or -1.
     static final int WIDGET_CHANGED = 5, WIDGET_ADDED = 6;
+    // And what an app's own Java part says to it.
+    static final int OWN_WORDS = 7;
     // From the program: open the keyboard for a text or for a password, close it, and show the menu with "Copy" and "Paste" or take it
     // away. For the menu, two numbers follow: where the finger is, in dots from the left and the top of what the program draws.
     // AROUND is the text around the cursor, after four numbers: how many messages the program had by then, how many bytes are before the
@@ -128,6 +130,8 @@ public class Phone extends NativeActivity implements Runnable {
     // The kinds of widgets that there are, each with four texts and a zero after each of them. What one looks like, for the longest side and
     // its "package/class". And the last picture of a widget, for its number. Pictures begin with how wide and how high they are.
     static final int WIDGETS = 18, WIDGET_PREVIEW = 19, WIDGET_PICTURE = 20;
+    // A question for an app's own Java part.
+    static final int OWN_QUESTION = 21;
     static final int SUSPENDED = 1 << 30;
     // Through the fourth one, with an answer too. A stream has any number, and begins when it is named first. It has 48,000 frames in
     // a second, each with a float for left and one for right. SOUND puts some at a place that is counted in frames from the start of the
@@ -643,6 +647,9 @@ public class Phone extends NativeActivity implements Runnable {
             return side < 1 || side > 2048 ? new byte[0] : Widgets.preview(this, new String(more, 4, more.length - 4, "UTF-8"), side);
         } else if (what == WIDGET_PICTURE) {
             return widgets == null ? new byte[0] : widgets.take(ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN).getInt(0));
+        } else if (what == OWN_QUESTION) {
+            byte[] out = askedByProgram(new String(more, "UTF-8"));
+            return out == null ? new byte[0] : out;
         } else if (what == NOTIFICATIONS) {
             // Android has no other call for it that needs nothing from the person. "statusbar" is the name of the service.
             Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(getSystemService("statusbar"));
@@ -964,6 +971,23 @@ public class Phone extends NativeActivity implements Runnable {
             typing.quiet = true;
             keys.restartInput(box);
         }
+    }
+
+    // For an app with a Java part of its own, whose activity extends this class. The program asks with `noice.ask_java` and waits for the
+    // answer. This runs on a thread of its own. An exception gives an empty answer.
+    protected byte[] askedByProgram(String question) throws Exception {
+        return new byte[0];
+    }
+
+    // Says something to the program, which finds it in `window.java_says`. It works on every thread. Keep it short, because the picture waits
+    // for it. A long thing belongs into an answer.
+    protected final void tellProgram(final String what) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                say(OWN_WORDS, what);
+            }
+        });
     }
 
     void tell(int what, byte[] more) {
