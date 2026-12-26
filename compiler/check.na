@@ -6,6 +6,7 @@ use lex
 use loops
 use parse
 use tries
+use views
 use choices
 use constants
 use dictionaries
@@ -174,6 +175,7 @@ fn check_with(program: Program, more: [text]) -> [Finding]
     take_dictionaries_out(program)
     take_text_loops_out(program)
     take_tries_out(program)
+    keep_parts_in_place(program)
   return sorted(c.mistakes)
 
 fn check_records(c: Checker, program: Program)

@@ -32,8 +32,12 @@ fn eight_times(letter: int) -> int
 # there is little left to compare.
 # Wojciech Mula, "SIMD-friendly algorithms for substring searching", which has this with 8 bytes too.
 fn place_of(what: text, part: text, start: int) -> int
+  return place_before(what, part, start, length(what))
+
+# The same, but nothing from `stop` on counts.
+fn place_before(what: text, part: text, start: int, stop: int) -> int
   let size = length(part)
-  let last = length(what) - size
+  let last = stop - size
   if size == 0
     return start
   let from = address(what) + 8
@@ -358,11 +362,17 @@ fn no_quick_int() -> int
 
 # Nearly every int has up to 16 digits, and nothing else around it than a sign.
 fn quick_int(what: text) -> int
-  let start = after_sign(what)
-  let size = length(what) - start
+  return quick_int_at(address(what) + 8, length(what))
+
+fn quick_int_at(at: int, size: int) -> int
+  let sign = 0
+  if size > 0
+    sign = load_byte(at)
+    if sign == 45 or sign == 43
+      at += 1
+      size -= 1
   if size < 1 or size > 16
     return no_quick_int()
-  let at = address(what) + 8 + start
   let n = 0
   if size > 8
     size -= 8
@@ -375,7 +385,7 @@ fn quick_int(what: text) -> int
   if last < 0
     return no_quick_int()
   n = n * 100000000 + last
-  if what[0] == 45
+  if sign == 45
     return -n
   return n
 
@@ -654,3 +664,51 @@ fn bits_of_many(top: [int], under: [int]) -> int
   if power + 127 > 254
     return 2139095040
   return shift_left(power + 126, 23) + part
+
+# Parts of texts, as `views.na` says. `from` and `to` are places in `what`.
+
+fn part_to(what: text, from: int, to: int, at: int) -> int
+  check_slice(from, to, length(what), at)
+  return to
+
+fn byte_in(what: text, from: int, to: int, i: int, at: int) -> int
+  if i < 0 or i >= to - from
+    bad_byte(to - from, i, at)
+  return load_byte(address(what) + 8 + from + i)
+
+fn slice_part(what: text, from: int, to: int, start: int, end: int, at: int) -> text
+  check_slice(from, to, length(what), at)
+  check_slice(start, end, to - from, at)
+  return slice(what, from + start, from + end)
+
+fn find_in_part(what: text, from: int, to: int, part: text, at: int) -> int
+  check_slice(from, to, length(what), at)
+  let place = place_before(what, part, from, to)
+  if place < 0
+    return place
+  return place - from
+
+fn has_part(what: text, from: int, to: int, part: text, at: int) -> bool
+  return find_in_part(what, from, to, part, at) >= 0
+
+fn part_begins_with(what: text, from: int, to: int, part: text, at: int) -> bool
+  check_slice(from, to, length(what), at)
+  return length(part) <= to - from and same_bytes(address(what) + 8 + from, address(part) + 8, length(part))
+
+fn int_of_part(what: text, from: int, to: int, at: int) -> int
+  check_slice(from, to, length(what), at)
+  let quick = quick_int_at(address(what) + 8 + from, to - from)
+  if quick != no_quick_int()
+    return quick
+  return int_of_text(slice(what, from, to), at)
+
+fn try_int_of_part(what: text, from: int, to: int, at: int) -> int
+  check_slice(from, to, length(what), at)
+  let quick = quick_int_at(address(what) + 8 + from, to - from)
+  if quick != no_quick_int()
+    return quick
+  return try_int_of_text(slice(what, from, to))
+
+fn is_int_part(what: text, from: int, to: int, at: int) -> bool
+  check_slice(from, to, length(what), at)
+  return quick_int_at(address(what) + 8 + from, to - from) != no_quick_int() or is_int_text(slice(what, from, to))

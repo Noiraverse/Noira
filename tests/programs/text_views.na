@@ -1,0 +1,104 @@
+# Parts of texts that are only looked at. Each one has to say what a text of its own would say.
+fn own(what: text, from: int, to: int) -> text
+  let out = ""
+  for i in from..to
+    out += slice(what, i, i + 1)
+  return out
+
+fn check(ok: bool, what: text)
+  if not ok
+    print("wrong: " + what)
+
+fn compare(line: text, from: int, to: int, seen: {text: int}, bytes: text)
+  let mine = own(line, from, to)
+  let a = slice(line, from, to)
+  check(length(a) == length(mine), "length")
+  check(a == mine and not (a != mine) and mine == a, "same")
+  check((a == "ab") == (mine == "ab"), "same as ab")
+  check(find(a, bytes) == find(mine, bytes), "find")
+  check(contains(a, bytes) == contains(mine, bytes), "contains")
+  check(starts_with(a, bytes) == starts_with(mine, bytes), "starts_with")
+  check(contains(seen, a) == contains(seen, mine), "in")
+  let b = slice(line, from, to)
+  check(get(seen, b, -1) == get(seen, mine, -1), "get")
+  let c = slice(line, from, to)
+  let half = slice(c, 0, length(c) // 2)
+  check(half == own(mine, 0, length(mine) // 2), "part of a part")
+  if length(c) > 0
+    check(c[0] == mine[0] and c[length(c) - 1] == mine[length(mine) - 1], "bytes")
+  let d = slice(line, from, to)
+  let e = slice(line, from, length(line))
+  check((d == e) == (mine == own(line, from, length(line))), "two parts")
+
+fn count(line: text) -> {text: int}
+  let counts: {text: int} = {}
+  let at = 0
+  while at < length(line)
+    let end = at
+    while end < length(line) and line[end] != 32
+      end += 1
+    let word = slice(line, at, end)
+    if length(word) > 0
+      counts[word] = get(counts, word, 0) + 1
+    at = end + 1
+  return counts
+
+fn numbers()
+  for line in ["12;-7;+5;0;12345678901234567;1234567890123456;-9223372036854775808"]
+    let at = 0
+    while at < length(line)
+      let rest = slice(line, at, length(line))
+      let size = find(rest, ";")
+      if size < 0
+        size = length(rest)
+      let word = slice(rest, 0, size)
+      let n = int(word) else 0
+      print(n // 2)
+      at += size + 1
+
+# The text and the part get new values, so the part has to be a text.
+fn changing()
+  let line = "one two"
+  let word = slice(line, 0, 3)
+  line = "xxx"
+  print(f"{length(word)} {word}")
+  let other = slice(line, 0, 2)
+  if other == "xx"
+    other = "yy"
+  print(other)
+
+fn first_word(line: text) -> text
+  let word = slice(line, 0, 3)
+  if length(word) > 2 and word[0] == 111
+    return word
+  return "no"
+
+fn kept() -> [text]
+  let out: [text] = []
+  for line in ["a=1", "bcd=22", "=", "none"]
+    let place = find(line, "=")
+    if place >= 0
+      let key = slice(line, 0, place)
+      if length(key) > 0 and key != "x"
+        push(out, key)
+  return out
+
+fn main()
+  let line = "ab abcdefgh ab 12 abcdefghi abcdefghabcdefgh ab"
+  let seen = count(line)
+  for key, n in seen
+    print(f"{key} {n}")
+  for from in 0..length(line) + 1
+    for to in from..length(line) + 1
+      compare(line, from, to, seen, "ab")
+      compare(line, from, to, seen, "")
+      compare(line, from, to, seen, "h a")
+  numbers()
+  changing()
+  print(first_word("one two") + first_word("two"))
+  for key in kept()
+    print(key)
+  let short = slice(line, 0, 4)
+  let at = length(short)
+  print(short[at - 1])
+  print(short[at])

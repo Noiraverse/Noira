@@ -42,6 +42,22 @@ fn hash_of_text(key: int) -> int
     at += 8
   return bit_or(mixed(bit_xor(out, load(last))), 1)
 
+# What `hash_of_text` says for the same bytes in a part of a text. `views.na` makes these.
+fn hash_of_part(what: int, from: int, to: int) -> int
+  let size = to - from
+  let last = what + to
+  let at = what + from + 8
+  let out = size
+  while at < last
+    out = mixed(bit_xor(out, load(at)))
+    at += 8
+  # There is no length in front of it.
+  if size >= 8
+    return bit_or(mixed(bit_xor(out, load(last))), 1)
+  if size > 0
+    return bit_or(mixed(bit_xor(out, shift_left(load(at), 64 - size * 8))), 1)
+  return bit_or(mixed(out), 1)
+
 # The upper bits, because each bit of a key changes those. For ints, this is what Knuth calls Fibonacci hashing: ints that
 # are evenly apart, such as 0, 1, 2 or 10, 20, 30, hardly ever get the same place.
 #
@@ -53,10 +69,17 @@ fn first_place(at: int, hash: int, last: int) -> int
 # Finding. Both give the place of an entry, or -1.
 
 fn find_text_key(at: int, hash: int, key: int) -> int
+  return find_bytes(at, hash, key, load(key))
+
+fn find_part_key(at: int, hash: int, what: int, from: int, to: int) -> int
+  return find_bytes(at, hash, what + from, to - from)
+
+# The key is the `size` bytes that begin 8 after `key`, as in a text.
+fn find_bytes(at: int, hash: int, key: int, size: int) -> int
   let entries = load(at + 24)
   let table = load(at + 32)
   if table == 0
-    return few_text_keys(at, hash, key)
+    return few_text_keys(at, hash, key, size)
   let last = load(at + 8) * 2 - 1
   let next = first_place(at, hash, last)
   let step = 0
@@ -66,17 +89,17 @@ fn find_text_key(at: int, hash: int, key: int) -> int
       return -1
     if found > 0
       let entry = entries + found * 16 - 16
-      if load(entry) == hash and same_key(load(entry + 8), key)
+      if load(entry) == hash and same_key(load(entry + 8), key, size)
         return found - 1
     step += 1
     next = bit_and(next + step, last)
   return -1
 
 # Without a table. They are apart, so that searches in a table need fewer registers.
-fn few_text_keys(at: int, hash: int, key: int) -> int
+fn few_text_keys(at: int, hash: int, key: int, size: int) -> int
   let entries = load(at + 24)
   for i in 0..load(at)
-    if load(entries + i * 16) == hash and same_key(load(entries + i * 16 + 8), key)
+    if load(entries + i * 16) == hash and same_key(load(entries + i * 16 + 8), key, size)
       return i
   return -1
 
@@ -88,10 +111,11 @@ fn few_int_keys(at: int, key: int) -> int
   return -1
 
 # In the same steps as `hash_of_text`. `same_bytes` takes long to begin, and most keys are short.
-fn same_key(a: int, b: int) -> bool
-  let size = load(a)
-  if load(b) != size
+fn same_key(a: int, b: int, size: int) -> bool
+  if load(a) != size
     return false
+  if size < 8
+    return size == 0 or shift_left(bit_xor(load(a + 8), load(b + 8)), 64 - size * 8) == 0
   let last = a + size
   let far = b - a
   let at = a + 8
@@ -148,6 +172,9 @@ fn entries_in_words(count: int) -> text
 fn has_text_key(at: int, key: int) -> bool
   return find_text_key(at, hash_of_text(key), key) >= 0
 
+fn has_part_key(at: int, what: int, from: int, to: int) -> bool
+  return find_part_key(at, hash_of_part(what, from, to), what, from, to) >= 0
+
 fn has_int_key(at: int, key: int) -> bool
   return find_int_key(at, hash_of_int(key), key) >= 0
 
@@ -174,6 +201,12 @@ fn set_value_in(at: int, place: int, value: int)
 
 fn get_by_text(at: int, key: int, other: int) -> int
   let place = find_text_key(at, hash_of_text(key), key)
+  if place < 0
+    return other
+  return value_in(at, place)
+
+fn get_by_part(at: int, what: int, from: int, to: int, other: int) -> int
+  let place = find_part_key(at, hash_of_part(what, from, to), what, from, to)
   if place < 0
     return other
   return value_in(at, place)

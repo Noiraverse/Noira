@@ -1,0 +1,274 @@
+noira 1
+# Parts of texts that stay where they are. `let word = slice(line, 0, end)` usually makes a new text. When the lines after it only
+# look at `word`, this keeps where the part begins and ends, and everything that asks `word` asks `line` instead:
+#
+#   let word from = 0
+#   let word to = part_to(line, 0, end)
+#
+# `length(word)` is then `word to - word from`, and `word[i]` is `byte_in(line, word from, word to, i)`. The one line that needs
+# the text itself, if there is one, makes it there. The checker is done by then, and nobody can write a name with a space.
+use dictionaries
+use loops
+use lex
+use parse
+use check
+
+# How often the lines after a `let` only look at the part, and how often they need a text of their own.
+record Looks at=0 needs=0 fits=true
+
+fn keep_parts_in_place(program: Program)
+  let changed = false
+  for f in program.functions
+    if f.outside == ""
+      changed = keep_in_body(f.body) or changed
+      changed = ask_parts_in(f.body) or changed
+  if changed and not is_in(program.extras, "texts.na")
+    push(program.extras, "texts.na")
+
+fn keep_in_body(body: [Stmt]) -> bool
+  let changed = false
+  let out: [Stmt] = []
+  for i in 0..length(body)
+    let s = body[i]
+    if s.kind == "let" and length(s.arms) == 0 and is_text_part(s.args[0]) and can_stay(body, i)
+      let part = s.args[0]
+      let what = part.args[0]
+      let from = named_at(part, s.name + " from", plain("int"))
+      let to = named_at(part, s.name + " to", plain("int"))
+      push(out, let_at(part, from.name, part.args[1], from.type))
+      push(out, let_at(part, to.name, runtime_call(part, "@part_to", [copied(what), copied(from), part.args[2], packed_at(part)], to.type), to.type))
+      let new = Expr(file=part.file, line=part.line, col=part.col, kind="call", name="@part", type=part.type, args=[what, from, to])
+      for j in i + 1..length(body)
+        put_part(body[j], s.name, new)
+      changed = true
+    else
+      push(out, s)
+      if length(s.body) > 0
+        changed = keep_in_body(s.body) or changed
+      for arm in s.arms
+        changed = keep_in_body(arm.body) or changed
+  if changed
+    while length(body) > 0
+      pop(body)
+    for s in out
+      push(body, s)
+  return changed
+
+# Whether the part that line `at` makes can stay in its text.
+fn can_stay(body: [Stmt], at: int) -> bool
+  let name = body[at].name
+  let what = body[at].args[0].args[0]
+  if what.kind != "name" or what.name == name or not is_kind(body[at].args[0].type, "text") or body[at].type != "" and not is_kind(body[at].type, "text")
+    return false
+  let looks = Looks()
+  for i in at + 1..length(body)
+    look_at_line(looks, body[i], name, what.name, false)
+  return looks.fits and looks.at > 0 and looks.needs <= 1
+
+fn look_at_line(looks: Looks, s: Stmt, name: text, what: text, again: bool)
+  # With another value or another meaning, neither name says any more what it did.
+  if s.name == name or s.name == what or s.first == name or s.first == what
+    looks.fits = false
+  if s.kind == "set" and s.args[0].kind == "name" and (s.args[0].name == name or s.args[0].name == what)
+    looks.fits = false
+  let loop = again or s.kind == "while" or s.kind == "each" or s.kind == "range"
+  for i in 0..length(s.args)
+    look_at_expr(looks, s.args[i], name, what, again or loop and s.kind == "while")
+  for arm in s.arms
+    let condition = arm.condition
+    if condition
+      look_at_expr(looks, condition, name, what, again)
+    if arm.name == name or arm.name == what
+      looks.fits = false
+    for line in arm.body
+      look_at_line(looks, line, name, what, again)
+  for line in s.body
+    look_at_line(looks, line, name, what, loop)
+
+fn look_at_expr(looks: Looks, e: Expr, name: text, what: text, again: bool)
+  if e.kind == "take" and e.args[0].kind == "name" and (e.args[0].name == name or e.args[0].name == what)
+    looks.fits = false
+  if e.kind == "name" and e.name == name
+    looks.needs += 1
+    if again
+      looks.needs += 1
+    return
+  for i in 0..length(e.args)
+    let arg = e.args[i]
+    # Going through all bytes of a text is quicker when it is one of its own.
+    if arg.kind == "name" and arg.name == name and only_looks(e, i) and not (again and e.kind == "index")
+      looks.at += 1
+    else
+      look_at_expr(looks, arg, name, what, again)
+  for g in e.given
+    let value = g.value
+    if value
+      look_at_expr(looks, value, name, what, again)
+
+# Whether `e` can ask a part for what it wants of its argument number `i`.
+fn only_looks(e: Expr, i: int) -> bool
+  if e.kind == "index"
+    return i == 0
+  if e.kind == "==" or e.kind == "!="
+    return is_kind(e.args[0].type, "text") and is_kind(e.args[1].type, "text")
+  if e.kind == "entry"
+    # Only a new key needs the text, and then the dictionary needs one of its own anyway.
+    return i == 1 and e.name == "found"
+  if e.kind != "call"
+    return false
+  if e.name == "@same slice"
+    return i == 3
+  if i == 0
+    if e.name == "slice" or e.name == "find" or e.name == "contains" or e.name == "starts_with"
+      return is_kind(e.args[0].type, "text")
+    return is_in(["length", "int", "@try_int", "is_int", "@hash_of_text"], e.name)
+  if i == 1
+    return e.name == "@has_text_key" or e.name == "@get_by_text" and not is_kind(e.type, "number")
+  return i == 2 and e.name == "@find_text_key"
+
+fn put_part(s: Stmt, name: text, part: Expr)
+  for e in s.args
+    put_part_in(e, name, part)
+  for arm in s.arms
+    let condition = arm.condition
+    if condition
+      put_part_in(condition, name, part)
+    for line in arm.body
+      put_part(line, name, part)
+  for line in s.body
+    put_part(line, name, part)
+
+fn put_part_in(e: Expr, name: text, part: Expr)
+  if e.kind == "name" and e.name == name
+    e.kind = part.kind
+    e.name = part.name
+    e.args = copied(part).args
+    return
+  for arg in e.args
+    put_part_in(arg, name, part)
+  for g in e.given
+    let value = g.value
+    if value
+      put_part_in(value, name, part)
+
+fn ask_parts_in(body: [Stmt]) -> bool
+  let changed = false
+  for s in body
+    for e in s.args
+      changed = ask_parts(e) or changed
+      if e.kind == "call" and e.name == "@part"
+        e.name = "slice"
+    for arm in s.arms
+      let condition = arm.condition
+      if condition
+        changed = ask_parts(condition) or changed
+      changed = ask_parts_in(arm.body) or changed
+    changed = ask_parts_in(s.body) or changed
+  return changed
+
+# Calls the twins that take a part of a text, for `@part` and also for `int(slice(line, 0, end))`. What is left makes a text.
+fn ask_parts(e: Expr) -> bool
+  let changed = false
+  for arg in e.args
+    changed = ask_parts(arg) or changed
+  for g in e.given
+    let value = g.value
+    if value
+      changed = ask_parts(value) or changed
+  # Asking a part changes the arguments, and can put a second part further back.
+  let i = 0
+  while i < length(e.args)
+    let part = e.args[i]
+    if (part.name == "@part" or is_text_part(part) and e.kind == "call" and i == 0) and part.kind == "call" and only_looks(e, i) and ask_part(e, i, part)
+      changed = true
+    i += 1
+  for arg in e.args
+    if arg.kind == "call" and arg.name == "@part"
+      arg.name = "slice"
+  return changed
+
+fn ask_part(e: Expr, i: int, part: Expr) -> bool
+  let known = part.name == "@part"
+  let args = [part.args[0], part.args[1], part.args[2]]
+  let twin = ""
+  if e.kind == "index"
+    twin = "@byte_in"
+    push(args, e.args[1])
+    push(args, packed_at(e.args[1]))
+  else if e.kind == "==" or e.kind == "!="
+    let other = e.args[1 - i]
+    let call = Expr(file=e.file, line=e.line, col=e.col, kind="call", name="@same slice", type=plain("bool"), args=args)
+    if other.kind == "call" and other.name == "@part"
+      call.name = "@same slices"
+      for arg in other.args
+        push(args, arg)
+    else
+      push(args, other)
+    call.args = args
+    if e.kind == "!="
+      e.kind = "not"
+      e.args = [call]
+      return true
+    e.kind = "call"
+    e.name = call.name
+    e.args = args
+    return true
+  else if e.name == "@same slice"
+    if not known
+      return false
+    e.name = "@same slices"
+    e.args = [e.args[0], e.args[1], e.args[2], args[0], args[1], args[2]]
+    return true
+  else if e.kind == "entry"
+    return false
+  else if e.name == "length"
+    if not known
+      return false
+    e.kind = "-"
+    e.name = ""
+    e.args = [args[2], args[1]]
+    return true
+  else if e.name == "slice"
+    twin = "@slice_part"
+    push(args, e.args[1])
+    push(args, e.args[2])
+    push(args, packed_at(e))
+  else if e.name == "int" or e.name == "@try_int" or e.name == "is_int"
+    twin = "@int_of_part"
+    if e.name == "@try_int"
+      twin = "@try_int_of_part"
+    if e.name == "is_int"
+      twin = "@is_int_part"
+    push(args, packed_at(e))
+  else if e.name == "find" or e.name == "contains" or e.name == "starts_with"
+    twin = "@find_in_part"
+    if e.name == "contains"
+      twin = "@has_part"
+    if e.name == "starts_with"
+      twin = "@part_begins_with"
+    push(args, e.args[1])
+    push(args, packed_at(e))
+  else
+    # A key of a dictionary. The part has been looked at before.
+    if not known
+      return false
+    if e.name == "@hash_of_text"
+      e.name = "@hash_of_part"
+      e.args = args
+      return true
+    let list = e.args[0]
+    if e.name == "@find_text_key"
+      e.name = "@find_part_key"
+      e.args = [list, e.args[1], args[0], args[1], args[2]]
+      return true
+    if e.name == "@has_text_key"
+      e.name = "@has_part_key"
+      e.args = [list, args[0], args[1], args[2]]
+      return true
+    e.name = "@get_by_part"
+    e.args = [list, args[0], args[1], args[2], e.args[2]]
+    return true
+  e.kind = "call"
+  e.name = twin
+  e.args = args
+  return true

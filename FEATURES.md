@@ -445,6 +445,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.71
+
+- A part of a text that a program only looks at, such as `let word = slice(line, 0, end)` before `counts[word]`, `int(word)` or `word == "yes"`, stays where it is and isn't copied. Counting words takes half the time, and reading a table of numbers takes a quarter less.
+
 ### 0.3.70
 
 - **Fixed:** an Android app ended when the colors of the phone changed, such as with a new wallpaper. Now it goes on.
