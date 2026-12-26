@@ -134,6 +134,21 @@ fn new_record(size: int) -> int
     i += 8
   return at
 
+# A list that goes out of the record that holds it needs a place of its own. The record has an empty one after that.
+fn leave_record(list: int, own: int) -> int
+  let out = list
+  if list == own
+    out = piece(24)
+    store(out, load(list))
+    store(out + 8, load(list + 8))
+    store(out + 16, load(list + 16))
+  store(own, 0)
+  store(own + 8, 0)
+  return out
+
+fn has_none(list: int) -> bool
+  return list == 0 or load(list) == 0
+
 fn new_text(size: int) -> int
   if size <= 1008
     return text_in(size, shift_right(size + 15, 4))
@@ -311,6 +326,14 @@ fn copy_bytes(at: int) -> int
   let out = new_text(load(at))
   copy(at + 8, out + 8, load(at))
   return out
+
+# `own` is the place for it in its record, or 0.
+fn drop_items_in(list: int, own: int, size: int)
+  let room = load(list + 8)
+  if room > 0
+    free(load(list + 16), room * size)
+  if list != own
+    free(list, 24)
 
 fn drop_items(list: int, size: int)
   let room = load(list + 8)

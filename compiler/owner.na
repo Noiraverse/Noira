@@ -1680,6 +1680,8 @@ fn owner_source(program: Program, runtime: Program, compares: bool) -> text
     push(out, "  return")
     push(out, "fn wait_to_drop(at: int, kind: int) -> bool")
     push(out, "  return false")
+    push(out, "fn has_none(list: int) -> bool")
+    push(out, "  return false")
     push(out, "fn next_to_drop() -> int")
     push(out, "  return 0")
   let kinds = program.kinds
@@ -1743,14 +1745,21 @@ fn write_list_functions(out: [text], kinds: [text], i: int, type: text)
     size = 1
   let care = needs_care(item)
   let id = text(i)
-  push(out, "fn drop_" + id + "(list: int)")
-  push(out, "  if list == 0")
-  push(out, "    return")
-  if care
-    push(out, "  let items = load(list + 16)")
-    push(out, "  for i in 0..load(list)")
-    push(out, "    " + drop_call(kinds, item, "load(items + i * 8)"))
-  push(out, "  drop_items(list, " + text(size) + ")")
+  for name in ["drop_", "drop_held_"]
+    if name == "drop_"
+      push(out, "fn drop_" + id + "(list: int)")
+    else
+      push(out, "fn drop_held_" + id + "(list: int, own: int)")
+    push(out, "  if list == 0")
+    push(out, "    return")
+    if care
+      push(out, "  let items = load(list + 16)")
+      push(out, "  for i in 0..load(list)")
+      push(out, "    " + drop_call(kinds, item, "load(items + i * 8)"))
+    if name == "drop_"
+      push(out, "  drop_items(list, " + text(size) + ")")
+    else
+      push(out, "  drop_items_in(list, own, " + text(size) + ")")
   if care
     push(out, "fn drop_each_" + id + "(list: int)")
     push(out, "  let items = load(list + 16)")
@@ -1781,9 +1790,12 @@ fn write_flat_functions(out: [text], i: int, r: Record)
   for k in 0..length(r.fields)
     if kind_of(r.fields[k].type) == "text"
       push(texts, text(byte_place(r, k)))
-  for name in ["drop_", "drop_each_"]
-    push(out, "fn " + name + id + "(list: int)")
-    if name == "drop_"
+  for name in ["drop_", "drop_held_", "drop_each_"]
+    if name == "drop_held_"
+      push(out, "fn drop_held_" + id + "(list: int, own: int)")
+    else
+      push(out, "fn " + name + id + "(list: int)")
+    if name != "drop_each_"
       push(out, "  if list == 0")
       push(out, "    return")
     if length(texts) > 0
@@ -1794,6 +1806,8 @@ fn write_flat_functions(out: [text], i: int, r: Record)
       push(out, "    at += " + size)
     if name == "drop_"
       push(out, "  drop_items(list, " + size + ")")
+    else if name == "drop_held_"
+      push(out, "  drop_items_in(list, own, " + size + ")")
     else if length(texts) == 0
       push(out, "  return")
   push(out, "fn copy_" + id + "(list: int) -> int")
@@ -1853,7 +1867,7 @@ fn yes_or_no(what: bool) -> text
 fn write_record_functions(out: [text], program: Program, runtime: Program, i: int, type: text, circle: bool)
   let id = text(i)
   let r = record_named(program, runtime, name_of(type))
-  let size = text(size_of_record(r))
+  let size = text(whole_size(r))
   push(out, "fn drop_" + id + "(at: int)")
   push(out, "  if at == 0")
   push(out, "    return")
@@ -1863,7 +1877,10 @@ fn write_record_functions(out: [text], program: Program, runtime: Program, i: in
     for k in 0..length(r.fields)
       let field = r.fields[k].type
       if field != "" and needs_care(field) and kind_of(field) != "text" and not is_never_there(program, field)
-        push(empty, "load(at + " + text(byte_place(r, k)) + ") == 0")
+        if is_kind(field, "list") and key_of(field) == ""
+          push(empty, "has_none(load(at + " + text(byte_place(r, k)) + "))")
+        else
+          push(empty, "load(at + " + text(byte_place(r, k)) + ") == 0")
     if length(empty) > 0
       push(out, "  if " + join(empty, " and "))
       push(out, "    drop_inside_" + id + "(at)")
@@ -1874,8 +1891,12 @@ fn write_record_functions(out: [text], program: Program, runtime: Program, i: in
   for k in 0..length(r.fields)
     let field = r.fields[k].type
     if field != "" and needs_care(field) and not is_never_there(program, field)
-      push(out, "  " + drop_call(program.kinds, field, "load(at + " + text(byte_place(r, k)) + ")"))
-  let bytes = size_of_record(r)
+      let value = "load(at + " + text(byte_place(r, k)) + ")"
+      if is_held_list(r, k)
+        push(out, "  drop_held_" + text(kind_number(program.kinds, field)) + "(" + value + ", at + " + text(held_place(r, k)) + ")")
+      else
+        push(out, "  " + drop_call(program.kinds, field, value))
+  let bytes = whole_size(r)
   if bytes > 0 and bytes <= 1024
     # As `class_of` in `memory.na` says.
     push(out, "  free_class(at, " + text((bytes - 1) / 16) + ")")
@@ -1892,10 +1913,16 @@ fn write_record_functions(out: [text], program: Program, runtime: Program, i: in
     if size_of_field(field) == 8
       let place = text(byte_place(r, k))
       let value = "load(at + " + place + ")"
+      small += 8
+      if is_held_list(r, k)
+        push(out, "  if has_none(" + value + ")")
+        push(out, "    store(out + " + place + ", out + " + text(held_place(r, k)) + ")")
+        push(out, "  else")
+        push(out, "    store(out + " + place + ", " + copy_call(program.kinds, field, value) + ")")
+        continue
       if field != "" and needs_care(field) and not is_never_there(program, field)
         value = copy_call(program.kinds, field, value)
       push(out, "  store(out + " + place + ", " + value + ")")
-      small += 8
   while small < size_of_record(r)
     push(out, "  store(out + " + text(small) + ", load(at + " + text(small) + "))")
     small += 8
@@ -2077,7 +2104,7 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Fin
   let known = copied_names(more)
   let called = ["new_text:i:i", "new_list:ii:i", "alloc:i:i", "list_slice:iiiii:i"]
   if program.rules >= 2
-    called = ["next_to_drop::i", "drop_items:ii:-", "new_list:ii:i", "list_slice:iiiii:i", "free:ii:-", "free_class:ii:-", "new_record:i:i", "wait_to_drop:ii:b", "drop_text:i:-", "dup_text:i:i", "copy_bytes:i:i"]
+    called = ["next_to_drop::i", "drop_items:ii:-", "drop_items_in:iii:-", "has_none:i:b", "new_list:ii:i", "list_slice:iiiii:i", "free:ii:-", "free_class:ii:-", "new_record:i:i", "wait_to_drop:ii:b", "drop_text:i:-", "dup_text:i:i", "copy_bytes:i:i"]
   if is_in(program.extras, "dictionary.na")
     for name in ["count_entries:i:i", "copy_dictionary:ib:i", "drop_dictionary:i:-", "drop_keys:i:-", "same_place:iiib:i", "value_in:ii:i"]
       push(called, name)

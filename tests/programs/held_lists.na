@@ -1,0 +1,124 @@
+# Lists that belong to a record: put there, taken out, exchanged and freed in every order.
+
+record Tree
+  name = ""
+  below: [Tree]
+  marks: [int]
+  words: [text]
+  parts: [number]
+  next: Tree?
+
+record Point
+  x = 0
+  y = 0
+
+record Shape
+  points: [Point]
+  flags: [bool]
+  names: {text: [int]}
+
+fn tree(depth: int, n: int) -> Tree
+  let t = Tree(name=f"t{depth}")
+  if depth > 0
+    for i in 0..n
+      push(t.below, tree(depth - 1, n))
+    push(t.words, t.name)
+    push(t.marks, depth)
+  return t
+
+fn count(t: Tree) -> int
+  let sum = 1 + length(t.marks) * 10 + length(t.words) * 100 + length(t.parts) * 1000
+  for one in t.below
+    sum += count(one)
+  let next = t.next
+  if next
+    sum += count(next)
+  return sum
+
+fn emptied(t: Tree) -> [Tree]
+  return take t.below
+
+fn exchange(a: Tree, b: Tree)
+  let mine = take a.marks
+  a.marks = take b.marks
+  b.marks = mine
+  let words = take a.words
+  push(words, "moved")
+  b.words = words
+
+fn refill(t: Tree, rounds: int) -> int
+  let sum = 0
+  for i in 0..rounds
+    let marks = take t.marks
+    sum += length(marks) * 100 + length(t.marks)
+    push(t.marks, i)
+    push(t.marks, i + 1)
+    if i % 3 == 0
+      t.marks = marks
+      push(t.marks, 9)
+    sum += length(t.marks)
+  return sum
+
+fn made_of(take marks: [int], take words: [text]) -> Tree
+  let t = Tree(marks=marks, words=words)
+  push(t.marks, 1)
+  return t
+
+fn main()
+  let sum = 0
+  for i in 0..200
+    let t = tree(3, 2)
+    let other = copy(t)
+    sum += count(t) * 3 + count(other)
+    let kids = emptied(t)
+    push(kids, tree(1, 1))
+    sum += length(kids) * 7 + length(t.below) + count(t)
+    push(t.below, tree(0, 0))
+    sum += count(t)
+    t.below = kids
+    exchange(t, other)
+    sum += count(t) + count(other)
+    exchange(other.below[0], t)
+    sum += count(t) + count(other)
+    t.next = other
+    sum += count(t)
+    if i % 2 == 0
+      t.next = none
+      t.below = []
+      t.words = ["new", "words"]
+    sum += count(t)
+  print(sum)
+  let one = Tree(marks=[4, 5])
+  print(refill(one, 10))
+  print(join(one.words, ","))
+  let made = made_of([1, 2], split("a b c", " "))
+  print(f"{length(made.marks)} {join(made.words, "-")}")
+  let s = Shape()
+  push(s.points, Point(x=1, y=2))
+  push(s.points, Point(x=3, y=4))
+  s.names["a"] = [1, 2]
+  let points = take s.points
+  push(points, Point(x=5))
+  print(f"{length(points)} {length(s.points)} {points[1].y}")
+  push(s.points, copy(points[0]))
+  s.points[0].x = 8
+  s.flags = [true, false, true]
+  let second = copy(s)
+  clear(s.points)
+  push(second.flags, false)
+  print(f"{length(s.points)} {second.points[0].x} {length(second.flags)} {length(s.flags)} {second.names["a"][1]}")
+  let chain = Tree()
+  for i in 0..100000
+    let front = Tree(marks=[i])
+    front.next = chain
+    push(front.parts, 0.5)
+    chain = front
+  let far = Tree()
+  for i in 0..100000
+    let up = Tree()
+    push(up.below, far)
+    far = up
+  print(f"{chain.marks[0]} {length(far.below)}")
+  for word in take made.words
+    print(word)
+  print(length(made.words))

@@ -32,6 +32,8 @@ fn find_flat(program: Program)
   for rules in program.newer
     if rules < 2
       return
+  for r in program.records
+    r.holds = r.name != "mistake"
   let f = Flats(program=program, records=program.records, functions=program.functions)
   for i in 0..length(program.records)
     if can_be_flat(program.records[i])

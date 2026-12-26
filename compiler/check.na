@@ -298,6 +298,27 @@ fn find_byte_place(r: Record, place: int) -> int
       at += other
   return at
 
+# A record that `holds` its lists has room behind its fields for the length, the room and the address of the items of each one. The field still
+# has the address of a list, which is mostly that place. Only the items need memory of their own then, and an empty list needs none.
+fn whole_size(r: Record) -> int
+  let size = size_of_record(r)
+  if r.holds
+    for i in 0..length(r.fields)
+      if is_held_list(r, i)
+        size += 24
+  return size
+
+fn is_held_list(r: Record, place: int) -> bool
+  return r.holds and is_kind(r.fields[place].type, "list") and key_of(r.fields[place].type) == ""
+
+# Where that is for this field.
+fn held_place(r: Record, place: int) -> int
+  let at = size_of_record(r)
+  for i in 0..place
+    if is_held_list(r, i)
+      at += 24
+  return at
+
 fn size_of_record(r: Record) -> int
   return bit_and(byte_place(r, length(r.fields)) + 7, -8)
 

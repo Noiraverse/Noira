@@ -444,6 +444,9 @@ fn look_at_take(w: Whole, from: Expr, writes: [bool])
   if from.kind == "field"
     let r = record_index(w, from.args[0].type)
     writes[w.firsts[r] + place_in_record(w.records[r], from.name)] = true
+    if is_kind(from.type, "list")
+      writes[tag_of_list(w, from.type)] = true
+      writes[tag_of_list(w, from.type) + 1] = true
   else if from.kind == "index"
     writes[tag_of_list(w, from.args[0].type) + 1] = true
 
@@ -1169,7 +1172,12 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt, by: Stmt?)
     if is_number(type) or size_of_field(type) == 8
       note_written(m, holder, place, w.firsts[r] + place, v)
     if s.name != "" and not grows(s)
-      free_with(w, m, p, s.name, old)
+      if starts_with(s.name, "@drop_") and holds_lists(w, p, w.records[r]) and is_held_list(w.records[r], place)
+        if m.at >= 0
+          let free_held = "drop_held_" + slice(s.name, 6, length(s.name))
+          call_function(w, m, p, function_named(w, true, free_held), [old, held_list(m, w.records[r], place, holder)], 0)
+      else
+        free_with(w, m, p, s.name, old)
     free_used(w, m, p, outer)
     return
   let found = target.kind == "entry" and target.name == "found"
@@ -1444,6 +1452,14 @@ fn lower_take(w: Whole, m: Maker, p: Place, from: Expr) -> int
     let r = record_index(w, from.args[0].type)
     let place = place_in_record(w.records[r], from.name)
     let out = read_field(w, m, holder, r, place)
+    if holds_lists(w, p, w.records[r]) and is_held_list(w.records[r], place)
+      let own = held_list(m, w.records[r], place, holder)
+      out = call_named(w, m, p, "leave_record", [out, own], from)
+      wrote(w, m, p, tag_of_list(w, type))
+      wrote(w, m, p, tag_of_list(w, type) + 1)
+      set_field(w, m, r, place, holder, own)
+      wrote(w, m, p, w.firsts[r] + place)
+      return out
     set_field(w, m, r, place, holder, nothing_of(w, m, p, type, from))
     wrote(w, m, p, w.firsts[r] + place)
     return out
@@ -1976,12 +1992,16 @@ fn make_record(w: Whole, m: Maker, p: Place, e: Expr) -> int
   # The fields come first, so that all of them are set right where the record is made.
   let places: [int] = []
   let values: [int] = []
+  let held: [int] = []
   for i in 0..length(r.fields)
     let f = r.fields[i]
     let default = f.default
     let given = false
     for g in e.given
       given = given or g.name == f.name
+    if not given and holds_lists(w, p, r) and is_held_list(r, i)
+      push(held, i)
+      continue
     if not given and (is_kind(f.type, "bytes") or is_kind(f.type, "list") or default)
       push(places, i)
     if not given and is_kind(f.type, "bytes")
@@ -1995,11 +2015,22 @@ fn make_record(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if v
       push(places, place_in_record(r, g.name))
       push(values, value(w, m, p, v))
-  let out = call_named(w, m, p, maker, [whole_number(m, size_of_record(r))], e)
+  let out = call_named(w, m, p, maker, [whole_number(m, whole_size(r))], e)
   if is_plain_record(r) and m.ops[out].kind == "call"
     m.ops[out].made = size_of_record(r)
   for i in 0..length(places)
     start_field(w, m, index, places[i], out, values[i])
+  for i in held
+    set_field(w, m, index, i, out, held_list(m, r, i, out))
+  return out
+
+# Only the lists of the program itself. Runtimes have their own ways.
+fn holds_lists(w: Whole, p: Place, r: Record) -> bool
+  return r.holds and w.frees and not w.owners[p.function]
+
+fn held_list(m: Maker, r: Record, place: int, holder: int) -> int
+  let out = both(m, "add", false, holder, whole_number(m, held_place(r, place)))
+  m.ops[out].address = true
   return out
 
 # Nothing can have read this memory before, so it doesn't count as a change.
