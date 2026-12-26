@@ -432,6 +432,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.46
+
+- The test of 0.3.45 expects the right output. Nothing else changed.
+
 ### 0.3.45
 
 - `while length(list) > 0` with only `pop(list)` below it empties the list in one step when its items need no freeing, such as numbers. It was already possible to write `clear(list)`, and both take the same time now.
