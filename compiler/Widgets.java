@@ -31,7 +31,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
-import java.util.ArrayList;
 import java.util.HashMap;
 
 class Widgets {
@@ -47,8 +46,6 @@ class Widgets {
     final HashMap<Integer, Shown> shown = new HashMap<Integer, Shown>();
     // Pictures that the program hasn't taken yet.
     final HashMap<Integer, byte[]> pictures = new HashMap<Integer, byte[]>();
-    // The widget of each picture that was lent.
-    final HashMap<Integer, Integer> whose = new HashMap<Integer, Integer>();
     // The one that a person is asked about, or 0.
     int asked;
 
@@ -85,8 +82,6 @@ class Widgets {
         final AppWidgetHostView view;
         // Whether it is drawn at the next turn, whether the program still has to take the last picture, and whether it changed since.
         boolean due, waits, changed;
-        // Whether the program can borrow its pictures.
-        boolean lends;
         long since;
 
         Shown(int number, AppWidgetProviderInfo about) {
@@ -144,17 +139,14 @@ class Widgets {
             Phone.start(new Runnable() {
                 @Override
                 public void run() {
-                    final int lent = lends ? lend(picture, number) : 0;
-                    byte[] dots = lent == 0 ? Phone.dots_of(picture) : null;
-                    if (dots != null) {
-                        synchronized (pictures) {
-                            pictures.put(number, dots);
-                        }
+                    byte[] dots = Phone.dots_of(picture);
+                    synchronized (pictures) {
+                        pictures.put(number, dots);
                     }
                     phone.runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            phone.tell(Phone.WIDGET_CHANGED, number, lent);
+                            phone.tell(Phone.WIDGET_CHANGED, number);
                         }
                     });
                 }
@@ -231,10 +223,46 @@ class Widgets {
             Path corners = new Path();
             corners.setFillType(Path.FillType.EVEN_ODD);
             corners.addRect(new RectF(area), Path.Direction.CW);
-            corners.addRoundRect(new RectF(area), round, round, Path.Direction.CW);
+            corners.addRoundRect(new RectF(visible(out, area)), round, round, Path.Direction.CW);
             Paint nothing = new Paint(Paint.ANTI_ALIAS_FLAG);
             nothing.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
             new Canvas(out).drawPath(corners, nothing);
+        }
+
+        // Older widgets have a background with some empty room or a shadow around it, in which round corners would hardly show. So this
+        // looks for its edges from the middle of each side. When it has round corners itself or no clear edge, `area` stays as it is.
+        Rect visible(Bitmap from, Rect area) {
+            Rect all = new Rect(area);
+            if (!all.intersect(0, 0, from.getWidth(), from.getHeight()) || all.width() < 16 || all.height() < 16) {
+                return area;
+            }
+            int x = all.centerX(), y = all.centerY(), most = Math.min(all.width(), all.height()) / 8;
+            int left = 0, top = 0, right = 0, bottom = 0;
+            while (left < most && isEmpty(from, all.left + left, y)) {
+                left++;
+            }
+            while (top < most && isEmpty(from, x, all.top + top)) {
+                top++;
+            }
+            while (right < most && isEmpty(from, all.right - 1 - right, y)) {
+                right++;
+            }
+            while (bottom < most && isEmpty(from, x, all.bottom - 1 - bottom)) {
+                bottom++;
+            }
+            if (left == most || top == most || right == most || bottom == most) {
+                return area;
+            }
+            Rect out = new Rect(all.left + left, all.top + top, all.right - right, all.bottom - bottom);
+            // A dot a little inside of each corner. The round corners of old widgets are very small.
+            int in = Math.round(3 * getResources().getDisplayMetrics().density);
+            boolean open = isEmpty(from, out.left + in, out.top + in) || isEmpty(from, out.right - 1 - in, out.top + in)
+                    || isEmpty(from, out.left + in, out.bottom - 1 - in) || isEmpty(from, out.right - 1 - in, out.bottom - 1 - in);
+            return open ? area : out;
+        }
+
+        boolean isEmpty(Bitmap from, int x, int y) {
+            return from.getPixel(x, y) >>> 24 < 128;
         }
 
         void touch(int what, float x, float y) {
@@ -250,7 +278,7 @@ class Widgets {
     }
 
     // Makes a widget this large, in dots of the screen.
-    void show(int number, int w, int h, boolean lends) {
+    void show(int number, int w, int h) {
         Shown one = shown.get(number);
         if (one == null) {
             AppWidgetProviderInfo about = all.getAppWidgetInfo(number);
@@ -264,7 +292,6 @@ class Widgets {
         } else {
             one.setLayoutParams(new FrameLayout.LayoutParams(w, h));
         }
-        one.lends = lends;
         // The program asks again when it lost the last one, so it doesn't have to take that first.
         one.waits = false;
         one.requestLayout();
@@ -276,47 +303,6 @@ class Widgets {
         Shown one = shown.get(number);
         if (one != null) {
             one.touch(what, x, y);
-        }
-    }
-
-    // Puts a picture into the memory of the graphics card and lends it to the program. 0 when this Android can't, which is one before 12.
-    int lend(Bitmap picture, int number) {
-        try {
-            Bitmap there = picture.copy(Bitmap.Config.valueOf("HARDWARE"), false);
-            Object buffer = Bitmap.class.getMethod("getHardwareBuffer").invoke(there);
-            synchronized (whose) {
-                forget(number);
-                int lent = phone.lend(buffer);
-                whose.put(lent, number);
-                return lent;
-            }
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
-    // Takes back what the program didn't take of this widget.
-    void forget(int number) {
-        synchronized (whose) {
-            for (Integer lent : new ArrayList<Integer>(whose.keySet())) {
-                if (whose.get(lent) == number) {
-                    whose.remove(lent);
-                    synchronized (phone.lent) {
-                        phone.lent.remove(lent);
-                    }
-                }
-            }
-        }
-    }
-
-    // The program took a picture that was lent.
-    void took(int lent) {
-        Integer number;
-        synchronized (whose) {
-            number = whose.remove(lent);
-        }
-        if (number != null) {
-            next(number);
         }
     }
 
@@ -410,7 +396,6 @@ class Widgets {
         synchronized (pictures) {
             pictures.remove(number);
         }
-        forget(number);
         host.deleteAppWidgetId(number);
     }
 

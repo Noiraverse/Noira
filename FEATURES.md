@@ -466,6 +466,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.111
+
+- **Fixed:** a home screen for Android came later when it showed widgets of other apps. Now the widgets wait until its first picture is there.
+- **Fixed:** older widgets with empty room or a shadow around their background had almost square corners.
+- Widgets are copied again, as before 0.3.100. Lending their pictures could freeze the virtual phone of Android, and it wasn't faster.
+
 ### 0.3.110
 
 - **New:** `upright` in `app.txt` keeps an Android app upright when the phone is turned.

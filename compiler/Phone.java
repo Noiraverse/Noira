@@ -70,6 +70,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -80,7 +81,7 @@ import java.util.zip.ZipFile;
 public class Phone extends NativeActivity implements Runnable {
     // To the program: letters that are done, the word that isn't, how much to delete before and after the cursor, and a key.
     static final int TYPED = 1, WORD = 2, DELETE = 3, KEY = 4;
-    // Also to it: there is a new picture of the widget with the first number, which is lent with the second one or has to be asked for if that is 0, and the number of one that a person added, or -1.
+    // Also to it: there is a new picture of the widget with this number, and the number of one that a person added, or -1.
     static final int WIDGET_CHANGED = 5, WIDGET_ADDED = 6;
     // And what an app's own Java part says to it.
     static final int OWN_WORDS = 7;
@@ -100,8 +101,7 @@ public class Phone extends NativeActivity implements Runnable {
     // when none comes in time, Android goes on.
     static final int TELLS_SHOWN = 9, SHOWN = 10;
     static final int LONGEST_WAIT = 500;
-    // For the widgets of other apps, which are in `Widgets.java`. SHOW_WIDGET has its number, how wide and how high it is, and 1 if the
-    // program can borrow its pictures. TOUCH_WIDGET has the
+    // For the widgets of other apps, which are in `Widgets.java`. SHOW_WIDGET has its number, and how wide and how high it is. TOUCH_WIDGET has the
     // number, what the finger does in the numbers of the class MotionEvent, and where. ADD_WIDGET has the "package/class" of a kind, and
     // REMOVE_WIDGET a number.
     static final int SHOW_WIDGET = 11, TOUCH_WIDGET = 12, ADD_WIDGET = 13, REMOVE_WIDGET = 14;
@@ -168,6 +168,10 @@ public class Phone extends NativeActivity implements Runnable {
     // What the program may still take, and the last number.
     final HashMap<Integer, Object> lent = new HashMap<Integer, Object>();
     int lastLent;
+    Object given;
+    // Whether the first picture was on the screen, and what waits for that. `stopped` says that nobody sees the app.
+    boolean wasShown, stopped;
+    final ArrayList<byte[]> later = new ArrayList<byte[]>();
 
     @Override
     protected void onCreate(Bundle state) {
@@ -186,6 +190,14 @@ public class Phone extends NativeActivity implements Runnable {
         hurry();
         turns();
         unpack();
+        if (getClass() != Phone.class) {
+            // An app with its own Java part can lend pictures, and only then Noice asks the graphics card for what that needs.
+            try {
+                Os.setenv("NOIRA_LENDS", "1", true);
+            } catch (Exception e) {
+                // Then it can't.
+            }
+        }
         boolean clear = isClear();
         // This starts the program.
         super.onCreate(state);
@@ -317,6 +329,16 @@ public class Phone extends NativeActivity implements Runnable {
     public void surfaceDestroyed(SurfaceHolder holder) {
         goOn();
         super.surfaceDestroyed(holder);
+    }
+
+    // What the program asked of widgets before its first picture was there.
+    void doLater() {
+        wasShown = true;
+        ArrayList<byte[]> all = new ArrayList<byte[]>(later);
+        later.clear();
+        for (byte[] each : all) {
+            ask(ByteBuffer.wrap(each).order(ByteOrder.LITTLE_ENDIAN).getInt(0), Arrays.copyOfRange(each, 8, each.length));
+        }
     }
 
     void goOn() {
@@ -467,9 +489,17 @@ public class Phone extends NativeActivity implements Runnable {
     @Override
     protected void onStart() {
         super.onStart();
-        if (widgets != null) {
-            widgets.listen(true);
-        }
+        // Android sends what changed meanwhile, which takes this thread long as well. The program comes back first.
+        new Handler().postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (widgets != null && !stopped) {
+                    widgets.listen(true);
+                }
+                doLater();
+            }
+        }, LONGEST_WAIT);
+        stopped = false;
         synchronized (streams) {
             silent = false;
         }
@@ -478,6 +508,7 @@ public class Phone extends NativeActivity implements Runnable {
     @Override
     protected void onStop() {
         super.onStop();
+        stopped = true;
         if (widgets != null) {
             widgets.listen(false);
         }
@@ -895,13 +926,26 @@ public class Phone extends NativeActivity implements Runnable {
             return;
         } else if (what == SHOWN) {
             goOn();
+            if (!wasShown) {
+                new Handler().post(new Runnable() {
+                    @Override
+                    public void run() {
+                        doLater();
+                    }
+                });
+            }
             return;
         } else if (what >= SHOW_WIDGET && what <= REMOVE_WIDGET) {
+            if (!wasShown || !later.isEmpty()) {
+                // Making the views takes this thread long, and it also has to tell Android that the first picture is there.
+                later.add(message(what, more));
+                return;
+            }
             if (widgets == null) {
                 widgets = new Widgets(this);
             }
             if (what == SHOW_WIDGET) {
-                widgets.show(place.getInt(0), place.getInt(4), place.getInt(8), more.length > 12 && place.getInt(12) == 1);
+                widgets.show(place.getInt(0), place.getInt(4), place.getInt(8));
             } else if (what == TOUCH_WIDGET) {
                 widgets.touch(place.getInt(0), place.getInt(4), place.getInt(8), place.getInt(12));
             } else if (what == REMOVE_WIDGET) {
@@ -984,7 +1028,8 @@ public class Phone extends NativeActivity implements Runnable {
     }
 
     // Lends a picture to the program, which shows it without copying it. The number is for `noice.lent_picture`, which works once for it. `buffer`
-    // is a `HardwareBuffer` that the graphics card may read, and the program keeps it for as long as it needs it.
+    // is a `HardwareBuffer` that the graphics card may read, and the program keeps it for as long as it needs it. This
+    // class closes `buffer` later, so give it one that nothing else uses, such as a new one from `Bitmap.getHardwareBuffer`.
     protected final int lend(Object buffer) {
         synchronized (lent) {
             lastLent++;
@@ -999,8 +1044,15 @@ public class Phone extends NativeActivity implements Runnable {
         synchronized (lent) {
             out = lent.remove(number);
         }
-        if (widgets != null) {
-            widgets.took(number);
+        // The program has the one before for itself by now. Without this, its memory would only come back when Java cleans up.
+        Object before = given;
+        given = out;
+        if (before instanceof AutoCloseable) {
+            try {
+                ((AutoCloseable) before).close();
+            } catch (Exception e) {
+                // It was closed already.
+            }
         }
         return out;
     }
