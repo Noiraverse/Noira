@@ -430,6 +430,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.33
+
+- Making a short text takes about a third less time, as in `f"Item {n}"`, on a Linux computer in the cloud. Ints are written 8 digits at a time, which takes the same time for 1 digit as for 8, and short words between them no longer need a call. Cutting out a short part with `slice` takes about 30% less. Texts and records also get and give back their memory in fewer steps.
+
 ### 0.3.32
 
 - `a // b` and `a % b` divide only once when a program needs both and `b` isn't a fixed number. Loops that do little else, such as those that get the row and column of a place in a grid, take 40 to 50% less time.

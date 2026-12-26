@@ -27,10 +27,13 @@ fn first_pieces() -> int
 
 # Up to 1024 bytes in steps of 16, and then in four steps until it is twice as much.
 fn class_of(size: int) -> int
-  if size <= 16
+  if size <= 0
     return 0
   if size <= 1024
     return shift_right(size - 1, 4)
+  return large_class(size)
+
+fn large_class(size: int) -> int
   let class = 64
   let base = 1024
   while size > base * 2
@@ -46,16 +49,25 @@ fn size_of_class(class: int) -> int
 
 # A piece of memory. Anything can be in it.
 fn piece(size: int) -> int
+  return piece_of(class_of(size))
+
+# Nearly always a piece of this size is free. Everything else is in `new_piece`, and nothing here is needed after that call, so
+# that this has no registers to save.
+fn piece_of(class: int) -> int
+  let all_pieces = load(globals() + 80)
+  if all_pieces != 0 and not is_careful()
+    let first = all_pieces + 64 + class * 8
+    let at = load(first)
+    if at != 0
+      store(first, load(at))
+      return at
+  return new_piece(class)
+
+fn new_piece(class: int) -> int
   let all_pieces = pieces()
-  let class = class_of(size)
-  let first = all_pieces + 64 + class * 8
-  let at = load(first)
   store(all_pieces + 48, load(all_pieces + 48) + 1)
-  if at != 0
-    store(first, load(at))
-    return at
   let need = size_of_class(class)
-  at = load(all_pieces)
+  let at = load(all_pieces)
   if at + need > load(all_pieces + 8)
     let room = need + at_once()
     at = more_memory(room)
@@ -63,17 +75,21 @@ fn piece(size: int) -> int
   store(all_pieces, at + need)
   return at
 
+# Whoever has a piece got it from `piece`, so `pieces` is certain to be there.
 fn free_class(at: int, class: int)
-  let all_pieces = pieces()
-  store(all_pieces + 48, load(all_pieces + 48) - 1)
   if is_careful()
-    # Nothing gets this piece again, and whoever still looks at it finds nonsense.
-    for i in 0..shift_right(size_of_class(class), 3)
-      store(at + i * 8, -240105308920645357)
+    spoil(at, class)
     return
-  let first = all_pieces + 64 + class * 8
+  let first = load(globals() + 80) + 64 + class * 8
   store(at, load(first))
   store(first, at)
+
+# Nothing gets this piece again, and whoever still looks at it finds nonsense.
+fn spoil(at: int, class: int)
+  let all_pieces = pieces()
+  store(all_pieces + 48, load(all_pieces + 48) - 1)
+  for i in 0..shift_right(size_of_class(class), 3)
+    store(at + i * 8, -240105308920645357)
 
 fn free(at: int, size: int)
   free_class(at, class_of(size))
@@ -111,8 +127,24 @@ fn new_record(size: int) -> int
   return at
 
 fn new_text(size: int) -> int
-  let class = class_of(size + 16)
-  let at = piece(size + 16)
+  return text_in(size, class_of(size + 16))
+
+# As in `runtime.na`, with room for 7 more bytes.
+fn text_for_pieces(size: int) -> int
+  return text_in(size, class_of(size + 24))
+
+# The same as `piece_of` and then `start_text`, for the same reason.
+fn text_in(size: int, class: int) -> int
+  let all_pieces = load(globals() + 80)
+  if all_pieces != 0 and not is_careful()
+    let first = all_pieces + 64 + class * 8
+    let at = load(first)
+    if at != 0
+      store(first, load(at))
+      return start_text(at, size, class)
+  return start_text(new_piece(class), size, class)
+
+fn start_text(at: int, size: int, class: int) -> int
   store(at, shift_left(class, 48) + 1)
   store(at + 8, size)
   return at + 8

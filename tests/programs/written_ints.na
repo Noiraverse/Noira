@@ -1,0 +1,57 @@
+# Ints become text 8 digits at a time, and short texts around them are written 8 bytes at a time. This compares both with
+# texts that are put together one byte after the other.
+fn main()
+  let least = shift_left(1, 63)
+  let ns = [0, least, least + 1, -1 - least]
+  let power = 1
+  for i in 0..19
+    for more in [-1, 0, 1]
+      push(ns, power + more)
+      push(ns, -power - more)
+    for digit in 2..10
+      if i < 18
+        push(ns, power * digit)
+        push(ns, power * digit - 1)
+    if i < 18
+      power *= 10
+  let seed = 88172645463325252
+  for i in 0..20000
+    seed = wrapping_add(wrapping_mul(seed, 636413622384679305), 144269504088896341)
+    push(ns, shift_right(seed, i % 64))
+  let wrong = 0
+  for n in ns
+    let bytes = slow(n)
+    let word = from_bytes(bytes)
+    if text(n) != word or f"{n}" != word or length(text(n)) != length(bytes)
+      wrong += 1
+    if f"<{n}>" != from_bytes([60]) + word + from_bytes([62])
+      wrong += 1
+  print(text(wrong) + " wrong of " + text(length(ns)))
+  let one = length(args())
+  # From 1 to 17 bytes in front of an int and behind it.
+  print(f"a{one}a b{one}bc c{one}cde")
+  print(f"abcd{one}abcd abcde{one}abcdef")
+  print(f"abcdefg{one}abcdefg")
+  print(f"abcdefgh{one}abcdefgh")
+  print(f"abcdefghi{one}abcdefghi")
+  print(f"abcdefghijklmno{one}abcdefghijklmno")
+  print(f"abcdefghijklmnop{one}abcdefghijklmnop")
+  print(f"abcdefghijklmnopq{one}abcdefghijklmnopq")
+  print(f"{one}{one - 1}{one}é{-one - 12345678}ü{one + 123456789}")
+
+fn slow(n: int) -> [int]
+  let out: [int] = []
+  let left = n
+  while left != 0 or length(out) == 0
+    # `%` rounds down, so this goes the other way below 0.
+    let digit = left % 10
+    if left < 0 and digit > 0
+      digit = 10 - digit
+      left = left // 10 + 1
+    else
+      left = left // 10
+    push(out, 48 + digit)
+  if n < 0
+    push(out, 45)
+  reverse(out)
+  return out

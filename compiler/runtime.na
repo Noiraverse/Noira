@@ -351,9 +351,17 @@ fn size_of_int(n: int) -> int
       return 20
     size = 2
     n = -n
-  while n >= 10000
-    n = n / 10000
-    size += 4
+  while n >= 100000000
+    n = n / 100000000
+    size += 8
+  if n >= 10000
+    if n >= 1000000
+      if n >= 10000000
+        return size + 7
+      return size + 6
+    if n >= 100000
+      return size + 5
+    return size + 4
   if n >= 1000
     return size + 3
   if n >= 100
@@ -364,7 +372,16 @@ fn size_of_int(n: int) -> int
 
 # Up to 8 digits go into one word, because a processor waits when it reads a word that was written byte by byte just before.
 fn put_int_piece(to: int, n: int, size: int)
-  let left = n
+  if size <= 8 and n >= 0
+    put_digits(to, n, size)
+  else
+    put_long_int(to, n, size)
+
+fn put_digits(to: int, n: int, size: int)
+  store(to, few_digits(n, size))
+
+# Ints with a sign or more than 8 digits.
+fn put_long_int(to: int, n: int, size: int)
   if n < 0
     if n < -999999999999999999
       # The smallest int has no positive twin, so every digit is made positive by itself.
@@ -375,27 +392,41 @@ fn put_int_piece(to: int, n: int, size: int)
         last -= 1
       store_byte(to, 45)
       return
-    left = -n
-  if size <= 8
-    let word = 0
-    while left >= 10
-      let rest = left / 10
-      word = word * 256 + 48 + left - rest * 10
-      left = rest
-    word = word * 256 + 48 + left
-    if n < 0
-      word = word * 256 + 45
-    store(to, word)
-    return
-  let at = to + size - 1
-  while left >= 10
-    let rest = left / 10
-    store_byte(at, 48 + left - rest * 10)
-    left = rest
-    at -= 1
-  store_byte(at, 48 + left)
-  if n < 0
+    n = -n
+    size -= 1
+    if size < 8
+      store(to, shift_left(few_digits(n, size), 8) + 45)
+      return
     store_byte(to, 45)
+    to += 1
+  if size > 8
+    let rest = n / 100000000
+    if size > 16
+      let first = rest / 100000000
+      store(to, few_digits(first, size - 16))
+      to += size - 16
+      size = 16
+      rest -= first * 100000000
+      n -= first * 100000000 * 100000000
+    store(to, few_digits(rest, size - 8))
+    to += size - 8
+    size = 8
+    n -= rest * 100000000
+  store(to, few_digits(n, size))
+
+# The last `size` of these digits, and then zeros.
+fn few_digits(n: int, size: int) -> int
+  return shift_right(eight_digits(n), 64 - size * 8)
+
+# The digits of an int below 100000000 as text, the first one in the lowest byte. It splits the int into two halves, those
+# into two halves each and so on, always all of them at once. Multiplying and shifting divides by 10000, 100 and 10 here.
+fn eight_digits(n: int) -> int
+  let high = shift_right(n * 109951163, 40)
+  let fours = high + shift_left(n - high * 10000, 32)
+  let hundreds = bit_and(shift_right(fours * 10486, 20), 545460846719)
+  let twos = hundreds + shift_left(fours - hundreds * 100, 16)
+  let tens = bit_and(shift_right(twos * 103, 10), 4222189076152335)
+  return tens + shift_left(twos - tens * 10, 8) + 3472328296227680304
 
 fn join_texts(texts: [text], between: text) -> text
   let size = 0

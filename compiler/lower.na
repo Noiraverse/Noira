@@ -1004,14 +1004,15 @@ fn split_word(w: Whole, m: Maker, p: Place, e: Expr, yes: int, no: int)
 fn word_part(w: Whole, m: Maker, what: int, at: int) -> int
   return read_op(m, "load", false, [both(m, "add", false, what, whole_number(m, at))], 0, w.own, false)
 
-# 8 bytes from place `at` of a text as it is in memory, with its size in front.
+# 8 bytes from place `at` of a text as it is in memory, with its size in front and zeros behind it.
 fn eight_bytes(word: text, at: int) -> int
   let out = 0
   for i in 0..8
     let k = at + i
     let c = 0
     if k >= 8
-      c = word[k - 8]
+      if k - 8 < length(word)
+        c = word[k - 8]
     else
       c = bit_and(shift_right(length(word), k * 8), 255)
     out = bit_or(out, shift_left(c, i * 8))
@@ -1027,6 +1028,10 @@ fn text_pieces(e: Expr, out: [Expr])
 
 fn is_int_piece(e: Expr) -> bool
   return e.kind == "call" and e.name == "text" and length(e.args) == 1 and e.own == "" and kind_of(e.args[0].type) == "int"
+
+# Whether this is written in the program, and short enough to put its bytes into the new text without a call.
+fn is_short_word(e: Expr) -> bool
+  return e.kind == "text" and e.own == "" and e.after == "" and length(e.name) <= 16
 
 # Whether every text is still there when all of them are worked out. In `person.name + rename(person)`, the first one may be
 # freed by then.
@@ -1059,6 +1064,8 @@ fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr]) -> int
     let piece = pieces[i]
     if is_int_piece(piece)
       push(sizes, call_named(w, m, p, "size_of_int", [values[i]], piece))
+    else if is_short_word(piece)
+      push(sizes, whole_number(m, length(piece.name)))
     else
       push(sizes, pure(m, Op(kind="field", args=[values[i]])))
     size = both(m, "add", false, size, sizes[i])
@@ -1068,6 +1075,11 @@ fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr]) -> int
     let piece = pieces[i]
     if is_int_piece(piece)
       call_named(w, m, p, "put_int_piece", [to, values[i], sizes[i]], piece)
+    else if is_short_word(piece)
+      # 8 bytes at a time. What comes after the word is written later.
+      for at in 0..length(piece.name)
+        if at % 8 == 0
+          add_op(m, Op(kind="store", args=[both(m, "add", false, to, whole_number(m, at)), whole_number(m, eight_bytes(piece.name, at + 8))]))
     else
       call_named(w, m, p, "put_text_piece", [to, values[i], sizes[i]], piece)
     to = both(m, "add", false, to, sizes[i])
