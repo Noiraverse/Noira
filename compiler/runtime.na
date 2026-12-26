@@ -266,6 +266,16 @@ fn text_slice(what: int, from: int, to: int, at: int) -> int
   copy(what + 8 + from, out + 8, to - from)
   return out
 
+# Whether a part of a text is the same as another text, or as a part of one.
+fn same_slice(a: int, from: int, to: int, b: int, at: int) -> bool
+  check_slice(from, to, load(a), at)
+  return to - from == load(b) and same_bytes(a + 8 + from, b + 8, to - from)
+
+fn same_slices(a: int, from: int, to: int, b: int, start: int, end: int, at: int) -> bool
+  check_slice(from, to, load(a), at)
+  check_slice(start, end, load(b), at)
+  return to - from == end - start and same_bytes(a + 8 + from, b + 8 + start, to - from)
+
 fn same_text(a: int, b: int) -> bool
   if a == b
     return true

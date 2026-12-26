@@ -932,7 +932,39 @@ fn type_of_equal(c: Checker, e: Expr) -> text
     push(program.extras, "lists.na")
   if not same
     return wrong_value(c, e.args[1], "can't compare " + described(left) + " with " + described(right) + ".")
+  if kind_of(left) == "text" and kind_of(right) == "text"
+    compare_in_place(e)
   return plain("bool")
+
+# Whether this is a part of a text.
+fn is_text_part(e: Expr) -> bool
+  return e.kind == "call" and e.name == "slice" and length(e.args) == 3 and length(e.given) == 0 and is_kind(e.args[0].type, "text")
+
+# `slice(a, 0, 4) == b` compares the bytes where they are, because a new text for the slice would take longer than comparing it. The names
+# have a space, so no function of a program is called like that.
+fn compare_in_place(e: Expr)
+  let part = 0
+  if not is_text_part(e.args[0])
+    part = 1
+  if not is_text_part(e.args[part])
+    return
+  let other = e.args[1 - part]
+  let call = Expr(file=e.file, line=e.line, col=e.col, kind="call", name="@same slice", type=plain("bool"))
+  for arg in e.args[part].args
+    push(call.args, arg)
+  if is_text_part(other)
+    call.name = "@same slices"
+    for arg in other.args
+      push(call.args, arg)
+  else
+    push(call.args, other)
+  if e.kind == "!="
+    e.kind = "not"
+    e.args = [call]
+    return
+  e.kind = "call"
+  e.name = call.name
+  e.args = call.args
 
 # Whether comparing two of these has to look at what is in a record or bytes. `owner.na` writes a function for that.
 fn holds_more(type: text) -> bool
@@ -1680,7 +1712,7 @@ fn add_called(e: Expr, out: [text])
 fn only_gives(name: text) -> bool
   if has_builtin(for_lists(), name) or has_builtin(for_blocks(), name)
     return false
-  for f in ["@count_entries", "@get_entry", "@has_entry", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
+  for f in ["@count_entries", "@get_entry", "@has_entry", "@same slice", "@same slices", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
     if f == name
       return true
   return is_newer(name) and not has_builtin(for_files(), name)
