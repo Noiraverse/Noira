@@ -55,6 +55,12 @@ fn fold_address(m: Maker, o: Op)
     # A multiplication of 32 bits leaves out the others by itself.
     o.args = [m.ops[o.args[0]].args[0], m.ops[o.args[0]].args[1]]
     o.kind = "mul_low"
+  if m.choose and kind == "not"
+    # The processor can also say right away that two ints aren't the same.
+    let of = m.ops[o.args[0]]
+    if of.kind == "eq" or of.kind == "lt"
+      o.args = [of.args[0], of.args[1]]
+      o.kind = "not_" + of.kind
   if not (kind == "load" or kind == "load_byte" or kind == "store" or kind == "store_byte" or kind == "item" or kind == "set_item")
     return
   if kind == "item" or kind == "set_item"

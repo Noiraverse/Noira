@@ -445,6 +445,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.68
+
+- A line such as `if a[i] != b[j]` with `cost += 1` below it adds 1 or 0, where it used to work out the sum and then choose. A smaller or larger value is chosen where it stays. The distance between two texts, written with a local for the value on the left, takes 21% less time.
+
 ### 0.3.67
 
 - The lowest 32 bits of a product, as hashes use them, take one 32-bit multiplication. A hash over the bytes of a text takes 20% less time and is as fast as in C++ and Rust.

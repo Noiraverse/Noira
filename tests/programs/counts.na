@@ -1,0 +1,52 @@
+# Lines that only sometimes add to something, up to the largest and the smallest int there are.
+fn most() -> int
+  return 9223372036854775807
+
+fn add_if(a: int, b: int, more: int, start: int) -> int
+  let sum = start
+  if a < b
+    sum += more
+  return sum
+
+fn less_if(a: int, b: int, sum: int) -> int
+  if a != b
+    sum -= 5
+  return sum
+
+fn both_ways(a: int, b: int, x: int) -> int
+  if a == b
+    return x + 3
+  return x
+
+fn count(items: [int], other: [int]) -> int
+  let same = 0
+  let more = 0
+  let total = 0
+  for i in 0..length(items)
+    if items[i] == other[i]
+      same += 1
+    if not items[i] < other[i]
+      more += i
+    if items[i] > 3
+      total -= items[i] * 2
+    else
+      total = total + 1
+  return same * 10000 + more * 100 + total
+
+fn main()
+  let a = most()
+  print(add_if(1, 2, 1, a - 1))
+  print(add_if(2, 1, 1, a))
+  print(add_if(2, 1, -1, -a - 1))
+  print(add_if(1, 2, -a, a))
+  print(less_if(3, 3, -a - 1))
+  print(less_if(3, 4, -a + 4))
+  print(both_ways(1, 1, 4))
+  print(both_ways(1, 2, a))
+  print(count([1, 5, 3, 9, 4], [1, 2, 3, 10, 0]))
+  let x = 0
+  for i in 0..100
+    if i % 3 != 1
+      x += i
+  print(x)
+  print(add_if(1, 2, 2, a - 1))

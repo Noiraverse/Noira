@@ -452,8 +452,13 @@ fn choose_ways(m: Maker, j: Join) -> bool
   while length(m.order) > last
     pop(m.order)
   m.at = one_side.from[0]
+  let sums: [Kept] = []
+  for i in 0..j.size
+    note_sum(m, sums, j.values[0][i], j.values[1][i])
+  if j.own[0] >= 0
+    note_sum(m, sums, j.own[0], j.own[1])
   for side in [one_side, other]
-    let guards = Guards(compare=top.by, truth=side.truth)
+    let guards = Guards(compare=top.by, truth=side.truth, sums=sums)
     for v in side.ops
       guard(m, guards, v)
       m.ops[v].part = m.at
@@ -467,14 +472,45 @@ fn choose_ways(m: Maker, j: Join) -> bool
   top.yes = -1
   top.no = -1
   for i in 0..j.size
-    m.values[i] = chosen(m, compare, first_is_yes, j.values[0][i], j.values[1][i])
+    m.values[i] = chosen_or_sum(m, sums, compare, first_is_yes, j.values[0][i], j.values[1][i])
   if j.own[0] >= 0
-    j.own[0] = chosen(m, compare, first_is_yes, j.own[0], j.own[1])
+    j.own[0] = chosen_or_sum(m, sums, compare, first_is_yes, j.own[0], j.own[1])
   return true
+
+# `if a != b` with `cost += 1` in it adds 1 or 0. That is quicker than choosing between two values of `cost`, which the next round
+# may wait for. `sum` is such an op, and `other` what it adds to. `new` is the op that takes its place, `more` what that adds, and `how`
+# its kind.
+record Kept sum=0 other=0 more=-1 new=-1 how=""
+
+fn note_sum(m: Maker, sums: [Kept], a: int, b: int)
+  if a == b
+    return
+  for way in 0..2
+    let o = m.ops[a]
+    if (o.kind == "add" or o.kind == "sub") and not o.number and o.args[0] == b and o.args[1] != b and o.part != m.ops[b].part
+      push(sums, Kept(sum=a, other=b))
+      return
+    let old = a
+    a = b
+    b = old
+
+fn chosen_or_sum(m: Maker, sums: [Kept], compare: int, first_is_yes: bool, a: int, b: int) -> int
+  for k in sums
+    if k.new >= 0 and (k.sum == a and k.other == b or k.sum == b and k.other == a)
+      return k.new
+  return chosen(m, compare, first_is_yes, a, b)
+
+# Whether this check belongs to the sum. `both` turns `a - 5` into `a + -5`.
+fn is_check_of(m: Maker, check: Op, sum: Op) -> bool
+  if check.args[0] != sum.args[0]
+    return false
+  if check.args[1] == sum.args[1]
+    return check.kind == "check_" + sum.kind
+  return check.kind == "check_sub" and sum.kind == "add" and is_const(m, check.args[1]) and is_const(m, sum.args[1]) and m.ops[check.args[1]].n == -m.ops[sum.args[1]].n
 
 # For ops of a side that only counts when `compare` is `truth`. Those in `from` have another op in `to` with the same value
 # when it does. When it doesn't, `at_other` says what that one is.
-record Guards compare=0 truth=false from:[int] to:[int] at_other:[int]
+record Guards compare=0 truth=false from:[int] to:[int] at_other:[int] sums:[Kept]
 
 # A check gets 0 for one of its values when its side doesn't count, and then it always fits. Checks after it use what was
 # worked out from that 0. The values themselves stay as they were, because those are often what everything waits for.
@@ -483,6 +519,19 @@ fn guard(m: Maker, g: Guards, v: int)
   let check = starts_with(o.kind, "check_")
   if not check and o.kind != "add" and o.kind != "sub" and o.kind != "mul" or o.number
     return
+  for k in g.sums
+    let sum = m.ops[k.sum]
+    if check and k.more < 0 and is_check_of(m, o, sum)
+      k.more = chosen(m, g.compare, g.truth, o.args[1], whole_number(m, 0))
+      o.args = [o.args[0], k.more]
+      k.how = slice(o.kind, 6, length(o.kind))
+      return
+    if k.sum == v
+      if k.more < 0
+        k.more = chosen(m, g.compare, g.truth, o.args[1], whole_number(m, 0))
+        k.how = o.kind
+      k.new = pure(m, Op(kind=k.how, args=[o.args[0], k.more]))
+      return
   let args = [o.args[0], o.args[1]]
   let others = [0, 0]
   let certain = true

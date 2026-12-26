@@ -880,12 +880,15 @@ fn write_branch(f: Fast, a: Code, by: int, yes: int, no: int, next: int)
 # Compares, and gives back the condition for when it is true.
 fn write_compare(f: Fast, a: Code, v: int) -> int
   let o = f.ops[v]
-  if o.kind == "eq" or o.kind == "lt"
+  if is_in(["eq", "lt", "not_eq", "not_lt"], o.kind)
     let reg = held(f, a, o.args[0], 0)
     int_op(f, a, 7, reg, o.args[1])
-    if o.kind == "eq"
-      return same()
-    return less()
+    let condition = less()
+    if o.kind == "eq" or o.kind == "not_eq"
+      condition = same()
+    if starts_with(o.kind, "not_")
+      return opposite(condition)
+    return condition
   if o.kind == "feq"
     # ucomiss
     number_op(f, a, 0, 3886, held(f, a, o.args[0], 16), o.args[1])
@@ -1033,7 +1036,7 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     write_outside(f, a, o)
   else if kind == "windows"
     write_windows(f, a, o)
-  else if is_compare(o)
+  else if is_compare(o) or kind == "not_eq" or kind == "not_lt"
     let condition = write_compare(f, a, v)
     # The last byte of rax becomes 1 or 0
     push(a.code, 15)
@@ -1209,14 +1212,19 @@ fn write_choose(f: Fast, a: Code, o: Op)
     no = o.args[2]
     condition = opposite(condition)
   let to = o.place
-  if to >= 16 or to == place_of(f, o.args[0]) or to == place_of(f, o.args[1]) or to == place_of(f, yes)
+  let first = place_of(f, no) < 0
+  if to >= 16 or to == place_of(f, yes) or first and (to == place_of(f, o.args[0]) or to == place_of(f, o.args[1]))
     to = 0
-  bring(f, a, to, no)
+  # Bringing a constant can change what the comparison says, and everything else can come after that.
+  if first
+    bring(f, a, to, no)
   let from = place_of(f, yes)
   if from < 0
     bring(f, a, 2, yes)
     from = 2
   int_op(f, a, 7, held(f, a, o.args[0], 1), o.args[1])
+  if not first
+    bring(f, a, to, no)
   # cmov
   op_place(f, a, 0, true, 3904 + condition, to, from, 0)
   move(f, a, o.place, to)
