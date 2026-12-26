@@ -17,7 +17,8 @@ use names
 #   l any list, s text or a list, v int, number or bool, c int or number
 #   e an item of the first value, = the type of the first value
 #   C int, number or text, V the same or bool, S text or a list of those, O a list that can be sorted, L a list of the first value
-record Builtin name="" takes="" gives=""
+# `group` is where a newer one belongs, such as "texts", and "" for the others.
+record Builtin name="" takes="" gives="" group=""
 
 # `used` is whether something reads it. The place is only there for what `let` made.
 record Local name="" type="" file=0 line=0 col=0 used=false
@@ -45,31 +46,32 @@ fn builtins() -> [Builtin]
     push(out, builtin(f))
   for f in ["put_byte:Bii:-", "put_int32:Bii:-", "put_number:Bin:-"]
     push(out, builtin(f))
-  for f in newer()
-    push(out, builtin(f))
+  for group in groups()
+    for f in newer(group)
+      let one = builtin(f)
+      one.group = group
+      push(out, one)
   return out
 
 # These came when there already were programs with functions of these names. So a program's own ones win.
-fn newer() -> [text]
+fn groups() -> [text]
+  return ["math", "files", "texts", "lists", "blocks"]
+
+fn newer(group: text) -> [text]
+  if group == "files"
+    return ["is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
+  if group == "texts"
+    return for_texts()
+  if group == "lists"
+    # Those in `lists.na`.
+    return ["clear:l:-", "insert:lie:-", "remove:li:e", "reverse:l:-", "sort:O:-"]
+  if group == "blocks"
+    # Those that move many items or bytes at once. `block_view` in `lower.na` keeps a `slice` for them from making a list.
+    return ["fill_int32:Biii:-", "push_all:l=:-", "put_bytes:BiB:-", "put_numbers:BiM:-"]
   let out = ["abs:c:=", "atan2:nn:n", "clamp:c==:=", "cos:n:n", "filled:iV:L", "floor:n:n", "get:DKe:e", "hypot:nn:n", "lerp:nnn:n", "max:c=:=", "min:c=:="]
   for f in ["bit_xor:ii:i", "rotate_right:ii:i", "round:n:n", "sign:c:=", "sin:n:n", "sqrt:n:n", "wrapping_add:ii:i", "wrapping_mul:ii:i", "wrapping_sub:ii:i"]
     push(out, f)
-  for f in for_files()
-    push(out, f)
-  for f in for_texts()
-    push(out, f)
-  for f in for_lists()
-    push(out, f)
-  for f in for_blocks()
-    push(out, f)
   return out
-
-# Those that move many items or bytes at once. `block_view` in `lower.na` keeps a `slice` for them from making a list.
-fn for_blocks() -> [text]
-  return ["fill_int32:Biii:-", "push_all:l=:-", "put_bytes:BiB:-", "put_numbers:BiM:-"]
-
-fn for_files() -> [text]
-  return ["is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
 
 # Those in `texts.na`. `find` and `contains` also work on lists.
 fn for_texts() -> [text]
@@ -78,36 +80,27 @@ fn for_texts() -> [text]
     push(out, f)
   return out
 
-# Those in `lists.na`.
-fn for_lists() -> [text]
-  return ["clear:l:-", "insert:lie:-", "remove:li:e", "reverse:l:-", "sort:O:-"]
-
-fn has_builtin(lines: [text], name: text) -> bool
-  for f in lines
-    if builtin(f).name == name
-      return true
-  return false
-
 # The file of the runtime that a built-in function needs, or "" when every program has it. `kind` is that of its first value.
-fn extra_file(name: text, kind: text) -> text
-  if (name == "int" or name == "number") and kind == "text"
+fn extra_file(b: Builtin, kind: text) -> text
+  if (b.name == "int" or b.name == "number") and kind == "text"
     return "texts.na"
-  if name == "read_input" or name == "read_line"
+  if b.name == "read_input" or b.name == "read_line"
     return "input.na"
-  if name == "list_folder"
+  if b.name == "list_folder"
     return "lists.na"
-  if name == "filled" or has_builtin(for_files(), name) or not is_newer(name)
+  if b.name == "filled" or b.group == "" or b.group == "files"
     return ""
-  if has_builtin(for_lists(), name) or kind == "list"
+  if b.group == "lists" or kind == "list"
     return "lists.na"
-  if has_builtin(for_texts(), name)
+  if b.group == "texts"
     return "texts.na"
   return "math.na"
 
 fn is_newer(name: text) -> bool
-  for f in newer()
-    if builtin(f).name == name
-      return true
+  for group in groups()
+    for f in newer(group)
+      if builtin(f).name == name
+        return true
   return false
 
 # A name with a `@` in front is the built-in function, and the program has its own.
@@ -220,7 +213,8 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
   let others = false
   for f in program.functions
     check_small(c, f.file, f.line, f.col, "function", short_name(f.name))
-    if find_builtin(c, short_name(f.name)) and not is_newer(short_name(f.name)) and not only_for_tools(program, f)
+    let b = find_builtin(c, short_name(f.name))
+    if b and b.group == "" and not only_for_tools(program, f)
       mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` is a built-in function; pick another name.")
     for p in f.params
       p.type = check_type(c, p.file, p.line, p.col, p.type)
@@ -861,10 +855,11 @@ fn type_of_new(c: Checker, e: Expr) -> text
   return e.name
 
 fn field_type(c: Checker, place: Expr, r: Record, name: text) -> text
-  let names: [text] = []
   for f in r.fields
     if f.name == name
       return f.type
+  let names: [text] = []
+  for f in r.fields
     push(names, f.name)
   let message = "`" + r.name + "` has no field `" + name + "`." + did_you_mean(name, names) + every_field(r)
   return wrong_value(c, place, message)
@@ -1088,7 +1083,7 @@ fn type_of_call(c: Checker, e: Expr) -> text
   if b and program and program.runtime_functions and e.file >= program.raw and not has_mark(e.name) and is_for_tools(e.name)
     return wrong_value(c, e, "only the files that a tool wrote can use `" + e.name + "`.")
   let f = find_function(c.program, e.name)
-  if b and not (f and is_newer(e.name))
+  if b and not (f and b.group != "" and not has_mark(e.name))
     return type_of_builtin(c, e, b)
   if not f and find_constant(c.program, e.name)
     return wrong_value(c, e, "`" + e.name + "` is a constant, so leave out the brackets.")
@@ -1304,7 +1299,7 @@ fn type_of_uses(c: Checker, e: Expr) -> text
 fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
   if b.name == "split" and length(e.args) == 1
     # At spaces.
-    b = builtin("split:t:T")
+    b = Builtin(name="split", takes="t", gives="T", group=b.group)
   let own = c.program
   if is_in(["create_folder", "delete_file"], b.name) and own and rules_in(own, e.file) >= 2
     # Older files get true or false, and the program goes on.
@@ -1372,10 +1367,10 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
     leave_to_first(c, before)
     note_risk(c, e, false, covered)
   let program = c.program
-  let extra = extra_file(b.name, kind_of(first))
+  let extra = extra_file(b, kind_of(first))
   if program and extra != "" and not is_in(program.extras, extra)
     push(program.extras, extra)
-  if has_builtin(for_lists(), b.name)
+  if b.group == "lists"
     # From here on, no function of the program can be meant.
     e.name = "@" + b.name
   return type_of_letter(b.gives, first)
@@ -1657,7 +1652,7 @@ fn expr_has_effects(c: Checker, f: Function, e: Expr, own: [text]) -> bool
     if other
       if other.name != f.name and (is_kind(other.gives, "nothing") or does_more(c, other))
         return true
-    else if not is_capital(name) and not only_gives(name) and not find_constant(c.program, name)
+    else if not is_capital(name) and not only_gives(c, name) and not find_constant(c.program, name)
       if not is_in(["push", "push_all", "pop", "insert", "remove", "clear", "sort", "reverse"], name) or not is_made_here(e, own)
         return true
   for arg in e.args
@@ -1717,13 +1712,14 @@ fn add_called(e: Expr, out: [text])
       add_called(g.value, out)
 
 # The built-in functions that do nothing but give something back.
-fn only_gives(name: text) -> bool
-  if has_builtin(for_lists(), name) or has_builtin(for_blocks(), name)
-    return false
+fn only_gives(c: Checker, name: text) -> bool
+  let b = find_builtin(c, name)
+  if b and b.group != "" and b.group != "files"
+    return b.group == "math" or b.group == "texts"
   for f in ["@count_entries", "@get_entry", "@has_entry", "@same slice", "@same slices", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
     if f == name
       return true
-  return is_newer(name) and not has_builtin(for_files(), name)
+  return false
 
 fn check_body(c: Checker, body: [Stmt])
   let outer = length(c.locals)
@@ -1833,7 +1829,7 @@ fn check_stmt(c: Checker, s: Stmt)
     let f: Function? = none
     if not starts_with(e.name, "@")
       f = find_function(c.program, name)
-    if not f and only_gives(name)
+    if not f and only_gives(c, name)
       strict(c, e.file, e.line, e.col, "`" + shown_builtin(name) + "` only gives something back, and this line does nothing with it.")
     else if f and not has_effects(c, f)
       strict(c, e.file, e.line, e.col, "`" + name + "` changes nothing and only gives something back, and this line does nothing with that.")

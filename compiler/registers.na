@@ -220,13 +220,16 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
     # What a call gives back isn't always needed.
     if is_sat(o) and o.end > o.start
       # Values that aren't needed any more leave their registers.
-      let left: [int] = []
-      for other in s.active
+      let left = 0
+      for i in 0..length(s.active)
+        let other = s.active[i]
         if m.ops[other].end < o.start
           s.holders[m.ops[other].place] = -1
         else
-          push(left, other)
-      s.active = left
+          s.active[left] = other
+          left += 1
+      while length(s.active) > left
+        pop(s.active)
       seat(m, r, s, v, wished(m, r, v, wishes[v]))
       if o.place >= 0
         used[o.place] = true

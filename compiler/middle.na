@@ -55,9 +55,10 @@ record Op kind="" number=false args:[int] n=0 size=8 tag=-1 version=0 part=-1 sa
 
 # `how` it ends: `jump` to `yes`, `branch` to `yes` or `no` by `by`, `return` with `by`, or `stop`, when nothing gets
 # there. Nothing at all gets to one that is `gone`. `above` is the part that is always run before this one, and `depth` counts those. `fact` is an op that is known
-# to be `truth` in here. `versions` counts the changes of each kind of memory, as they are at its end. With `shares`, other parts have the same
-# list.
-record Block ops:[int] from:[int] how="" by=-1 yes=-1 no=-1 above=-1 depth=0 loop=-1 fact=-1 truth=false versions:[int] shares=false placed=false gone=false start=0 end=0
+# to be `truth` in here. `versions` counts the changes of each kind of memory, as they are at its end. They are in pieces of
+# 32 behind a first item, and parts have pieces in common until one of them changes something: `mine` is the first item of those that
+# only this part has. With `shares`, other parts have the same list of pieces.
+record Block ops:[int] from:[int] how="" by=-1 yes=-1 no=-1 above=-1 depth=0 loop=-1 fact=-1 truth=false versions:[[int]] mine=0 shares=false placed=false gone=false start=0 end=0
 
 # `before` is the part in front of the loop. `first` and `last` are the first and last part inside.
 record Loop before=0 first=0 last=0 outer=-1 depth=1
@@ -65,23 +66,34 @@ record Loop before=0 first=0 last=0 outer=-1 depth=1
 # A function that is being made. `at` is the part that ops go to now, or -1 when nothing gets here. `order` is how the
 # parts follow each other. `values` has what each variable in reach holds, and `names` how it is called.
 # `used_up` has what has to be freed as soon as it was used, and what does that.
-record Maker ops:[Op] parts:[Block] order:[int] loops:[Loop] loop=-1 at=-1 values:[int] names:[text] heads:[int] version=0 used_up:[Used] joins:[Join] choose=false
+record Maker ops:[Op] parts:[Block] order:[int] loops:[Loop] loop=-1 at=-1 values:[int] names:[text] heads:[int] version=0 used_up:[Used] joins:[Join] choose=false marks=0
 
 record Used value=0 by=""
 
 # Several ways that come together. Each has where it comes from, what the variables hold there, and its own value.
 record Join size=0 from:[int] values:[[int]] own:[int]
 
+# Pieces for all kinds of memory that nothing changed yet. Every maker begins with the same ones.
+fn new_pieces(tags: int) -> [[int]]
+  let out: [[int]] = []
+  let empty: [int] = []
+  for i in 0..33
+    push(empty, 0)
+  let count = 0
+  while count < tags
+    push(out, empty)
+    count += 32
+  return out
+
 # Only one maker at a time can have `heads`, which every new one takes over and clears.
-fn new_maker(tags: int, heads: [int]) -> Maker
+fn new_maker(pieces: [[int]], heads: [int]) -> Maker
   let m = Maker(heads=heads)
   for i in 0..length(heads)
     heads[i] = -1
   while length(heads) < 1024
     push(heads, -1)
-  let first = Block(placed=true)
-  for i in 0..tags
-    push(first.versions, 0)
+  let first = Block(placed=true, versions=pieces, shares=true)
+  own_from_now(m, first)
   push(m.parts, first)
   push(m.order, 0)
   m.at = 0
@@ -155,7 +167,7 @@ fn can_leave(m: Maker, o: Op, part: int) -> bool
   # These take no time where they are used, and a byte of a text may not be there.
   if o.kind == "const" or o.kind == "words" or o.kind == "globals" or o.kind == "byte"
     return false
-  if o.tag >= 0 and (not o.safe or m.parts[part].versions[o.tag] != o.version)
+  if o.tag >= 0 and (not o.safe or version_of(m.parts[part], o.tag) != o.version)
     return false
   for v in o.args
     if not above(m, m.ops[v].part, part)
@@ -261,19 +273,32 @@ fn one(m: Maker, kind: text, number: bool, a: int) -> int
 
 # Reads memory of the kind `tag`.
 fn read_op(m: Maker, kind: text, number: bool, args: [int], n: int, tag: int, safe: bool) -> int
-  return pure(m, Op(kind=kind, number=number, args=args, n=n, tag=tag, version=m.parts[m.at].versions[tag], safe=safe))
+  return pure(m, Op(kind=kind, number=number, args=args, n=n, tag=tag, version=version_of(m.parts[m.at], tag), safe=safe))
 
 # Says that memory of this kind changed.
 fn changed(m: Maker, tag: int)
   m.version += 1
-  own_versions(m.parts[m.at])[tag] = m.version
+  set_version(m, m.parts[m.at], tag)
 
-# The list of this part, for changing it.
-fn own_versions(part: Block) -> [int]
-  if part.shares
-    part.versions = slice(part.versions, 0, length(part.versions))
-    part.shares = false
-  return part.versions
+fn version_of(part: Block, tag: int) -> int
+  return part.versions[shift_right(tag, 5)][bit_and(tag, 31) + 1]
+
+# Gives a kind of memory the newest version in this part.
+fn set_version(m: Maker, part: Block, tag: int)
+  let at = shift_right(tag, 5)
+  if part.versions[at][0] != part.mine
+    if part.shares
+      part.versions = slice(part.versions, 0, length(part.versions))
+      part.shares = false
+    let own = slice(part.versions[at], 0, 33)
+    own[0] = part.mine
+    part.versions[at] = own
+  part.versions[at][bit_and(tag, 31) + 1] = m.version
+
+# From here on, this part copies a piece before it changes it, because other parts have the pieces that are there now.
+fn own_from_now(m: Maker, part: Block)
+  m.marks += 1
+  part.mine = m.marks
 
 # Parts.
 
@@ -281,7 +306,9 @@ fn own_versions(part: Block) -> [int]
 fn part_below(m: Maker, from: int) -> int
   let old = m.parts[from]
   old.shares = true
+  own_from_now(m, old)
   let new = Block(from=[from], above=from, depth=old.depth + 1, loop=m.loop, versions=old.versions, shares=true)
+  own_from_now(m, new)
   push(m.parts, new)
   return length(m.parts) - 1
 
@@ -348,14 +375,20 @@ fn land(m: Maker, join: int) -> int
   place_part(m, m.at)
   let ways = m.parts[first].versions
   m.parts[first].shares = true
+  own_from_now(m, m.parts[first])
   new.versions = ways
   new.shares = true
-  for tag in 0..length(ways)
+  own_from_now(m, new)
+  for at in 0..length(ways)
     for k in 1..length(j.from)
-      if m.parts[j.from[k]].versions[tag] != ways[tag]
-        m.version += 1
-        own_versions(new)[tag] = m.version
-        break
+      let other = m.parts[j.from[k]].versions[at]
+      # Pieces with the same first item are the same.
+      if other[0] == ways[at][0]
+        continue
+      for i in 1..33
+        if other[i] != ways[at][i] and new.versions[at][i] == ways[at][i]
+          m.version += 1
+          set_version(m, new, shift_left(at, 5) + i - 1)
   for from in j.from
     m.parts[from].yes = m.at
   for i in 0..j.size

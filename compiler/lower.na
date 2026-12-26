@@ -17,7 +17,7 @@ use loose
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
 # `writes` says of each function what kinds of memory it changes, itself or through others, and `written` has those that it changes. `raw` says whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false scratch:[int] heads:[int] nexts:[int] table:[int]
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -56,10 +56,12 @@ fn new_whole(program: Program, runtime: Program) -> Whole
   # The types of lists are found on the way, and there are never more than this.
   w.own = w.lists_at + 128
   w.tags = w.own + 1
+  w.pieces = new_pieces(w.tags)
+  let nothing: [bool] = []
+  for i in 0..w.tags
+    push(nothing, false)
   for i in 0..length(w.functions)
-    let writes: [bool] = []
-    for j in 0..w.tags
-      push(writes, false)
+    let writes = slice(nothing, 0, w.tags)
     push(w.writes, writes)
     push(w.sizes, look_at_body(w, i, w.functions[i].body, writes, w.callees[i]))
     w.ends[i] = is_in(["quit", "stop"], w.functions[i].name) and w.owners[i]
@@ -110,10 +112,14 @@ fn new_whole(program: Program, runtime: Program) -> Whole
         more = true
   for i in 0..length(w.functions)
     let written: [int] = []
-    for tag in 0..w.tags
-      if bit_and(shift_right(some[i][shift_right(tag, 6)], bit_and(tag, 63)), 1) == 1
-        w.writes[i][tag] = true
-        push(written, tag)
+    for j in 0..length(some[i])
+      let bits = some[i][j]
+      if bits != 0
+        for k in 0..64
+          if bit_and(shift_right(bits, k), 1) == 1
+            let tag = shift_left(j, 6) + k
+            w.writes[i][tag] = true
+            push(written, tag)
     push(w.written, written)
   # Whether there can be a lot of calls around a function.
   for i in 0..length(w.functions)
@@ -355,7 +361,7 @@ fn gives_number(e: Expr) -> bool
 # A library runs this for every event, and has no list of files when a tool wrote it, because that says itself where a mistake is.
 # `last` is the function that ends it, or "".
 fn lower_start(w: Whole, files: [text], inside: bool, last: text) -> Maker
-  let m = new_maker(w.tags, w.table)
+  let m = new_maker(w.pieces, w.table)
   m.choose = w.choose
   let p = Place(function=length(w.functions) - 1)
   let begin = function_named(w, true, "begin_call")
@@ -393,7 +399,7 @@ fn lower_start(w: Whole, files: [text], inside: bool, last: text) -> Maker
   return m
 
 fn lower_function(w: Whole, index: int) -> Maker
-  let m = new_maker(w.tags, w.table)
+  let m = new_maker(w.pieces, w.table)
   m.choose = w.choose
   let f = w.functions[index]
   let p = Place(function=index)
@@ -731,7 +737,7 @@ fn items_of(w: Whole, m: Maker, list: int, tag: int) -> int
 # An item that is certain to be there.
 fn item_at(w: Whole, m: Maker, list: int, index: int, tag: int, type: text) -> int
   let o = Op(kind="item", number=is_number(type), args=[items_of(w, m, list, tag), index], tag=tag + 1)
-  o.version = m.parts[m.at].versions[tag + 1]
+  o.version = version_of(m.parts[m.at], tag + 1)
   if o.number
     o.size = 4
   else if is_kind(type, "bool")
@@ -744,7 +750,7 @@ fn read_field(w: Whole, m: Maker, holder: int, r: int, place: int) -> int
   let type = w.records[r].fields[place].type
   let tag = w.firsts[r] + place
   let o = Op(kind="field", number=is_number(type), args=[holder], n=byte_place(w.records[r], place), size=size_of_field(type), tag=tag, safe=m.ops[holder].address)
-  o.version = m.parts[m.at].versions[tag]
+  o.version = version_of(m.parts[m.at], tag)
   let v = pure(m, o)
   known_address(m, v, type)
   return v
@@ -1693,7 +1699,7 @@ fn lower_bytes(w: Whole, m: Maker, name: text, args: [int], at: int) -> int
     more += m.ops[inner.args[1]].n
   let place = both(m, "add", false, both(m, "add", false, args[0], from), whole_number(m, more))
   if starts_with(name, "get_")
-    return pure(m, Op(kind="item", number=name == "get_number", args=[place, whole_number(m, 0)], size=size, tag=w.own, version=m.parts[m.at].versions[w.own]))
+    return pure(m, Op(kind="item", number=name == "get_number", args=[place, whole_number(m, 0)], size=size, tag=w.own, version=version_of(m.parts[m.at], w.own)))
   let what = args[2]
   let o = m.ops[what]
   if o.kind == "const" and not o.number
@@ -1896,7 +1902,7 @@ fn lower_small(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
   let tag = tag_of_list(w, e.args[0].type)
   let items = items_of(w, m, args[0], tag)
   if e.name == "small"
-    return pure(m, Op(kind="item", args=[items, args[1]], size=4, tag=tag + 1, version=m.parts[m.at].versions[tag + 1]))
+    return pure(m, Op(kind="item", args=[items, args[1]], size=4, tag=tag + 1, version=version_of(m.parts[m.at], tag + 1)))
   let out = add_op(m, Op(kind="set_item", args=[items, args[1], args[2]], size=4))
   wrote(w, m, p, tag + 1)
   return out
@@ -1953,7 +1959,7 @@ fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
   if name == "load_byte"
     return read_op(m, "load_byte", false, args, 0, w.own, false)
   if name == "load_small"
-    let v = pure(m, Op(kind="item", args=[args[0], whole_number(m, 0)], size=4, tag=w.own, version=m.parts[m.at].versions[w.own]))
+    let v = pure(m, Op(kind="item", args=[args[0], whole_number(m, 0)], size=4, tag=w.own, version=version_of(m.parts[m.at], w.own)))
     return v
   if name == "same_bytes"
     return add_op(m, Op(kind="same_bytes", args=args))
