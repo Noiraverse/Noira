@@ -176,6 +176,8 @@ fn bytes_read(name: text) -> int
     return 1
   if is_in(["get_int32", "get_number", "put_int32", "put_number"], name)
     return 4
+  if name == "get_number64" or name == "put_number64"
+    return 8
   return 0
 
 fn has_whole_number(l: Sure, e: Expr) -> bool

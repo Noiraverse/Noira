@@ -1,0 +1,290 @@
+noira 1
+# Numbers with 64 bits, for programs that have a `number64`. Everywhere else in the compiler, they are ints with the same bits, and `x64.na` keeps
+# them in registers for numbers where it can. `bits64` gives those bits, and `number64_at` is the way back.
+
+fn min_64(a: number64, b: number64) -> number64
+  if a < b
+    return a
+  return b
+
+fn max_64(a: number64, b: number64) -> number64
+  if a > b
+    return a
+  return b
+
+fn abs_64(n: number64) -> number64
+  return number64_at(bit_and(bits64(n), 9223372036854775807))
+
+fn sign_64(n: number64) -> number64
+  if n > 0.0
+    return 1.0
+  if n < 0.0
+    return -1.0
+  return 0.0
+
+# Numbers from 2^52 on have no part after the dot. This also leaves NaN and -0 as they are.
+fn floor_64(n: number64) -> number64
+  if not (abs_64(n) < 4503599627370496.0) or n == 0.0
+    return n
+  let whole = number64(int(n))
+  if whole > n
+    return whole - 1.0
+  if whole == 0.0 and n < 0.0
+    return -0.0
+  return whole
+
+# The nearest whole number, and the one further from 0 when two are as near. Never -0.
+fn round_64(n: number64) -> number64
+  let size = abs_64(n)
+  if not (size < 4503599627370496.0)
+    return n
+  let whole = number64(int(size))
+  if size - whole >= 0.5
+    whole += 1.0
+  if n < 0.0
+    return 0.0 - whole
+  return whole
+
+fn lerp_64(a: number64, b: number64, t: number64) -> number64
+  return a + (b - a) * t
+
+fn hypot_64(x: number64, y: number64) -> number64
+  return sqrt(x * x + y * y)
+
+fn int_of_number64(n: number64, at: int) -> int
+  # -2^63 is the smallest int, and 2^63 is just too large.
+  if not (n >= number64_at(shift_left(3134, 52)) and n < number64_at(shift_left(1086, 52)))
+    stop(at, "this number is too large for an int.")
+  return f64_to_int(bits64(n))
+
+# `a % b` as programs have it: the result has the sign of `b`.
+fn mod_64(a: number64, b: number64) -> number64
+  let out = rest_64(a, b)
+  if out < 0.0 and b > 0.0 or out > 0.0 and b < 0.0
+    return out + b
+  return out
+
+# What is left has the sign of `a`, and is exact.
+fn rest_64(a: number64, b: number64) -> number64
+  let x = bit_and(bits64(a), 9223372036854775807)
+  let y = bit_and(bits64(b), 9223372036854775807)
+  let infinite = shift_left(2047, 52)
+  if x >= infinite or y > infinite or y == 0
+    return number64_at(shift_left(4095, 51))
+  if x < y
+    return a
+  let power = power_64(y)
+  let by = part_64(y)
+  let left = part_64(x) % by
+  for i in power..power_64(x)
+    left = left * 2 % by
+  if left == 0
+    return number64_at(bit_and(bits64(a), shift_left(1, 63)))
+  # As the bits of `left * 2^power`.
+  while left < 4503599627370496 and power > -1074
+    left *= 2
+    power -= 1
+  if left >= 4503599627370496
+    left += shift_left(power + 1074, 52)
+  return number64_at(bit_or(left, bit_and(bits64(a), shift_left(1, 63))))
+
+# A positive number is `part_64` times 2 to the power of `power_64`. Both take its bits.
+fn power_64(b: int) -> int
+  let power = shift_right(b, 52)
+  if power == 0
+    return -1074
+  return power - 1075
+
+fn part_64(b: int) -> int
+  let part = bit_and(b, 4503599627370495)
+  if shift_right(b, 52) == 0
+    return part
+  return part + 4503599627370496
+
+# Text.
+
+# The shortest digits that give the same number when they are read again. Up to 21 digits come before the dot and up to 6 zeros right after it.
+# Beyond that it is written with a power of 10, such as `1.5e-9`.
+fn text_of_number64(n: number64) -> text
+  let sign = ""
+  if bits64(n) < 0
+    sign = "-"
+  let b = bit_and(bits64(n), 9223372036854775807)
+  let infinite = shift_left(2047, 52)
+  if b > infinite
+    return "NaN"
+  if b == infinite
+    return sign + "inf"
+  if b == 0
+    return sign + "0"
+  let quick = quick_text_64(length(sign), number64_at(b))
+  if quick != ""
+    return quick
+  let digits: [int] = []
+  let dot = digits_of(part_64(b), power_64(b), part_64(b) == 4503599627370496, false, digits)
+  if dot > -6 and dot <= 21
+    return sign + placed(digits, dot)
+  let first = from_bytes([digits[0]])
+  if length(digits) == 1
+    return sign + first + "e" + text(dot - 1)
+  return sign + first + "." + from_bytes(slice(digits, 1, length(digits))) + "e" + text(dot - 1)
+
+# For numbers with few digits, or "". When an int and a power of 10 are both exact, dividing them gives the closest number, so these digits
+# are read as `n` again. None with fewer behind the dot were. Up to 2^50, only one int can be right.
+fn quick_text_64(minus: int, n: number64) -> text
+  if n < 0.00001 or n >= 1125899906842624.0
+    return ""
+  let times: number64 = 1.0
+  for after in 0..20
+    let far = n * times
+    if far >= 1125899906842624.0
+      return ""
+    let digits = int(far + 0.5)
+    # Halfway between two, the even one, as in most other languages.
+    if number64(digits) - far == 0.5 and digits % 2 == 1
+      digits -= 1
+    if number64(digits) / times == n
+      let count = 1
+      let rest = digits // 10
+      while rest > 0
+        rest = rest // 10
+        count += 1
+      return near_placed(minus, digits, count, count - after)
+    times *= 10.0
+  return ""
+
+fn is_finite_64(n: number64) -> bool
+  return bit_and(bits64(n), 9223372036854775807) < shift_left(2047, 52)
+
+fn number64_of_text(what: text, at: int) -> number64
+  if has_blank_ends(what)
+    return number64_of_text(trimmed(what), at)
+  if looks_like_number(what)
+    let n = closest_64(what)
+    if is_finite_64(n)
+      return n
+  stop(at, "`" + what + "`" + not_a_number(what) + " `is_number` says whether a text is one.")
+  return 0.0
+
+fn try_number64_of_text(what: text) -> number64
+  if has_blank_ends(what)
+    return try_number64_of_text(trimmed(what))
+  if looks_like_number(what)
+    let n = closest_64(what)
+    if is_finite_64(n)
+      return n
+  note_mistake("`" + what + "`" + not_a_number(what))
+  keep_kind(3)
+  return 0.0
+
+# The closest number that 64 bits can hold, for what `looks_like_number` said yes to.
+fn closest_64(what: text) -> number64
+  let sign = 0
+  if what[0] == 45
+    sign = shift_left(1, 63)
+  # The number is all digits as an int, divided by 10 as often as `after` says.
+  let after = 0
+  let digits = 0
+  let few = 0
+  let dot = false
+  let start = after_sign(what)
+  let end = start
+  while end < length(what) and what[end] != 101 and what[end] != 69
+    if what[end] == 46
+      dot = true
+    else
+      if digits > 0 or what[end] != 48
+        digits += 1
+        if digits <= 18
+          few = few * 10 + what[end] - 48
+      if dot
+        after += 1
+    end += 1
+  if digits == 0
+    return number64_at(sign)
+  if end < length(what)
+    let power = 0
+    for i in end + 1 + after_sign(slice(what, end + 1, length(what)))..length(what)
+      # More than this makes no difference, unless there are as many digits.
+      if power < 100000000000
+        power = power * 10 + what[i] - 48
+    if what[end + 1] == 45
+      power = -power
+    after -= power
+  # Too large for 64 bits, or closer to 0 than any of them.
+  if digits - after > 310
+    return number64_at(sign + shift_left(2047, 52))
+  if digits - after < -325
+    return number64_at(sign)
+  if digits <= 18 and few <= 9007199254740992 and after >= -22 and after <= 22
+    # Both of these are exact, so the result is the closest one.
+    # William D. Clinger, "How to read floating point numbers accurately".
+    let times: number64 = 1.0
+    for i in 0..size_64(after)
+      times *= 10.0
+    let near = number64(few) / times
+    if after < 0
+      near = number64(few) * times
+    return number64_at(sign + bits64(near))
+  let top = [0]
+  for i in start..end
+    if what[i] != 46
+      multiply(top, 10)
+      add_small(top, what[i] - 48)
+  let under = [1]
+  for i in 0..after
+    multiply(under, 10)
+  for i in after..0
+    multiply(top, 10)
+  return number64_at(sign + bits64_of_many(top, under))
+
+fn size_64(n: int) -> int
+  if n < 0
+    return -n
+  return n
+
+# `multiply` leaves a 0 at the end, so there is always room.
+fn add_small(n: [int], more: int)
+  n[0] += more
+
+# The bits of what is closest to `top / under`. Numbers very close to 0 have fewer bits.
+fn bits64_of_many(top: [int], under: [int]) -> int
+  # Makes `top / under` at least 1 and less than 2. `power` is what it was multiplied with.
+  let power = 0
+  while compare(top, under) >= 0
+    double(under, 1)
+    power += 1
+  while compare(top, under) < 0 and power > -1022
+    double(top, 1)
+    power -= 1
+  let part = 0
+  for i in 0..53
+    part *= 2
+    if compare(top, under) >= 0
+      subtract(top, under)
+      part += 1
+    double(top, 1)
+  let half = compare(top, under)
+  if half > 0 or half == 0 and part % 2 == 1
+    part += 1
+  # A `part` with 54 bits goes on into the next power by itself.
+  if power + 1023 > 2046
+    return shift_left(2047, 52)
+  return shift_left(power + 1022, 52) + part
+
+fn expected_number64(a: number64, b: number64, how: int, at: int)
+  if not fits_expected(how, a == b, a < b, a > b)
+    stop(at, "expected " + ["", "not ", "< ", "<= ", "> ", ">= "][how] + text(b) + ", but got " + text(a) + ".")
+
+fn fits_expected(how: int, same: bool, less: bool, more: bool) -> bool
+  if how == 0
+    return same
+  if how == 1
+    return not same
+  if how == 2
+    return less
+  if how == 3
+    return less or same
+  if how == 4
+    return more
+  return more or same

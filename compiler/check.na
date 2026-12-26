@@ -68,8 +68,8 @@ fn newer(group: text) -> [text]
     return ["clear:l:-", "insert:lie:-", "remove:li:e", "reverse:l:-", "sort:O:-"]
   if group == "blocks"
     # Those that move many items or bytes at once. `block_view` in `lower.na` keeps a `slice` for them from making a list.
-    return ["fill_int32:Biii:-", "push_all:l=:-", "put_bytes:BiB:-", "put_numbers:BiM:-"]
-  let out = ["abs:c:=", "atan2:nn:n", "clamp:c==:=", "cos:n:n", "filled:iV:L", "floor:n:n", "get:DKe:e", "hypot:nn:n", "lerp:nnn:n", "max:c=:=", "min:c=:="]
+    return ["fill_int32:Biii:-", "push_all:l=:-", "put_bytes:BiB:-", "put_numbers:BiM:-", "get_number64:Bi:N", "put_number64:BiN:-"]
+  let out = ["abs:c:=", "atan2:nn:n", "clamp:c==:=", "cos:n:n", "filled:iV:L", "floor:n:n", "get:DKe:e", "hypot:nn:n", "lerp:nnn:n", "max:c=:=", "min:c=:=", "number64:C:N"]
   for f in ["bit_xor:ii:i", "rotate_right:ii:i", "round:n:n", "sign:c:=", "sin:n:n", "sqrt:n:n", "unsigned_div:ii:i", "unsigned_less:ii:b", "unsigned_rem:ii:i", "unsigned_shift_right:ii:i", "wrapping_add:ii:i", "wrapping_mul:ii:i", "wrapping_sub:ii:i"]
     push(out, f)
   return out
@@ -83,6 +83,8 @@ fn for_texts() -> [text]
 
 # The file of the runtime that a built-in function needs, or "" when every program has it. `kind` is that of its first value.
 fn extra_file(b: Builtin, kind: text) -> text
+  if kind == "number64" or b.name == "number64"
+    return "number64.na"
   if (b.name == "int" or b.name == "number") and kind == "text"
     return "texts.na"
   if b.name == "read_input" or b.name == "read_line"
@@ -203,7 +205,9 @@ fn check_records(c: Checker, program: Program)
           wrong_value(c, default, "a field starts as a number, true, false, text or a choice.")
       else
         f.type = check_type(c, f.file, f.line, f.col, f.type)
-        if default
+        if default and is_kind(f.type, "number64")
+          wanted(c, default, f.type)
+        else if default
           value_of(c, default, "")
 
 # `noira test` runs these.
@@ -528,7 +532,7 @@ fn check_type(c: Checker, file: int, line: int, col: int, type: text) -> text
     let options = record_names(c.program)
     for name in enum_names(c.program)
       push(options, name)
-    for name in ["int", "number", "bool", "text", "bytes"]
+    for name in ["int", "number", "number64", "bool", "text", "bytes"]
       push(options, name)
     mistake(c, file, line, col, "there is no type `" + name_of(type) + "`." + did_you_mean(name_of(type), options))
     if type == "int32"
@@ -558,6 +562,8 @@ fn described(type: text) -> text
     return "an int"
   if kind_of(type) == "number"
     return "a number"
+  if kind_of(type) == "number64"
+    return "a `number64`"
   if kind_of(type) == "bool"
     return "true or false"
   if key_of(type) != ""
@@ -578,6 +584,9 @@ fn must_fit(c: Checker, e: Expr, want: text, got: text) -> bool
     return true
   if same_type(want, got)
     return true
+  if kind_of(want) == "number64" and kind_of(got) == "number" and is_free(c, e)
+    widen(c, e)
+    return true
   let half = divided_in(e)
   if kind_of(want) == "int" and kind_of(got) == "number" and half
     wrong_division(c, half)
@@ -587,9 +596,15 @@ fn must_fit(c: Checker, e: Expr, want: text, got: text) -> bool
     hint = " `number(...)` turns it into one, and `1.0` is a number."
   else if kind_of(want) == "int" and kind_of(got) == "number"
     hint = " `int(...)` drops the part after the dot."
+  else if kind_of(want) == "number64" and (kind_of(got) == "int" or kind_of(got) == "number")
+    hint = " `number64(...)` turns it into one."
+  else if kind_of(want) == "number" and kind_of(got) == "number64"
+    hint = " `number(...)` rounds it to 32 bits."
+  else if kind_of(want) == "int" and kind_of(got) == "number64"
+    hint = " `int(...)` drops the part after the dot."
   else if kind_of(want) == "enum" and kind_of(got) == "text"
     hint = " `" + name_of(want) + "(...)` finds the choice with this name."
-  else if kind_of(want) == "text" and (kind_of(got) == "int" or kind_of(got) == "number" or kind_of(got) == "bool" or kind_of(got) == "enum")
+  else if kind_of(want) == "text" and (kind_of(got) == "int" or kind_of(got) == "number" or kind_of(got) == "number64" or kind_of(got) == "bool" or kind_of(got) == "enum")
     hint = " `text(...)` turns it into text."
   else if kind_of(want) == "record" and kind_of(got) == "maybe"
     hint = " Check it first with `if`."
@@ -597,6 +612,48 @@ fn must_fit(c: Checker, e: Expr, want: text, got: text) -> bool
     hint = " Use its `message`, as in `problem.message`."
   wrong_value(c, e, "expected " + described(want) + ", but this is " + described(got) + "." + hint)
   return false
+
+# Whether this number comes only from what is written in the program, such as `1.0 / 3.0` or `-0.5`. Then it can as well have 64 bits.
+fn is_free(c: Checker, e: Expr) -> bool
+  if e.kind == "number" or e.kind == "over"
+    return true
+  if e.kind == "neg"
+    return is_free(c, e.args[0])
+  if e.kind == "call" and has_wide_twin(e.name) and not find_function(c.program, e.name)
+    for arg in e.args
+      if not is_free(c, arg)
+        return false
+    return true
+  if e.kind != "+" and e.kind != "-" and e.kind != "*" and e.kind != "/"
+    return false
+  return is_free(c, e.args[0]) and is_free(c, e.args[1])
+
+# Makes it a `number64`.
+fn widen(c: Checker, e: Expr)
+  e.type = plain("number64")
+  if e.kind == "number"
+    e.kind = "number64"
+    e.value = wide_bits_of(e.name)
+    e.name = ""
+    return
+  if e.kind == "over"
+    e.kind = "/"
+    for i in 0..2
+      let int_there = e.args[i]
+      e.args[i] = Expr(file=int_there.file, line=int_there.line, col=int_there.col, kind="call", name="number64", type=plain("number64"), args=[int_there])
+    return
+  for arg in e.args
+    widen(c, arg)
+
+# Makes two numbers the same kind when one of them has 64 bits and the other one can have as many. Gives back the kind that both have,
+# or that of the first one.
+fn widen_other(c: Checker, a: Expr, b: Expr, left: text, right: text) -> text
+  if kind_of(left) == "number" and kind_of(right) == "number64" and is_free(c, a)
+    widen(c, a)
+    return right
+  if kind_of(left) == "number64" and kind_of(right) == "number" and is_free(c, b)
+    widen(c, b)
+  return left
 
 # What is known to be there.
 
@@ -689,6 +746,8 @@ fn wanted(c: Checker, e: Expr, want: text) -> text
   let got = value_of(c, e, want)
   if got == "" or not must_fit(c, e, want, got)
     return ""
+  if kind_of(want) == "number64"
+    return want
   return got
 
 # The same for what goes into a field or a list. If that has only 32 bits for an int, `lower.na` checks that it fits.
@@ -775,6 +834,9 @@ fn unchecked_type(c: Checker, e: Expr, want: text) -> text
     if got == "[int]" and want == "[@int32]" and without_mark(e.name) == "filled" and not find_function(c.program, e.name)
       keep_small(e.args[1])
       return want
+    if got == "[number]" and want == "[number64]" and without_mark(e.name) == "filled" and not find_function(c.program, e.name) and is_free(c, e.args[1])
+      widen(c, e.args[1])
+      return want
     return got
   if kind == "field"
     return type_of_field(c, e)
@@ -792,7 +854,7 @@ fn unchecked_type(c: Checker, e: Expr, want: text) -> text
   if kind == "neg"
     let inner = e.args[0]
     let got = value_of(c, inner, "")
-    if got != "" and kind_of(got) != "int" and not must_fit(c, inner, plain("number"), got)
+    if got != "" and kind_of(got) != "int" and kind_of(got) != "number64" and not must_fit(c, inner, plain("number"), got)
       return ""
     return got
   if kind == "take"
@@ -855,13 +917,24 @@ fn type_of_list(c: Checker, e: Expr, want: text) -> text
     return wrong_value(c, e, "nothing says what is in this list. Write `let items: [int] = []`.")
   return list_of(item)
 
+fn needs_file(c: Checker, name: text)
+  let program = c.program
+  if program
+    if not is_in(program.extras, name)
+      push(program.extras, name)
+    # Reading one needs these as well.
+    if name == "number64.na" and not is_in(program.extras, "texts.na")
+      push(program.extras, "texts.na")
+
 # What shows this in a text. Gives `none` for what can't be there.
 fn as_text(c: Checker, e: Expr, type: text) -> Expr?
   if kind_of(type) == "text"
     return e
   if kind_of(type) == "enum"
     return name_of_choice(c, e, type)
-  if is_in(["int", "number", "bool"], kind_of(type))
+  if is_in(["int", "number", "number64", "bool"], kind_of(type))
+    if kind_of(type) == "number64"
+      needs_file(c, "number64.na")
     return Expr(file=e.file, line=e.line, col=e.col, kind="call", name="text", type=plain("text"), args=[e])
   let hint = ""
   if is_mistake(type)
@@ -987,6 +1060,9 @@ fn type_of_equal(c: Checker, e: Expr) -> text
   if first == 1
     left = other
     right = known
+  left = widen_other(c, e.args[0], e.args[1], left, right)
+  if kind_of(left) == "number64" and kind_of(right) == "number" and is_kind(e.args[1].type, "number64")
+    right = left
   let a = kind_of(left) == "record" or kind_of(left) == "maybe"
   let b = kind_of(right) == "record" or kind_of(right) == "maybe"
   let same = kind_of(left) == kind_of(right) and kind_of(left) != "list" and kind_of(left) != "empty" and kind_of(left) != "bytes"
@@ -1061,6 +1137,8 @@ fn list_layout(type: text) -> int
     return out
   if item == "@int32"
     return out + 6
+  if is_kind(item, "number64")
+    return out + 7
   for i in 0..length(kinds)
     if is_kind(item, kinds[i])
       return out + i
@@ -1117,12 +1195,13 @@ fn type_of_operation(c: Checker, e: Expr) -> text
   let left = value_of(c, e.args[0], "")
   if left == ""
     return ""
-  if kind_of(left) != "int" and kind_of(left) != "number" and (kind_of(left) != "text" or e.kind != "+")
+  if kind_of(left) != "int" and kind_of(left) != "number" and kind_of(left) != "number64" and (kind_of(left) != "text" or e.kind != "+")
     return wrong_value(c, e.args[0], "`" + sign_of(e.kind) + "` doesn't work on " + described(left) + ".")
   let half = divided_in(e.args[0])
-  if kind_of(left) == "number" and half
+  if kind_of(left) == "number" and (half or is_free(c, e.args[0]))
     let right = value_of(c, e.args[1], left)
-    if kind_of(right) == "int"
+    left = widen_other(c, e.args[0], e.args[1], left, right)
+    if kind_of(right) == "int" and half
       wrong_division(c, half)
       # It could also be the other one that should become a number.
       c.mistakes[length(c.mistakes) - 1].fix = ""
@@ -1131,7 +1210,7 @@ fn type_of_operation(c: Checker, e: Expr) -> text
       return ""
   else if wanted(c, e.args[1], left) == ""
     return ""
-  if e.kind == "//" and kind_of(left) == "number"
+  if e.kind == "//" and (kind_of(left) == "number" or kind_of(left) == "number64")
     return wrong_value(c, e, "`//` is for ints. For numbers, write `floor(a / b)`.")
   if e.kind == "/" and kind_of(left) == "int" and is_newest(c, e.file)
     e.kind = "over"
@@ -1210,7 +1289,7 @@ fn has_mark(name: text) -> bool
 
 # The built-in functions whose mistakes a program can do something about. `kind` is that of the first value.
 fn can_go_wrong(name: text, kind: text) -> bool
-  if name == "int" or name == "number"
+  if name == "int" or name == "number" or name == "number64"
     return kind == "text"
   return is_in(["create_folder", "delete_file", "list_folder", "read_file", "rename_file", "run", "write_bytes", "write_file"], name)
 
@@ -1411,7 +1490,26 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
     let letter = slice(b.takes, i, i + 1)
     let arg = e.args[i]
     let what = many_types(letter)
-    if what == ""
+    if letter == "n" and has_wide_twin(b.name) or letter == "=" and i > 0 and (kind_of(first) == "number" or kind_of(first) == "number64")
+      # `sqrt` and the like work on both kinds of numbers, but not on two kinds at once.
+      let got = value_of(c, arg, "")
+      if got == ""
+        return ""
+      if i == 0
+        first = plain("number")
+        if kind_of(got) == "number64"
+          first = got
+      if i > 0 and kind_of(first) == "number" and kind_of(got) == "number64"
+        let free = true
+        for k in 0..i
+          free = free and is_free(c, e.args[k])
+        if free
+          for k in 0..i
+            widen(c, e.args[k])
+          first = got
+      if not must_fit(c, arg, first, got)
+        return ""
+    else if what == ""
       let want = type_of_letter(letter, first)
       if want == "@int32" and (b.name == "find" or b.name == "contains")
         want = "int"
@@ -1447,14 +1545,21 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
   if can_go_wrong(b.name, kind_of(first)) and b.gives != "b"
     leave_to_first(c, before)
     note_risk(c, e, false, covered)
-  let program = c.program
   let extra = extra_file(b, kind_of(first))
-  if program and extra != "" and not is_in(program.extras, extra)
-    push(program.extras, extra)
+  if is_kind(item_of(first), "number64") and extra != ""
+    needs_file(c, "number64.na")
+  if extra != ""
+    needs_file(c, extra)
   if b.group == "lists"
     # From here on, no function of the program can be meant.
     e.name = "@" + b.name
+  if b.gives == "n" and is_kind(first, "number64") and has_wide_twin(b.name)
+    return first
   return type_of_letter(b.gives, first)
+
+# Those that also work on a `number64`.
+fn has_wide_twin(name: text) -> bool
+  return is_in(["floor", "hypot", "lerp", "round", "sqrt"], name)
 
 # When it compares two values that can be printed, it becomes a function that gets both, so that it can say what they were.
 # `expects.na` has those, with `expected` in their names.
@@ -1476,11 +1581,15 @@ fn type_of_expect(c: Checker, e: Expr) -> text
       let type = what.args[0].type
       if type != "" and (is_one_of("V", kind_of(type)) or kind_of(type) == "list" and not (is_newest(c, e.file) and holds_more(type)))
         e.name = "@expect_" + kind_of(type)
+        if kind_of(type) == "number64"
+          needs_file(c, "number64.na")
         e.args = [what.args[0], what.args[1], fixed_int(e, i)]
         if kind_of(type) == "list"
           push(e.args, fixed_int(e, list_layout(type)))
           if program and not is_in(program.extras, "expect_lists.na")
             push(program.extras, "expect_lists.na")
+          # It can show any list.
+          needs_file(c, "number64.na")
   return plain("nothing")
 
 fn fixed_int(at: Expr, value: int) -> Expr
@@ -1505,7 +1614,7 @@ fn can_sort_by(c: Checker, e: Expr, list: text) -> bool
   let type = field_type(c, place, r, by.name)
   if type == ""
     return false
-  if not is_one_of("C", kind_of(type))
+  if not is_one_of("C", kind_of(type)) or is_kind(type, "number64")
     wrong_value(c, place, "`sort` can go by an int, a number or text, but `" + by.name + "` is " + described(type) + ".")
     return false
   return true
@@ -1534,13 +1643,13 @@ fn many_types(letter: text) -> text
 
 fn is_one_of(letter: text, kind: text) -> bool
   if letter == "C"
-    return kind == "int" or kind == "number" or kind == "text" or kind == "enum"
+    return kind == "int" or kind == "number" or kind == "number64" or kind == "text" or kind == "enum"
   if letter == "S"
     return kind == "list" or kind == "text"
   if letter == "O"
     return kind == "list"
   if letter == "V"
-    return kind == "int" or kind == "number" or kind == "bool" or kind == "text" or kind == "enum"
+    return kind == "int" or kind == "number" or kind == "number64" or kind == "bool" or kind == "text" or kind == "enum"
   if letter == "o"
     return kind == "list" or kind == "record" or kind == "maybe" or kind == "bytes" or kind == "text"
   if kind == "list"
@@ -1549,13 +1658,15 @@ fn is_one_of(letter: text, kind: text) -> bool
     return letter == "s"
   if kind == "bool"
     return letter == "v"
-  return (kind == "int" or kind == "number") and (letter == "v" or letter == "c")
+  return (kind == "int" or kind == "number" or kind == "number64") and (letter == "v" or letter == "c")
 
 fn type_of_letter(letter: text, first: text) -> text
   if letter == "i"
     return plain("int")
   if letter == "n"
     return plain("number")
+  if letter == "N"
+    return plain("number64")
   if letter == "b"
     return plain("bool")
   if letter == "w"
@@ -1984,14 +2095,14 @@ fn check_set(c: Checker, s: Stmt)
   if target.kind == "index" and is_kind(target.args[0].type, "text")
     wrong_value(c, target, "text can't be changed. Make a new one with `slice` and `+`.")
     return
-  if s.op != "=" and kind_of(type) != "int" and kind_of(type) != "number" and (kind_of(type) != "text" or s.op != "+=")
+  if s.op != "=" and kind_of(type) != "int" and kind_of(type) != "number" and kind_of(type) != "number64" and (kind_of(type) != "text" or s.op != "+=")
     wrong_value(c, target, "`" + s.op + "` doesn't work on " + described(type) + ".")
     return
   if s.op == "/=" and kind_of(type) == "int" and is_newest(c, s.file)
     mistake(c, s.file, s.sign_line, s.sign_col, "`/=` gives a number, and `" + shown_path(target) + "` is an int. Write `//=` for a whole one.")
     add_fix(c, "/", s.sign_line, s.sign_col)
     return
-  if s.op == "//=" and kind_of(type) == "number"
+  if s.op == "//=" and (kind_of(type) == "number" or kind_of(type) == "number64")
     wrong_value(c, target, "`//=` is for ints. For numbers, use `floor`.")
     return
   let got = ""

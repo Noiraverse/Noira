@@ -58,7 +58,8 @@ record Stmt file=0 line=0 col=0 kind="" name="" first="" op="" type="" args:[Exp
 
 record Arm condition:Expr body:[Stmt] name=""
 
-# int, number, bool    value: the number, its bits, or 1 and 0
+# int, number, bool    value: the number, its bits, or 1 and 0. The name of a number is how it was written
+# number64             value: its bits
 # text, name           name
 # color                value: its 4 bytes
 # choice               name, such as `Page.list`. The checker puts its number into `value`
@@ -464,6 +465,10 @@ fn read_record(p: Parser, start: Token) -> Record
       let type = read_small_type(p)
       if type == "@int32"
         field.default = read_small_default(p, place)
+      else if type == "number64"
+        field.default = Expr(file=p.file, line=place.line, col=place.col, kind="number", name="0.0")
+        if eat(p, "=")
+          field.default = read_unary(p)
       else if kind_of(type) == "record"
         type += "?"
       else if kind_of(type) != "list" and kind_of(type) != "dictionary" and kind_of(type) != "maybe" and kind_of(type) != "bytes"
@@ -1040,6 +1045,8 @@ fn read_atom(p: Parser) -> Expr
     return out
   if start.kind == "int" or start.kind == "number"
     out.value = start.value
+    # For one with 64 bits, the checker needs the digits.
+    out.name = start.text
   else if start.kind == "text"
     out.name = start.text
   else if is(p, "true") or is(p, "false")

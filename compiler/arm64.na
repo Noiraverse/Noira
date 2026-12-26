@@ -738,13 +738,21 @@ fn arm_f64(f: Fast, a: Code, o: Op, to: int)
     # fcvt to, d30
     arm_op(a, "1e624000", to, 30, 0)
     return
+  if kind == "f64_root"
+    # fsqrt d30, d30; fmov to, d30
+    arm_op(a, "1e61c000", 30, 30, 0)
+    arm_op(a, "9e660000", to, 30, 0)
+    return
   # fmov d31, right
   arm_op(a, "9e670000", 31, arm_held(f, a, o.args[1], 16), 0)
-  if kind == "f64_less" or kind == "f64_same"
+  if kind == "f64_less" or kind == "f64_same" or kind == "f64_up_to"
     # fcmp d30, d31; cset to
     arm_op(a, "1e602000", 0, 30, 31)
     if kind == "f64_less"
       arm(a, "9a9f07e0", 5 * 4096 + to)
+    else if kind == "f64_up_to"
+      # ls
+      arm(a, "9a9f07e0", 8 * 4096 + to)
     else
       arm(a, "9a9f07e0", 1 * 4096 + to)
     return

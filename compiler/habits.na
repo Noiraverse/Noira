@@ -416,7 +416,7 @@ fn plain_words(h: Habit)
 
 # The types of others, two by two.
 fn habit_types() -> [text]
-  let out = ["str", "text", "string", "text", "String", "text", "char", "text", "float", "number", "double", "number", "f32", "number", "f64", "number", "Number", "number"]
+  let out = ["str", "text", "string", "text", "String", "text", "char", "text", "float", "number", "double", "number64", "f32", "number", "f64", "number64", "float64", "number64", "float32", "number", "Number", "number"]
   for word in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "isize", "int32", "int64", "uint", "long", "Integer", "Int"]
     push(out, word)
     push(out, "int")
@@ -433,7 +433,7 @@ fn type_for(what: text) -> text
   return ""
 
 fn is_plain_type(what: text) -> bool
-  return what == "int" or what == "number" or what == "text" or what == "bool"
+  return what == "int" or what == "number" or what == "number64" or what == "text" or what == "bool"
 
 # After a `:` or `->`, and everywhere in the first line of a function.
 fn plain_types(h: Habit)

@@ -7,7 +7,8 @@ noira 1
 #   [int]                             a list. `private.na` writes [int]2 for one that nothing else can reach
 #   {text: int}                       a dictionary. After the checker it is [text: int], a list that knows its keys
 #   @int32                            an int that a field, a list or a library keeps in 32 bits. Programs write `int32`
-#   @number64                         a number that a library keeps in 64 bits
+#   number64                          a number with 64 bits
+#   @number64                         a number that a library keeps in 64 bits, and that is a `number` in the program
 #   @nothing                          what a function gives back that gives nothing back
 #   @empty                            that of `none`, where nothing says yet which record it stands for
 #
@@ -38,7 +39,7 @@ fn kind_of(type: text) -> text
   return "record"
 
 fn is_written_type(type: text) -> bool
-  return type == "int" or type == "text" or type == "number" or type == "bool" or type == "bytes"
+  return type == "int" or type == "text" or type == "number" or type == "number64" or type == "bool" or type == "bytes"
 
 # A type that has only its kind.
 fn plain(kind: text) -> text

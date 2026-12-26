@@ -1569,6 +1569,8 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return whole_number(m, e.value)
   if kind == "number"
     return pure(m, Op(kind="const", number=true, n=e.value))
+  if kind == "number64"
+    return whole_number(m, e.value)
   if kind == "text"
     return words(w, m, e.name)
   if kind == "none"
@@ -1623,6 +1625,12 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
         let flipped = bit_and(m.ops[v].n + 2147483648, 4294967295)
         return pure(m, Op(kind="const", number=true, n=flipped))
       return one(m, "fneg", true, v)
+    if is_kind(e.type, "number64")
+      let below = shift_left(1, 63)
+      if is_const(m, v)
+        return whole_number(m, m.ops[v].n + below)
+      # From -0, because 0 - 0 has no sign.
+      return both(m, "f64_subtract", false, whole_number(m, below), v)
     check_sum(w, m, p, "check_sub", 3, whole_number(m, 0), v, e.args[0])
     return one(m, "neg", false, v)
   if m.choose and (kind == "and" or kind == "or") and is_quick_truth(w, p, e, 5)
@@ -1873,7 +1881,7 @@ fn part_giver(w: Whole, p: Place, e: Expr) -> int
   return callee
 
 fn is_plain_value(type: text) -> bool
-  return is_kind(type, "int") or is_kind(type, "number") or is_kind(type, "bool")
+  return is_kind(type, "int") or is_kind(type, "number") or is_kind(type, "number64") or is_kind(type, "bool")
 
 # How long the part from `from` to `to` is, once it is sure that `what` has it.
 fn part_size(w: Whole, m: Maker, p: Place, e: Expr, what: int, from: int, to: int) -> int
@@ -1926,6 +1934,32 @@ fn check_sum(w: Whole, m: Maker, p: Place, kind: text, how: int, a: int, b: int,
     return
   pure_check(m, Op(kind=kind, args=[a, b], n=packed_place(at) + shift_left(how, 20)))
 
+# The same for numbers with 64 bits.
+fn wide_operation(w: Whole, m: Maker, p: Place, op: text, right: Expr, a: int, b: int) -> int
+  if op == "%"
+    return call_named(w, m, p, "rest_64", [a, b], right)
+  if op == "mod"
+    return call_named(w, m, p, "mod_64", [a, b], right)
+  if op == "+"
+    return both(m, "f64_add", false, a, b)
+  if op == "-"
+    return both(m, "f64_subtract", false, a, b)
+  if op == "*"
+    return both(m, "f64_multiply", false, a, b)
+  if op == "/"
+    return both(m, "f64_divide", false, a, b)
+  if op == "=="
+    return both(m, "f64_same", false, a, b)
+  if op == "!="
+    return one(m, "not", false, both(m, "f64_same", false, a, b))
+  if op == "<"
+    return both(m, "f64_less", false, a, b)
+  if op == "<="
+    return both(m, "f64_up_to", false, a, b)
+  if op == ">"
+    return both(m, "f64_less", false, b, a)
+  return both(m, "f64_up_to", false, b, a)
+
 # `a op b`. `left` and `right` are how they are written, for their types and places.
 fn operation(w: Whole, m: Maker, p: Place, op: text, left: Expr, right: Expr, a: int, b: int) -> int
   if is_kind(left.type, "text")
@@ -1943,6 +1977,8 @@ fn operation(w: Whole, m: Maker, p: Place, op: text, left: Expr, right: Expr, a:
     return same
   if op == "over"
     return both(m, "fdiv", true, one(m, "number_of", true, a), one(m, "number_of", true, b))
+  if is_kind(type, "number64")
+    return wide_operation(w, m, p, op, right, a, b)
   if gives_number(left)
     if op == "%"
       return call_named(w, m, p, "rest_of_number", [a, b], right)
@@ -2457,9 +2493,11 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     let type = e.args[0].type
     if type != ""
       kind = kind_of(type)
+  if name == "sqrt" and kind == "number64"
+    return one(m, "f64_root", false, args[0])
   if name == "sqrt"
     return lower_machine(w, m, p, "root", args)
-  if w.arm and (name == "floor" or name == "round" or name == "abs" and kind != "int")
+  if w.arm and kind != "number64" and (name == "floor" or name == "round" or name == "abs" and kind != "int")
     # Processors for x64 only have this since 2008, and not all of them.
     return one(m, name, true, args[0])
   if name == "clamp"
@@ -2497,7 +2535,7 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if name == "unsigned_shift_right"
       return both(m, "shr", false, args[0], args[1])
     return both(m, "sar", false, args[0], args[1])
-  if is_in(["get_byte", "get_int32", "get_number", "put_byte", "put_int32", "put_number"], name)
+  if is_in(["get_byte", "get_int32", "get_number", "put_byte", "put_int32", "put_number", "get_number64", "put_number64"], name)
     return lower_bytes(w, m, name, args, packed_place(e), sure)
   if name == "length" and (kind == "text" or kind == "bytes")
     return pure(m, Op(kind="field", args=args))
@@ -2505,10 +2543,18 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return length_of(w, m, args[0], tag_of_list(w, e.args[0].type))
   if name == "number" and kind == "int"
     return one(m, "number_of", true, args[0])
+  if name == "number" and kind == "number64"
+    return one(m, "f64_to_number", true, args[0])
+  if name == "number64" and kind == "int"
+    return one(m, "f64_of_int", false, args[0])
+  if name == "number64" and kind == "number"
+    return one(m, "f64_of_number", false, args[0])
+  if name == "number64" and kind == "number64"
+    return args[0]
   if name == "number" and kind == "number" or name == "int" and kind == "int"
     return args[0]
-  if name == "int" and kind == "number"
-    return lower_int(w, m, p, args[0], e)
+  if name == "int" and (kind == "number" or kind == "number64")
+    return lower_int(w, m, p, args[0], e, kind == "number64")
   if name == "pop"
     return lower_pop(w, m, p, args[0], e)
   if name == "push"
@@ -2615,6 +2661,8 @@ fn lower_bytes(w: Whole, m: Maker, name: text, args: [int], at: int, sure: bool)
   let size = 4
   if name == "get_byte" or name == "put_byte"
     size = 1
+  else if name == "get_number64" or name == "put_number64"
+    size = 8
   if name == "put_byte"
     check_fits(m, args[2], args[2], 256, size, at)
   else if name == "put_int32"
@@ -2688,14 +2736,19 @@ fn needs_scratch(w: Whole, index: int) -> bool
   return w.scratch[index] == 1
 
 # The processor gives the smallest int for every number that is too large, and then the runtime has another look.
-fn lower_int(w: Whole, m: Maker, p: Place, v: int, e: Expr) -> int
-  let out = one(m, "truncated", false, v)
+fn lower_int(w: Whole, m: Maker, p: Place, v: int, e: Expr, wide: bool) -> int
+  let kind = "truncated"
+  let by = "int_of_number"
+  if wide
+    kind = "f64_to_int"
+    by = "int_of_number64"
+  let out = one(m, kind, false, v)
   let rare = new_join(m)
   let fine = new_join(m)
   split(m, both(m, "eq", false, out, whole_number(m, shift_left(1, 63))), rare, fine)
   land(m, rare)
   if m.at >= 0
-    call_named(w, m, p, "int_of_number", [v, whole_number(m, packed_place(e))], e)
+    call_named(w, m, p, by, [v, whole_number(m, packed_place(e))], e)
   leave(m, fine, -1)
   land(m, fine)
   return out
@@ -2923,9 +2976,9 @@ fn written_by(e: Expr) -> int
 
 # What only runtimes can do. -2 when it is something else.
 fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
-  if name == "address" or name == "text_at" or name == "trusted"
+  if name == "address" or name == "text_at" or name == "trusted" or name == "bits64" or name == "number64_at"
     return args[0]
-  if name == "bits" or name == "lowest_bit" or name == "f64_to_int" or name == "f64_of_int"
+  if name == "bits" or name == "lowest_bit" or name == "f64_to_int" or name == "f64_of_int" or name == "f64_root"
     return one(m, name, false, args[0])
   if name == "f64_of_number" or name == "truncated"
     return one(m, name, false, args[0])

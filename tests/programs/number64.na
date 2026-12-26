@@ -1,0 +1,86 @@
+# Numbers with 64 bits: how they are written, read, kept and added up. Python gives the same digits.
+const pi: number64 = 3.141592653589793
+const tenth = 0.1
+const low = -2.5
+
+record Body x:number64 y:number64=1.5 m:number64=-0.1 name=""
+
+fn half(n: number64) -> number64
+  return n / 2.0
+
+fn main()
+  let a: number64 = 0.1
+  let b = a + 0.2
+  print(b)
+  print(0.3 + a)
+  print(pi * 2.0)
+  print(tenth * a)
+  print(low * a)
+  print(1 / 3)
+  let third: number64 = 1 / 3
+  print(third)
+  let c = Body(x=2.0)
+  print(f"{c.x} {c.y} {c.m} {-c.m}")
+  c.x += 0.1
+  c.m *= c.x
+  print(c.x)
+  print(c.m)
+  let list: [number64] = [0.1, 0.2, 3.0]
+  push(list, half(b))
+  for x in list
+    print(x)
+  sort(list)
+  print(f"{list[0]} {list[3]} {find(list, 0.2)} {contains(list, 9.0)}")
+  let same = copy(list)
+  print(same == list)
+  print(sqrt(a) + sqrt(2.0))
+  print(floor(-2.5 * a * 10.0))
+  print(round(b * 10.0))
+  print(max(0.0, b))
+  print(min(b, 0.1))
+  print(abs(-b))
+  print(clamp(b, 0.0, 0.25))
+  print(int(b * 100.0))
+  print(number(b))
+  print(number64(3) / 7.0)
+  print(number64(0.1))
+  print(b % 0.07)
+  print(-b % 0.07)
+  let t = number64("1.7976931348623157e308") else 0.0
+  print(t)
+  let u = number64(" 5e-324 ") else 1.0
+  let v = number64("x") else 1.0
+  print(u)
+  print(v)
+  print(b < 0.3 or b > 0.30000000000000003)
+  print(b <= 0.30000000000000004)
+  let by: {text: number64} = {}
+  by["a"] = 1.25
+  by["a"] += 0.5
+  print(get(by, "a", 0.0) + get(by, "b", 0.1))
+  let block = bytes(16)
+  put_number64(block, 8, b)
+  print(get_number64(block, 8))
+  expect(b > 0.0)
+  expect(list == [0.1, 0.15000000000000002, 0.2, 3.0])
+  let many: [number64] = filled(3, 0.1)
+  print(many[2] + hypot(3.0, a) + lerp(0.0, a, 0.5))
+  for word in ["1e21", "123456789012345680000", "1e-7", "0.00001", "-2.5e-9", "4503599627370496.5", "0.1e-400", " .5 "]
+    let n = try number64(word)
+    print(f"{n} {n / 3.0} {n * n} {sqrt(abs(n))}")
+  let zero: number64 = 0.0
+  print(f"{1.0 / zero} {-1.0 / zero} {zero / zero == zero / zero} {-zero}")
+  let e = energy([1.0, 0.5, 0.25], 1000)
+  print(e)
+  let large = number64("2e308") else 0.0
+  print(large)
+  expect(b == 0.3)
+
+fn energy(list: [number64], times: int) -> number64
+  let sum: number64 = 0.0
+  for i in 0..times
+    for x in list
+      sum += x / number64(i + 1)
+    if sum >= 10.0
+      sum -= 9.5
+  return sum

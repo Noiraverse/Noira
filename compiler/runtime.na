@@ -590,13 +590,25 @@ fn text_of_number(n: number) -> text
     return sign + "0"
   let power = power_of(b)
   let part = whole_part(b)
-  # The number is top / under. Reading gives it back for anything less than `more / under` above it or
-  # `less / under` below it, and when it is even also for exactly that far.
   let even = part % 2 == 0
   if power > -57 and power < 30
     # From 0.0000000001 to 9000000000000000, the same fits into usual ints.
     return near_text_of(length(sign), part, power, even)
-  let top = [part]
+  let digits: [int] = []
+  let dot = digits_of(part, power, part == 8388608, true, digits)
+  return sign + placed(digits, dot)
+
+# Puts the digits of `part * 2^power` into `digits` and gives back where the dot is. The number is top / under. Reading gives it back for
+# anything less than `more / under` above it or `less / under` below it, and when it is even also for exactly that far. `first`
+# says that no smaller number has the same power of 2. Halfway between two
+# last digits, it takes the higher one with `up`, and otherwise the even one.
+fn digits_of(part: int, power: int, first: bool, up: bool, digits: [int]) -> int
+  let even = part % 2 == 0
+  # In pieces of 9 digits.
+  let top: [int] = []
+  while part > 0
+    push(top, part % 1000000000)
+    part = part // 1000000000
   let under = [1]
   let more = [1]
   let less = [1]
@@ -609,7 +621,7 @@ fn text_of_number(n: number) -> text
   double(top, 1)
   double(under, 1)
   # The next number down is only half as far away at a power of 2.
-  if part == 8388608
+  if first
     double(top, 1)
     double(under, 1)
     double(more, 1)
@@ -627,7 +639,6 @@ fn text_of_number(n: number) -> text
     if near
       dot -= 1
   # The first digit has already been moved in front of the dot.
-  let digits: [int] = []
   while true
     let digit = 0
     while compare(top, under) >= 0
@@ -636,15 +647,16 @@ fn text_of_number(n: number) -> text
     let low = compare(top, less) < 0 or even and compare(top, less) == 0
     let high = reaches(top, more, under, even)
     if low or high
-      if high and (not low or compare(sum(top, top), under) >= 0)
+      let half = compare(sum(top, top), under)
+      if high and (not low or half > 0 or half == 0 and (up or digit % 2 == 1))
         digit += 1
       push(digits, 48 + digit)
-      return sign + placed(digits, dot)
+      return dot
     push(digits, 48 + digit)
     multiply(top, 10)
     multiply(more, 10)
     multiply(less, 10)
-  return ""
+  return dot
 
 # `minus` is 1 for a number below 0.
 fn near_text_of(minus: int, part: int, power: int, even: bool) -> text

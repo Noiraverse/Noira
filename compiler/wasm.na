@@ -575,8 +575,8 @@ fn web_code(kind: text) -> int
   for i in 0..length(names)
     if names[i] == kind
       return codes[i]
-  let more = ["fadd", "fsub", "fmul", "fdiv", "f64_add", "f64_subtract", "f64_multiply", "f64_divide", "f64_same", "f64_less", "fneg", "root", "lowest_bit", "number_of"]
-  let others = [146, 147, 148, 149, 160, 161, 162, 163, 97, 99, 140, 145, 122, 180]
+  let more = ["fadd", "fsub", "fmul", "fdiv", "f64_add", "f64_subtract", "f64_multiply", "f64_divide", "f64_same", "f64_less", "f64_up_to", "f64_root", "fneg", "root", "lowest_bit", "number_of"]
+  let others = [146, 147, 148, 149, 160, 161, 162, 163, 97, 99, 101, 159, 140, 145, 122, 180]
   for i in 0..length(more)
     if more[i] == kind
       return others[i]
@@ -777,7 +777,7 @@ fn web_f64(w: Web, o: Op)
     push(w.code, 27)
   else
     push(w.code, web_code(kind))
-    if kind == "f64_less" or kind == "f64_same"
+    if kind == "f64_less" or kind == "f64_same" or kind == "f64_up_to"
       push(w.code, 173)
     else
       push(w.code, 189)

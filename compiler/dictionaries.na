@@ -319,7 +319,7 @@ fn count_gets(e: Expr, list: text, key: text) -> int
     if path_of(e.args[0]) == list and path_of(e.args[1]) == key
       return 1 + count_gets(e.args[2], list, key) * 2
     return 2
-  if not is_in(["name", "field", "int", "number", "bool", "+", "-", "*"], e.kind)
+  if not is_in(["name", "field", "int", "number", "number64", "bool", "+", "-", "*"], e.kind)
     return 2
   let out = 0
   for arg in e.args

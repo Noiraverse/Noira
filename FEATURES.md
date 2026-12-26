@@ -16,22 +16,24 @@ A test fails when a word or function is missing here.
 | Choices | `enum Page list new import`, used as `Page.list`, and `match`. "Choices" below says how |
 | Dictionaries | `{"An": 31}`, of the type `{text: int}`, with `ages["An"]`, `get`, `contains`, `remove`, `clear` and `length`. "Dictionaries" below says how |
 | Constants | `const width = 80` at the left edge. "Constants" below says how |
-| Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`). Fields, and the items of lists and dictionaries, can also be `int32`, as in `record Edge to:int32=-1` and `[int32]`. They take 32 bits, you read them as an `int`, and storing one that doesn't fit stops the program |
+| Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `number64` (64 bits, `let x: number64 = 1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`). Fields, and the items of lists and dictionaries, can also be `int32`, as in `record Edge to:int32=-1` and `[int32]`. They take 32 bits, you read them as an `int`, and storing one that doesn't fit stops the program |
 | Mistakes | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `if`, `else`, `match`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
 | Operators | `+ - * / // %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\r`, `\t`, `\"` and `\\` work inside quotes, and `f"{name} is {age}"` puts values into a text |
 | Lists | `push(list, a)` or `push(list, a, b, c)`, `push_all(list, other)`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
 | Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
-| Conversion | `int`, `number`, `text`, `is_int`, `is_number` |
+| Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)` |
-| Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
+| Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
 | Can't be names | The words in this table that begin a line or stand between values |
 
-`embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large stops the program, and `wrapping_add`, `wrapping_sub` and `wrapping_mul` start again at the other end instead. `7 / 2` is the number 3.5, and `7 // 2` is the int 3. `//` and `%` round down, also below 0: `-7 // 2` is -4, and `-7 % 3` is 2. So `i % n` is never below 0 when `n` is above it. `hypot` works with 32 bits like everything else, so its last digit can differ from what another language gets with 64. A bad index, a division by 0 and the like stop the program with the file, line and column.
+`embed("level.txt")` is the text of a file next to the one that says it, as it was when the program was built. Recursion works, up to 10,000 calls inside each other. Lists and records are shared when they are passed on, not copied. An int that gets too large stops the program, and `wrapping_add`, `wrapping_sub` and `wrapping_mul` start again at the other end instead. `7 / 2` is the number 3.5, and `7 // 2` is the int 3. `//` and `%` round down, also below 0: `-7 // 2` is -4, and `-7 % 3` is 2. So `i % n` is never below 0 when `n` is above it. `hypot` of two `number` works with 32 bits, so its last digit can differ from what another language gets with 64.
+
+A `number64` has 15 to 17 digits, where a `number` has 6 to 9. Digits in the program fit both, so `x * 0.5` works for each, and `let third: number64 = 1 / 3` has all digits. A `number` and a `number64` don't mix: `number64(x)` and `number(x)` turn one into the other. `sqrt`, `floor`, `round`, `abs`, `sign`, `min`, `max`, `clamp`, `lerp` and `hypot` take both kinds. `sin`, `cos` and `atan2` only have 32 bits so far, and a function of a C library still takes a `number` for its `number64`. Very large and very small ones are written with a power of 10, such as `1.5e-9`. A bad index, a division by 0 and the like stop the program with the file, line and column.
 
 ### Lists and text
 
@@ -465,6 +467,12 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.120
+
+- `number64` is a number with 64 bits, for variables, fields, lists, dictionaries, constants and functions. Digits in the program fit both kinds: in `x * 0.5`, the 0.5 has as many bits as `x`. It prints the shortest digits that give the same number again, as Python does. `number64(what)` reads one from a text, and `get_number64` and `put_number64` work on `bytes`.
+- On processors for x64, sums with 64 bits stay in the registers for numbers through loops, lists and records. Simulating planets for 5 million steps with 64 bits takes 237 ms, where the same program in C takes 261 with GCC and 184 with Clang.
+- `noira fix` turns the types `double`, `f64` and `float64` of other languages into `number64`.
 
 ### 0.3.119
 

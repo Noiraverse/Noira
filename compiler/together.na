@@ -97,7 +97,7 @@ fn find_uses(c: Company, m: Maker, able: [bool])
           add_use(c, m, asked, arg, at, o.start - 1)
     if part.by >= 0 and (part.how == "branch" or part.how == "return")
       let by = m.ops[part.by]
-      if part.how == "branch" and is_in(["eq", "lt", "feq", "flt", "fle"], by.kind)
+      if part.how == "branch" and is_compare(by)
         for arg in by.args
           add_use(c, m, asked, arg, at, part.end)
       else if asked[part.by]

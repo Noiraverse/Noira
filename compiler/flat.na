@@ -71,7 +71,7 @@ fn find_flat(program: Program)
 fn can_be_flat(r: Record) -> bool
   for field in r.fields
     let kind = kind_of(field.type)
-    if kind != "int" and kind != "number" and kind != "bool" and kind != "enum" and kind != "text"
+    if kind != "int" and kind != "number" and kind != "number64" and kind != "bool" and kind != "enum" and kind != "text"
       return false
   return r.name != "mistake" and length(r.fields) > 0 and size_of_record(r) <= most_flat()
 
@@ -324,7 +324,7 @@ fn follow_in(f: Flats, e: Expr, how: text)
 
 fn rule_out_all_in(f: Flats, type: text)
   let kind = kind_of(type)
-  if kind == "int" or kind == "number" or kind == "bool" or kind == "enum" or kind == "text" or kind == "bytes" or kind == "nothing"
+  if kind == "int" or kind == "number" or kind == "number64" or kind == "bool" or kind == "enum" or kind == "text" or kind == "bytes" or kind == "nothing"
     return
   # shortcut: whatever else is compared could have any of them inside.
   for i in 0..length(f.bad)

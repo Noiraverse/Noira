@@ -298,6 +298,40 @@ fn read_number(r: Reader, token: Token)
   else
     token.kind = "number"
     token.value = bits_of(value, after)
+    token.text = slice(r.text, start, r.at)
+
+# The bits of the 64-bit number closest to one that is written with digits and a dot.
+fn wide_bits_of(what: text) -> int
+  let digits = 0
+  let whole = 1
+  let dot = false
+  for i in 0..length(what)
+    if what[i] == 46
+      dot = true
+    else
+      digits = digits * 10 + what[i] - 48
+      if dot
+        whole *= 10
+  if digits == 0
+    return 0
+  # As in `bits_of`, with 53 bits.
+  let power = 0
+  while digits / whole >= 9007199254740992
+    whole *= 2
+    power += 1
+  let part = digits / whole
+  let rest = digits % whole
+  while part < 4503599627370496
+    rest *= 2
+    part *= 2
+    power -= 1
+    if rest >= whole
+      part += 1
+      rest -= whole
+  if rest * 2 > whole or rest * 2 == whole and part % 2 == 1
+    part += 1
+  # A `part` with 54 bits goes on into the next power by itself.
+  return shift_left(power + 1074, 52) + part
 
 # The bits of the 32-bit number closest to `digits` with `after` of them behind the dot.
 fn bits_of(digits: int, after: int) -> int

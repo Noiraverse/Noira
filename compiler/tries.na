@@ -192,7 +192,7 @@ fn pull_out(t: Tries, e: Expr, out: [Stmt])
 # Whether a value could be another one after a call. What belongs to something stays where it is, so that `owner.na` sees
 # where it comes from.
 fn is_worked_out(e: Expr) -> bool
-  if e.kind == "int" or e.kind == "number" or e.kind == "bool" or e.kind == "text" or e.kind == "none" or e.kind == "name"
+  if e.kind == "int" or e.kind == "number" or e.kind == "number64" or e.kind == "bool" or e.kind == "text" or e.kind == "none" or e.kind == "name"
     return false
   if e.kind == "field" or e.kind == "index" or e.kind == "entry"
     return is_one_of("V", kind_of(e.type)) and kind_of(e.type) != "text" or has_call(e)

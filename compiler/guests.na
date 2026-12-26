@@ -102,7 +102,7 @@ fn ask(m: Maker, who: [int], counts: [int], o: Op, i: int, start: int)
       # Only sums and comparisons read them from memory. A 0 is quick to make.
       if value.n == 0 or value.n < 0 or value.n > 4294967295 or not is_in(["fadd", "fsub", "fmul", "fdiv", "fmin", "fmax", "feq", "flt", "fle"], o.kind)
         return
-    else if can_compare(value) or o.kind == "div" or o.kind == "rem" or o.number
+    else if can_compare(value) or o.kind == "div" or o.kind == "rem" or o.number or starts_with(o.kind, "f64_") or o.kind == "deq" or o.kind == "dlt" or o.kind == "dle"
       return
   else if is_loose(value) or value.place < 32 or value.start >= start
     return

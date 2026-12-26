@@ -92,7 +92,7 @@ fn type_of_constant(c: Checker, k: Fixed) -> text
       got = want
   else
     got = value_of(c, value, "")
-  if got != "" and not is_in(["int", "number", "bool", "text", "enum"], kind_of(got))
+  if got != "" and not is_in(["int", "number", "number64", "bool", "text", "enum"], kind_of(got))
     wrong_value(c, value, "a constant is a number, a text, true, false or a choice, and this is " + described(got) + ". Write a function that gives it instead.")
     got = ""
   c.locals = locals
@@ -127,13 +127,18 @@ fn use_constant(c: Checker, e: Expr, k: Fixed) -> text
   e.args = []
   e.name = k.name
   e.kind = "call"
-  if is_in(["int", "number", "bool", "text", "choice"], value.kind)
+  if is_in(["int", "number", "number64", "bool", "text", "choice"], value.kind)
     e.kind = value.kind
     e.name = value.name
     e.value = value.value
   else if value.kind == "neg" and value.args[0].kind == "int"
     e.kind = "int"
     e.value = 0 - value.args[0].value
+  else if value.kind == "neg" and (value.args[0].kind == "number" or value.args[0].kind == "number64")
+    let size = value.args[0]
+    e.kind = "neg"
+    e.name = ""
+    e.args = [Expr(file=e.file, line=e.line, col=e.col, kind=size.kind, name=size.name, value=size.value, type=size.type)]
   return type
 
 # `noice.cream`, a constant of a library. Gives `none` when this is something else.

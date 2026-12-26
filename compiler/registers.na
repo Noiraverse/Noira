@@ -32,6 +32,10 @@ record Seat order:[int] before:[number] calls:[int] active:[int] holders:[int]
 fn is_loose(o: Op) -> bool
   return (o.kind == "const" or o.kind == "words" or o.kind == "globals") and o.place < 0 or o.inside
 
+# Whether a function gets this as a number. One with 64 bits goes there as an int.
+fn is_short_number(o: Op) -> bool
+  return o.number and not o.long
+
 # Whether nothing has to be done where this op is.
 fn is_silent(o: Op) -> bool
   return is_loose(o) or o.kind == "const"
@@ -54,7 +58,7 @@ fn is_call(o: Op) -> bool
   return is_lanes(o) or o.kind == "call" or o.kind == "copy" or o.kind == "same_bytes" or o.kind == "same_numbers" or o.kind == "system" or o.kind == "windows"
 
 fn is_compare(o: Op) -> bool
-  return o.kind == "eq" or o.kind == "lt" or o.kind == "feq" or o.kind == "flt" or o.kind == "fle"
+  return o.kind == "eq" or o.kind == "lt" or o.kind == "feq" or o.kind == "flt" or o.kind == "fle" or o.kind == "deq" or o.kind == "dlt" or o.kind == "dle"
 
 # Processors can work out an address such as `at + i * 8 + 16` while they read or write there.
 fn fold_address(m: Maker, o: Op)
@@ -105,7 +109,7 @@ fn fold_scaled(m: Maker, o: Op)
     size = o.size
   else if kind != "load" and kind != "store"
     return
-  if o.number or length(o.args) > 1 and m.ops[o.args[length(o.args) - 1]].number
+  if is_short_number(o) or length(o.args) > 1 and is_short_number(m.ops[o.args[length(o.args) - 1]])
     return
   fold_into(m, o, 0, 1)
   let sum = m.ops[o.args[0]]
@@ -379,7 +383,7 @@ fn find_hands(m: Maker, r: Registers, s: Seat) -> [int]
       let ints = 0
       let numbers = 0
       for arg in m.ops[v].args
-        if m.ops[arg].number
+        if is_short_number(m.ops[arg])
           if numbers < length(r.takes_numbers)
             out[arg] = r.takes_numbers[numbers]
           numbers += 1
