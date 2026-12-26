@@ -107,7 +107,7 @@ fn look_for_items(w: Whole, p: Place, l: Sure, body: [Stmt], sometimes: bool)
       l.fits = false
     for e in s.args
       look_for_items_in(w, p, l, e, later)
-    if s.kind == "let" and not later and count_name(l.changed, s.name) == 1 and index_bits(w, l, s.args[0]) >= 0
+    if s.kind == "let" and not later and count_name(l.changed, s.name) == 1 and index_reach(w, l, s.args[0]) >= 0
       push(l.lets, s.name)
       push(l.values, s.args[0])
     let first = true
@@ -155,7 +155,7 @@ fn look_for_items_in(w: Whole, p: Place, l: Sure, e: Expr, sometimes: bool)
   let type = e.args[0].type
   if not is_kind(type, "text") and (not is_kind(type, "list") or l.writes[tag_of_list(w, type)])
     return
-  if not is_fixed(w, l, e.args[0], 4) or index_bits(w, l, e.args[1]) < 0
+  if not is_fixed(w, l, e.args[0], 4) or index_reach(w, l, e.args[1]) < 0
     return
   # What an `if` is about is often that one of its places isn't in the list.
   if sometimes and has_whole_number(l, e.args[1])
@@ -192,32 +192,30 @@ fn note_lets(l: Sure, e: Expr)
     note_lets(l, e.args[0])
     note_lets(l, e.args[1])
 
-# How many bits this can have, when each of its parts has at most `part_bits`. -1 when it can be anything.
-fn index_bits(w: Whole, l: Sure, e: Expr) -> int
+# How far from 0 this can get, when each of its parts goes up to 2^30, as `part_bits` says. -1 when it can be anything.
+fn index_reach(w: Whole, l: Sure, e: Expr) -> int
   if not is_plain(e) or not is_kind(e.type, "int")
     return -1
   if e.kind == "int"
     if e.value < 0 or e.value >= shift_left(1, part_bits())
       return -1
-    return part_bits()
+    return e.value
   if e.kind == "name" and is_in(l.lets, e.name)
-    return index_bits(w, l, l.values[place_of_name(l, e.name)])
+    return index_reach(w, l, l.values[place_of_name(l, e.name)])
   if e.kind == "name" and e.name == l.name or is_fixed(w, l, e, 4)
-    return part_bits()
+    return shift_left(1, part_bits())
   if e.kind != "+" and e.kind != "-" and e.kind != "*"
     return -1
-  let a = index_bits(w, l, e.args[0])
-  let b = index_bits(w, l, e.args[1])
-  if a < 0 or b < 0
+  let a = index_reach(w, l, e.args[0])
+  let b = index_reach(w, l, e.args[1])
+  let limit = shift_left(1, 61)
+  if a < 0 or b < 0 or a > limit or b > limit
     return -1
-  let out = a + b
   if e.kind != "*"
-    out = a + 1
-    if b > a
-      out = b + 1
-  if out > 62
+    return a + b
+  if b > 0 and a > limit / b
     return -1
-  return out
+  return a * b
 
 # Whether this is a variable, or a field or an item in others, that has the same value in all rounds.
 fn is_fixed(w: Whole, l: Sure, e: Expr, far: int) -> bool

@@ -483,7 +483,9 @@ fn lower_stmt(w: Whole, m: Maker, p: Place, s: Stmt)
   if kind == "let"
     add_variable(m, s.name, index_value(w, m, p, s.args[0]))
   else if kind == "set"
-    lower_set(w, m, p, s)
+    lower_set(w, m, p, s, none)
+  else if kind == "if" and sets_one_place(w, m, p, s)
+    lower_set(w, m, p, s.arms[0].body[0], s)
   else if kind == "if"
     let end = new_join(m)
     for arm in s.arms
@@ -684,6 +686,67 @@ fn write_loop(w: Whole, m: Maker, p: Place, s: Stmt, sets: [int], writes: [bool]
 fn grows(s: Stmt) -> bool
   return s.op == "+=" and s.name == "@drop_text"
 
+# Whether this is an `if` with an `else` that both only put an int or a bool into the same item, and can be asked without going one
+# way or the other. Then one line can do it, and the processor has nothing to guess.
+fn sets_one_place(w: Whole, m: Maker, p: Place, s: Stmt) -> bool
+  if not m.choose or length(s.arms) != 2 or s.arms[1].condition
+    return false
+  let condition = s.arms[0].condition
+  if not condition or not is_quick_truth(w, p, condition, 5)
+    return false
+  for arm in s.arms
+    if length(arm.body) != 1
+      return false
+    let line = arm.body[0]
+    if line.kind != "set" or line.op != "=" or line.name != "" or line.args[0].kind != "index" or not is_quick(w, p, line.args[1])
+      return false
+  let one = s.arms[0].body[0].args[0]
+  let other = s.arms[1].body[0].args[0]
+  if not is_kind(one.type, "int") and not is_kind(one.type, "bool")
+    return false
+  for i in 0..2
+    if one.args[i].kind != other.args[i].kind or one.args[i].name != other.args[i].name or one.args[i].value != other.args[i].value or length(one.args[i].args) > 0 or not is_plain(one.args[i])
+      return false
+  # Otherwise a message would have to say which of the two lines it was.
+  return one.args[0].kind == "name" and is_sure(p, one.args[1]) and is_sure(p, other.args[1])
+
+fn one_of_two(w: Whole, m: Maker, p: Place, s: Stmt) -> int
+  let by = whole_number(m, 0)
+  let condition = s.arms[0].condition
+  if condition
+    by = value(w, m, p, condition)
+  let yes = value(w, m, p, s.arms[0].body[0].args[1])
+  let no = value(w, m, p, s.arms[1].body[0].args[1])
+  let asked = m.ops[by]
+  if is_const(m, by)
+    if asked.n != 0
+      return yes
+    return no
+  if (asked.kind == "eq" or asked.kind == "lt") and can_compare(m.ops[asked.args[1]])
+    return chosen(m, by, true, yes, no)
+  if is_const(m, yes) and is_const(m, no) and m.ops[yes].n == 1 and m.ops[no].n == 0
+    return by
+  return chosen(m, both(m, "eq", false, by, whole_number(m, 0)), true, no, yes)
+
+# Whether this is there at any time, so that it can be worked out before anybody knows whether it's needed.
+fn is_quick(w: Whole, p: Place, e: Expr) -> bool
+  if not is_plain(e) or not is_kind(e.type, "int") and not is_kind(e.type, "bool")
+    return false
+  if e.kind == "name" or e.kind == "int" or e.kind == "bool"
+    return true
+  return e.kind == "index" and is_kind(e.args[0].type, "list") and is_sure(p, e.args[1]) and e.args[0].kind == "name"
+
+fn is_quick_truth(w: Whole, p: Place, e: Expr, most: int) -> bool
+  if most == 0 or not is_plain(e)
+    return false
+  if e.kind == "and" or e.kind == "or"
+    return is_quick_truth(w, p, e.args[0], most - 1) and is_quick_truth(w, p, e.args[1], most - 1)
+  if e.kind == "not"
+    return is_quick_truth(w, p, e.args[0], most - 1)
+  if is_in(["==", "!=", "<", "<=", ">", ">="], e.kind)
+    return is_quick(w, p, e.args[0]) and is_quick(w, p, e.args[1])
+  return is_kind(e.type, "bool") and is_quick(w, p, e)
+
 # What such a line adds, when all of it can be written behind the text without making another one first. Otherwise nothing.
 fn pieces_to_add(w: Whole, s: Stmt) -> [Expr]
   let out: [Expr] = []
@@ -695,8 +758,9 @@ fn pieces_to_add(w: Whole, s: Stmt) -> [Expr]
         return []
   return out
 
-# First the record or list, then the index, then the new value, and only then the old one.
-fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
+# First the record or list, then the index, then the new value, and only then the old one. With `by`, the value is one of two, as
+# `sets_one_place` says.
+fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt, by: Stmt?)
   let target = s.args[0]
   let op = ""
   if s.op != "="
@@ -747,6 +811,9 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
     set_field(w, m, r, place, holder, v)
     wrote(w, m, p, w.firsts[r] + place)
     note_version(m, w.firsts[r] + place)
+    let type = w.records[r].fields[place].type
+    if is_number(type) or size_of_field(type) == 8
+      note_written(m, holder, place, w.firsts[r] + place, v)
     if s.name != "" and not grows(s)
       free_with(w, m, p, s.name, old)
     free_used(w, m, p, outer)
@@ -755,7 +822,11 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   let index = -1
   if not found
     index = index_value(w, m, p, target.args[1])
-  let v = value(w, m, p, right)
+  let v = -1
+  if by
+    v = one_of_two(w, m, p, by)
+  else
+    v = value(w, m, p, right)
   let tag = tag_of_list(w, target.args[0].type)
   if target.kind == "entry"
     # Only now, because the new value may have changed what is where.
@@ -783,6 +854,8 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   add_op(m, Op(kind="set_item", args=[items, index, v], size=size_of_item(target.args[0].type)))
   wrote(w, m, p, tag + 1)
   note_version(m, tag + 1)
+  if target.type != "" and (is_number(target.type) or size_of_item(target.args[0].type) == 8)
+    note_written(m, items, index, tag + 1, v)
   if s.name != ""
     free_with(w, m, p, s.name, old)
   free_used(w, m, p, outer)
@@ -847,7 +920,11 @@ fn items_of(w: Whole, m: Maker, list: int, tag: int) -> int
 
 # An item that is certain to be there.
 fn item_at(w: Whole, m: Maker, list: int, index: int, tag: int, type: text) -> int
-  let o = Op(kind="item", number=is_number(type), args=[items_of(w, m, list, tag), index], tag=tag + 1)
+  let items = items_of(w, m, list, tag)
+  let there = written_value(m, items, index, tag + 1)
+  if there >= 0
+    return there
+  let o = Op(kind="item", number=is_number(type), args=[items, index], tag=tag + 1)
   o.version = version_of(m.parts[m.at], tag + 1)
   if o.number
     o.size = 4
@@ -860,6 +937,9 @@ fn item_at(w: Whole, m: Maker, list: int, index: int, tag: int, type: text) -> i
 fn read_field(w: Whole, m: Maker, holder: int, r: int, place: int) -> int
   let type = w.records[r].fields[place].type
   let tag = w.firsts[r] + place
+  let there = written_value(m, holder, place, tag)
+  if there >= 0
+    return there
   let o = Op(kind="field", number=is_number(type), args=[holder], n=byte_place(w.records[r], place), size=size_of_field(type), tag=tag, safe=m.ops[holder].address)
   o.version = version_of(m.parts[m.at], tag)
   let v = pure(m, o)
@@ -1062,6 +1142,8 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
       return one(m, "fneg", true, v)
     check_sum(w, m, p, "check_sub", 3, whole_number(m, 0), v, e.args[0])
     return one(m, "neg", false, v)
+  if m.choose and (kind == "and" or kind == "or") and is_quick_truth(w, p, e, 5)
+    return both(m, kind, false, value(w, m, p, e.args[0]), value(w, m, p, e.args[1]))
   if kind == "not" or kind == "and" or kind == "or" or is_word_test(e)
     let yes = new_join(m)
     let no = new_join(m)

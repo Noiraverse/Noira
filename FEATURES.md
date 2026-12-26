@@ -445,6 +445,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.76
+
+- An `if` and `else` that put one of two values into the same item, with a condition that takes a few comparisons, don't branch any more when the index is certain to be in the list. A field or an item that a line has just written isn't read from memory again. Indexes such as `at - wide - 1` are checked in front of a loop instead of in every round. The Game of Life takes less than half the time.
+
 ### 0.3.75
 
 - **Fixed:** the compiler stopped at `int(slice(line, a, b)) else 0`, since 0.3.71.

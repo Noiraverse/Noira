@@ -1,0 +1,108 @@
+# Lines that write one of two values into the same place, and fields that are read right after they were written.
+record Ball x=0.0 y=0.0 speed=0.0 life=0 name="" near: Ball?
+
+fn life(cells: [int], next: [int], wide: int, high: int)
+  for y in 1..high - 1
+    for x in 1..wide - 1
+      let at = y * wide + x
+      let near = cells[at - wide - 1] + cells[at - wide] + cells[at - wide + 1] + cells[at - 1] + cells[at + 1] + cells[at + wide - 1] + cells[at + wide] + cells[at + wide + 1]
+      if near == 3 or near == 2 and cells[at] == 1
+        next[at] = 1
+      else
+        next[at] = 0
+
+fn sort_out(list: [int], low: int, high: int, on: bool) -> [int]
+  let kinds = filled(length(list), 0)
+  let flags = filled(length(list), false)
+  for i in 0..length(list)
+    if low <= list[i] and list[i] < high and on
+      kinds[i] = low
+    else
+      kinds[i] = list[i]
+    if not (list[i] == low or list[i] == high)
+      flags[i] = true
+    else
+      flags[i] = on
+  let out: [int] = []
+  for i in 0..length(list)
+    if flags[i]
+      push(out, kinds[i])
+  return out
+
+# The place isn't in the list, whichever value it is.
+fn outside(list: [int], i: int, yes: bool)
+  if yes
+    list[i] = 1
+  else
+    list[i] = 2
+
+# The other name can be the same ball, so what was written has to be read again.
+fn same_ball(a: Ball, b: Ball) -> number
+  a.x = 1.5
+  let before = a.x
+  b.x = 2.5
+  a.life = 3
+  b.life += a.life
+  a.name = "one"
+  b.name = a.name + "two"
+  return before * 100.0 + a.x + number(a.life) + number(length(a.name))
+
+fn change(b: Ball)
+  b.speed = b.speed * 2.0
+  b.life -= 1
+
+fn step(b: Ball) -> number
+  b.speed += 0.5
+  b.y += b.speed
+  if b.y > 3.0
+    b.y = 3.0
+    b.speed = -b.speed
+  let fast = b.speed
+  change(b)
+  return b.speed + fast + b.y
+
+fn lists(list: [int], other: [int]) -> int
+  list[1] = 5
+  let a = list[1]
+  other[1] = 7
+  let b = list[1]
+  push(list, 9)
+  list[0] = b
+  return a * 100 + b * 10 + list[0] + list[length(list) - 1]
+
+fn show(list: [int])
+  let out = ""
+  for n in list
+    out += " " + text(n)
+  print(out)
+
+fn main()
+  let cells = filled(12 * 9, 0)
+  let next = filled(12 * 9, 0)
+  for i in 0..12 * 9
+    cells[i] = i * i // 7 % 2
+  for round in 0..5
+    life(cells, next, 12, 9)
+    let old = take cells
+    cells = take next
+    next = take old
+  let line = ""
+  for c in cells
+    line += text(c)
+  print(line)
+  show(sort_out([5, 3, 9, 7, 1, 4, 8], 3, 8, true))
+  show(sort_out([5, 3, 9, 7, 1, 4, 8], 3, 8, false))
+  let ball = Ball()
+  print(same_ball(ball, Ball()))
+  print(same_ball(ball, ball))
+  print(ball.name)
+  for i in 0..6
+    print(step(ball))
+  print(ball.life)
+  let list = [1, 2, 3]
+  print(lists(list, [1, 2, 3]))
+  print(lists(list, list))
+  outside(list, 2, true)
+  outside(list, 0, false)
+  show(list)
+  outside(list, 5, false)
