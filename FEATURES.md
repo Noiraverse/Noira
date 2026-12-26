@@ -464,6 +464,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.106
+
+- Lines such as `out += name` that follow each other make room only once, and ints take fewer steps to write. Writing JSON is 10% faster.
+
 ### 0.3.105
 
 - Steps such as `(n * a + b) % 2147483648` that follow each other are put together, so the second one no longer waits for the first. A program that moves money between random accounts takes 9.5 ms instead of 10.9.

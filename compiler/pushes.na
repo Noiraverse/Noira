@@ -50,3 +50,45 @@ fn push_together(body: [Stmt], at: int, count: int) -> Expr
   for i in 0..count
     push(out.args, body[at + i].args[0].args[1])
   return out
+
+# How many lines from `at` on add to the same text, when nothing that they add has to do with that text. Then all of it can be
+# written behind the text at once.
+fn count_adds(w: Whole, body: [Stmt], at: int) -> int
+  let target = ""
+  let count = 0
+  let pieces: [Expr] = []
+  while at + count < length(body) and count < 12
+    let s = body[at + count]
+    if s.kind != "set" or length(s.arms) > 0 or not grows(s) or not w.frees
+      return count
+    let here = path_of(s.args[0])
+    if here == "" or target != "" and here != target
+      return count
+    let before = length(pieces)
+    text_pieces(s.args[1], pieces)
+    if length(pieces) > 16
+      return count
+    for i in before..length(pieces)
+      let e = pieces[i]
+      if is_int_piece(e)
+        e = e.args[0]
+      if e.own != "" or e.after != "" or not only_reads(w, e) or reads_name(e, s.args[0].name)
+        return count
+    target = here
+    count += 1
+  return count
+
+fn reads_name(e: Expr, name: text) -> bool
+  if e.kind != "text" and e.name == name
+    return true
+  for arg in e.args
+    if reads_name(arg, name)
+      return true
+  return false
+
+fn add_together(body: [Stmt], at: int, count: int) -> Stmt
+  let first = body[at]
+  let sum = first.args[1]
+  for i in 1..count
+    sum = Expr(file=sum.file, line=sum.line, col=sum.col, kind="+", type=sum.type, args=[sum, body[at + i].args[1]])
+  return Stmt(file=first.file, line=first.line, col=first.col, kind="set", name=first.name, op=first.op, args=[first.args[0], sum], number=first.number, sign_col=first.sign_col, sign_line=first.sign_line)

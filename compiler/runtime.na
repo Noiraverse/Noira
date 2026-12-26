@@ -405,9 +405,16 @@ fn put_int_at(to: int, n: int) -> int
   if n > 0 and n < 100000000
     # Zeros in front are the lowest bytes here, and the last digit isn't looked at.
     let digits = eight_digits(n)
-    let skip = bit_and(lowest_bit(digits - 3472328296227680304), -8)
+    let skip = bit_and(lowest_bit(digits - 3472328296227680304), 56)
     store(to, shift_right(digits, skip))
     return to + 8 - shift_right(skip, 3)
+  return put_other_int(to, n)
+
+# Apart, so that `put_int_at` has nothing to keep during a call. These two call each other, so neither becomes a part of the other.
+fn put_other_int(to: int, n: int) -> int
+  if n < 0 and n > -100000000
+    store_byte(to, 45)
+    return put_int_at(to + 1, -n)
   let size = size_of_int(n)
   put_int_piece(to, n, size)
   return to + size

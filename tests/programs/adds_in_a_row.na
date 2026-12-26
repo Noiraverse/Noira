@@ -1,0 +1,82 @@
+# Lines that add to the same text one after the other are written at once, unless one of them has to do with that text.
+record Page
+  out = ""
+  title = "page"
+  lines = 0
+
+fn note(p: Page) -> text
+  p.out += "!"
+  return "note"
+
+fn say(what: text) -> text
+  print("said " + what)
+  return what
+
+fn main()
+  let out = ""
+  for i in -2..12
+    out += "{" + text(i)
+    out += ","
+    out += f"{i % 3}{i % 10}:{i * 1000003}"
+    out += "}"
+  print(out)
+
+  # These read the text that they add to.
+  let a = "ab"
+  a += "c"
+  a += a
+  a += text(length(a))
+  a += slice(a, 0, 2)
+  a += "d"
+  print(a)
+
+  # What is added has a name, and another one gets longer in between.
+  let b = "x"
+  let word = "a word that is longer than sixteen letters"
+  b += word
+  b += " "
+  b += word
+  b += slice(word, 2, 6)
+  word += "?"
+  b += word
+  print(b)
+
+  let p = Page()
+  p.out += p.title
+  p.out += " "
+  p.out += text(p.lines)
+  p.out += note(p)
+  p.out += "."
+  p.out += p.out
+  p.title += "s"
+  p.title += p.title
+  p.lines += 1
+  print(p.out + " " + p.title + f" {p.lines}")
+
+  # Whatever they do happens in the same order.
+  let c = ""
+  c += say("one")
+  c += say("two") + "-"
+  c += "three"
+  print(c)
+
+  let numbers = ""
+  for n in [0, 9, 10, 99, 100, 99999999, 100000000, 9223372036854775807, -1, -9, -10, -99999999, -100000000, -9223372036854775807 - 1]
+    numbers += text(n)
+    numbers += " "
+    numbers += text(n % 10)
+    numbers += text(n % 1)
+    numbers += "|"
+  print(numbers)
+
+  let copy = numbers
+  numbers += "1"
+  numbers += "2"
+  print(f"{length(copy)} {length(numbers)}")
+
+  # The program stops before anything is added.
+  let large = 9223372036854775807
+  out += "a"
+  out += text(large + length(out))
+  out += "b"
+  print(out)
