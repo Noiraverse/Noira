@@ -460,6 +460,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.87
+
+- **Better:** apps for Android 11 and newer hear of each movement of a finger at once. Before, Android kept it until the screen took its next picture, so some pictures came without it.
+
 ### 0.3.86
 
 - **Fixed:** Android went on before an app had drawn anything on a new screen, so a home screen could be empty behind an app that shrinks. Now it waits for the first picture, for half a second at most. This needs a program that says when the picture is there, as Noice does from 0.1.98 on.

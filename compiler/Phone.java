@@ -45,6 +45,7 @@ import android.util.Log;
 import android.view.ActionMode;
 import android.view.Choreographer;
 import android.view.Display;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MenuItem;
 import android.view.View;
@@ -175,6 +176,7 @@ public class Phone extends NativeActivity implements Runnable {
         box = new Box(this);
         addContentView(box, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        touchesNow();
         if (to != null) {
             start(this);
         }
@@ -302,6 +304,17 @@ public class Phone extends NativeActivity implements Runnable {
         goesOn = null;
         if (drawn != null) {
             drawn.run();
+        }
+    }
+
+    // Android keeps the movement of fingers until the next turn of the screen, and then the program and Android's own thread would race for it.
+    // From Android 11 on, an app can have it at once. The program works out itself where a finger is in each picture.
+    void touchesNow() {
+        try {
+            View.class.getMethod("requestUnbufferedDispatch", int.class)
+                    .invoke(getWindow().getDecorView(), InputDevice.SOURCE_CLASS_POINTER);
+        } catch (Exception e) {
+            // They come once for each turn.
         }
     }
 
