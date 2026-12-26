@@ -433,6 +433,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.51
+
+- In a loop such as `while j < 2000000`, `j += i` isn't looked at for being too large when neither `j` nor `i` can be large enough for that. The sieve takes another 7% less time. All other sums are checked as before.
+
 ### 0.3.50
 
 - Loops over a list that came from a function of Noira, such as `filled`, `split` or `copy`, no longer look up in each round where its items are. A prime sieve takes 13% less time.
