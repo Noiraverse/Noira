@@ -433,6 +433,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.61
+
+- The README links the release 0.3.59, which also has a file for Macs. Nothing in Noira changed.
+
 ### 0.3.60
 
 - A home screen for Android can say where its icons are, so that the system can let an app shrink into its icon when the person swipes up. Noice has `icon_places` for it. So far it wasn't tried on a phone.

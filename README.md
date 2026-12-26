@@ -6,7 +6,7 @@ An open-source, general-purpose programming language, made for AI first and insp
 
 Noira's compiler is written in Noira and builds itself. Only the part of Android apps for the keyboard, for copied text, for other apps, for sound and for the files that an app brings is Java, because Android gives those to nothing else.
 
-**Status:** early development, and the syntax can still change. You can write command-line tools for Windows and Linux on Intel and AMD processors, and build them for browsers too. Apps for Android are new and not finished. Macs and Linux on ARM processors are paused: Noira still builds for them, but nothing is tested there for now, and new releases have no files for them. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own, and doesn't run games by itself. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
+**Status:** early development, and the syntax can still change. You can write command-line tools for Windows and Linux on Intel and AMD processors and for Macs with an Apple chip, and build them for browsers too. Apps for Android are new and not finished. Linux on ARM processors is paused: Noira still builds for it, but nothing is tested there for now, and new releases have no file for it. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own, and doesn't run games by itself. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
 
 ## What it looks like
 
@@ -57,12 +57,20 @@ Download one file. Noira needs nothing else, no other compiler and no linker.
 
 | System | File |
 |---|---|
-| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.2.22/noira.exe) |
-| Linux | [noira](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.2.22/noira) |
+| Windows | [noira.exe](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.3.59/noira.exe) |
+| Linux | [noira](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.3.59/noira) |
+| Mac with an Apple chip | [noira-mac](https://github.com/Noiraverse/Noira/releases/download/compiler-v0.3.59/noira-mac) |
 
-Put it into a folder on your `PATH`. `noira version` then prints `noira 0.2.22`.
+Put it into a folder on your `PATH`. `noira version` then prints `noira 0.3.59`.
 
-Windows may warn about the file, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.2.22) has its SHA-256. The last file for Macs is in [0.1.53](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.1.53).
+On a Mac, name the file `noira`. macOS blocks it when a browser downloaded it, so get it in the terminal:
+
+```
+curl -L -o noira https://github.com/Noiraverse/Noira/releases/download/compiler-v0.3.59/noira-mac
+chmod +x noira
+```
+
+Windows may warn about the file, because no registered developer signed it. [The release](https://github.com/Noiraverse/Noira/releases/tag/compiler-v0.3.59) has its SHA-256.
 
 To build the newest version yourself on Windows, clone [the repository](https://github.com/Noiraverse/Noira) and run `bootstrap.bat` there. It takes a few seconds, starts from an earlier release and puts the compiler at `build\bootstrap\stage2.exe`.
 
@@ -97,7 +105,7 @@ fn main()
 
 A program gives memory back as soon as nobody needs it, so it can stay open for hours. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) shows how. If a program was written for an older Noira, `noira fix` brings it up to date.
 
-`noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system, but only Windows and Linux on Intel and AMD processors are tested at the moment. `--for android` makes an `.apk`, an app that phones can install.
+`noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system, but only Windows and Linux on Intel and AMD processors and Macs with an Apple chip are tested at the moment. `--for android` makes an `.apk`, an app that phones can install.
 
 `noira run hello.na An Mai` builds the program and runs it with two names. `noira test` runs its functions whose names begin with `test_`, where `expect(add(1, 2) == 3)` says what it got when that is wrong.
 
