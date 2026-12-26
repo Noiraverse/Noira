@@ -1,0 +1,34 @@
+# Values that are made from the one before. Two such steps can be worked out as one.
+fn next_random(n: int) -> int
+  return (n * 1103515245 + 12345) % 2147483648
+
+fn next_small(n: int) -> int
+  return (n * 31 + 7) % 65536
+
+fn mixed(first: int) -> text
+  let n = first
+  let sum = 0
+  for i in 0..1000
+    n = next_random(n)
+    let a = n // 65536 % 100
+    n = next_random(n)
+    let b = n // 65536 % 100
+    n = next_random(next_random(n))
+    let small = next_small(next_small(next_small(n)))
+    sum = (sum * 31 + a * b + small) % 1000000007
+  return f"{n} {sum}"
+
+# A smaller step after a larger one, and the other way around.
+fn changing(first: int) -> int
+  let n = first
+  for i in 0..100
+    let low = (n * 5 + 3) % 256
+    n = (low * 214013 + 2531011) % 2147483648
+    n = ((n * 7 + 1) % 1024 * 9 + 5) % 4096
+  return n
+
+fn main()
+  for first in [0, 1, 7, 2147483647, 123456789, -1, -99999]
+    print(f"{mixed(first)} {changing(first)}")
+  let n = 9223372036854775
+  print(next_random(next_random(n)))

@@ -1,0 +1,92 @@
+noira 1
+# Values that are made from the one before, again and again, such as `n = (n * 1103515245 + 12345) % 2147483648`. Processors can work on
+# several things at once, but not when each one needs the last one. Only the lowest 31 bits of a step count here, and they never need more
+# than the lowest 31 bits of what goes in. So two steps are one step with other constants: `(n * a + b) * a + b` is
+# `n * (a * a) + (a * b + b)`. The second value then only waits for `n`, and not for the first one.
+use lex
+use parse
+use check
+use middle
+
+# `step` is `x * by + more`, with only the bits of `mask`.
+record Step from=-1 by=0 more=0 mask=0 sum=-1 product=-1
+
+fn shorten_steps(m: Maker)
+  let some = 0
+  for o in m.ops
+    if o.used and is_mask(m, o)
+      some += 1
+  if some < 2
+    return
+  let counts: [int] = []
+  for o in m.ops
+    push(counts, 0)
+  for o in m.ops
+    if o.used
+      for arg in o.args
+        counts[arg] += 1
+  for part in m.parts
+    if part.by >= 0
+      counts[part.by] += 1
+  for at in m.order
+    for v in m.parts[at].ops
+      let o = m.ops[v]
+      if o.used and is_mask(m, o)
+        let second = step_of(m, v)
+        # Nobody else may need what is on the way.
+        if second.from >= 0 and counts[second.sum] == 1 and counts[second.product] == 1
+          let first = step_of(m, second.from)
+          if first.from >= 0 and m.ops[second.from].part == o.part and first.mask >= second.mask
+            let product = m.ops[second.product]
+            let by = bit_and(first.by * second.by, second.mask)
+            let more = bit_and(first.more * second.by + second.more, second.mask)
+            if by != 0 and more != 0
+              product.args = [first.from, const_step(m, by)]
+              m.ops[second.sum].args = [second.product, const_step(m, more)]
+              while length(counts) < length(m.ops)
+                push(counts, 0)
+              for arg in product.args
+                m.ops[arg].used = true
+                counts[arg] += 1
+              m.ops[m.ops[second.sum].args[1]].used = true
+              counts[m.ops[second.sum].args[1]] += 1
+              no_longer(m, counts, second.from)
+
+fn const_step(m: Maker, n: int) -> int
+  push(m.ops, Op(kind="const", n=n, part=0))
+  push(m.parts[0].ops, length(m.ops) - 1)
+  return length(m.ops) - 1
+
+# One less needs this. When nobody does, it goes.
+fn no_longer(m: Maker, counts: [int], v: int)
+  counts[v] -= 1
+  if counts[v] == 0 and m.ops[v].used and (m.ops[v].kind == "and" or m.ops[v].kind == "add" or m.ops[v].kind == "mul")
+    m.ops[v].used = false
+    for arg in m.ops[v].args
+      no_longer(m, counts, arg)
+
+# Whether this keeps up to 31 of the lowest bits.
+fn is_mask(m: Maker, o: Op) -> bool
+  if o.kind != "and" or not is_const(m, o.args[1])
+    return false
+  let n = m.ops[o.args[1]].n
+  return n > 0 and n < 2147483648 and bit_and(n, n + 1) == 0
+
+fn step_of(m: Maker, v: int) -> Step
+  let out = Step()
+  let o = m.ops[v]
+  if not is_mask(m, o)
+    return out
+  let sum = m.ops[o.args[0]]
+  if sum.kind != "add" or not is_const(m, sum.args[1])
+    return out
+  let product = m.ops[sum.args[0]]
+  if product.kind != "mul" or not is_const(m, product.args[1])
+    return out
+  out.mask = m.ops[o.args[1]].n
+  out.sum = o.args[0]
+  out.product = sum.args[0]
+  out.more = bit_and(m.ops[sum.args[1]].n, out.mask)
+  out.by = bit_and(m.ops[product.args[1]].n, out.mask)
+  out.from = product.args[0]
+  return out

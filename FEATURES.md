@@ -464,6 +464,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.105
+
+- Steps such as `(n * a + b) % 2147483648` that follow each other are put together, so the second one no longer waits for the first. A program that moves money between random accounts takes 9.5 ms instead of 10.9.
+
 ### 0.3.104
 
 - A loop over a row that adds up numbers in a loop inside, as when two tables are multiplied or a picture is blurred, works on 32 places at once. Each sum still adds the same numbers in the same order, so the results are the same to the last bit. Multiplying two tables of 160 by 160 five times takes 0.94 ms instead of 9.8.

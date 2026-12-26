@@ -12,6 +12,7 @@ use signs
 use together
 use in_place
 use guests
+use steps
 
 # `ints` and `numbers` are the registers of each kind. The first `kept_from` of them can have something else after a
 # call, and the others stay as they are. The registers for numbers start at `numbers_from`. `takes_ints` and
@@ -205,6 +206,7 @@ fn use_value(m: Maker, v: int, at: int, part: Block, weight: number)
 fn give_places(m: Maker, r: Registers) -> Places
   settle_signs(m)
   mark_used(m)
+  shorten_steps(m)
   if r.in_place
     read_in_place(m)
   let s = Seat()
