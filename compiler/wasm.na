@@ -206,7 +206,10 @@ fn wasm(program: Program, inside: bool) -> [int]
     add_leb(kinds, web_function_type(types, takes, gives), false)
     add_sized(codes, web_function(whole, a, all_give, stops, lower_function(whole, i), length(takes), inside))
   add_leb(kinds, web_function_type(types, [], []), false)
-  add_sized(codes, web_function(whole, a, all_give, stops, lower_start(whole, program.files, inside, not inside), 0, inside))
+  let last = "quit"
+  if inside
+    last = ""
+  add_sized(codes, web_function(whole, a, all_give, stops, lower_start(whole, program.files, inside, last), 0, inside))
   for i in 0..length(ways)
     add_leb(kinds, web_function_type(types, [127], [127]), false)
     add_sized(codes, web_event(event_of(ways, i), count))

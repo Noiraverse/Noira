@@ -1,0 +1,12 @@
+library "kernel32.dll"
+  fn load_library(name: text) -> int = "LoadLibraryA"
+  fn function_in(library: int, name: text) -> int = "GetProcAddress"
+
+library "oleaut32.dll"
+  fn call_place(object: int, place: int, how: int32, gives: int32, count: int32, kinds: int, values: int, result: bytes) -> int32 = "DispCallFunc"
+
+fn part_in(file: text) -> int
+  return function_in(load_library(file), "start_part")
+
+fn start_part(place: int, kinds: int, values: int) -> bool
+  return call_place(0, place, 4, 20, 1, kinds, values, bytes(24)) == 0

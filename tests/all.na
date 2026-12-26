@@ -716,6 +716,18 @@ fn test_runtime(t: Tests) or mistake
   check_that(t, "a program from a tool with a window", code == 0, try read_file(said))
   code = exit_code(start(t.compiler, ["build", folder + "/mixed.txt", "--runtime-functions", "--library", "--out", folder + "/library"], "", said))
   check_that(t, "a library from a tool can't use others", code == 1 and says(try read_file(said), "and these use others"), read_file(said))
+  # A part of a program is a DLL that shares its records with the program that loads it.
+  for name in ["part", "loads", "loader"]
+    try write_file(folder + "/" + name + ".na", read_file("tests/runtime/" + name + ".na"))
+  try write_file(folder + "/part.txt", "part.na\n")
+  try write_file(folder + "/loads.txt", "loads.na\n")
+  code = exit_code(start(t.compiler, ["build", folder + "/part.txt", "--runtime-functions", "--part", "--for", "windows", "--out", folder + "/part.dll"], "", said))
+  check_that(t, "a part of a program", code == 0, try read_file(said))
+  code = exit_code(start(t.compiler, ["build", folder + "/loads.txt", "--runtime-functions", "--for", "windows", "--out", folder + "/loads.exe"], "", said))
+  check_that(t, "a program that loads it", code == 0, try read_file(said))
+  if on_windows()
+    let got = join(try output_of(t, folder + "/loads.exe", [], folder, false), "\n")
+    check_that(t, "what both do together", got == "from the part 1\n100001 100001\npart.na:17:23: this list has 100002 items, counted from 0, and none at 100007.\nexit 1", got)
   try write_file(folder + "/wrong.na", "noira 1\nuse asks\n\nfn title() -> text\n  return text(1)\n\nfn main()\n  ask()\n")
   try write_file(folder + "/asks.na", "fn ask()\n  print(title())\n")
   try write_file(folder + "/wrong.txt", "wrong.na\n")

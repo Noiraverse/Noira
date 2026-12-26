@@ -1,0 +1,9 @@
+noira 1
+# What a part of a program needs besides `windows.na`. A tool makes such a part with `--runtime-functions --part`: a DLL with the
+# function `start_part`, which runs `main` each time a program calls it with an int. `main` finds that int at 24 in `globals`,
+# and has to take it before it does anything else, because the functions of Windows leave their answers there.
+#
+# A part has its own memory, which stays until the program ends. `exit` and mistakes end the whole program.
+
+fn leave_part(code: int)
+  leave(code)

@@ -1,0 +1,31 @@
+noira 1
+# Loads `part.dll`, starts it many times, and sees what it does to a record that both have.
+use loader
+
+record Shared counts:[int] names:[text]
+
+fn main()
+  let place = part_in("part.dll")
+  let numbers: [int] = []
+  for i in 0..8
+    push(numbers, 0)
+  let table = load(address(numbers) + 16)
+  ask(place, table, 0)
+  let list = [Shared()]
+  store(load(address(list) + 16), load(table + 8))
+  let shared = list[0]
+  print(shared.names[0] + " " + text(shared.counts[0]))
+  for i in 0..100000
+    ask(place, table, 1)
+  print(text(shared.counts[0]) + " " + text(length(shared.counts)))
+  ask(place, table, 2)
+  print("this never comes")
+
+fn ask(place: int, table: int, what: int)
+  store(table, what)
+  store(table + 16, 20)
+  store(table + 24, table + 32)
+  store(table + 32, 20)
+  store(table + 40, table)
+  if not start_part(place, table + 16, table + 24)
+    print("can't start it")

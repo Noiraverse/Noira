@@ -31,7 +31,7 @@ fn do_command(words: [text])
       exit(1)
     write_program(words[3], program, words[5])
     return
-  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and has(["--runtime-functions", "--runtime-library", "--runtime-window"], words[4]) and has(systems(), words[5])
+  if length(words) == 6 and words[0] == "build" and words[2] == "--out" and has(["--runtime-functions", "--runtime-library", "--runtime-window", "--runtime-part"], words[4]) and has(systems(), words[5])
     build_listed(words[1], words[3], words[5], words[4])
     return
   if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--library" and has(systems(), words[5])

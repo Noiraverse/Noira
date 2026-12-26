@@ -66,6 +66,10 @@ fn new_whole(program: Program, runtime: Program) -> Whole
     if w.functions[i].outside != ""
       # Nobody knows what a library does with the bytes it gets.
       w.writes[i][w.own] = true
+    if program.raw > 0 and w.functions[i].outside == "DispCallFunc"
+      # This can start a part, as `part.na` says, and that changes the records and lists of this program.
+      for j in 0..w.tags
+        w.writes[i][j] = true
   # What a function does through others.
   let more = true
   let seen: [int] = []
@@ -330,20 +334,30 @@ fn gives_number(e: Expr) -> bool
 
 # The program starts here: it keeps the names of its files, plays `main` and ends.
 # A library runs this for every event, and has no list of files when a tool wrote it, because that says itself where a mistake is.
-# `quits` is false when it only has to come back.
-fn lower_start(w: Whole, files: [text], inside: bool, quits: bool) -> Maker
+# `last` is the function that ends it, or "".
+fn lower_start(w: Whole, files: [text], inside: bool, last: text) -> Maker
   let m = new_maker(w.tags)
   m.choose = w.choose
   let p = Place(function=length(w.functions) - 1)
   let begin = function_named(w, true, "begin_call")
   if begin >= 0
     call_function(w, m, p, begin, [], 0)
+  # A part of a program starts again and again, and needs this only once.
+  let known = -1
+  if w.program and w.program.part
+    let new = new_join(m)
+    known = new_join(m)
+    split(m, pure(m, Op(kind="load", args=[both(m, "add", false, pure(m, Op(kind="globals")), whole_number(m, 16))])), known, new)
+    land(m, new)
   if not inside or begin >= 0
     let names: [int] = []
     for name in files
       push(names, words(w, m, name))
     let list = make_list(w, m, p, names, w.lists_at, 8)
     add_op(m, Op(kind="store", args=[both(m, "add", false, pure(m, Op(kind="globals")), whole_number(m, 16)), list]))
+  if known >= 0
+    leave(m, known, -1)
+    land(m, known)
   let program = w.program
   let careful = program and program.careful
   if careful
@@ -354,8 +368,8 @@ fn lower_start(w: Whole, files: [text], inside: bool, quits: bool) -> Maker
   call_function(w, m, p, first, [], 0)
   if careful
     call_function(w, m, p, function_named(w, true, "say_leftovers"), [], 0)
-  if quits
-    call_function(w, m, p, function_named(w, true, "quit"), [whole_number(m, 0)], 0)
+  if last != ""
+    call_function(w, m, p, function_named(w, true, last), [whole_number(m, 0)], 0)
   end_function(m, -1)
   return m
 

@@ -81,6 +81,10 @@ fn compile(program: Program, system: text) -> Code
     add_runtime(program, runtime, "windows.na", embed("windows.na"))
     for f in windows()
       push(more, f)
+    if program.part
+      add_runtime(program, runtime, "part.na", embed("part.na"))
+      push(more, "leave:i:-")
+      a.names = ["start_part"]
   if program.rules >= 2
     add_runtime(program, runtime, "memory.na", embed("memory.na"))
     use_new_memory(program, runtime)
@@ -101,13 +105,13 @@ fn compile(program: Program, system: text) -> Code
     add_arm_library_start(a)
   else if a.arm
     add_arm_start(a)
-  else if inside
-    add_library_start(a, system == "library-windows")
+  else if inside or program.part
+    add_library_start(a, a.windows or system == "library-windows", inside)
   else if system == "linux"
     add_linux_start(a)
     # push rax, so that the stack is as if this had been called
     put(a, "50")
-  if not a.arm and not inside
+  if not a.arm and not inside and not program.part
     # xor r15d, r15d
     put(a, "45 31 ff")
     add_question(a)
@@ -132,7 +136,10 @@ fn compile(program: Program, system: text) -> Code
   a.lanes = own
   a.takes_ints = r.takes_ints
   a.takes_numbers = r.takes_numbers
-  write_code(a, lower_start(whole, program.files, inside, true), r)
+  let last = "quit"
+  if program.part
+    last = "leave_part"
+  write_code(a, lower_start(whole, program.files, inside, last), r)
   for i in 0..length(whole.functions)
     set_label(a, i)
     write_code(a, lower_function(whole, i), r)
@@ -184,8 +191,9 @@ fn add_linux_start(a: Code)
   put(a, "48 8d 88 00 00 00 40 48 85 c0 48 0f 49 e1")
 
 # The functions that an engine calls, as C calls them on this system: the first value is the address of the table. Each
-# keeps every register that belongs to the engine, says which event it is, and goes on in the code of the program.
-fn add_library_start(a: Code, windows: bool)
+# keeps every register that belongs to the engine, says which event it is, and goes on in the code of the program. With
+# `stack`, the table can have another stack for that.
+fn add_library_start(a: Code, windows: bool, stack: bool)
   let start = new_label(a)
   a.leave = new_label(a)
   for i in 0..length(a.names)
@@ -227,8 +235,11 @@ fn add_library_start(a: Code, windows: bool)
   # Asking a processor what it can do takes long, so this is only for the first time. It needs neither rsp nor rdi.
   add_question(a)
   set_label(a, known)
-  # mov rcx, [rdi + 16]; test rcx, rcx; cmovne rsp, rcx; push rax
-  put(a, "48 8b 4f 10 48 85 c9 48 0f 45 e1 50")
+  if stack
+    # mov rcx, [rdi + 16]; test rcx, rcx; cmovne rsp, rcx
+    put(a, "48 8b 4f 10 48 85 c9 48 0f 45 e1")
+  # push rax
+  put(a, "50")
   let go = new_label(a)
   jump(a, "e9", go)
   # Everything ends here, also after a mistake, with what the engine gets in rax.

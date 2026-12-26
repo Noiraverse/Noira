@@ -1,0 +1,17 @@
+noira 1
+# A part of `tests/runtime/loads.na`, which starts it with the address of a table.
+record Shared counts:[int] names:[text]
+
+fn main()
+  let table = load(globals() + 24)
+  if load(table) == 0
+    let made = [Shared(counts=[1], names=["from the part"])]
+    store(table + 8, load(load(address(made) + 16)))
+    return
+  let list = [Shared()]
+  store(load(address(list) + 16), load(table + 8))
+  let counts = list[0].counts
+  counts[0] += 1
+  push(counts, counts[0])
+  if load(table) == 2
+    print(text(counts[length(counts) + 5]))

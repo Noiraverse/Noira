@@ -130,45 +130,10 @@ fn describe_part(out: [int], name: int, kind: int, use_as: int, at: int, size: i
   add(out, align, 8)
   add(out, each, 8)
 
-# https://learn.microsoft.com/windows/win32/debug/pe-format#the-edata-section-image-only
 fn dll(a: Code) -> [int]
-  let names = a.names
   let code_at = page()
   let fixed_at = code_at + round_up(length(a.code), page())
-  while length(a.fixed) % 8 != 0
-    push(a.fixed, 0)
-  let table = length(a.fixed)
-  let count = length(names)
-  # Where the functions are, where their names are, the number of each, and the names.
-  let places = table + 40
-  let words_at = places + count * 10
-  let words: [int] = []
-  let starts: [int] = []
-  for name in names
-    push(starts, words_at + length(words))
-    for i in 0..length(name)
-      push(words, name[i])
-    push(words, 0)
-  let own = words_at + length(words)
-  let file = "rules.dll"
-  for i in 0..length(file)
-    push(words, file[i])
-  push(words, 0)
-  add_zeros(a.fixed, 12)
-  add(a.fixed, fixed_at + own, 4)
-  add(a.fixed, 1, 4)
-  add(a.fixed, count, 4)
-  add(a.fixed, count, 4)
-  add(a.fixed, fixed_at + places, 4)
-  add(a.fixed, fixed_at + places + count * 4, 4)
-  add(a.fixed, fixed_at + places + count * 8, 4)
-  for i in 0..count
-    add(a.fixed, code_at + a.labels[a.exports[i]], 4)
-  for start in starts
-    add(a.fixed, fixed_at + start, 4)
-  for i in 0..count
-    add(a.fixed, i, 2)
-  add_all_bytes(a.fixed, words, length(words))
+  let table = add_names(a, "rules.dll", code_at, fixed_at)
   let table_size = length(a.fixed) - table
   let globals_at = fixed_at + round_up(length(a.fixed), page())
   place_labels(a, code_at, fixed_at, 0, globals_at)

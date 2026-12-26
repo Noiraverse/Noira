@@ -23,6 +23,17 @@ fn exe(program: Program) -> [int]
   let slots_size = 0
   for l in libraries
     slots_size += 8 * length(l.functions) + 8
+  let kind = 34
+  let start = code_at
+  let names_at = 0
+  let names_size = 0
+  if program.part
+    # A library, with nothing to run when it is loaded.
+    kind += 8192
+    start = 0
+    names_at = add_names(a, "part.dll", code_at, fixed_at)
+    names_size = length(a.fixed) - names_at
+    names_at += fixed_at
   let globals_at = fixed_at + round_up(length(a.fixed), page())
   place_labels(a, code_at, fixed_at, fixed_at + slots_at, globals_at)
   let code_size = round_up(length(a.code), block())
@@ -39,14 +50,14 @@ fn exe(program: Program) -> [int]
   add(out, 3, 2)
   add_zeros(out, 12)
   add(out, 240, 2)
-  add(out, 34, 2)
+  add(out, kind, 2)
   # 64 bits, the version of a linker, the sizes of the parts, where to start, and where the code is.
   add(out, 523, 2)
   add_zeros(out, 2)
   add(out, code_size, 4)
   add(out, fixed_size, 4)
   add(out, page(), 4)
-  add(out, code_at, 4)
+  add(out, start, 4)
   add(out, code_at, 4)
   # 5368709120 is the usual place in memory. Then for Windows 6.0 and later.
   add(out, 5368709120, 8)
@@ -72,9 +83,11 @@ fn exe(program: Program) -> [int]
   add(out, 1048576, 8)
   add(out, page(), 8)
   add_zeros(out, 4)
-  # 16 tables. Only the second is there, for the functions of Windows, and the thirteenth, for their addresses.
+  # 16 tables: the first for the functions that others can call, the second for those of Windows, and the thirteenth for
+  # their addresses. The others are empty.
   add(out, 16, 4)
-  add_zeros(out, 8)
+  add(out, names_at, 4)
+  add(out, names_size, 4)
   add(out, fixed_at + imports_at, 4)
   add(out, 20 * length(libraries) + 20, 4)
   add_zeros(out, 80)
@@ -111,6 +124,41 @@ fn add_all_bytes(out: [int], bytes: [int], size: int)
   for b in bytes
     push(out, b)
   add_zeros(out, size - length(bytes))
+
+# What others can call in this file, by its name. Gives back where the list of them is.
+# https://learn.microsoft.com/windows/win32/debug/pe-format#the-edata-section-image-only
+fn add_names(a: Code, file: text, code_at: int, fixed_at: int) -> int
+  let names = a.names
+  while length(a.fixed) % 8 != 0
+    push(a.fixed, 0)
+  let table = length(a.fixed)
+  let count = length(names)
+  # Where the functions are, where their names are, the number of each, and the names.
+  let places = table + 40
+  let words_at = places + count * 10
+  let words: [int] = []
+  let starts: [int] = []
+  for name in names
+    push(starts, words_at + length(words))
+    add_ended(words, name)
+  let own = words_at + length(words)
+  add_ended(words, file)
+  add_zeros(a.fixed, 12)
+  add(a.fixed, fixed_at + own, 4)
+  add(a.fixed, 1, 4)
+  add(a.fixed, count, 4)
+  add(a.fixed, count, 4)
+  add(a.fixed, fixed_at + places, 4)
+  add(a.fixed, fixed_at + places + count * 4, 4)
+  add(a.fixed, fixed_at + places + count * 8, 4)
+  for i in 0..count
+    add(a.fixed, code_at + a.labels[a.exports[i]], 4)
+  for start in starts
+    add(a.fixed, fixed_at + start, 4)
+  for i in 0..count
+    add(a.fixed, i, 2)
+  add_all_bytes(a.fixed, words, length(words))
+  return table
 
 # The functions of Windows and of other libraries that a program uses. Gives back where Windows puts their addresses.
 fn add_imports(a: Code, libraries: [Library], fixed_at: int) -> int

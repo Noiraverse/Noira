@@ -132,7 +132,7 @@ fn build_listed(list: text, out: text, system: text, how: text)
   if length(paths) == 0
     print_error(list + " has no names of files.")
     exit(1)
-  let program = with_runtime_functions(paths, folder_of(list))
+  let program = with_runtime_functions(paths, folder_of(list), how == "--runtime-part")
   program.window = how == "--runtime-window"
   let problem = library_problem(program, system)
   if problem != ""
@@ -152,8 +152,8 @@ fn build_listed(list: text, out: text, system: text, how: text)
 
 # A program that a tool wrote. The files in `paths` can use what only runtimes have, so nothing checks what they do with
 # memory, and nothing they make is freed. They can also use other files and libraries, and those are as in any program.
-fn with_runtime_functions(paths: [text], folder: text) -> Program
-  let program = Program(runtime_functions=true, raw=length(paths), folder=folder)
+fn with_runtime_functions(paths: [text], folder: text, part: bool) -> Program
+  let program = Program(runtime_functions=true, raw=length(paths), folder=folder, part=part)
   for path in paths
     push(program.homes, "")
     push(program.fronts, 0)
@@ -163,7 +163,8 @@ fn with_runtime_functions(paths: [text], folder: text) -> Program
     print_error(loaded.unreadable)
     exit(2)
   stop_made(program, loaded.mistakes)
-  let mixed = length(program.files) > program.raw
+  # What a part makes also goes to the program that loads it, so it has to look the same.
+  let mixed = length(program.files) > program.raw or part
   if mixed
     program.rules = newest_rules()
   stop_made(program, settle_names(program))
