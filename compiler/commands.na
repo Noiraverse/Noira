@@ -61,5 +61,10 @@ fn build(path: text, out: text, system: text, window: bool)
   print(out)
 
 fn build_library(path: text, out: text, system: text)
-  write_library_to(out, path, program_to_call(path), system)
+  let program = program_to_call(path)
+  let problem = library_problem(program, system)
+  if problem != ""
+    print_error(problem)
+    exit(1)
+  write_library_to(out, path, program, system)
   print(out)

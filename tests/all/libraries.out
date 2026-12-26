@@ -501,3 +501,116 @@ exit 1
 $ noira run room.na
 10
 exit 0
+@ libraries/toys.na
+|fn play(name: text)
+|  print("play " + name)
+|
+|fn sing() -> int
+|  return 7
+|
+|fn deep()
+|  print("deep")
+|
+|fn turn()
+|  if uses(play)
+|    print("feeds the player")
+|    more()
+|  else if uses(sing)
+|    print("only sings")
+|  else
+|    print("nothing")
+|  let there = uses(deep)
+|  print(f"deep {there} {uses(sing)}")
+|  if note("a") and uses(sing)
+|    print("sings")
+|  if not uses(play) or uses(sing) and true
+|    print("not play or sing")
+|
+|fn note(what: text) -> bool
+|  print("note " + what)
+|  return true
+|
+|fn more()
+|  if uses(deep)
+|    print("deep too")
+|  deep()
+@ room.na
+|use toys
+|
+|fn main()
+|  toys.turn()
+$ noira run room.na
+nothing
+deep false false
+note a
+not play or sing
+exit 0
+@ room.na
+|use toys
+|
+|fn main()
+|  toys.turn()
+|  if length(args()) > 5
+|    toys.play("x")
+$ noira run room.na
+feeds the player
+deep too
+deep
+deep true false
+note a
+exit 0
+@ room.na
+|use toys
+|
+|const ready = uses(toys.play)
+|fn main()
+|  toys.turn()
+|  print(f"{toys.sing()} {uses(toys.sing)} {uses(toys.play)} {uses(other)} {ready}")
+|
+|fn other()
+|  print("o")
+$ noira run room.na
+room.na:8:1: warning: `other` is never called.
+only sings
+deep false true
+note a
+sings
+not play or sing
+7 true false false false
+exit 0
+@ room.na
+|use toys
+|fn main()
+|  print(f"{uses("x")} {uses(3)}")
+|  print(text(uses(print)))
+|  print(text(uses(nope)))
+|  print(text(uses()))
+|  print(text(uses(toys.play, 2)))
+|  let x = 3
+|  print(text(uses(x)))
+$ noira check room.na
+room.na:3:17: `uses` needs the name of a function, such as `uses(play_music)`.
+room.na:4:19: there is no function `print`. `uses` asks for one of the program or of a library.
+room.na:5:19: there is no function `nope`. `uses` asks for one of the program or of a library.
+room.na:6:14: `uses` takes 1 value, but this gives it 0.
+room.na:7:14: `uses` takes 1 value, but this gives it 2.
+room.na:9:19: there is no function `x`. `uses` asks for one of the program or of a library.
+exit 1
+@ room.na
+|fn uses(a: int) -> int
+|  return a
+|fn main()
+|  let b = 3
+|  print(text(uses(b)))
+$ noira run room.na
+3
+exit 0
+@ room.na
+|use toys
+|export fn go() -> bool
+|  return uses(toys.play)
+|fn test_play()
+|  expect(not uses(toys.play))
+$ noira test room.na
+1 test passed.
+exit 0

@@ -68,11 +68,28 @@ fn settle_expr(n: Names, e: Expr)
     e.name = settled_name(n, e.file, e.line, e.col, slice(e.name, 0, length(e.name) - length(name) - 1), false) + "." + name
   else if e.kind == "call" and length(e.given) == 0 or e.kind == "new" or e.kind == "convert"
     e.name = settled_name(n, e.file, e.line, e.col, e.name, e.kind == "call")
+    if e.kind == "call" and asks_for_function(n, e)
+      return
   for arg in e.args
     settle_expr(n, arg)
   for g in e.given
     if g.value
       settle_expr(n, g.value)
+
+# `uses(play)` and `uses(sounds.play)` ask for a function, and nothing else has its name there.
+fn asks_for_function(n: Names, e: Expr) -> bool
+  if e.name != "@uses" and (e.name != "uses" or find_function(n.program, "uses")) or length(e.args) != 1
+    return false
+  let what = e.args[0]
+  let name = what.name
+  if what.kind == "field" and what.args[0].kind == "name"
+    name = what.args[0].name + "." + name
+  else if what.kind != "name"
+    return false
+  what.name = settled_name(n, what.file, what.line, what.col, name, true)
+  what.kind = "used"
+  what.args = []
+  return true
 
 fn settled_type(n: Names, file: int, line: int, col: int, type: text) -> text
   let kind = kind_of(type)

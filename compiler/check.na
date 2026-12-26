@@ -69,7 +69,7 @@ fn for_blocks() -> [text]
   return ["fill_int32:Biii:-", "push_all:l=:-", "put_bytes:BiB:-", "put_numbers:BiM:-"]
 
 fn for_files() -> [text]
-  return ["is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "write:t:-"]
+  return ["is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
 
 # Those in `texts.na`. `find` and `contains` also work on lists.
 fn for_texts() -> [text]
@@ -1247,6 +1247,23 @@ fn can_return(body: [Stmt]) -> bool
 fn embedded(program: Program, e: Expr) -> text
   return program.folder + folder_of(program.files[e.file]) + e.name
 
+# `names.na` marks the function that this asks for. `outside.na` finds the answer, and until then its name is a text.
+fn type_of_uses(c: Checker, e: Expr) -> text
+  let what = e.args[0]
+  if what.kind == "text" and what.value == 1
+    return plain("bool")
+  if what.kind != "used"
+    return wrong_value(c, what, "`uses` needs the name of a function, such as `uses(play_music)`.")
+  let f = find_function(c.program, what.name)
+  if not f
+    return wrong_value(c, what, "there is no function `" + what.name + "`. `uses` asks for one of the program or of a library.")
+  if f.outside != ""
+    return wrong_value(c, what, "`uses` needs a function with lines of its own, and `" + what.name + "` is in somebody else's library.")
+  what.kind = "text"
+  what.value = 1
+  what.type = plain("text")
+  return plain("bool")
+
 fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
   if b.name == "split" and length(e.args) == 1
     # At spaces.
@@ -1269,6 +1286,8 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
     let program = c.program
     if program and not exists(embedded(program, file))
       return wrong_value(c, file, "can't read `" + file.name + "`.")
+  if b.name == "uses"
+    return type_of_uses(c, e)
   if b.name == "expect"
     return type_of_expect(c, e)
   if b.name == "get"
@@ -1661,7 +1680,7 @@ fn add_called(e: Expr, out: [text])
 fn only_gives(name: text) -> bool
   if has_builtin(for_lists(), name) or has_builtin(for_blocks(), name)
     return false
-  for f in ["@count_entries", "@get_entry", "@has_entry", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text"]
+  for f in ["@count_entries", "@get_entry", "@has_entry", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
     if f == name
       return true
   return is_newer(name) and not has_builtin(for_files(), name)

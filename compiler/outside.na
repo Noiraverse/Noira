@@ -1,5 +1,5 @@
 noira 1
-# Says why a program that asks for libraries can't be built for a system.
+# Leaves out what never runs in a program, and says why one that asks for libraries can't be built for a system.
 use parse
 use check
 use tree
@@ -40,19 +40,31 @@ fn leave_out_missing(program: Program, system: text) -> text
       push(gone, l.name)
     else
       push(kept, l)
-  if length(gone) == 0
+  let asks = asks_for_uses(program)
+  if length(gone) == 0 and not asks
     return ""
+  # What is under a `uses` can call more functions, which can be what another `uses` waits for.
+  while asks
+    let there: [int] = []
+    missing_call(program, system, there, false)
+    asks = false
+    for i in there
+      if not program.functions[i].reached
+        program.functions[i].reached = true
+        asks = true
   let places: [int] = []
-  let e = missing_call(program, system, places)
+  let e = missing_call(program, system, places, system != "web")
   if e
     return program.folder + program.files[e.file] + ":" + text(e.line) + ":" + text(e.col) + ": " + said_missing(program, e, system)
   let functions: [Function] = []
   for i in places
     let f = program.functions[i]
-    f.body = lines_for(f.body, system)
+    f.body = lines_for(program, f.body, system)
     if f.outside != ""
       f.slot = new_slot(program, f, system)
     push(functions, f)
+  for f in functions
+    answer_uses(program, f.body)
   program.functions = functions
   forget_places(program)
   program.libraries = kept
@@ -68,24 +80,26 @@ fn said_missing(program: Program, e: Called, system: text) -> text
   return "`" + e.name + "` is in a library without a name for " + system + ". Put this under `if platform() == ...` for the systems that have it, or add the name" + where + "."
 
 # The first call on this system of something that it doesn't have. `places` gets every function that can run there.
-fn missing_call(program: Program, system: text, places: [int]) -> Called?
+# Without `stops`, it goes on after such a call.
+fn missing_call(program: Program, system: text, places: [int], stops: bool) -> Called?
   let seen: [bool] = []
   for i in 0..length(program.functions)
     let f = program.functions[i]
-    push(seen, f.name == "main" or f.name == "@start" or f.exported)
+    # The last ones are what an engine calls.
+    push(seen, f.name == "main" or f.name == "@start" or f.exported or program.runtime_functions and starts_with(f.name, "rules_"))
     if seen[i]
       push(places, i)
   let done = 0
   while done < length(places)
     let calls: [Called] = []
-    add_calls_for(program.functions[places[done]].body, system, calls)
+    add_calls_for(program, program.functions[places[done]].body, system, calls)
     done += 1
     for e in calls
       let place = number_of_function(program, e.name)
       if place >= 0
         let other = program.functions[place]
         let l = library_of(program, other)
-        if l and library_file(l, system) == ""
+        if l and stops and library_file(l, system) == ""
           return e
         if not seen[place]
           seen[place] = true
@@ -116,15 +130,26 @@ fn new_slot(program: Program, f: Function, system: text) -> int
   return f.slot - less
 
 # 1 when a condition is always true on this system, 0 when it never is, and -1 when nobody knows.
-fn known_for(e: Expr, system: text) -> int
+fn known_for(program: Program, e: Expr, system: text) -> int
   if e.kind == "not"
-    let inner = known_for(e.args[0], system)
+    let inner = known_for(program, e.args[0], system)
     if inner == -1
       return -1
     return 1 - inner
+  if is_uses(e)
+    let f = find_function(program, e.args[0].name)
+    if f
+      if f.reached
+        return 1
+    return 0
   if e.kind == "and" or e.kind == "or"
-    let a = known_for(e.args[0], system)
-    let b = known_for(e.args[1], system)
+    let a = known_for(program, e.args[0], system)
+    let b = known_for(program, e.args[1], system)
+    # What the first one does has to happen, whatever `uses` says after it.
+    let calls: [Called] = []
+    add_calls_of(e.args[0], calls)
+    if a == -1 and length(calls) > 0 and value_asks(e.args[1])
+      return -1
     if e.kind == "and" and (a == 0 or b == 0)
       return 0
     if e.kind == "or" and (a == 1 or b == 1)
@@ -151,10 +176,10 @@ fn platform_of(system: text) -> text
   return system
 
 # The lines that can run on this system.
-fn lines_for(body: [Stmt], system: text) -> [Stmt]
+fn lines_for(program: Program, body: [Stmt], system: text) -> [Stmt]
   let out: [Stmt] = []
   for s in body
-    s.body = lines_for(s.body, system)
+    s.body = lines_for(program, s.body, system)
     if s.kind != "if"
       push(out, s)
       continue
@@ -164,10 +189,10 @@ fn lines_for(body: [Stmt], system: text) -> [Stmt]
       let known = -1
       let condition = arm.condition
       if condition
-        known = known_for(condition, system)
+        known = known_for(program, condition, system)
       if settled or known == 0
         continue
-      arm.body = lines_for(arm.body, system)
+      arm.body = lines_for(program, arm.body, system)
       if known == 1
         arm.condition = none
         settled = true
@@ -184,7 +209,7 @@ fn lines_for(body: [Stmt], system: text) -> [Stmt]
   return out
 
 # The calls in the lines that can run on this system.
-fn add_calls_for(body: [Stmt], system: text, out: [Called])
+fn add_calls_for(program: Program, body: [Stmt], system: text, out: [Called])
   for s in body
     for e in s.args
       add_calls_of(e, out)
@@ -194,20 +219,20 @@ fn add_calls_for(body: [Stmt], system: text, out: [Called])
       let known = -1
       let condition = arm.condition
       if condition and s.kind == "if"
-        known = known_for(condition, system)
+        known = known_for(program, condition, system)
         if known == -1
           add_calls_of(condition, out)
       else if condition
         add_calls_of(condition, out)
       if known == 0
         continue
-      add_calls_for(arm.body, system, out)
+      add_calls_for(program, arm.body, system, out)
       if known == 1
         if first and never_goes_on(arm.body, true)
           return
         break
       first = false
-    add_calls_for(s.body, system, out)
+    add_calls_for(program, s.body, system, out)
 
 fn add_calls_of(e: Expr, out: [Called])
   if e.kind == "call"
@@ -217,3 +242,68 @@ fn add_calls_of(e: Expr, out: [Called])
   for g in e.given
     if g.value
       add_calls_of(g.value, out)
+
+fn is_uses(e: Expr) -> bool
+  # The checker turned the name into a text, and only of the built-in function.
+  return e.kind == "call" and without_mark(e.name) == "uses" and length(e.args) == 1 and e.args[0].kind == "text" and e.args[0].value == 1
+
+fn asks_for_uses(program: Program) -> bool
+  for f in program.functions
+    if body_asks(f.body)
+      return true
+  return false
+
+fn body_asks(body: [Stmt]) -> bool
+  for s in body
+    for e in s.args
+      if value_asks(e)
+        return true
+    for arm in s.arms
+      let condition = arm.condition
+      if condition
+        if value_asks(condition)
+          return true
+      if body_asks(arm.body)
+        return true
+    if body_asks(s.body)
+      return true
+  return false
+
+fn value_asks(e: Expr) -> bool
+  if is_uses(e)
+    return true
+  for arg in e.args
+    if value_asks(arg)
+      return true
+  for g in e.given
+    let value = g.value
+    if value
+      if value_asks(value)
+        return true
+  return false
+
+# Puts true or false in the place of each `uses` that is left.
+fn answer_uses(program: Program, body: [Stmt])
+  for s in body
+    for e in s.args
+      answer_value(program, e)
+    for arm in s.arms
+      let condition = arm.condition
+      if condition
+        answer_value(program, condition)
+      answer_uses(program, arm.body)
+    answer_uses(program, s.body)
+
+fn answer_value(program: Program, e: Expr)
+  if is_uses(e)
+    e.value = known_for(program, e, "")
+    e.kind = "bool"
+    e.name = ""
+    e.args = []
+    return
+  for arg in e.args
+    answer_value(program, arg)
+  for g in e.given
+    let value = g.value
+    if value
+      answer_value(program, value)

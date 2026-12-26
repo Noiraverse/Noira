@@ -32,8 +32,8 @@ record Fixed file=0 line=0 col=0 name="" type="" value:Expr state=0 used=false
 
 # A function of a library has no body. `outside` is what it is called there, and `slot` its place in the list that
 # `pe.na` makes of all libraries, where a 0 follows each one. `exported` is for one with `export`, which other programs can call.
-# `fails` is for one with `or mistake`.
-record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false broken=false effects=0 fails=false fresh=false
+# `fails` is for one with `or mistake`, and `reached` is what `uses` says about it.
+record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false broken=false effects=0 fails=false fresh=false reached=false
 
 # `taken` is whether the function becomes the owner.
 record Param file=0 line=0 col=0 name="" type="" taken=false

@@ -26,7 +26,7 @@ A test fails when a word or function is missing here.
 | Conversion | `int`, `number`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295 |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_text`, `put_byte`, `put_int32`, `put_number`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `environment`, `print`, `write`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
+| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `environment`, `print`, `write`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
 | Can't be names | The words in this table that begin a line or stand between values |
@@ -173,6 +173,7 @@ fn rgb(red: int, green: int, blue: int) -> int
 | `delete_file("a.txt")` | Deletes the file. When it may be gone already, ask `exists` first |
 | `create_folder("a/b")` | Makes a folder and the ones around it. One that is there already is fine |
 | `platform()` | The system the program was built for, as `--for` calls it: `"windows"`, `"linux"`, `"linux-arm"`, `"mac"` or `"web"`. Empty in a library |
+| `uses(play_music)` | Whether something in the program can call this function. "Libraries" says what that is for |
 
 `read_file`, `write_file`, `rename_file`, `list_folder`, `delete_file` and `create_folder` can go wrong, as the next part explains. The message says why: `can't read `a.txt`, because it isn't there.` A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
 
@@ -302,6 +303,15 @@ libraries/noice/pixel.na
 - `physics.load()` also works when `physics.na` is a file of your own next to the program. `load()` is enough there.
 - A library can have functions with names that Noira has too, such as `clear`. `noira.clear(list)` is then the one of Noira.
 - When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
+- A library can leave out what a program doesn't need. `uses(play_music)` is true when something in the program can call `play_music`, and that is known while it is built. So the lines under this `if` are only in programs with music:
+
+```
+fn next_frame()
+  if uses(play_music)
+    feed_music()
+```
+
+  Calls that never run count too, and so do those in functions that something calls. The question has to be in the `if` itself, also with `not`, `and` and `or`. Elsewhere it is an ordinary `true` or `false`.
 
 ### Libraries in C
 
@@ -396,6 +406,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.14
+
+- **New: `uses(play_music)`** says whether something in the program can call this function, so that a library can leave out what a program doesn't need. "Libraries" above has an example. A program with its own function `uses` keeps it.
 
 ### 0.3.13
 
