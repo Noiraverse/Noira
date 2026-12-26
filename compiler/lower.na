@@ -12,6 +12,7 @@ use sure
 use loose
 use pairs
 use pushes
+use carried
 
 # Everything that is known about the whole program. `owners` says of each function whether it is the runtime's.
 # `writes` has the kinds of memory that each function changes, also through others. `flat` are those that never end up
@@ -413,6 +414,8 @@ fn lower_function(w: Whole, index: int) -> Maker
     add_variable(m, f.params[i].name, v)
   lower_body(w, m, p, f.body)
   end_function(m, -1)
+  if m.choose
+    carry_over(m)
   settle_records(m)
   return m
 
@@ -719,6 +722,7 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
       v = operation(w, m, p, op, target, right, read_field(w, m, holder, r, place), v)
     set_field(w, m, r, place, holder, v)
     wrote(w, m, p, w.firsts[r] + place)
+    note_version(m, w.firsts[r] + place)
     if s.name != "" and not grows(s)
       free_with(w, m, p, s.name, old)
     free_used(w, m, p, outer)
@@ -751,9 +755,16 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   let items = items_of(w, m, holder, tag)
   add_op(m, Op(kind="set_item", args=[items, index, v], size=size_of_item(target.args[0].type)))
   wrote(w, m, p, tag + 1)
+  note_version(m, tag + 1)
   if s.name != ""
     free_with(w, m, p, s.name, old)
   free_used(w, m, p, outer)
+
+# The op that was added last has changed memory of this kind.
+fn note_version(m: Maker, tag: int)
+  let o = m.ops[length(m.ops) - 1]
+  o.tag = tag
+  o.version = version_of(m.parts[m.at], tag)
 
 # The place of an entry that was looked for already, which is the last of `args`. Only a new key needs a call.
 fn found_place(w: Whole, m: Maker, p: Place, target: Expr, args: [int]) -> int

@@ -445,6 +445,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.69
+
+- A loop that reads what its last round wrote, such as `row[i + 1] = row[i] + 1` or `sums[0] += x`, no longer waits for memory. The distance between two texts takes half the time, 2.5 ms instead of 5.2, where g++ takes 2.8, clang 2.0 and Rust 2.0.
+
 ### 0.3.68
 
 - A line such as `if a[i] != b[j]` with `cost += 1` below it adds 1 or 0, where it used to work out the sum and then choose. A smaller or larger value is chosen where it stays. The distance between two texts, written with a local for the value on the left, takes 21% less time.

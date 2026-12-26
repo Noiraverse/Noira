@@ -1,0 +1,148 @@
+noira 1
+# Loops where a round reads what the round before it wrote, such as `row[i + 1] = row[i] + 1` or `sums[0] += x`. The value is still
+# in a register then. Reading it back from memory takes about five times as long as adding to it, and every round waits for that.
+use lex
+use parse
+use check
+use middle
+
+fn carry_over(m: Maker)
+  for i in 0..length(m.loops)
+    let inside = false
+    for l in m.loops
+      inside = inside or l.outer == i
+    if not inside
+      carry_in_loop(m, i)
+
+fn carry_in_loop(m: Maker, i: int)
+  let l = m.loops[i]
+  let first = m.parts[l.first]
+  if length(first.from) != 2
+    return
+  let reads: [int] = []
+  let writes: [int] = []
+  for part in m.parts
+    if part.loop == i and part.placed
+      for v in part.ops
+        let o = m.ops[v]
+        if o.tag >= 0 and (o.number or o.size == 8)
+          if (o.kind == "item" or o.kind == "field") and o.version > l.version and o.version <= l.versions
+            push(reads, v)
+          else if o.kind == "set_item" or o.kind == "set_field"
+            # Only the last one in the round, which every round gets to.
+            if o.version == version_of(m.parts[first.from[1]], o.tag) and above(m, o.part, first.from[1])
+              push(writes, v)
+  for v in reads
+    for w in writes
+      if is_read_next(m, l, m.ops[v], m.ops[w]) and needs(m, i, m.ops[w].args[length(m.ops[w].args) - 1], v, 12)
+        carry(m, i, v, m.ops[w].args[length(m.ops[w].args) - 1])
+
+# Whether the next round reads with `r` what `w` has written.
+fn is_read_next(m: Maker, l: Loop, r: Op, w: Op) -> bool
+  if w.kind != "set_" + r.kind or w.tag != r.tag or w.size != r.size or w.args[0] != r.args[0] or not above(m, m.ops[r.args[0]].part, l.before)
+    return false
+  if r.kind == "field"
+    return r.n == w.n and m.ops[r.args[0]].address
+  let place = r.args[1]
+  if place == w.args[1] and above(m, m.ops[place].part, l.before)
+    return is_sure_at_first(m, l, r)
+  let from = without_added(m, place)
+  let c = m.ops[from]
+  if c.kind != "phi" or c.part != l.first or length(c.args) != 2 or without_added(m, w.args[1]) != from or without_added(m, c.args[1]) != from
+    return false
+  let step = added_to(m, c.args[1])
+  return step != 0 and added_to(m, w.args[1]) == step + added_to(m, place) and is_sure_at_first(m, l, r)
+
+# `a` when this is `a + 5`.
+fn without_added(m: Maker, v: int) -> int
+  let o = m.ops[v]
+  if o.kind == "add" and is_const(m, o.args[1])
+    return o.args[0]
+  return v
+
+fn added_to(m: Maker, v: int) -> int
+  let o = m.ops[v]
+  if o.kind == "add" and is_const(m, o.args[1])
+    return m.ops[o.args[1]].n
+  return 0
+
+# Whether the first round reads this for certain, and nothing has to look at the index before. Then it is there to read whenever
+# there is a first round.
+fn is_sure_at_first(m: Maker, l: Loop, r: Op) -> bool
+  let first = m.parts[l.first]
+  if first.how != "branch" or not first.placed
+    return false
+  let by = m.ops[first.by]
+  if by.kind != "lt" or not can_compare(m.ops[by.args[1]]) or not above(m, m.ops[by.args[1]].part, l.before)
+    return false
+  let c = m.ops[by.args[0]]
+  if c.kind != "phi" or c.part != l.first
+    return false
+  let at = r.part
+  while at != first.yes
+    if at < 0 or m.parts[at].fact >= 0 or m.parts[at].depth <= first.depth
+      return false
+    at = m.parts[at].above
+  for part in m.parts
+    if part.loop == first.loop
+      for v in part.ops
+        if starts_with(m.ops[v].kind, "check_") and length(m.ops[v].args) > 0 and m.ops[v].args[0] == r.args[1]
+          return false
+  return true
+
+# Whether working out `v` in this loop takes `what`.
+fn needs(m: Maker, loop: int, v: int, what: int, far: int) -> bool
+  if v == what
+    return true
+  let o = m.ops[v]
+  if far == 0 or m.parts[o.part].loop != loop or o.kind == "phi" and o.part == m.loops[loop].first
+    return false
+  for arg in o.args
+    if needs(m, loop, arg, what, far - 1)
+      return true
+  return false
+
+# From now on, `v` is what the round before has left in `next`, or what is there before the first round.
+fn carry(m: Maker, i: int, v: int, next: int)
+  let l = m.loops[i]
+  let first = m.parts[l.first]
+  let o = m.ops[v]
+  m.at = l.before
+  m.loop = l.outer
+  let start = Op(kind=o.kind, number=o.number, args=slice(o.args, 0, length(o.args)), n=o.n, size=o.size, address=o.address)
+  if o.kind == "item"
+    let by = m.ops[first.by]
+    let from = m.ops[by.args[0]].args[0]
+    let place = o.args[1]
+    if not above(m, m.ops[place].part, l.before)
+      place = both(m, "add", false, m.ops[without_added(m, place)].args[0], whole_number(m, added_to(m, place)))
+    # Without a first round there may be nothing to read, and then this reads something else that is always there.
+    let some = both(m, "lt", false, from, by.args[1])
+    if not is_const(m, some)
+      start.args = [chosen(m, some, true, o.args[0], pure(m, Op(kind="globals"))), chosen(m, some, true, place, whole_number(m, 0))]
+    else if m.ops[some].n == 1
+      start.args = [o.args[0], place]
+    else
+      m.at = -1
+      m.loop = -1
+      return
+  let before = add_op(m, start)
+  m.at = l.first
+  m.loop = i
+  let new = add_op(m, Op(kind="phi", number=o.number, args=[before, next], address=o.address))
+  # Where the others are, at the start.
+  let ops = first.ops
+  let k = length(ops) - 1
+  while k > 0 and m.ops[ops[k - 1]].kind != "phi"
+    ops[k] = ops[k - 1]
+    k -= 1
+  ops[k] = new
+  m.at = -1
+  m.loop = -1
+  for other in m.ops
+    for at in 0..length(other.args)
+      if other.args[at] == v
+        other.args[at] = new
+  for part in m.parts
+    if part.by == v
+      part.by = new
