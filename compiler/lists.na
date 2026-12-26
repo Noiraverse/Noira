@@ -118,7 +118,7 @@ fn first_other(a: int, b: int, layout: int) -> int
   return -1
 
 fn layout_size(layout: int) -> int
-  if layout == 1
+  if layout == 1 or layout == 6
     return 4
   if layout == 3
     return 1
@@ -160,6 +160,17 @@ fn find_in_texts(items: [text], item: text) -> int
       return i
   return -1
 
+# Those with 32 bits for each int. They get the address of the list.
+fn find_int32(list: int, item: int) -> int
+  let items = load(list + 16)
+  for i in 0..load(list)
+    if load_small(items + i * 4) == item
+      return i
+  return -1
+
+fn has_int32(list: int, item: int) -> bool
+  return find_int32(list, item) >= 0
+
 fn has_int(items: [int], item: int) -> bool
   return find_int(items, item) >= 0
 
@@ -200,10 +211,22 @@ fn without_dots(every: [text]) -> [text]
 fn sort_ints(items: [int])
   sort_places(load(address(items) + 16), length(items), 0)
 
+fn sort_int32s(list: int)
+  let items = load(list + 16)
+  let count = load(list)
+  let whole = alloc(count * 8)
+  for i in 0..count
+    store(whole + i * 8, load_small(items + i * 4))
+  sort_places(whole, count, 0)
+  for i in 0..count
+    store_small(items + i * 4, load(whole + i * 8))
+  give_back(whole, load(globals() + 8))
+
 fn sort_texts(items: [text])
   sort_places(load(address(items) + 16), length(items), 1)
 
-# `by` is where the field is in each record. `way` is 0 for ints, 1 for texts and 2 for numbers.
+# `by` is where the field is in each record. `way` is 0 for ints, 1 for texts, 2 for numbers and 3 for ints with
+# 32 bits.
 fn sort_records(list: int, by: int, way: int)
   sort_places(load(list + 16), load(list), by * 8 + 8 + way)
 
@@ -287,6 +310,8 @@ fn key_of(item: int, way: int) -> int
     return item
   if way == 2
     return in_order(bit_and(item, 4294967295))
+  if way == 3
+    return shift_right(shift_left(item, 32), 32)
   let x = load(item + 8)
   let size = load(item)
   if size < 8
@@ -417,6 +442,9 @@ fn comes_first(a: int, b: int, way: int) -> bool
     if way == 2
       a = in_order(bit_and(a, 4294967295))
       b = in_order(bit_and(b, 4294967295))
+    if way == 3
+      a = shift_left(a, 32)
+      b = shift_left(b, 32)
     if way != 1
       return a < b
   let size = smaller_count(load(a), load(b))

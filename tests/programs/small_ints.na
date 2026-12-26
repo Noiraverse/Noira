@@ -1,0 +1,88 @@
+# Ints with 32 bits in fields, lists and dictionaries.
+record Edge to:int32=-1 cost:int32 far=0 seen=false next:int32=7
+record Net edges:[Edge] heads:[int32] counts:{text: int32}
+
+fn total(places: [int32]) -> int
+  let out = 0
+  for p in places
+    out += p
+  return out
+
+fn fits(n: int) -> bool
+  return n >= -2147483648 and n <= 2147483647
+
+fn change(e: Edge, by: int)
+  e.cost += by
+  e.next -= 1
+  e.far = e.cost * 3
+
+fn main()
+  let e = Edge()
+  print(f"{e.to} {e.cost} {e.far} {e.seen} {e.next}")
+  change(e, 2147483647)
+  print(f"{e.cost} {e.next} {e.far}")
+  e.to = -2147483648
+  print(e.to)
+  print(e == Edge(to=-2147483648, cost=2147483647, far=6442450941, next=6))
+  print(e == Edge(to=-2147483647, cost=2147483647, far=6442450941, next=6))
+  let same = copy(e)
+  same.cost = 5
+  print(f"{e.cost} {same.cost} {e == same}")
+  let list: [int32] = [5, -3, 2147483647, -2147483648, 0]
+  push(list, 9)
+  push(list, 1, 2, 3)
+  insert(list, 2, -44)
+  print(remove(list, 0))
+  print(pop(list))
+  print(length(list))
+  print(f"{find(list, -2147483648)} {find(list, 2147483648)} {contains(list, 9)} {contains(list, 10)}")
+  sort(list)
+  for i, x in list
+    print(f"{i}: {x}")
+  reverse(list)
+  print(list[0])
+  list[0] -= 1
+  list[1] = list[0] // 1000
+  print(f"{list[0]} {list[1]} {total(list)}")
+  let part = slice(list, 1, 4)
+  push_all(part, list)
+  print(f"{length(part)} {total(part)} {part == list} {slice(list, 0, 2) == slice(list, 0, 2)}")
+  let many: [int32] = filled(1000, -7)
+  many[999] = 1
+  for i in 0..999
+    many[i] += i
+  print(total(many))
+  sort(many)
+  print(f"{many[0]} {many[999]}")
+  let net = Net(heads=[1, 2])
+  for i in 0..200
+    push(net.edges, Edge(to=(i * 7919) % 200 - 100, cost=i))
+  sort(net.edges, by=to)
+  let ok = true
+  for i in 1..200
+    if net.edges[i - 1].to > net.edges[i].to
+      ok = false
+  print(f"{ok} {net.edges[0].to} {net.edges[199].to} {net.edges[3].next}")
+  net.edges[3].next = net.heads[1]
+  net.edges[3].next += 40
+  print(net.edges[3].next)
+  for word in ["a", "b", "a"]
+    net.counts[word] = get(net.counts, word, 0) + 1
+  net.counts["b"] += 10
+  for word, n in net.counts
+    print(f"{word} {n}")
+  let ages: {int: int32} = {1: 2, 3: -4}
+  print(ages[3] + ages[1])
+  print(get(ages, 3, 0) + get(ages, 4, -5))
+  ages[3] = get(ages, 3, 0) - 1
+  print(ages[3])
+  let deep: [[int32]] = [[1, 2], [3]]
+  push(deep[1], 4)
+  print(f"{deep[1][1]} {deep == [[1, 2], [3, 4]]}")
+  let x = 2147483647
+  print(fits(x + list[0]))
+  let word = "12"
+  list[0] = int(word) else 4
+  print(list[0])
+  word = "x"
+  list[0] = int(word) else x + 1

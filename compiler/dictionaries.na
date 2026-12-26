@@ -39,7 +39,7 @@ fn type_of_dictionary(c: Checker, e: Expr, want: text) -> text
       known = key
     let got: text = ""
     if known != ""
-      got = wanted(c, arg, known)
+      got = wanted_there(c, arg, known)
     else
       got = value_of(c, arg, "")
     if got == ""
@@ -313,6 +313,8 @@ fn search_once(u: Unrolled, s: Stmt, out: [Stmt])
 
 # How many times this asks for that key, or 2 when something else in it could change the dictionary.
 fn count_gets(e: Expr, list: text, key: text) -> int
+  if e.name == "@int32"
+    return count_gets(e.args[0], list, key)
   if starts_with(e.name, "@get_by_") and e.kind == "call"
     if path_of(e.args[0]) == list and path_of(e.args[1]) == key
       return 1 + count_gets(e.args[2], list, key) * 2
@@ -325,7 +327,7 @@ fn count_gets(e: Expr, list: text, key: text) -> int
   return out
 
 fn use_place(e: Expr, place: text)
-  if e.kind == "call"
+  if e.kind == "call" and e.name != "@int32"
     e.name = "@get_by_place"
     e.args[1] = named_at(e, place, plain("int"))
   else

@@ -16,7 +16,7 @@ A test fails when a word or function is missing here.
 | Choices | `enum Page list new import`, used as `Page.list`, and `match`. "Choices" below says how |
 | Dictionaries | `{"An": 31}`, of the type `{text: int}`, with `ages["An"]`, `get`, `contains`, `remove`, `clear` and `length`. "Dictionaries" below says how |
 | Constants | `const width = 80` at the left edge. "Constants" below says how |
-| Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`) |
+| Types | `int` (64 bits, `1`), `number` (32 bits, `1.0`), `bool` (`true`, `false`), `text`, `bytes`, `[int]`, a record `Node`, and `Node?` for one that may be empty (`none`). Fields, and the items of lists and dictionaries, can also be `int32`, as in `record Edge to:int32=-1` and `[int32]`. They take 32 bits, you read them as an `int`, and storing one that doesn't fit stops the program |
 | Mistakes | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `if`, `else`, `match`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
 | Operators | `+ - * / // %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\r`, `\t`, `\"` and `\\` work inside quotes, and `f"{name} is {age}"` puts values into a text |
@@ -339,7 +339,7 @@ Building for Linux leaves out the call, the library and every function that only
 
 The program looks for the file next to itself first, and then where the system keeps its libraries. It doesn't start if the file or one of the functions is missing. Functions that nothing in the program calls may be missing, and so may a library that has only those.
 
-- A function can take `int`, `int32`, `number`, `number64`, `bool`, `text`, `bytes` and `[number]`, and give back all of these except the last two. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`, and only works here. So does `number64`, for C's `double`: `number` is a `float`, and what comes back as a `number64` is rounded to one. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
+- A function can take `int`, `int32`, `number`, `number64`, `bool`, `text`, `bytes` and `[number]`, and give back all of these except the last two. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`. `number64` is for C's `double` and only works here: `number` is a `float`, and what comes back as a `number64` is rounded to one. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
 - A library gets a copy of a text, and only for this call. A text with a 0 in it stops the program. A text that comes back is copied too.
 - `bytes(96)` makes 96 bytes that start as 0. `put_number(corners, 8, 0.5)` writes a number at byte 8, and `get_int32(event, 0)` reads 32 bits at byte 0. They stop the program when the place isn't inside. `length(corners)` is 96.
 - `corners: [number]` gives the library the numbers themselves, in 32 bits each, without a copy. `draw(slice(corners, 80, 160), 10)` hands over a part, also without one. The library doesn't learn how many there are, so tell it, and it can't make the list longer. It may only use the address during the call.
@@ -465,6 +465,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.114
+
+- Fields, and the items of lists and dictionaries, can be `int32`: `record Edge to:int32 cost:int32`. They take half the memory of an `int`. A program that builds a tree in one list and adds it up takes 93 ms instead of 126, and 62 MB instead of 100. Storing an int that needs more than 32 bits stops the program.
 
 ### 0.3.113
 

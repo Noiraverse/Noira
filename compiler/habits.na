@@ -449,7 +449,7 @@ fn plain_types(h: Habit)
       let same = line_of(new)
       if before == "->" and (old == "void" or old == "none" or old == "()")
         put_pieces(h, i - 1, end, [])
-      else if same != "" and same != old
+      else if same != "" and same != old and old != "[int32]"
         put_pieces(h, i, end, new)
     i += 1
 

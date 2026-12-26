@@ -126,6 +126,8 @@ fn are_neighbours(w: Whole, a: Expr, b: Expr) -> bool
   if is_number(a.type) != is_number(b.type) or not is_number(a.type) and (not is_kind(a.type, "int") or not is_kind(b.type, "int") or size != 8)
     return false
   let about = w.records[record_index(w, a.args[0].type)]
+  if size_of_field(about.fields[place_in_record(about, a.name)].type) != size or size_of_field(about.fields[place_in_record(about, b.name)].type) != size
+    return false
   return byte_place(about, place_in_record(about, a.name)) + size == byte_place(about, place_in_record(about, b.name))
 
 # Whether the field of `first` and the one after it can be read at once.

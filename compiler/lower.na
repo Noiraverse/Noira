@@ -224,7 +224,7 @@ fn tag_of_list(w: Whole, type: text) -> int
 # How many bytes an item of this list takes.
 fn size_of_item(type: text) -> int
   if type != ""
-    if is_number(item_of(type))
+    if is_number(item_of(type)) or item_of(type) == "@int32"
       return 4
     if is_kind(item_of(type), "bool")
       return 1
@@ -1174,11 +1174,13 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt, by: Stmt?)
       v = call_named(w, m, p, "grow_text", [read_field(w, m, holder, r, place), v], right)
     else if op != ""
       v = operation(w, m, p, op, target, right, read_field(w, m, holder, r, place), v)
+      if target.type == "@int32"
+        v = small_int(m, v, packed_place(target))
     set_field(w, m, r, place, holder, v)
     wrote(w, m, p, w.firsts[r] + place)
     note_version(m, w.firsts[r] + place)
     let type = w.records[r].fields[place].type
-    if is_number(type) or size_of_field(type) == 8
+    if size_of_field(type) >= 4
       note_written(m, holder, place, w.firsts[r] + place, v)
     if s.name != "" and not grows(s)
       if starts_with(s.name, "@drop_") and holds_lists(w, p, w.records[r]) and is_held_list(w.records[r], place)
@@ -1218,6 +1220,8 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt, by: Stmt?)
       item = item_of(list)
     if op != ""
       v = operation(w, m, p, op, target, right, item_at(w, m, holder, index, tag, item), v)
+      if item == "@int32"
+        v = small_int(m, v, packed_place(target))
   let flat = -1
   if target.kind == "index"
     flat = flat_record(w, target.args[0].type)
@@ -1232,7 +1236,7 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt, by: Stmt?)
   add_op(m, Op(kind="set_item", args=[items, index, v], size=size_in_list(w, target.args[0].type)))
   wrote(w, m, p, tag + 1)
   note_version(m, tag + 1)
-  if target.type != "" and (is_number(target.type) or size_in_list(w, target.args[0].type) == 8)
+  if target.type != "" and size_in_list(w, target.args[0].type) >= 4
     note_written(m, items, index, tag + 1, v)
   if s.name != ""
     free_with(w, m, p, s.name, old)
@@ -1340,7 +1344,7 @@ fn item_ahead(w: Whole, m: Maker, list: int, index: int, tag: int, type: text, s
     return there
   let o = Op(kind="item", number=is_number(type), args=[items, index], tag=tag + 1)
   o.version = version_of(m.parts[m.at], tag + 1)
-  if o.number
+  if o.number or type == "@int32"
     o.size = 4
   else if is_kind(type, "bool")
     o.size = 1
@@ -2277,6 +2281,8 @@ fn lower_outside(w: Whole, m: Maker, p: Place, f: Function, args: [int], e: Expr
 
 fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let owner = w.owners[p.function]
+  if e.name == "@int32"
+    return small_int(m, value(w, m, p, e.args[0]), packed_place(e))
   if e.name == "embed"
     let program = w.program
     if program
@@ -2404,6 +2410,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     let type = e.args[0].type
     if type != "" and item_of(type) != ""
       kind = "list of " + kind_of(item_of(type))
+      if item_of(type) == "@int32"
+        kind = "list of int32"
   if name == "sort" and length(e.given) > 0
     let type = e.args[0].type
     if type != ""
@@ -2503,6 +2511,12 @@ fn lower_bytes(w: Whole, m: Maker, name: text, args: [int], at: int) -> int
   changed(m, w.own)
   return out
 
+# Stops when an int has no room in a field or an item with 32 bits. These always have a sign.
+fn small_int(m: Maker, v: int, at: int) -> int
+  if m.at >= 0
+    check_fits(m, v, both(m, "add", false, v, whole_number(m, 2147483648)), 4294967296, 4, at)
+  return v
+
 # Stops when `part` of the value `v` isn't from 0 to below `end`. Nobody has to ask about what was read from as many bytes.
 fn check_fits(m: Maker, v: int, part: int, end: int, size: int, at: int)
   let o = m.ops[part]
@@ -2515,12 +2529,14 @@ fn check_fits(m: Maker, v: int, part: int, end: int, size: int, at: int)
     return
   pure_check(m, Op(kind="check_fits", args=[part, whole_number(m, end), v], size=size, n=at))
 
-# How `lists.na` compares the fields of records: 0 for ints, 1 for texts and 2 for numbers.
+# How `lists.na` compares the fields of records: 0 for ints, 1 for texts, 2 for numbers and 3 for ints with 32 bits.
 fn way_to_sort(type: text) -> int
   if is_kind(type, "text")
     return 1
   if is_number(type)
     return 2
+  if type == "@int32"
+    return 3
   return 0
 
 # Whether a function of the runtime uses `alloc`, itself or through others. All of that can go when it is done.

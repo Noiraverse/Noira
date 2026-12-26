@@ -63,6 +63,7 @@ fn test_find_task()
 - `const width = 80` stands at the left edge. No lists or records.
 - `f"{n + 1}"` has no formats such as `:.2f`.
 - `for i in 0..10` leaves out 10. `else if`, `while`, `break`, `and`, `or`, `not`, `+=` are as usual.
+- Fields, and the items of lists and dictionaries, can be `int32`: `record Edge to:int32 cost:int32=-1`, `let places: [int32] = []`. They take half the memory, so large lists get faster. You read an `int`, and storing one that needs more than 32 bits stops the program. `[int]` and `[int32]` are different types.
 - `<` only takes numbers. `==` compares what is in texts, lists and records.
 - `word[i]` is a byte, `slice(word, i, i + 1)` a letter. Reading outside stops the program.
 - `use shapes` adds `shapes.na` or `libraries/shapes.na`. Then write `shapes.area()`.

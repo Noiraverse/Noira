@@ -90,7 +90,7 @@ record Given file=0 line=0 col=0 name="" value:Expr
 # still being read ends by itself. Whoever reads a line then puts the mistake
 # with the others in `mistakes` and goes on, and `broken` says that there was one. `calls` has every call that it read. Noira itself can nest as deeply as it wants to.
 # `signs` is how many operators the line `signs_line` has so far.
-record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Finding mistakes:[Finding] calls:[Token] any_length=false signs=0 signs_line=0 rules=1 broken=false
+record Parser lines:[Line] file=0 line=1 at=0 depth=0 mistake:Finding mistakes:[Finding] calls:[Token] any_length=false signs=0 signs_line=0 rules=1 broken=false small=false
 
 # How deeply a file can nest, and how long `1 + 1 + 1` can get.
 fn max_depth() -> int
@@ -368,7 +368,7 @@ fn read_type(p: Parser) -> text
   if eat(p, "[")
     let item = ""
     if deeper(p)
-      item = read_type(p)
+      item = read_small_type(p)
       p.depth -= 1
     need(p, "]")
     return list_of(item)
@@ -378,18 +378,28 @@ fn read_type(p: Parser) -> text
     if deeper(p)
       key = read_type(p)
       need(p, ":")
-      item = read_type(p)
+      item = read_small_type(p)
       p.depth -= 1
     need(p, "}")
     return dictionary_of(key, item)
   let name = read_name(p).text
   if is_written_type(name)
     return name
+  if name == "int32" and p.small and p.rules == newest_rules()
+    return "@int32"
   if eat(p, ".")
     name += "." + read_name(p).text
   if eat(p, "?")
     return name + "?"
   return name
+
+# The same where an int can have 32 bits.
+fn read_small_type(p: Parser) -> text
+  let before = p.small
+  p.small = true
+  let out = read_type(p)
+  p.small = before
+  return out
 
 # Moves to the next line, once this one has nothing left on it.
 fn next_line(p: Parser)
@@ -451,8 +461,10 @@ fn read_record(p: Parser, start: Token) -> Record
     let field = Field(file=p.file, line=name.line, col=name.col, name=name.text)
     if eat(p, ":")
       let place = peek(p)
-      let type = read_type(p)
-      if kind_of(type) == "record"
+      let type = read_small_type(p)
+      if type == "@int32"
+        field.default = read_small_default(p, place)
+      else if kind_of(type) == "record"
         type += "?"
       else if kind_of(type) != "list" and kind_of(type) != "dictionary" and kind_of(type) != "maybe" and kind_of(type) != "bytes"
         fail(p, place, "give `" + name.text + "` a starting value instead, such as `" + name.text + "=0`.")
@@ -470,6 +482,20 @@ fn read_record(p: Parser, start: Token) -> Record
         field.type = type_of_default(p, default)
     push(out.fields, field)
   next_line(p)
+  return out
+
+# What a field `at:int32` starts with: 0, or an int behind a `=`.
+fn read_small_default(p: Parser, place: Token) -> Expr
+  let out = Expr(file=p.file, line=place.line, col=place.col, kind="int")
+  if not eat(p, "=")
+    return out
+  place = peek(p)
+  out = read_unary(p)
+  let value = out.value
+  if out.kind == "neg"
+    value = out.args[0].value
+  if type_of_default(p, out) != "int" or value > 2147483647
+    fail(p, place, "an `int32` starts as an int from -2147483647 to 2147483647.")
   return out
 
 fn read_enum(p: Parser, start: Token) -> Record

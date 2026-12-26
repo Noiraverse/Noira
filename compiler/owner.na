@@ -1739,7 +1739,7 @@ fn write_list_functions(out: [text], kinds: [text], i: int, type: text)
   if item == ""
     return
   let size = 8
-  if kind_of(item) == "number"
+  if kind_of(item) == "number" or item == "@int32"
     size = 4
   else if kind_of(item) == "bool"
     size = 1
@@ -1983,6 +1983,8 @@ fn write_same_record(out: [text], kinds: [text], i: int, type: text, r: Record)
     let load = "load"
     if size_of_field(field) == 1
       load = "load_byte"
+    else if field == "@int32"
+      load = "load_small"
     if field != "" and not (chain and k == count - 1)
       push(out, "    if not " + same_call(kinds, field, load + "(a + " + place + ")", load + "(b + " + place + ")"))
       push(out, "      return false")

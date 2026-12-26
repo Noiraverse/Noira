@@ -274,7 +274,7 @@ fn name_hash(name: text) -> int
 
 # How many bytes a field takes. A number has 32 bits, and a bool needs only one.
 fn size_of_field(type: text) -> int
-  if is_kind(type, "number")
+  if is_kind(type, "number") or type == "@int32"
     return 4
   if is_kind(type, "bool")
     return 1
@@ -531,12 +531,16 @@ fn check_type(c: Checker, file: int, line: int, col: int, type: text) -> text
     for name in ["int", "number", "bool", "text", "bytes"]
       push(options, name)
     mistake(c, file, line, col, "there is no type `" + name_of(type) + "`." + did_you_mean(name_of(type), options))
+    if type == "int32"
+      return "int"
   return type
 
 # A type as it is written in a file.
 fn written(type: text) -> text
   if type == ""
     return "none"
+  if type == "@int32"
+    return "int32"
   if key_of(type) != ""
     return "{" + written(key_of(type)) + ": " + written(item_of(type)) + "}"
   if kind_of(type) == "list"
@@ -687,6 +691,23 @@ fn wanted(c: Checker, e: Expr, want: text) -> text
     return ""
   return got
 
+# The same for what goes into a field or a list. If that has only 32 bits for an int, `lower.na` checks that it fits.
+fn wanted_there(c: Checker, e: Expr, want: text) -> text
+  let got = wanted(c, e, want)
+  if got != "" and want == "@int32"
+    keep_small(e)
+  return got
+
+fn keep_small(e: Expr)
+  if e.kind == "int" and e.value <= 2147483647
+    return
+  let inner = Expr(file=e.file, line=e.line, col=e.col, kind=e.kind, name=e.name, value=e.value, type=e.type, args=e.args, given=e.given, meaning=e.meaning, risky=e.risky)
+  e.kind = "call"
+  e.name = "@int32"
+  e.args = [inner]
+  e.given = []
+  e.risky = false
+
 # A condition is true or false, or a record, which counts as true when it is there. Gives back whether it is one.
 fn check_condition(c: Checker, e: Expr) -> bool
   let got = value_of(c, e, "")
@@ -708,6 +729,9 @@ fn type_of(c: Checker, e: Expr, want: text) -> text
   let type = unchecked_type(c, e, want)
   if kind_of(type) == "maybe" and is_in(c.checked, path_of(e))
     type = name_of(type)
+  # It has 32 bits only where it is kept.
+  if type == "@int32"
+    type = "int"
   e.type = type
   return type
 
@@ -747,7 +771,11 @@ fn unchecked_type(c: Checker, e: Expr, want: text) -> text
   if kind == "fill"
     return type_of_filled(c, e)
   if kind == "call"
-    return type_of_call(c, e)
+    let got = type_of_call(c, e)
+    if got == "[int]" and want == "[@int32]" and without_mark(e.name) == "filled" and not find_function(c.program, e.name)
+      keep_small(e.args[1])
+      return want
+    return got
   if kind == "field"
     return type_of_field(c, e)
   if kind == "index" or kind == "entry"
@@ -817,7 +845,7 @@ fn type_of_list(c: Checker, e: Expr, want: text) -> text
     item = item_of(want)
   for i in e.args
     if item != ""
-      if wanted(c, i, item) == ""
+      if wanted_there(c, i, item) == ""
         return ""
     else
       item = value_of(c, i, "")
@@ -894,7 +922,7 @@ fn type_of_new(c: Checker, e: Expr) -> text
     if is_in(seen, g.name)
       return wrong_value(c, place, "`" + g.name + "` is already set here.")
     let type = field_type(c, place, r, g.name)
-    if type == "" or not g.value or wanted(c, g.value, type) == ""
+    if type == "" or not g.value or wanted_there(c, g.value, type) == ""
       return ""
     push(seen, g.name)
   return e.name
@@ -1031,6 +1059,8 @@ fn list_layout(type: text) -> int
   let kinds = ["int", "number", "text", "bool", "record", "maybe"]
   if is_kind(item, "enum")
     return out
+  if item == "@int32"
+    return out + 6
   for i in 0..length(kinds)
     if is_kind(item, kinds[i])
       return out + i
@@ -1278,7 +1308,7 @@ fn check_other(c: Checker, s: Stmt, type: text)
     if kind_of(type) == "nothing"
       wrong_value(c, other, "there is no value here that this could replace. After `else`, write a name for the mistake and a block under it, such as `print_error(problem.message)`.")
     else
-      wanted(c, other, type)
+      wanted_there(c, other, type)
     c.covered = false
     return
   let before = copied_names(c.checked)
@@ -1382,7 +1412,10 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
     let arg = e.args[i]
     let what = many_types(letter)
     if what == ""
-      if wanted(c, arg, type_of_letter(letter, first)) == ""
+      let want = type_of_letter(letter, first)
+      if want == "@int32" and (b.name == "find" or b.name == "contains")
+        want = "int"
+      if wanted_there(c, arg, want) == ""
         return ""
     else
       let got = value_of(c, arg, "")
@@ -1767,7 +1800,7 @@ fn only_gives(c: Checker, name: text) -> bool
   let b = find_builtin(c, name)
   if b and b.group != "" and b.group != "files"
     return b.group == "math" or b.group == "texts"
-  for f in ["@count_entries", "@get_entry", "@has_entry", "@same slice", "@same slices", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
+  for f in ["@count_entries", "@get_entry", "@has_entry", "@int32", "@same slice", "@same slices", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
     if f == name
       return true
   return false
@@ -1961,7 +1994,11 @@ fn check_set(c: Checker, s: Stmt)
   if s.op == "//=" and kind_of(type) == "number"
     wrong_value(c, target, "`//=` is for ints. For numbers, use `floor`.")
     return
-  let got = wanted(c, value, type)
+  let got = ""
+  if s.op == "="
+    got = wanted_there(c, value, type)
+  else
+    got = wanted(c, value, type)
   if got == ""
     return
   check_other(c, s, type)
