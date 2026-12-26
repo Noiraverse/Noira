@@ -10,7 +10,8 @@ noira 1
 
 # What this keeps track of: where new pieces start (0) and end (8), records that still have to be freed (16), how many
 # those are (24), how many there is room for (32), whether they are being freed now (40), how many pieces are in use (48), how many were when
-# `main` began (56), and from 64 on the first free piece of each size.
+# `main` began (56), and from 64 on the first free piece of each size. At the end are how many new pieces come before the next look for a
+# larger one (2024), and where the one that is being cut goes on (2032) and ends (2040).
 fn pieces() -> int
   let at = load(globals() + 80)
   if at == 0
@@ -66,6 +67,14 @@ fn piece_of(class: int) -> int
 fn new_piece(class: int) -> int
   let all_pieces = pieces()
   store(all_pieces + 48, load(all_pieces + 48) + 1)
+  if class < 64
+    let left = load(all_pieces + 2024)
+    if left > 0
+      store(all_pieces + 2024, left - 1)
+    else
+      let used_before = part_of_larger(all_pieces, class)
+      if used_before != 0
+        return used_before
   let need = size_of_class(class)
   # Processors first compare only the lowest 12 bits of two addresses. When a loop writes to a list while it reads from another
   # one whose address ends in the same bits, it takes them for the same place, and that can take 3 times as long. The sizes of
@@ -83,12 +92,64 @@ fn new_piece(class: int) -> int
   store(all_pieces, at + need + gap)
   return at
 
+# Before a program gets more memory for small pieces, it uses what it has: a part of a larger piece that is free. The rest of that one
+# is a smaller piece then. Pieces from 4096 bytes on come first and are cut from one end to the other, so what is made together stays
+# together. This gives 0 when there is nothing, and then nobody looks again for a while, because most programs that ask for a lot of new
+# pieces have none that are free.
+fn part_of_larger(all_pieces: int, class: int) -> int
+  if is_careful()
+    return 0
+  let need = class * 16 + 16
+  let at = load(all_pieces + 2032)
+  if at + need <= load(all_pieces + 2040)
+    store(all_pieces + 2032, at + need)
+    return at
+  let end = load(all_pieces + 2040) - at
+  for other in 72..160
+    let first = all_pieces + 64 + other * 8
+    at = load(first)
+    if at != 0
+      if end > 0
+        # What is left of the last one is too short, but not for others.
+        free_class(load(all_pieces + 2032), class_of(end))
+      store(first, load(at))
+      store(all_pieces + 2032, at + need)
+      store(all_pieces + 2040, at + size_of_class(other))
+      return at
+  for other in class + 1..64
+    let first = all_pieces + 64 + other * 8
+    at = load(first)
+    if at != 0
+      store(first, load(at))
+      let rest = all_pieces + 64 + (other - class - 1) * 8
+      store(at + need, load(rest))
+      store(rest, at + need)
+      return at
+  store(all_pieces + 2024, 200)
+  return 0
+
 # Whoever has a piece got it from `piece`, so `pieces` is certain to be there.
 fn free_class(at: int, class: int)
   if is_careful()
     spoil(at, class)
     return
+  if class >= 64
+    free_large(at, class)
+    return
   let first = load(globals() + 80) + 64 + class * 8
+  store(at, load(first))
+  store(first, at)
+
+# When this is what was made last, new pieces begin here again. Otherwise a program that fills a list again and again, which grows where it
+# is, would go further into new memory each time.
+fn free_large(at: int, class: int)
+  let all_pieces = load(globals() + 80)
+  let size = size_of_class(class)
+  let end = load(all_pieces)
+  if at + size == end or size >= 32768 and at + size + 576 == end
+    store(all_pieces, at)
+    return
+  let first = all_pieces + 64 + class * 8
   store(at, load(first))
   store(first, at)
 

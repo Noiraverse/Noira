@@ -1,0 +1,62 @@
+# Memory that was free is used again for pieces of other sizes, and nothing may have what belongs to something else.
+record Box
+  name = ""
+  sizes: [int]
+  next: Box?
+
+fn total(all: [Box]) -> int
+  let sum = 0
+  for box in all
+    sum = (sum * 31 + length(box.name)) % 1000000007
+    for i in 0..length(box.name)
+      sum = (sum + box.name[i] * (i + 1)) % 1000000007
+    for size in box.sizes
+      sum = (sum * 7 + size) % 1000000007
+    let next = box.next
+    if next
+      sum += length(next.name)
+  return sum
+
+fn ab(count: int) -> text
+  let out = ""
+  for i in 0..count
+    out += "ab"
+  return out
+
+fn fill(count: int, long: int) -> [Box]
+  let out: [Box] = []
+  for i in 0..count
+    let box = Box(name=ab(i % long) + text(i))
+    for k in 0..i % 7
+      push(box.sizes, i * k)
+    if i % 3 == 0
+      box.next = Box(name="next" + text(i))
+    push(out, box)
+  return out
+
+fn long_list(count: int) -> int
+  let out: [int] = []
+  for i in 0..count
+    push(out, i)
+  let line = ""
+  for i in 0..count
+    line += "x"
+  return length(out) + out[count - 1] + length(line)
+
+fn main()
+  let kept = fill(500, 9)
+  let first = total(kept)
+  let sum = 0
+  for round in 0..30
+    sum += long_list(3000 + round * 700)
+    let some = fill(400 + round * 20, 3 + round * 2)
+    sum = (sum + total(some)) % 1000000007
+    let few: [Box] = []
+    for i in 0..100
+      push(few, pop(some))
+    clear(some)
+    let more = fill(300, 40 - round)
+    sum = (sum * 3 + total(few) + total(more)) % 1000000007
+    if total(kept) != first
+      print("something else is in there now")
+  print(f"{first} {sum}")

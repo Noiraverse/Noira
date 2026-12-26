@@ -464,6 +464,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.109
+
+- Programs ask for less memory: small pieces are cut from larger ones that are free, and a list or text that was made last gives its memory back to all sizes. The larger test program takes 46 MB instead of 57, another one 27 MB instead of 48. Writing a report is 20% faster because there is less new memory to get.
+
 ### 0.3.108
 
 - A value that is only worked out for a call goes right into the register where the call takes it. Programs get a bit shorter: the compiler itself is 8 KB smaller.
