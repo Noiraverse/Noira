@@ -432,6 +432,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.40
+
+- `number(...)` and `is_number` read a text such as `886.905527` in 40% less time. The result is still the closest number.
+
 ### 0.3.39
 
 - **Dictionaries whose keys are ints that count up,** such as ids or places in a grid, take a third to half of the time they took. Random ints take about as long as before.

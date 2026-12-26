@@ -423,6 +423,9 @@ fn try_int_of_text(what: text) -> int
   return 0
 
 fn try_number_of_text(what: text) -> number
+  let quick = quick_number(what)
+  if quick >= 0
+    return number_at(quick)
   if has_blank_ends(what)
     return try_number_of_text(trimmed(what))
   if looks_like_number(what)
@@ -461,6 +464,8 @@ fn after_digits(what: text, i: int) -> int
   return i
 
 fn is_number_text(what: text) -> bool
+  if quick_number(what) >= 0
+    return true
   if has_blank_ends(what)
     return is_number_text(trimmed(what))
   return looks_like_number(what) and is_finite(closest_number(what))
@@ -470,6 +475,9 @@ fn is_finite(n: number) -> bool
   return n <= largest and n >= -largest
 
 fn number_of_text(what: text, at: int) -> number
+  let quick = quick_number(what)
+  if quick >= 0
+    return number_at(quick)
   if has_blank_ends(what)
     return number_of_text(trimmed(what), at)
   if looks_like_number(what)
@@ -499,6 +507,43 @@ fn looks_like_number(what: text) -> bool
       return false
     i = end
   return i == length(what)
+
+# The bits of what a text such as `12`, `-0.5` or `3.25` says, or -1 when that takes more than this. The digits and the power
+# of 10 are both exact with 64 bits, so dividing them gives the closest number that 64 bits can hold. That one is on the same
+# side of the middle between two numbers with 32 bits as the exact one, unless it is the middle itself.
+# William D. Clinger, "How to read floating point numbers accurately".
+fn quick_number(what: text) -> int
+  let at = address(what) + 8
+  let end = at + length(what)
+  let sign = 0
+  if at < end and load_byte(at) == 45
+    sign = 2147483648
+    at += 1
+  if at == end or end - at > 18
+    return -1
+  let digits = 0
+  let whole = 1
+  let dot = false
+  let start = at
+  while at < end
+    let digit = load_byte(at) - 48
+    if digit >= 0 and digit <= 9
+      digits = digits * 10 + digit
+      if dot
+        whole *= 10
+    else if digit == -2 and not dot
+      dot = true
+    else
+      return -1
+    at += 1
+  if digits >= 9007199254740992 or dot and end - start == 1
+    return -1
+  if digits == 0
+    return sign
+  let out = f64_divide(f64_of_int(digits), f64_of_int(whole))
+  if bit_and(out, 536870911) == 268435456
+    return -1
+  return sign + bits(f64_to_number(out))
 
 # The closest number that 32 bits can hold.
 fn closest_number(what: text) -> number
