@@ -10,13 +10,14 @@ use check
 use middle
 use signs
 use together
+use in_place
 
 # `ints` and `numbers` are the registers of each kind. The first `kept_from` of them can have something else after a
 # call, and the others stay as they are. The registers for numbers start at `numbers_from`. `takes_ints` and
 # `takes_numbers` are where a function gets its values, and what doesn't fit there is on the stack.
 # When there are `pairs`, wide values take one of those and the register after it, and functions with such values only use
-# these for numbers.
-record Registers pairs:[int] pairs_kept=0 ints:[int] ints_kept=0 numbers:[int] numbers_kept=0 numbers_from=0 slots_from=0 takes_ints:[int] takes_numbers:[int]
+# these for numbers. With `in_place`, a sum can take a value right from memory.
+record Registers pairs:[int] pairs_kept=0 ints:[int] ints_kept=0 numbers:[int] numbers_kept=0 numbers_from=0 slots_from=0 takes_ints:[int] takes_numbers:[int] in_place=false
 
 # What came out. `slots` is how many values are on the stack. `kept` are the registers that have to be as before at the
 # end of the function. `savers` are values that have to be put on the stack around a call, each in its slot.
@@ -24,9 +25,10 @@ record Places slots=0 kept:[int] savers:[int] saved:[int]
 
 record Seat order:[int] before:[number] calls:[int] active:[int] holders:[int]
 
-# An int takes no time where it is used, so it never gets a place. The same goes for addresses that never change.
+# An int takes no time where it is used, so it never gets a place. The same goes for addresses that never change, and for what
+# is read right where it is needed.
 fn is_loose(o: Op) -> bool
-  return o.kind == "const" or o.kind == "words" or o.kind == "globals"
+  return o.kind == "const" or o.kind == "words" or o.kind == "globals" or o.inside
 
 fn has_effect(o: Op) -> bool
   let kind = o.kind
@@ -160,6 +162,11 @@ fn weight_of(m: Maker, loop: int) -> number
 
 fn use_value(m: Maker, v: int, at: int, part: Block, weight: number)
   let o = m.ops[v]
+  if o.inside
+    # What its address is made of has to stay until then.
+    for arg in o.args
+      use_value(m, arg, at + 2, part, weight)
+    return
   if is_loose(o)
     return
   o.weight += weight
@@ -177,6 +184,8 @@ fn use_value(m: Maker, v: int, at: int, part: Block, weight: number)
 fn give_places(m: Maker, r: Registers) -> Places
   settle_signs(m)
   mark_used(m)
+  if r.in_place
+    read_in_place(m)
   let s = Seat()
   let numbers = r.numbers
   let kept = r.numbers_kept

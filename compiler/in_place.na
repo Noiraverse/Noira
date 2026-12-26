@@ -1,0 +1,101 @@
+noira 1
+# Reads something from memory right where a sum or a comparison needs it: `add rax, [rbx + 8]` instead of
+# `mov rcx, [rbx + 8]` and `add rax, rcx`. That is one instruction less and needs no register.
+#
+# This works for a value that nothing else needs, when nothing is written between where it was read and where it is needed.
+# It stays an op of its own, but gets no place: it is `inside` of the other one, and what its address is made of is needed
+# until then. Only `x64.na` can do this, so only it asks for it.
+use lex
+use parse
+use check
+use middle
+use registers
+
+fn read_in_place(m: Maker)
+  let counts: [int] = []
+  let homes: [int] = []
+  for i in 0..length(m.ops)
+    push(counts, 0)
+    push(homes, -1)
+  for at in m.order
+    let part = m.parts[at]
+    for v in part.ops
+      homes[v] = at
+      if m.ops[v].used
+        for arg in m.ops[v].args
+          counts[arg] += 1
+    if part.by >= 0
+      counts[part.by] += 1
+      for arg in m.ops[part.by].args
+        # More often than it is, when the comparison has a value of its own too. Then this leaves it alone.
+        counts[arg] += 1
+  for at in m.order
+    let part = m.parts[at]
+    for i in 0..length(part.ops)
+      let v = part.ops[i]
+      let o = m.ops[v]
+      if o.used and length(o.args) == 2 and not is_loose(o)
+        if o.kind == "check_add" or o.kind == "check_sub"
+          let sum = sum_after(m, part, i)
+          if sum >= 0
+            take_in(m, part, counts, homes, at, i, o, m.ops[sum], 2)
+        else
+          take_in(m, part, counts, homes, at, i, o, none, 1)
+    if part.how == "branch" and part.by >= 0
+      if is_compare(m.ops[part.by]) and not m.ops[part.by].used
+        take_in(m, part, counts, homes, at, length(part.ops), m.ops[part.by], none, 1)
+
+# The sum that is made together with this check, or -1.
+fn sum_after(m: Maker, part: Block, i: int) -> int
+  let check = m.ops[part.ops[i]]
+  for j in i + 1..length(part.ops)
+    let o = m.ops[part.ops[j]]
+    if o.used and not is_loose(o)
+      if "check_" + o.kind == check.kind and not o.number and o.args[0] == check.args[0] and o.args[1] == check.args[1]
+        return part.ops[j]
+      return -1
+  return -1
+
+# `sum` is `o` with its check, which both need the same.
+fn take_in(m: Maker, part: Block, counts: [int], homes: [int], at: int, to: int, o: Op, sum: Op?, times: int)
+  let a = o.args[0]
+  let b = o.args[1]
+  let kind = o.kind
+  let first = false
+  let second = false
+  let turns = false
+  if kind == "add" or kind == "and" or kind == "or" or kind == "xor" or kind == "check_add" or kind == "fadd" or kind == "fmul" or kind == "feq" or kind == "eq" or kind == "not_eq"
+    second = true
+    first = not is_loose(m.ops[b])
+    turns = true
+  else if kind == "sub" or kind == "check_sub" or kind == "fsub" or kind == "fdiv" or kind == "fmin" or kind == "fmax" or kind == "lt" or kind == "not_lt"
+    second = true
+  else if kind == "flt" or kind == "fle"
+    first = true
+  if (kind == "eq" or kind == "lt" or kind == "not_eq" or kind == "not_lt") and is_const(m, b)
+    # cmp [place], n
+    first = can_compare(m.ops[b])
+    turns = false
+  if second and can_wait(m, part, counts, homes, at, to, b, times)
+    m.ops[b].inside = true
+  else if first and can_wait(m, part, counts, homes, at, to, a, times)
+    m.ops[a].inside = true
+    if turns
+      o.args = [b, a]
+      o.turned = true
+      if sum
+        sum.args = [b, a]
+
+fn can_wait(m: Maker, part: Block, counts: [int], homes: [int], at: int, to: int, v: int, times: int) -> bool
+  let o = m.ops[v]
+  if counts[v] != times or homes[v] != at or not o.used or o.wide or o.long or o.kind != "field" and o.kind != "item"
+    return false
+  if not o.number and o.size != 8 or o.number and o.size != 4
+    return false
+  let i = to - 1
+  while i >= 0 and part.ops[i] != v
+    let other = m.ops[part.ops[i]]
+    if other.used and has_effect(other) and not starts_with(other.kind, "check_")
+      return false
+    i -= 1
+  return i >= 0

@@ -1,0 +1,70 @@
+# Sums and comparisons with something from memory, and what their messages say when it is too much.
+record P x=0.0 y=0.0 size=0 count=0
+
+fn grow(p: P, by: [int], at: int) -> int
+  p.size += by[at]
+  let left = 100 - p.count
+  let all = by[at] + p.size
+  if p.count == 7
+    all += 1000
+  if p.count < by[at + 1]
+    all -= p.size
+  if by[at] == p.size
+    all += 5
+  p.count = bit_xor(p.count, by[at]) + 1
+  return all + left
+
+fn move(p: P, q: P) -> number
+  p.x = p.x + q.x * p.y
+  p.y = q.y - p.x
+  if p.x < q.x or q.y == p.y
+    p.x += 1.0
+  return p.x * q.y / q.x
+
+# More than there are registers, so that some addresses are on the stack.
+fn many(a: [int], b: [int], c: [int], d: [int], e: [int], f: [int], g: [int], n: int) -> int
+  let s = 0
+  let t = 1
+  let u = 2
+  for i in 0..n
+    let j = (i * 5 + s) % n
+    s = bit_and(s + a[j], 65535) + d[i]
+    t = bit_xor(t + b[i], e[j]) % 1000 + f[i]
+    u = bit_and(u - c[j], 4095) - g[i]
+    if a[i] == u or b[j] < c[i]
+      g[j] = bit_and(g[j] + s, 1023)
+    if d[i] != e[i]
+      f[i] = s % 100
+  return s * 1000000 + t * 1000 + u
+
+fn too_much(list: [int], at: int, n: int) -> int
+  return n + list[at]
+
+fn first_one(list: [int], at: int, n: int) -> int
+  return list[at] + n
+
+fn too_little(list: [int], at: int, n: int) -> int
+  return n - list[at]
+
+fn main()
+  let p = P(x=1.5, y=2.0, size=3, count=5)
+  let q = P(x=0.5, y=-4.0, size=1)
+  let by = [4, 9, -3, 7, 8, 7]
+  for i in 0..5
+    print(grow(p, by, i))
+    print(move(p, q))
+  let lists: [[int]] = []
+  for k in 0..7
+    let list: [int] = []
+    for i in 0..13
+      push(list, (i * i * (k + 3) + k) % 97)
+    push(lists, list)
+  print(many(lists[0], lists[1], lists[2], lists[3], lists[4], lists[5], lists[6], 13))
+  print(too_much(by, 1, 5))
+  let n = 9223372036854775800
+  let what = args()
+  if length(what) > 0
+    print(too_little(by, 1, -n))
+  if length(what) > 1
+    print(too_much(by, 1, n))
+  print(first_one(by, 1, n))

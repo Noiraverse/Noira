@@ -460,6 +460,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.83
+
+- A sum or a comparison with a field or an item reads it itself, which is one instruction less and needs no register. Game of Life takes 12% less time.
+- In a loop, what is only done when two ints are the same comes after everything else. In a row such as `if op == 1`, `else if op == 2`, each wrong question costs less, and the small interpreter takes 14% less time.
+
 ### 0.3.82
 
 - A variable that changes in a loop or an `if` stays in one register from beginning to end, so nothing moves where the ways come together. The compiler itself gets 4% smaller, and the small interpreter takes 15% less time.

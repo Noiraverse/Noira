@@ -89,17 +89,23 @@ fn find_uses(c: Company, m: Maker, able: [bool])
             add_need(c, o.args[j], part.from[j], m.parts[part.from[j]].end)
       else if o.used and not is_nowhere(o)
         for arg in o.args
-          if asked[arg]
-            add_need(c, arg, at, o.start - 1)
+          add_use(c, m, asked, arg, at, o.start - 1)
     if part.by >= 0 and (part.how == "branch" or part.how == "return")
       if asked[part.by]
         add_need(c, part.by, at, part.end)
       for arg in m.ops[part.by].args
-        if asked[arg]
-          add_need(c, arg, at, part.end)
+        add_use(c, m, asked, arg, at, part.end)
+
+fn add_use(c: Company, m: Maker, asked: [bool], v: int, at: int, time: int)
+  if asked[v]
+    add_need(c, v, at, time)
+  if m.ops[v].inside
+    for arg in m.ops[v].args
+      if asked[arg]
+        add_need(c, arg, at, time + 2)
 
 fn is_nowhere(o: Op) -> bool
-  return o.kind == "const" or o.kind == "words" or o.kind == "globals"
+  return o.kind == "const" or o.kind == "words" or o.kind == "globals" or o.inside
 
 fn add_need(c: Company, v: int, at: int, time: int)
   push(c.use_parts, at)
