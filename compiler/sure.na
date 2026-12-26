@@ -14,7 +14,7 @@ use eights
 
 # `name` is the place of the loop, `from` its first value and `last` the last one. `changed` are all names that the loop
 # gives a value. `lets` are those that get one once in each round, and `values` what that is. `writes` are the kinds of
-# memory that change. `found` are the lists and texts with an index that this can ask for, and `sure` those indexes
+# memory that change. `found` are the lists, texts and blocks with an index that this can ask for, and `sure` those indexes
 # and what `lets` adds to them. `line` is where a `while` changes its place.
 record Sure name="" from=0 last=0 changed:[text] lets:[text] values:[Expr] writes:[bool] found:[Expr] sure:[Expr] size=0 fits=true line=-1
 
@@ -62,7 +62,12 @@ fn sure_items(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int, writes:
   l.last = both(m, "sub", false, to, whole_number(m, 1))
   for e in l.found
     let list = fixed_value(w, m, p, e.args[0], no)
-    let size = length_of(w, m, list, tag_of_list(w, e.args[0].type))
+    let size = -1
+    if e.kind == "call"
+      # With 4 bytes for each item, the last 3 places are too late to start at.
+      size = both(m, "sub", false, pure(m, Op(kind="field", args=[list])), whole_number(m, bytes_read(e.name) - 1))
+    else
+      size = length_of(w, m, list, tag_of_list(w, e.args[0].type))
     let ends = ends_of(w, m, p, l, e.args[1], no)
     go_on_unless(m, both(m, "lt", false, ends.low, whole_number(m, 0)), no)
     go_on_if(m, both(m, "lt", false, ends.high, size), no)
@@ -150,10 +155,12 @@ fn look_for_items_in(w: Whole, p: Place, l: Sure, e: Expr, sometimes: bool)
         l.fits = false
   for i in 0..length(e.args)
     look_for_items_in(w, p, l, e.args[i], sometimes or i > 0 and (e.kind == "and" or e.kind == "or"))
-  if e.kind != "index" or is_trusted(e.args[1])
+  let in_block = e.kind == "call" and bytes_read(e.name) > 0 and callee_of(w, false, e) < 0
+  if not in_block and e.kind != "index" or is_trusted(e.args[1])
     return
   let type = e.args[0].type
-  if not is_kind(type, "text") and (not is_kind(type, "list") or l.writes[tag_of_list(w, type)])
+  # A block never gets longer or shorter.
+  if not in_block and not is_kind(type, "text") and (not is_kind(type, "list") or l.writes[tag_of_list(w, type)])
     return
   if not is_fixed(w, l, e.args[0], 4) or index_reach(w, l, e.args[1]) < 0
     return
@@ -162,6 +169,14 @@ fn look_for_items_in(w: Whole, p: Place, l: Sure, e: Expr, sometimes: bool)
     return
   push(l.found, e)
   note_sure(l, e.args[1])
+
+# How many bytes of a block these read or write at once. 0 for everything else.
+fn bytes_read(name: text) -> int
+  if name == "get_byte" or name == "put_byte"
+    return 1
+  if is_in(["get_int32", "get_number", "put_int32", "put_number"], name)
+    return 4
+  return 0
 
 fn has_whole_number(l: Sure, e: Expr) -> bool
   if e.kind == "int"

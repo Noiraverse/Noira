@@ -466,6 +466,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.119
+
+- Loops with `get_byte`, `get_int32`, `get_number` and those that write now look at their places once in front of the loop when both ends of it are certain to be in the block, as loops over lists and texts already did. A blur over 4 million bytes takes about 40% less time. A place outside the block still stops the program at the same line, with the same message.
+
 ### 0.3.118
 
 - Large lists keep working in programs that run with a limit for addresses, such as the one that `ulimit -v` sets. In v0.3.117 they could stop with "out of memory" there.

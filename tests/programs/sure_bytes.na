@@ -1,0 +1,83 @@
+# Loops over blocks, whose places are looked at once in front of the loop. They have to do the same as loops that look each
+# time, and stop at the same place.
+const wide = 16
+
+fn main()
+  let given = args()
+  if length(given) > 0
+    stop_at(given[0], try int(given[1]))
+    return
+  let from = bytes(wide * wide)
+  let to = bytes(wide * wide)
+  for i in 0..length(from)
+    put_byte(from, i, i * 37 % 256)
+  blur(from, to)
+  print(total(to))
+  print(ints(from, 64))
+  print(numbers())
+  # The first one that is too far away is never read.
+  print(until(from, 1000))
+  for what in ["read", "write", "int", "before", "value"]
+    for n in [24, 40]
+      print(what + " " + text(n) + ": " + text(try run(own_path(), [what, text(n)])))
+
+fn blur(from: bytes, to: bytes)
+  for y in 1..wide - 1
+    for x in 1..wide - 1
+      let i = y * wide + x
+      let near = get_byte(from, i - wide) + get_byte(from, i - 1) + get_byte(from, i + 1) + get_byte(from, i + wide)
+      put_byte(to, i, shift_right(near, 2))
+
+fn total(of: bytes) -> int
+  let sum = 0
+  for i in 0..length(of)
+    sum = sum * 3 % 1000003 + get_byte(of, i)
+  return sum
+
+# The last one starts 4 bytes before the end.
+fn ints(of: bytes, count: int) -> int
+  let sum = 0
+  for i in 0..count
+    sum = (sum * 3 + get_int32(of, i * 4)) % 1000003
+  return sum
+
+fn numbers() -> number
+  let of = bytes(80)
+  for i in 0..20
+    put_number(of, i * 4, number(i) / 2.0)
+  let sum = 0.0
+  let i = 0
+  while i < 20
+    sum += get_number(of, i * 4)
+    i += 1
+  return sum
+
+fn until(of: bytes, most: int) -> int
+  for i in 0..most
+    if i == 200
+      return i
+    if get_byte(of, i) > 255
+      return -1
+  return -2
+
+fn stop_at(what: text, n: int)
+  let of = bytes(32)
+  let sum = 0
+  if what == "read"
+    for i in 0..n
+      sum += get_byte(of, i)
+  else if what == "write"
+    for i in 0..n
+      put_byte(of, i, i)
+      if i % 8 == 0
+        print(i)
+  else if what == "int"
+    for i in 0..n - 23
+      sum += get_int32(of, i * 2) + get_int32(of, i + 12)
+  else if what == "before"
+    for i in 0..n // 2
+      sum += get_byte(of, i + 32 - n)
+  else
+    for i in 0..24
+      put_byte(of, i, i * n // 4)
+  print(sum)
