@@ -1,0 +1,71 @@
+# Items and bytes that stay the same in all rounds of a loop, and some that only look like it.
+
+record Dot
+  x = 0
+  size = 0.0
+
+fn count_same(a: text, b: text, i: int) -> int
+  let same = 0
+  for j in 0..length(b)
+    if a[i] == b[j]
+      same += 1
+  return same
+
+fn scaled(list: [int], by: [int], k: int) -> int
+  let sum = 0
+  for i in 0..length(list)
+    sum += list[i] * by[k]
+  return sum
+
+fn moving(list: [int], k: int) -> int
+  let sum = 0
+  for i in 0..length(list)
+    sum += list[k]
+    list[i] = i * 3
+  return sum
+
+fn doubled(list: [int], k: int)
+  for i in 0..length(list)
+    list[i] = list[i] + list[k]
+
+fn sizes(dots: [Dot], k: int) -> number
+  let sum = 0.0
+  for i in 0..length(dots)
+    sum += dots[k].size
+    dots[i].size = 2.0
+  return sum
+
+fn table(a: [int], b: [int], wide: int) -> [int]
+  let out: [int] = []
+  for i in 0..wide * wide
+    push(out, 0)
+  for y in 0..wide
+    for k in 0..wide
+      for x in 0..wide
+        out[y * wide + x] += a[y * wide + k] * b[k * wide + x]
+  return out
+
+fn main()
+  let long = "the quick brown fox jumps over the lazy dog"
+  for i in 0..5
+    print(count_same("other", long, i))
+  let list: [int] = []
+  for i in 0..12
+    push(list, i + 1)
+  print(scaled(list, [5, 7, 9], 2))
+  print(scaled([], [5, 7, 9], 2))
+  print(moving(list, 4))
+  doubled(list, 3)
+  for n in list
+    print(n)
+  let dots: [Dot] = []
+  for i in 0..10
+    push(dots, Dot(x=i, size=0.5))
+  print(sizes(dots, 4))
+  let a: [int] = []
+  for i in 0..81
+    push(a, i % 7)
+  for n in table(a, a, 9)
+    print(n)
+  print(count_same("", "", 5))
+  print(scaled(list, [5, 7, 9], 3))

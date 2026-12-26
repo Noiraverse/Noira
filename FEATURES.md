@@ -460,6 +460,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.89
+
+- In loops where Noira has checked all places beforehand, a byte or an item that is the same in every round is read once, in front of the loop. The edit distance of two texts takes 5% less time.
+
 ### 0.3.88
 
 - Programs for Macs and for Linux and Android on ARM processors work on eight dots of a picture at a time, as those for x64 do since 0.2.28. On a MacBook Air with an M2, Noice draws pictures without the graphics card in half the time, letters in a fifth less, and most other things a little faster.

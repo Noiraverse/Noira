@@ -1081,6 +1081,11 @@ fn items_of(w: Whole, m: Maker, list: int, tag: int) -> int
 
 # An item that is certain to be there.
 fn item_at(w: Whole, m: Maker, list: int, index: int, tag: int, type: text) -> int
+  return item_ahead(w, m, list, index, tag, type, false)
+
+# Reads an item. When it is `sure` that the item is there in every round, and it is the same one each time, this reads it once
+# in front of the loop.
+fn item_ahead(w: Whole, m: Maker, list: int, index: int, tag: int, type: text, sure: bool) -> int
   let items = items_of(w, m, list, tag)
   let there = written_value(m, items, index, tag + 1)
   if there >= 0
@@ -1091,8 +1096,27 @@ fn item_at(w: Whole, m: Maker, list: int, index: int, tag: int, type: text) -> i
     o.size = 4
   else if is_kind(type, "bool")
     o.size = 1
-  let v = pure(m, o)
+  let v = read_ahead(m, o, sure)
   known_address(m, v, type)
+  return v
+
+# It goes no further than one loop, because `sure_items` has only asked right there.
+fn read_ahead(m: Maker, o: Op, sure: bool) -> int
+  if not sure or m.loop < 0
+    return pure(m, o)
+  let l = m.loops[m.loop]
+  if o.tag >= 0 and version_of(m.parts[l.before], o.tag) != o.version
+    return pure(m, o)
+  for v in o.args
+    if not above(m, m.ops[v].part, l.before)
+      return pure(m, o)
+  let at = m.at
+  let loop = m.loop
+  m.at = l.before
+  m.loop = l.outer
+  let v = pure(m, o)
+  m.at = at
+  m.loop = loop
   return v
 
 fn read_field(w: Whole, m: Maker, holder: int, r: int, place: int) -> int
@@ -1270,15 +1294,17 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if is_kind(e.args[0].type, "text")
       # A text never changes.
       let size = pure(m, Op(kind="field", args=[list]))
-      if not is_sure(p, e.args[1])
+      let sure = is_sure(p, e.args[1])
+      if not sure
         check_item(w, m, "check_byte", index, size, e.args[1])
-      return pure(m, Op(kind="byte", args=[list, index], n=8))
+      return read_ahead(m, Op(kind="byte", args=[list, index], n=8), sure)
     let tag = tag_of_list(w, e.args[0].type)
-    if not is_trusted(e.args[1]) and not is_sure(p, e.args[1])
+    let sure = is_sure(p, e.args[1])
+    if not is_trusted(e.args[1]) and not sure
       check_item(w, m, "check_index", index, length_of(w, m, list, tag), e.args[1])
     let type = e.args[0].type
     if type != "" and item_of(type) != ""
-      return item_at(w, m, list, index, tag, item_of(type))
+      return item_ahead(w, m, list, index, tag, item_of(type), sure)
     return list
   if kind == "take"
     return lower_take(w, m, p, e.args[0])
