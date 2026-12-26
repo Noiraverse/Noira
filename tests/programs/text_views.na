@@ -83,6 +83,10 @@ fn kept() -> [text]
         push(out, key)
   return out
 
+fn number_after(line: text, from: int) -> int
+  let out = int(slice(line, from, length(line))) else -1
+  return out
+
 fn main()
   let line = "ab abcdefgh ab 12 abcdefghi abcdefghabcdefgh ab"
   let seen = count(line)
@@ -98,6 +102,8 @@ fn main()
   print(first_word("one two") + first_word("two"))
   for key in kept()
     print(key)
+  print(number_after("at 12", 3))
+  print(number_after("at 12", 0))
   let short = slice(line, 0, 4)
   let at = length(short)
   print(short[at - 1])
