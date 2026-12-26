@@ -372,7 +372,7 @@ The program looks for the file next to itself first, and then where the system k
 
   `shows_widgets` is for a home screen that shows the widgets of other apps. In Noice, `add_phone_widget` and `phone_widget_picture` do that.
 
-  Some things of Android only work from Java, such as a service of the system. An app can bring its own Java part for them, but `noira build` doesn't put that into the `.apk`. Build the app, take `classes.dex` and `lib/` out of it, and make your own `.apk` with them, your manifest and your classes as `classes2.dex`. The libraries have to stay uncompressed and aligned to 16 KB, or the manifest needs `extractNativeLibs="true"`. The activity in the manifest is a class that extends `noira.Phone`. In it, `askedByProgram` answers what the program asks with `noice.ask_java`, and `tellProgram` sends a text to `window.java_says`. When that activity is destroyed, the program ends and takes the whole process with it, also a service in the same process.
+  Some things of Android only work from Java, such as a service of the system. An app can bring its own Java part for them, but `noira build` doesn't put that into the `.apk`. Build the app, take `classes.dex` and `lib/` out of it, and make your own `.apk` with them, your manifest and your classes as `classes2.dex`. The libraries have to stay uncompressed and aligned to 16 KB, or the manifest needs `extractNativeLibs="true"`. The activity in the manifest is a class that extends `noira.Phone`. In it, `askedByProgram` answers what the program asks with `noice.ask_java`, and `tellProgram` sends a text to `window.java_says`. `lend` gives the program a `HardwareBuffer`, which it shows without copying it. When that activity is destroyed, the program ends and takes the whole process with it, also a service in the same process.
 
   `owner` is for an app that controls a whole phone, such as one that pauses all other apps for a while. The line alone changes nothing. Someone has to connect a computer to a phone without any accounts and run this once:
 
@@ -463,6 +463,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.100
+
+- **New:** the own Java part of an Android app can lend pictures in the memory of the graphics card to the program. Widgets of other apps use it from Android 12 on. The part inside Android has not run on a phone yet.
 
 ### 0.3.99
 

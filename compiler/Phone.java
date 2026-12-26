@@ -80,7 +80,7 @@ import java.util.zip.ZipFile;
 public class Phone extends NativeActivity implements Runnable {
     // To the program: letters that are done, the word that isn't, how much to delete before and after the cursor, and a key.
     static final int TYPED = 1, WORD = 2, DELETE = 3, KEY = 4;
-    // Also to it: there is a new picture of the widget with this number, and the number of one that a person added, or -1.
+    // Also to it: there is a new picture of the widget with the first number, which is lent with the second one or has to be asked for if that is 0, and the number of one that a person added, or -1.
     static final int WIDGET_CHANGED = 5, WIDGET_ADDED = 6;
     // And what an app's own Java part says to it.
     static final int OWN_WORDS = 7;
@@ -100,7 +100,8 @@ public class Phone extends NativeActivity implements Runnable {
     // when none comes in time, Android goes on.
     static final int TELLS_SHOWN = 9, SHOWN = 10;
     static final int LONGEST_WAIT = 500;
-    // For the widgets of other apps, which are in `Widgets.java`. SHOW_WIDGET has its number, and how wide and how high it is. TOUCH_WIDGET has the
+    // For the widgets of other apps, which are in `Widgets.java`. SHOW_WIDGET has its number, how wide and how high it is, and 1 if the
+    // program can borrow its pictures. TOUCH_WIDGET has the
     // number, what the finger does in the numbers of the class MotionEvent, and where. ADD_WIDGET has the "package/class" of a kind, and
     // REMOVE_WIDGET a number.
     static final int SHOW_WIDGET = 11, TOUCH_WIDGET = 12, ADD_WIDGET = 13, REMOVE_WIDGET = 14;
@@ -164,6 +165,9 @@ public class Phone extends NativeActivity implements Runnable {
     boolean silent;
     // From when the program shows the first one.
     volatile Widgets widgets;
+    // What the program may still take, and the last number.
+    final HashMap<Integer, Object> lent = new HashMap<Integer, Object>();
+    int lastLent;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -897,7 +901,7 @@ public class Phone extends NativeActivity implements Runnable {
                 widgets = new Widgets(this);
             }
             if (what == SHOW_WIDGET) {
-                widgets.show(place.getInt(0), place.getInt(4), place.getInt(8));
+                widgets.show(place.getInt(0), place.getInt(4), place.getInt(8), more.length > 12 && place.getInt(12) == 1);
             } else if (what == TOUCH_WIDGET) {
                 widgets.touch(place.getInt(0), place.getInt(4), place.getInt(8), place.getInt(12));
             } else if (what == REMOVE_WIDGET) {
@@ -977,6 +981,28 @@ public class Phone extends NativeActivity implements Runnable {
     // answer. This runs on a thread of its own. An exception gives an empty answer.
     protected byte[] askedByProgram(String question) throws Exception {
         return new byte[0];
+    }
+
+    // Lends a picture to the program, which shows it without copying it. The number is for `noice.lent_picture`, which works once for it. `buffer`
+    // is a `HardwareBuffer` that the graphics card may read, and the program keeps it for as long as it needs it.
+    protected final int lend(Object buffer) {
+        synchronized (lent) {
+            lastLent++;
+            lent.put(lastLent, buffer);
+            return lastLent;
+        }
+    }
+
+    // Noice calls this one by its name.
+    final Object lent(int number) {
+        Object out;
+        synchronized (lent) {
+            out = lent.remove(number);
+        }
+        if (widgets != null) {
+            widgets.took(number);
+        }
+        return out;
     }
 
     // Says something to the program, which finds it in `window.java_says`. It works on every thread. Keep it short, because the picture waits

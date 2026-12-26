@@ -31,6 +31,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
+import java.util.ArrayList;
 import java.util.HashMap;
 
 class Widgets {
@@ -46,6 +47,8 @@ class Widgets {
     final HashMap<Integer, Shown> shown = new HashMap<Integer, Shown>();
     // Pictures that the program hasn't taken yet.
     final HashMap<Integer, byte[]> pictures = new HashMap<Integer, byte[]>();
+    // The widget of each picture that was lent.
+    final HashMap<Integer, Integer> whose = new HashMap<Integer, Integer>();
     // The one that a person is asked about, or 0.
     int asked;
 
@@ -82,6 +85,8 @@ class Widgets {
         final AppWidgetHostView view;
         // Whether it is drawn at the next turn, whether the program still has to take the last picture, and whether it changed since.
         boolean due, waits, changed;
+        // Whether the program can borrow its pictures.
+        boolean lends;
         long since;
 
         Shown(int number, AppWidgetProviderInfo about) {
@@ -139,14 +144,17 @@ class Widgets {
             Phone.start(new Runnable() {
                 @Override
                 public void run() {
-                    byte[] dots = Phone.dots_of(picture);
-                    synchronized (pictures) {
-                        pictures.put(number, dots);
+                    final int lent = lends ? lend(picture, number) : 0;
+                    byte[] dots = lent == 0 ? Phone.dots_of(picture) : null;
+                    if (dots != null) {
+                        synchronized (pictures) {
+                            pictures.put(number, dots);
+                        }
                     }
                     phone.runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            phone.tell(Phone.WIDGET_CHANGED, number);
+                            phone.tell(Phone.WIDGET_CHANGED, number, lent);
                         }
                     });
                 }
@@ -242,7 +250,7 @@ class Widgets {
     }
 
     // Makes a widget this large, in dots of the screen.
-    void show(int number, int w, int h) {
+    void show(int number, int w, int h, boolean lends) {
         Shown one = shown.get(number);
         if (one == null) {
             AppWidgetProviderInfo about = all.getAppWidgetInfo(number);
@@ -256,6 +264,10 @@ class Widgets {
         } else {
             one.setLayoutParams(new FrameLayout.LayoutParams(w, h));
         }
+        one.lends = lends;
+        // The program asks again when it lost the last one, so it doesn't have to take that first.
+        one.waits = false;
+        one.requestLayout();
         float dot = phone.getResources().getDisplayMetrics().density;
         one.view.updateAppWidgetSize(null, (int) (w / dot), (int) (h / dot), (int) (w / dot), (int) (h / dot));
     }
@@ -267,12 +279,49 @@ class Widgets {
         }
     }
 
-    // The last picture of a widget, for the program, which takes it from another thread.
-    byte[] take(final int number) {
-        byte[] out;
-        synchronized (pictures) {
-            out = pictures.remove(number);
+    // Puts a picture into the memory of the graphics card and lends it to the program. 0 when this Android can't, which is one before 12.
+    int lend(Bitmap picture, int number) {
+        try {
+            Bitmap there = picture.copy(Bitmap.Config.valueOf("HARDWARE"), false);
+            Object buffer = Bitmap.class.getMethod("getHardwareBuffer").invoke(there);
+            synchronized (whose) {
+                forget(number);
+                int lent = phone.lend(buffer);
+                whose.put(lent, number);
+                return lent;
+            }
+        } catch (Exception e) {
+            return 0;
         }
+    }
+
+    // Takes back what the program didn't take of this widget.
+    void forget(int number) {
+        synchronized (whose) {
+            for (Integer lent : new ArrayList<Integer>(whose.keySet())) {
+                if (whose.get(lent) == number) {
+                    whose.remove(lent);
+                    synchronized (phone.lent) {
+                        phone.lent.remove(lent);
+                    }
+                }
+            }
+        }
+    }
+
+    // The program took a picture that was lent.
+    void took(int lent) {
+        Integer number;
+        synchronized (whose) {
+            number = whose.remove(lent);
+        }
+        if (number != null) {
+            next(number);
+        }
+    }
+
+    // The next picture of this widget may come.
+    void next(final int number) {
         phone.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -282,6 +331,15 @@ class Widgets {
                 }
             }
         });
+    }
+
+    // The last picture of a widget, for the program, which takes it from another thread.
+    byte[] take(int number) {
+        byte[] out;
+        synchronized (pictures) {
+            out = pictures.remove(number);
+        }
+        next(number);
         return out == null ? new byte[0] : out;
     }
 
@@ -352,6 +410,7 @@ class Widgets {
         synchronized (pictures) {
             pictures.remove(number);
         }
+        forget(number);
         host.deleteAppWidgetId(number);
     }
 
