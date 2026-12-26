@@ -466,6 +466,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.118
+
+- Large lists keep working in programs that run with a limit for addresses, such as the one that `ulimit -v` sets. In v0.3.117 they could stop with "out of memory" there.
+
 ### 0.3.117
 
 - A list or text of more than 4 MB has memory of its own on Linux, macOS and Android, with room behind it that costs nothing until it's used. So it gets longer without being copied. On Linux and Android, it also asks for pages of 2 MB, which take less time to find than those of 4 KB. Pushing 16 million records takes 82 ms instead of 133, and a search through a graph with 4 million edges 645 instead of 881. Most programs with large lists need less memory too.

@@ -34,6 +34,10 @@ fn large_memory(size: int) -> int
   let at = system(mmap_call(), 0, size, 3, 16418, -1, 0)
   if at < 0 and at > -4096
     return 0
+  # With a limit for addresses, as `ulimit -v` sets it, what stays unused counts as well. 9 is RLIMIT_AS, and -1 is no limit.
+  if system(getrlimit_call(), 9, at, 0, 0, 0, 0) == 0 and load(at) != -1
+    system(munmap_call(), at, size, 0, 0, 0, 0)
+    return 0
   # MADV_HUGEPAGE, from the first whole page on.
   let from = bit_and(at + 2097151, -2097152)
   system(madvise_call(), from, bit_and(at + size - from, -2097152), 14, 0, 0, 0)
