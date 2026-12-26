@@ -559,10 +559,17 @@ public class Phone extends NativeActivity implements Runnable {
                         : kind == 1 ? ActivityOptions.makeScaleUpAnimation(whole, x, y, w, h)
                         : ActivityOptions.makeCustomAnimation(this, 0, 0);
                 how = options.toBundle();
+                if (kind == 2) {
+                    // Some phones only listen to one of the three ways to say this.
+                    opens.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+                }
                 Log.i("Noira", "Opens an app from " + x + ", " + y + ", " + w + " by " + h + " with " + how);
             }
             opens.setComponent(ComponentName.unflattenFromString(new String(more, from, more.length - from, "UTF-8")));
             startActivity(opens.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED), how);
+            if ((opens.getFlags() & Intent.FLAG_ACTIVITY_NO_ANIMATION) != 0) {
+                overridePendingTransition(0, 0);
+            }
             return new byte[1];
         }
         return new byte[0];

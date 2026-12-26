@@ -433,6 +433,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.62
+
+- An app for Android that opens another one without an animation says so in all the ways that Android has, because some phones ignore the first.
+
 ### 0.3.61
 
 - The README links the release 0.3.59, which also has a file for Macs. Nothing in Noira changed.
