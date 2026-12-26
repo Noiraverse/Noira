@@ -475,6 +475,11 @@ fn free_place(a: Code, number: bool) -> int
 
 # Moves values as if all moves happened at once.
 fn move_all(f: Fast, a: Code, moves: [Move])
+  move_around(f, a, moves, -1)
+
+# The same, but a value that has to wait does so in `spare`, a place on the stack. C gets its first number in xmm0, which
+# is where such a value waits otherwise.
+fn move_around(f: Fast, a: Code, moves: [Move], spare: int)
   let left: [Move] = []
   for m in moves
     if m.to != m.from
@@ -496,9 +501,11 @@ fn move_all(f: Fast, a: Code, moves: [Move])
       left[found] = left[length(left) - 1]
       pop(left)
     else
-      # They go around in a circle, so one of them waits in a free register.
+      # They go around in a circle, so one of them waits in a free place.
       let from = left[0].from
-      let free = free_place(a, f.ops[left[0].value].number)
+      let free = spare
+      if spare < 0
+        free = free_place(a, f.ops[left[0].value].number)
       move_one(f, a, free, from, f.ops[left[0].value].wide)
       for m in left
         if m.from == from
@@ -1659,7 +1666,8 @@ fn write_outside(f: Fast, a: Code, o: Op)
   for i in 0..length(o.args)
     if places.at[i] == 2 or places.at[i] == 3
       bring(f, a, ints[places.at[i]], o.args[i])
-  move_all(f, a, moves)
+  # The first of the 8 places for xmm8 to xmm15 is still free.
+  move_around(f, a, moves, given_to() + places.stack)
   # Our own functions leave xmm8 to xmm15 as they are, and C doesn't. movsd [rsp + ...], xmm
   for i in 0..8
     op_spot(a, 242, false, 3857, 8 + i, Spot(base=4, more=(places.stack + i) * 8), 0)
@@ -1691,7 +1699,8 @@ fn write_windows(f: Fast, a: Code, o: Op)
       bring(f, a, 2, o.args[1])
     else if i < 4
       push(moves, new_move(f, 6 + i, o.args[i]))
-  move_all(f, a, moves)
+  # Nothing is in the room for those four yet.
+  move_around(f, a, moves, given_to())
   # call [name]
   put(a, "ff 15")
   fix(a, "windows", o.n)

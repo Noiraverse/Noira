@@ -18,6 +18,8 @@ library "ucrtbase.dll", "libc.so.6", "libSystem.B.dylib"
 library "ucrtbase.dll", "libm.so.6", "libSystem.B.dylib"
   fn power(a: number, b: number) -> number = "powf"
   fn sum_of(a: number, b: number, c: number) -> number = "fmaf"
+  # `powf` never looks at the last two.
+  fn power_and_more(a: number, b: number, c: number, d: number) -> number = "powf"
 
 # Changes the list while the other values are worked out.
 fn grown(l: [number]) -> int
@@ -32,12 +34,20 @@ fn sum_after(l: [number], b: bytes) -> number
   copy_in(l, b, 8)
   return before + l[1]
 
+# The last two values have to change places on their way to C, and the first two have to stay right. It calls itself so
+# that it's never inlined.
+fn power_turned(a: number, b: number, more: int) -> number
+  if more == 0
+    return power_and_more(2.0, 5.0, b, a)
+  return power_turned(0.5, 0.5, more - 1)
+
 fn main()
   print(text(absolute(-5)) + " " + text(number_in("-17")) + " " + text(wide_absolute(-5000000000)) + " " + text(order("a", "b") < 0))
   # Its last byte is 0, and C says no with that, whatever else is in the register.
   print(text(odd_bool(256)) + " " + text(odd_bool(257)) + " " + text(not odd_bool(-1)))
   print(text(power(2.0, 0.5)) + " " + text(sum_of(2.0, 3.0, 4.5)) + " " + text(size_of("é🐱")) + " " + text(size_of("")))
   print("[" + rest_from("left right", 32) + "] [" + rest_from("left", 120) + "] " + text(read_whole("-ff", 0, 16)))
+  print(text(power_turned(3.0, 4.0, 0)) + " " + text(power_turned(3.0, 4.0, 1)))
   let b = bytes(24)
   fill(b, 7, 3)
   print(text(get_int32(b, 0)))

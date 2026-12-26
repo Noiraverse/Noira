@@ -407,6 +407,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.22
+
+- Fixed: a call of a C function with three or more numbers could hand over a wrong first number on x64, without any message. It happened when some of the numbers had to change places on their way to C.
+
 ### 0.3.21
 
 - The build of a changed game in NoirEngine takes 15 to 20% less time and a third less memory. The compiler used to copy long lists of what a function changes, and it made the list of newer built-in functions again each time it looked for one.
