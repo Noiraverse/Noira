@@ -110,6 +110,8 @@ fn compile(program: Program, system: text) -> Code
   let whole = new_whole(program, runtime)
   whole.high = true
   whole.choose = not a.arm
+  if whole.frees and not program.part and program.raw == 0
+    find_apart(whole)
   for f in whole.functions
     new_label(a)
   if system == "mac"

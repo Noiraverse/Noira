@@ -1,0 +1,127 @@
+# Functions that only read a small record, and those that do more with it.
+record Vec x=0.0 y=0.0 z=0.0
+record Span from=0 to=0 open=false
+record Node at:Vec size=0.0 more:[Node]
+record Big a=0 b=0 c=0 d=0 e=0
+
+fn add(a: Vec, b: Vec) -> Vec
+  return Vec(x=a.x + b.x, y=a.y + b.y, z=a.z + b.z)
+
+fn far(a: Vec, b: Vec) -> number
+  let out = 0.0
+  for i in 0..3
+    out += (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)
+    if out > 1000.0
+      return out
+    out += (a.z - b.z) * (a.z - b.z)
+  while out > 10.0
+    out = out / 3.0
+  return out
+
+# Calls itself, and hands on what it got.
+fn total(node: Node, from: Vec, deep: int) -> number
+  let at = node.at
+  if not at
+    return 0.0
+  let out = far(at, from) * node.size
+  for inner in node.more
+    out += total(inner, from, deep + 1)
+    if deep == 0
+      out += total(inner, add(from, at), deep + 1)
+  return out + from.x + from.y * from.z
+
+# Two names for one record: what one line sets, the next one has to read.
+fn both_names(a: Span, b: Span) -> int
+  let out = 0
+  for i in 0..4
+    a.from += 1
+    out = out * 10 + b.from + b.to
+    if b.open
+      out += 5
+  return out
+
+fn bump(s: Span)
+  s.to += 1
+
+fn through_others(s: Span, t: Span) -> int
+  let out = 0
+  for i in 0..3
+    bump(t)
+    out = out * 100 + s.from + s.to
+    if s.open
+      out += 1
+  return out
+
+fn length_of(s: Span) -> int
+  let out = 0
+  for i in s.from..s.to
+    out += i
+    if s.open and out > 50
+      return -out
+  return out
+
+fn count(s: Span?, n: int) -> int
+  if s
+    let out = n
+    for i in 0..5
+      out += length_of(s) + s.from
+    return out
+  return -1
+
+fn keep(list: [Span], take s: Span)
+  push(list, s)
+
+fn best(s: Span, list: [Span]) -> Span
+  let out = s
+  for other in list
+    if length_of(other) > length_of(out)
+      out = other
+  return out
+
+fn all_five(b: Big, times: int) -> int
+  let out = 0
+  for i in 0..times
+    out += b.a + b.b * 2 + b.c * 3 + b.d * 5 + b.e * 7
+    if out > 1000
+      out -= 999
+  return out
+
+fn many(a: Vec, b: Vec, c: Vec, d: Vec, e: Vec, n: int) -> number
+  let out = 0.0
+  for i in 0..n
+    out += a.x * b.y - c.z + d.x * e.y + a.y + a.z + b.x + b.z + c.x + c.y + d.y + d.z + e.x + e.z
+    if out > 500.0
+      out -= 499.0
+  return out
+
+fn down(s: Span, n: int) -> int
+  if n == 0
+    return s.from
+  if s.open
+    return down(Span(from=s.to, to=s.from + 1, open=true), n - 1) + 1
+  return down(s, n - 1)
+
+fn main()
+  let v = Vec(x=1.0, y=2.0, z=3.0)
+  print(far(v, Vec()))
+  print(far(add(v, v), v))
+  let node = Node(at=copy(v), size=0.5, more=[Node(at=Vec(x=2.0), size=1.5), Node(at=Vec(z=-1.0), size=2.0)])
+  print(total(node, Vec(y=0.5, z=0.25), 0))
+  print(total(node, v, 0))
+  let s = Span(from=1, to=9, open=true)
+  print(both_names(s, s))
+  print(both_names(s, Span(from=7)))
+  print(through_others(s, s))
+  print(length_of(s))
+  print(count(s, 3) + count(none, 3))
+  let list: [Span] = []
+  for i in 0..6
+    keep(list, Span(from=i, to=i * 3 % 7, open=i % 2 == 0))
+  let top = best(s, list)
+  top.to = 4
+  print(f"{top.from} {s.to} {length_of(list[5])}")
+  print(all_five(Big(a=1, b=2, c=3, d=4, e=5), 40))
+  print(many(v, add(v, v), Vec(x=0.5), v, Vec(z=9.0), 30))
+  print(down(s, 7))
+  print(down(Span(from=3), 100))
+  print(down(Span(open=true), 20000))

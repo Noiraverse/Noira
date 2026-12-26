@@ -1,0 +1,205 @@
+noira 1
+# Small records that a function only reads. `fn hit(balls: [Ball], from: Vec, way: Vec)` gets the numbers in `from` and
+# `way` instead of where these are in memory. That is no other function for the program: nothing in it sets a field of such a
+# record, so nobody can tell. It means that whoever calls it with a new one, as in `hit(balls, Vec(), way)`, doesn't need
+# memory for that, because `loose.na` finds out that only its fields are read there.
+#
+# In C, this is called scalar replacement of aggregates when it goes from one function to another. Compilers can only do that
+# for functions that nothing else can call, and here that is known of all of them.
+use lex
+use parse
+use check
+use lower
+
+# How many fields such a record can have, and how many values a function can get in the end.
+fn most_apart() -> int
+  return 4
+
+fn most_given() -> int
+  return 12
+
+# One value of one function. `reads` says which fields the function reads itself, and `gives` are those that it hands the
+# record to.
+record Apart function=0 param=0 record_at=0 fine=true reads:[bool] gives:[int]
+
+# Fills `w.apart`: for each function the number of the record of each value, or -1.
+fn find_apart(w: Whole)
+  let all_of: [Apart] = []
+  let firsts: [int] = []
+  for i in 0..length(w.functions)
+    push(firsts, length(all_of))
+    let f = w.functions[i]
+    for j in 0..length(f.params)
+      let one = Apart(function=i, param=j, fine=false)
+      let type = f.params[j].type
+      if not w.owners[i] and not w.raw[i] and f.outside == "" and not f.exported and not f.params[j].taken and is_kind(type, "record")
+        one.record_at = record_index(w, type)
+        let r = w.records[one.record_at]
+        one.fine = w.records[one.record_at].name == name_of(type) and length(r.fields) > 0 and length(r.fields) <= most_apart() and is_plain_record(r)
+        for k in 0..length(r.fields)
+          push(one.reads, false)
+          if w.writes[i][w.firsts[one.record_at] + k]
+            one.fine = false
+      push(all_of, one)
+  push(firsts, length(all_of))
+  for i in 0..length(w.functions)
+    let some = false
+    for j in firsts[i]..firsts[i + 1]
+      some = some or all_of[j].fine
+    if some
+      look_for_uses(w, all_of, firsts, i, w.functions[i].body)
+  # A function that hands it to one that needs the record itself needs it too. One that reads all fields through others
+  # is as good as one that reads them itself.
+  let more = true
+  while more
+    more = false
+    for a in all_of
+      if a.fine
+        for to in a.gives
+          if not all_of[to].fine
+            a.fine = false
+            more = true
+  more = true
+  while more
+    more = false
+    for a in all_of
+      if a.fine
+        for to in a.gives
+          for k in 0..length(a.reads)
+            if all_of[to].reads[k] and not a.reads[k]
+              a.reads[k] = true
+              more = true
+  more = true
+  while more
+    more = false
+    for i in 0..length(w.functions)
+      let count = 0
+      for j in firsts[i]..firsts[i + 1]
+        count += 1
+        if all_of[j].fine
+          count += length(all_of[j].reads) - 1
+      for j in firsts[i]..firsts[i + 1]
+        let a = all_of[j]
+        if a.fine
+          let good = count <= most_given()
+          for yes in a.reads
+            good = good and yes
+          for to in a.gives
+            good = good and all_of[to].fine
+          if not good
+            a.fine = false
+            more = true
+  for a in all_of
+    if a.fine
+      w.apart[a.function][a.param] = a.record_at
+
+fn look_for_uses(w: Whole, all_of: [Apart], firsts: [int], i: int, body: [Stmt])
+  for s in body
+    for k in 0..length(s.args)
+      let e = s.args[k]
+      if k == 0 and s.kind == "set" and e.kind == "field"
+        # The field of one that is set, so it stays where it is.
+        spoil_names(w, all_of, firsts, i, e.args[0])
+        look_for_use(w, all_of, firsts, i, e.args[0])
+      else
+        look_for_use(w, all_of, firsts, i, e)
+    if s.kind != "set" and s.kind != "call" and s.kind != "return" and s.kind != "if" and s.kind != "while"
+      # Something new with the same name.
+      spoil_name(w, all_of, firsts, i, s.name)
+      spoil_name(w, all_of, firsts, i, s.first)
+    for arm in s.arms
+      if arm.condition
+        look_for_use(w, all_of, firsts, i, arm.condition)
+      if arm.name != ""
+        spoil_name(w, all_of, firsts, i, arm.name)
+      look_for_uses(w, all_of, firsts, i, arm.body)
+    look_for_uses(w, all_of, firsts, i, s.body)
+
+fn look_for_use(w: Whole, all_of: [Apart], firsts: [int], i: int, e: Expr)
+  if e.kind == "name"
+    spoil_name(w, all_of, firsts, i, e.name)
+    return
+  if e.kind == "field" and e.args[0].kind == "name" and e.own == "" and e.args[0].own == "" and e.args[0].after == "" and is_kind(e.args[0].type, "record")
+    let a = param_with(w, all_of, firsts, i, e.args[0].name)
+    if a
+      if a.fine
+        a.reads[place_in_record(w.records[a.record_at], e.name)] = true
+    return
+  let callee = -1
+  if e.kind == "call"
+    callee = callee_of(w, false, e)
+    if callee >= 0
+      if length(w.functions[callee].params) != length(e.args)
+        callee = -1
+  for k in 0..length(e.args)
+    let arg = e.args[k]
+    if callee >= 0 and arg.kind == "name" and arg.own == "" and arg.after == ""
+      let a = param_with(w, all_of, firsts, i, arg.name)
+      if a
+        push(a.gives, firsts[callee] + k)
+    else
+      look_for_use(w, all_of, firsts, i, arg)
+  for g in e.given
+    let v = g.value
+    if v
+      look_for_use(w, all_of, firsts, i, v)
+
+fn spoil_names(w: Whole, all_of: [Apart], firsts: [int], i: int, e: Expr)
+  if e.kind == "name"
+    spoil_name(w, all_of, firsts, i, e.name)
+  for arg in e.args
+    spoil_names(w, all_of, firsts, i, arg)
+
+fn spoil_name(w: Whole, all_of: [Apart], firsts: [int], i: int, name: text)
+  let a = param_with(w, all_of, firsts, i, name)
+  if a
+    a.fine = false
+
+fn param_with(w: Whole, all_of: [Apart], firsts: [int], i: int, name: text) -> Apart?
+  for j in 0..length(w.functions[i].params)
+    if w.functions[i].params[j].name == name
+      return all_of[firsts[i] + j]
+  return none
+
+# The values that a function gets, and the records that stand for some of them inside of it.
+fn add_params(w: Whole, m: Maker, p: Place, index: int)
+  let f = w.functions[index]
+  let count = 0
+  let values: [int] = []
+  for i in 0..length(f.params)
+    let r = w.apart[index][i]
+    if r < 0
+      let type = f.params[i].type
+      push(values, add_op(m, Op(kind="param", n=count, number=is_number(type), address=is_address(type))))
+      count += 1
+    else
+      for field in w.records[r].fields
+        push(values, add_op(m, Op(kind="param", n=count, number=is_number(field.type))))
+        count += 1
+  let at = 0
+  for i in 0..length(f.params)
+    let r = w.apart[index][i]
+    if r < 0
+      add_variable(m, f.params[i].name, values[at])
+      at += 1
+    else
+      let size = size_of_record(w.records[r])
+      let holder = call_named(w, m, p, "new_record", [whole_number(m, size)], Expr(file=f.file, line=f.line, col=f.col))
+      m.ops[holder].made = size
+      m.ops[holder].apart = true
+      for k in 0..length(w.records[r].fields)
+        start_field(w, m, r, k, holder, values[at])
+        at += 1
+      add_variable(m, f.params[i].name, holder)
+
+# Adds the fields of a record to what a function gets.
+fn give_fields(w: Whole, m: Maker, given: [int], r: int, holder: int)
+  for k in 0..length(w.records[r].fields)
+    push(given, read_field(w, m, holder, r, k))
+
+# `loose.na` has to agree. Otherwise nobody would free these records.
+fn check_apart(m: Maker)
+  for o in m.ops
+    if o.apart and o.kind == "call"
+      print_error("Noira made a mistake of its own: a record that a function only reads needs memory in it.")
+      exit(3)

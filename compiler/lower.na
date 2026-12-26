@@ -13,6 +13,7 @@ use loose
 use pairs
 use pushes
 use carried
+use apart
 
 # Everything that is known about the whole program. `owners` says of each function whether it is the runtime's.
 # `writes` has the kinds of memory that each function changes, also through others. `flat` are those that never end up
@@ -21,7 +22,7 @@ use carried
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
 # `writes` says of each function what kinds of memory it changes, itself or through others, and `written` has those that it changes. `raw` says whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]]
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -131,6 +132,11 @@ fn new_whole(program: Program, runtime: Program) -> Whole
             w.writes[i][tag] = true
             push(written, tag)
     push(w.written, written)
+  for f in w.functions
+    let nowhere: [int] = []
+    for param in f.params
+      push(nowhere, -1)
+    push(w.apart, nowhere)
   # Whether there can be a lot of calls around a function.
   for i in 0..length(w.functions)
     push(w.deep, not w.flat[i])
@@ -415,15 +421,13 @@ fn lower_function(w: Whole, index: int) -> Maker
   m.choose = w.choose
   let f = w.functions[index]
   let p = Place(function=index)
-  for i in 0..length(f.params)
-    let type = f.params[i].type
-    let v = add_op(m, Op(kind="param", n=i, number=is_number(type), address=is_address(type)))
-    add_variable(m, f.params[i].name, v)
+  add_params(w, m, p, index)
   lower_body(w, m, p, f.body)
   end_function(m, -1)
   if m.choose
     carry_over(m)
   settle_records(m)
+  check_apart(m)
   return m
 
 # Whether a value of this type is always the address of something.
@@ -1007,6 +1011,13 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt, by: Stmt?)
   if s.name != ""
     free_with(w, m, p, s.name, old)
   free_used(w, m, p, outer)
+
+# When as many calls had room on the way here, they still have.
+fn check_depth(m: Maker, depth: int, at: int)
+  for v in m.depths
+    if m.ops[v].tag >= depth and above(m, m.ops[v].part, m.at)
+      return
+  push(m.depths, add_op(m, Op(kind="check_depth", tag=depth, version=at)))
 
 # The op that was added last has changed memory of this kind.
 fn note_version(m: Maker, tag: int)
@@ -1809,7 +1820,9 @@ fn call_function(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int
   # The runtime takes numbers in lists as the 8 bytes that they are.
   for i in 0..length(args)
     let wants = is_number(f.params[i].type)
-    if wants and not m.ops[args[i]].number
+    if w.apart[callee][i] >= 0
+      give_fields(w, m, given, w.apart[callee][i], args[i])
+    else if wants and not m.ops[args[i]].number
       push(given, one(m, "number_at", true, args[i]))
     else if not wants and m.ops[args[i]].number
       push(given, one(m, "bits", false, args[i]))
@@ -1854,7 +1867,7 @@ fn inline_call(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int, 
     inner.out = out
   if counts_calls(w, p, callee) or p.counted and not w.owners[callee]
     inner.counted = true
-    add_op(m, Op(kind="check_depth", tag=inner.depth, version=at))
+    check_depth(m, inner.depth, at)
   for i in 0..length(args)
     add_variable(m, f.params[i].name, args[i])
   lower_body(w, m, inner, f.body)

@@ -460,6 +460,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.85
+
+- A function such as `hit(balls, from: Vec, way: Vec)` that only reads `from` and `way` gets their numbers right away. Then a record that is made only for this call needs no memory. Drawing with rays takes 12% less time.
+- The check for too many calls inside each other runs once where one function has several others put into it.
+
 ### 0.3.84
 
 - Numbers such as 0.016, long ints, and values that a loop needs but doesn't change are read once in front of a loop when a register is free all the time it runs. Moving particles takes 18% less time. The compiler takes 3% longer for itself.

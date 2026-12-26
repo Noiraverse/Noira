@@ -45,17 +45,22 @@ fn find_company(m: Maker, able: [bool]) -> Company
     push(c.marks, -1)
     push(c.untils, 0)
   find_uses(c, m, able)
-  # What is inside of the most loops comes first.
+  # What is inside of the most loops comes first. There, what a variable had before comes before what it gets, because that
+  # is mostly needed for longer, and `if far < best` with `best = far` in it needs both at once.
   while deepest >= 0
-    for at in m.order
-      if loops_around(m, at) == deepest
-        for v in m.parts[at].ops
-          if m.ops[v].kind == "phi" and able[v]
-            for arg in m.ops[v].args
-              if able[arg] and arg != v and m.ops[arg].number == m.ops[v].number and m.ops[arg].long == m.ops[v].long
-                put_together(c, m, v, arg)
+    gather(c, m, able, deepest, true)
+    gather(c, m, able, deepest, false)
     deepest -= 1
   return c
+
+fn gather(c: Company, m: Maker, able: [bool], depth: int, older: bool)
+  for at in m.order
+    if loops_around(m, at) == depth
+      for v in m.parts[at].ops
+        if m.ops[v].kind == "phi" and able[v]
+          for arg in m.ops[v].args
+            if able[arg] and arg != v and (m.ops[arg].kind == "phi") == older and m.ops[arg].number == m.ops[v].number and m.ops[arg].long == m.ops[v].long
+              put_together(c, m, v, arg)
 
 fn larger_depth(a: int, b: int) -> int
   if a > b
@@ -91,10 +96,12 @@ fn find_uses(c: Company, m: Maker, able: [bool])
         for arg in o.args
           add_use(c, m, asked, arg, at, o.start - 1)
     if part.by >= 0 and (part.how == "branch" or part.how == "return")
-      if asked[part.by]
+      let by = m.ops[part.by]
+      if part.how == "branch" and is_in(["eq", "lt", "feq", "flt", "fle"], by.kind)
+        for arg in by.args
+          add_use(c, m, asked, arg, at, part.end)
+      else if asked[part.by]
         add_need(c, part.by, at, part.end)
-      for arg in m.ops[part.by].args
-        add_use(c, m, asked, arg, at, part.end)
 
 fn add_use(c: Company, m: Maker, asked: [bool], v: int, at: int, time: int)
   if asked[v]
