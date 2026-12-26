@@ -987,6 +987,13 @@ fn write_branch(f: Fast, a: Code, by: int, yes: int, no: int, next: int)
 
 # test reg, n
 fn test_bits(f: Fast, a: Code, reg: int, n: int)
+  if n > 0 and n < 128
+    # Only the lowest byte, which is shorter.
+    push(a.code, 64 + shift_right(reg, 3))
+    push(a.code, 246)
+    push(a.code, 192 + bit_and(reg, 7))
+    push(a.code, n)
+    return
   op_reg(a, 0, false, 247, 0, reg)
   add(a.code, n, 4)
 

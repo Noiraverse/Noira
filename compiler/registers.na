@@ -382,9 +382,15 @@ fn add_wished(out: [int], m: Maker, r: Registers, c: Company, v: int, phi: int)
     for arg in m.ops[phi].args
       push(out, m.ops[c.leader[arg]].place)
   if not is_call(o)
-    for arg in o.args
-      if m.ops[arg].number == o.number
+    for i in 0..length(o.args)
+      let arg = o.args[i]
+      if m.ops[arg].number == o.number and (i == 0 or not has_order(o))
         push(out, m.ops[c.leader[arg]].place)
+
+# Most instructions for x64 write over their first value. When the result goes where the second one is and the two can't change places, that
+# takes two moves more.
+fn has_order(o: Op) -> bool
+  return o.kind == "sub" or o.kind == "fsub" or o.kind == "fdiv"
 
 # Where a function gets this value. On the stack it is `slots_from` and then how many are in front of it.
 fn param_place(m: Maker, r: Registers, v: int) -> int
@@ -421,6 +427,9 @@ fn seat(m: Maker, r: Registers, s: Seat, v: int, wishes: [int])
   let calls = s.before[calls_before(s, o.end)] - s.before[calls_before(s, o.start)]
   let loose_cost = calls * 2.0
   let kept_cost = 1.0
+  let bad = -1
+  if has_order(o) and m.ops[o.args[1]].number == o.number
+    bad = m.ops[o.args[1]].place
   let best = -1
   let best_cost = o.weight
   for i in 0..length(choice)
@@ -430,6 +439,8 @@ fn seat(m: Maker, r: Registers, s: Seat, v: int, wishes: [int])
         cost = kept_cost
       if has_int_in(wishes, choice[i])
         cost -= 0.5
+      else if choice[i] == bad
+        cost += 0.5
       if cost < best_cost
         best = choice[i]
         best_cost = cost
