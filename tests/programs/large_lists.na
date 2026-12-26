@@ -1,0 +1,56 @@
+# Lists and texts that get so long that they have memory of their own, several at the same time.
+record Spot x:int32 y:int32 name="" at=0
+
+fn fill(n: int, by: int) -> [int]
+  let out: [int] = []
+  for i in 0..n
+    push(out, i * by)
+  return out
+
+fn total(l: [int]) -> int
+  let sum = 0
+  for x in l
+    sum += x
+  return sum
+
+fn main()
+  let one: [int] = []
+  let two: [int32] = []
+  let spots: [Spot] = []
+  let flags: [bool] = []
+  let long = ""
+  for i in 0..1200000
+    push(one, i)
+    push(two, 5 - i)
+    push(flags, i % 3 == 0)
+    if i % 4 == 0
+      push(spots, Spot(x=i, y=-i, name=text(i % 100), at=i * 3))
+    long += "ab"
+    if i % 100000 == 0
+      long += text(i)
+  let sum = 0
+  for i in 0..length(one)
+    sum += one[i] * 2 + two[i]
+    if flags[i]
+      sum += 1
+  for s in spots
+    sum += s.x + s.y + s.at + length(s.name)
+  print(sum)
+  print(f"{length(long)} {slice(long, length(long) - 200002, length(long) - 199990)}")
+  # What is freed is used again.
+  for round in 0..60
+    let l = fill(700000 + round * 1000, round)
+    if round % 20 == 7
+      print(total(l))
+  let more = slice(one, 100, length(one))
+  push_all(more, one)
+  one[5] = 77
+  print(f"{length(more)} {total(more)} {more[5]}")
+  while length(more) > 3
+    pop(more)
+  for i in 0..900000
+    push(more, i)
+  print(total(more))
+  sort(two)
+  reverse(one)
+  print(f"{two[0]} {two[length(two) - 1]} {one[0]}")

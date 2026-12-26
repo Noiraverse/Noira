@@ -17,6 +17,9 @@ fn plain_system(what: int, a: int, b: int, c: int, d: int, e: int, f: int) -> in
   if what == mmap_call()
     # 4098 is memory without a file, which nobody else sees.
     return mac_answer(mac_mmap(0, b, c, 4098, -1, 0))
+  if what == madvise_call()
+    # That is only advice, and macOS doesn't take this one.
+    return 0
   if what == write_call()
     return mac_answer(mac_write(a, b, c))
   if what == read_call()

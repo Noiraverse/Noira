@@ -27,6 +27,18 @@ fn more_memory(size: int) -> int
     quit(101)
   return at
 
+# A lot of memory for a program that already uses much, or 0. Linux only gives a program what it really uses, so most of this can stay
+# unused. In pages of 2 MB, which the processor finds sooner than those of 4 KB.
+fn large_memory(size: int) -> int
+  # MAP_NORESERVE
+  let at = system(mmap_call(), 0, size, 3, 16418, -1, 0)
+  if at < 0 and at > -4096
+    return 0
+  # MADV_HUGEPAGE, from the first whole page on.
+  let from = bit_and(at + 2097151, -2097152)
+  system(madvise_call(), from, bit_and(at + size - from, -2097152), 14, 0, 0, 0)
+  return at
+
 # Output.
 
 # Gives back whether everything was written.

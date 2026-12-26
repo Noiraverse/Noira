@@ -11,7 +11,8 @@ noira 1
 # What this keeps track of: where new pieces start (0) and end (8), records that still have to be freed (16), how many
 # those are (24), how many there is room for (32), whether they are being freed now (40), how many pieces are in use (48), how many were when
 # `main` began (56), and from 64 on the first free piece of each size. At the end are how many new pieces come before the next look for a
-# larger one (2024), and where the one that is being cut goes on (2032) and ends (2040).
+# larger one (2024), and where the one that is being cut goes on (2032) and ends (2040). After that come how many pieces have a place of
+# their own (2048), and from 2064 on where each of them begins and how far it can get longer.
 fn pieces() -> int
   let at = load(globals() + 80)
   if at == 0
@@ -22,7 +23,7 @@ fn pieces() -> int
 fn first_pieces() -> int
   let at = more_memory(at_once())
   store(globals() + 80, at)
-  store(at, at + 2048)
+  store(at, at + 2816)
   store(at + 8, at + at_once() - 64)
   return at
 
@@ -76,6 +77,10 @@ fn new_piece(class: int) -> int
       if used_before != 0
         return used_before
   let need = size_of_class(class)
+  if need >= 4194304
+    let alone = piece_alone(all_pieces, need)
+    if alone != 0
+      return alone
   # Processors first compare only the lowest 12 bits of two addresses. When a loop writes to a list while it reads from another
   # one whose address ends in the same bits, it takes them for the same place, and that can take 3 times as long. The sizes of
   # large pieces are multiples of 4096, so without this small gap, all of them would end in the same bits.
@@ -86,7 +91,13 @@ fn new_piece(class: int) -> int
   if at + need + gap > load(all_pieces + 8)
     let room = need + at_once()
     let bits = bit_and(at, 4080)
-    at = more_memory(room)
+    # Where memory that nobody uses costs nothing, there is room behind this piece for a list that gets longer.
+    let large = room * 4
+    at = large_memory(large)
+    if at != 0
+      room = large
+    else
+      at = more_memory(room)
     store(all_pieces + 8, at + room - 64)
     at += bits
   store(all_pieces, at + need + gap)
@@ -96,6 +107,22 @@ fn new_piece(class: int) -> int
 # is a smaller piece then. Pieces from 4096 bytes on come first and are cut from one end to the other, so what is made together stays
 # together. This gives 0 when there is nothing, and then nobody looks again for a while, because most programs that ask for a lot of new
 # pieces have none that are free.
+# Very large pieces get a place of their own with 32 times as much room, of which only what is used takes memory. So a list there gets
+# longer without moving. Gives back 0 where that isn't possible.
+fn piece_alone(all_pieces: int, need: int) -> int
+  let count = load(all_pieces + 2048)
+  if count >= 46 or is_careful()
+    return 0
+  let at = large_memory(need * 32)
+  if at == 0
+    return 0
+  # Not all at the same place in a page, for the reason below.
+  let first = at + 64 + bit_and(count, 7) * 576
+  store(all_pieces + 2048, count + 1)
+  store(all_pieces + 2064 + count * 16, first)
+  store(all_pieces + 2072 + count * 16, at + need * 32 - 64)
+  return first
+
 fn part_of_larger(all_pieces: int, class: int) -> int
   if is_careful()
     return 0
@@ -376,6 +403,10 @@ fn grows_in_place(at: int, class: int, wanted: int) -> bool
   if class < 16 or is_careful()
     return false
   let all_pieces = pieces()
+  if size_of_class(class) >= 4194304
+    for i in 0..load(all_pieces + 2048)
+      if load(all_pieces + 2064 + i * 16) == at
+        return at + size_of_class(wanted) <= load(all_pieces + 2072 + i * 16)
   if at + size_of_class(class) != load(all_pieces) or at + size_of_class(wanted) > load(all_pieces + 8)
     return false
   store(all_pieces, at + size_of_class(wanted))
