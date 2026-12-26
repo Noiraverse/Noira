@@ -180,6 +180,8 @@ fn ask_parts(e: Expr) -> bool
   let i = 0
   while i < length(e.args)
     let part = e.args[i]
+    if part.kind == "call" and part.name == "@slice_part" and only_looks(e, i)
+      settle_part(part)
     if (part.name == "@part" or is_text_part(part) and e.kind == "call" and i == 0) and part.kind == "call" and only_looks(e, i) and ask_part(e, i, part)
       changed = true
     i += 1
@@ -187,6 +189,23 @@ fn ask_parts(e: Expr) -> bool
     if arg.kind == "call" and arg.name == "@part"
       arg.name = "slice"
   return changed
+
+# A part of a part is also one of the whole text, once somebody has looked whether it fits.
+fn settle_part(e: Expr)
+  let from = e.args[3]
+  let to = e.args[4]
+  if e.args[1].kind != "name" or not is_short_sum(from, 3) or not is_short_sum(to, 3)
+    return
+  let start = runtime_call(e, "@part_from", [copied(e.args[1]), e.args[2], from, copied(to), e.args[5]], plain("int"))
+  let end = Expr(file=e.file, line=e.line, col=e.col, kind="+", type=plain("int"), args=[e.args[1], to])
+  e.name = "@part"
+  e.args = [e.args[0], start, end]
+
+# Whether this takes no time to work out twice.
+fn is_short_sum(e: Expr, far: int) -> bool
+  if e.kind == "name" or e.kind == "int"
+    return true
+  return far > 0 and (e.kind == "+" or e.kind == "-") and is_short_sum(e.args[0], far - 1) and is_short_sum(e.args[1], far - 1)
 
 fn ask_part(e: Expr, i: int, part: Expr) -> bool
   let known = part.name == "@part"

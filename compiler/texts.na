@@ -7,7 +7,7 @@ fn is_blank(c: int) -> bool
 
 # The searches below look at 8 bytes at once, as one int. Each of them has its highest bit in such a mask when it is what
 # they look for, and no other bits. Nothing that is added here goes over from one byte into the next, so all 8 are right. The
-# last 8 bytes may go up to 7 bytes past the end of the text, where there is always memory.
+# last 8 or 16 bytes may go up to 15 bytes past the end of the text, where there is always memory.
 # "Exact" tests for a zero byte: Henry S. Warren, "Hacker's Delight", chapter 6.
 fn high_bits() -> int
   return -9187201950435737472
@@ -46,18 +46,46 @@ fn place_before(what: text, part: text, start: int, stop: int) -> int
   let end = eight_times(load_byte(to + size - 1))
   let i = start
   while i <= last
-    let found = mask_of_same(load(from + i), first)
+    let found = same_at(from + i, first)
     if size > 1 and found != 0
-      found = bit_and(found, mask_of_same(load(from + i + size - 1), end))
+      found = bit_and(found, same_at(from + i + size - 1, end))
     while found != 0
-      let at = i + shift_right(lowest_bit(found), 3)
+      let at = i + which_byte(found)
       if at > last
         return -1
       if size <= 2 or same_bytes(from + at, to, size)
         return at
       found = bit_and(found, found - 1)
-    i += 8
+    i += bytes_at_once()
   return -1
+
+# The bytes at `at` that are the same as in `eight`, which has one letter 8 times. `which_byte` tells which one is the first.
+fn same_at(at: int, eight: int) -> int
+  if sixteen_at_once()
+    return same_sixteen(at, eight)
+  return mask_of_same(load(at), eight)
+
+fn bytes_at_once() -> int
+  if sixteen_at_once()
+    return 16
+  return 8
+
+fn which_byte(found: int) -> int
+  if sixteen_at_once()
+    return lowest_bit(found)
+  return shift_right(lowest_bit(found), 3)
+
+# Where this letter is from `start` on, or `stop`.
+fn place_of_letter(what: text, letter: int, start: int, stop: int) -> int
+  let from = address(what) + 8
+  let eight = eight_times(letter)
+  let i = start
+  while i < stop
+    let found = same_at(from + i, eight)
+    if found != 0
+      return smaller(i + which_byte(found), stop)
+    i += bytes_at_once()
+  return stop
 
 fn find_text(what: text, part: text) -> int
   return place_of(what, part, 0)
@@ -93,6 +121,8 @@ fn split_text(what: text, between: text, at: int) -> [text]
 # `for part in split(line, ",")` makes one part at a time with these, as `loops.na` says. This is where the one that begins
 # at `start` ends.
 fn part_end(what: text, between: text, start: int) -> int
+  if length(between) == 1
+    return place_of_letter(what, load_byte(address(between) + 8), start, length(what))
   let end = place_of(what, between, start)
   if end < 0
     return length(what)
@@ -125,7 +155,7 @@ fn word_end(what: text, start: int) -> int
   return size
 
 fn line_end(what: text, start: int) -> int
-  return part_end(what, "\n", start)
+  return place_of_letter(what, 10, start, length(what))
 
 # Without the sign that Windows puts at the end of a line.
 fn line_stop(what: text, start: int, end: int) -> int
@@ -368,12 +398,18 @@ fn quick_int_at(at: int, size: int) -> int
   let sign = 0
   if size > 0
     sign = load_byte(at)
-    if sign == 45 or sign == 43
+    # 45 or 43.
+    if bit_and(sign - 43, -3) == 0
       at += 1
       size -= 1
   if size < 1 or size > 16
     return no_quick_int()
   let n = 0
+  if size <= 8 and sign != 45
+    n = digits_at(at, size)
+    if n < 0
+      return no_quick_int()
+    return n
   if size > 8
     size -= 8
     n = digits_at(at, size)
@@ -670,6 +706,11 @@ fn bits_of_many(top: [int], under: [int]) -> int
 fn part_to(what: text, from: int, to: int, at: int) -> int
   check_slice(from, to, length(what), at)
   return to
+
+# Where a part from `start` to `end` of that part begins.
+fn part_from(from: int, to: int, start: int, end: int, at: int) -> int
+  check_slice(start, end, to - from, at)
+  return from + start
 
 fn byte_in(what: text, from: int, to: int, i: int, at: int) -> int
   if i < 0 or i >= to - from

@@ -87,6 +87,13 @@ fn new_whole(program: Program, runtime: Program) -> Whole
   for i in 0..length(w.functions)
     push(seen, 0)
     push(moved, 1)
+  while more
+    more = false
+    for i in 0..length(w.functions)
+      if not w.ends[i] and never_comes_back(w, i)
+        w.ends[i] = true
+        more = true
+  more = true
   let time = 1
   while more
     more = false
@@ -97,7 +104,8 @@ fn new_whole(program: Program, runtime: Program) -> Whole
       seen[i] = time
       for callee in w.callees[i]
         flat = flat and w.flat[callee]
-        if moved[callee] >= last
+        # Nothing comes after a call that never comes back, so it doesn't matter what that changes.
+        if moved[callee] >= last and not w.ends[callee]
           let from = some[callee]
           let to = some[i]
           for j in 0..length(to)
@@ -111,9 +119,6 @@ fn new_whole(program: Program, runtime: Program) -> Whole
         for callee in w.callees[i]
           if w.sizes[callee] <= largest_inlined()
             w.sizes[i] += w.sizes[callee]
-        more = true
-      if not w.ends[i] and never_comes_back(w, i)
-        w.ends[i] = true
         more = true
   for i in 0..length(w.functions)
     let written: [int] = []
@@ -318,7 +323,7 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     writes[tag_of_list(w, e.args[written].type) + 1] = true
   if owner
     # Only runtimes have their own memory, and only what reads it doesn't change it.
-    if not is_in(["load", "load_byte", "load_small", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right", "lowest_bit", "same_bytes"], e.name)
+    if not is_in(["load", "load_byte", "load_small", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right", "lowest_bit", "same_bytes", "same_sixteen", "sixteen_at_once"], e.name)
       writes[w.own] = true
   return size + 1
 
@@ -2221,6 +2226,12 @@ fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
     return v
   if name == "same_bytes"
     return add_op(m, Op(kind="same_bytes", args=args))
+  if name == "sixteen_at_once"
+    return truth_of(m, w.choose)
+  if name == "same_sixteen"
+    if not w.choose
+      return whole_number(m, 0)
+    return read_op(m, "same_sixteen", false, args, 0, w.own, false)
   if name == "same_numbers"
     if not w.choose
       return whole_number(m, 0)

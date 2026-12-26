@@ -460,6 +460,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.78
+
+- On x64, `find`, `split` and `lines` look at 16 bytes at a time. `int(slice(line, 0, end)) else 0` doesn't copy the part any more. After `if size > 8` with a `return`, the compiler knows that `size` is at most 8, and leaves out checks of sums and shifts that this makes unneeded. Reading a table of numbers takes a third less time.
+
 ### 0.3.77
 
 - **New:** `noira build --for mac --out Notes.app` makes an app with a name and an icon, which come from the same `app.txt` as those of Android apps.

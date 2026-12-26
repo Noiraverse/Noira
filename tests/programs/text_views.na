@@ -89,6 +89,18 @@ fn number_after(line: text, from: int) -> int
 
 fn main()
   let line = "ab abcdefgh ab 12 abcdefghi abcdefghabcdefgh ab"
+  # Letters at every place around the 16 bytes that are looked at together.
+  let long = ""
+  for i in 0..40
+    long += "é"
+    let marked = long + ";" + long + ";;" + slice(long, 0, i)
+    let sizes = ""
+    for piece in split(marked, ";")
+      sizes += text(length(piece)) + " "
+    for piece in split(marked, "é;")
+      sizes += text(length(piece)) + " "
+    if i % 5 == 0
+      print(sizes + text(find(marked, ";;")) + " " + text(find(marked, "x")))
   let seen = count(line)
   for key, n in seen
     print(f"{key} {n}")

@@ -210,6 +210,9 @@ fn compile(program: Program, system: text) -> Code
   fill_up(a, 64)
   set_label(a, own[9])
   add_same_numbers(a)
+  # `same_sixteen` can read so far past the last text.
+  add(a.fixed, 0, 8)
+  add(a.fixed, 0, 8)
   return a
 
 # Linux gives a program less stack than the deepest calls need, so this gets 1 GB, which only takes memory once it is
@@ -997,6 +1000,15 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
       op_spot(a, 0, true, 99, to, spot, 0)
     else
       op_spot(a, 0, true, 139, to, spot, 0)
+    move(f, a, o.place, to)
+  else if kind == "same_sixteen"
+    # movq xmm0, eight; punpcklqdq xmm0, xmm0; movdqu xmm1, [at]; pcmpeqb xmm0, xmm1; pmovmskb to, xmm0
+    let to = target(f, a, o, -1)
+    op_reg(a, 102, true, 3950, 0, held(f, a, o.args[1], 0))
+    op_reg(a, 102, false, 3948, 0, 0)
+    op_spot(a, 243, false, 3951, 1, spot_of(f, a, o), 0)
+    op_reg(a, 102, false, 3956, 0, 1)
+    op_reg(a, 102, false, 4055, to, 0)
     move(f, a, o.place, to)
   else if kind == "byte" or kind == "load_byte"
     let to = target(f, a, o, -1)

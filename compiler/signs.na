@@ -16,7 +16,7 @@ record Signs moved:[int] halved:[bool] most:[int] zero=-1 steps=0 checks:[int] o
 fn settle_signs(m: Maker)
   let some = false
   for o in m.ops
-    if is_sum_check(o) or o.kind == "check_fits" or o.kind == "check_index" or o.kind == "check_byte"
+    if is_sum_check(o) or o.kind == "check_fits" or o.kind == "check_shift" or o.kind == "check_index" or o.kind == "check_byte"
       some = true
     if o.kind == "sar" and is_number_op(m, o.args[1], 63)
       some = true
@@ -66,6 +66,9 @@ fn settle_signs(m: Maker)
       # Nothing needs this.
       o.kind = "const"
       o.args = []
+    else if o.kind == "check_shift" and shifts_well(m, s, o, i)
+      o.kind = "const"
+      o.args = []
     else if (o.kind == "check_index" or o.kind == "check_byte") and is_inside(m, s, o)
       o.kind = "const"
       o.args = []
@@ -88,6 +91,11 @@ fn is_inside(m: Maker, s: Signs, o: Op) -> bool
 
 fn is_sum_check(o: Op) -> bool
   return o.kind == "check_add" or o.kind == "check_sub" or o.kind == "check_mul"
+
+fn shifts_well(m: Maker, s: Signs, o: Op, at: int) -> bool
+  s.steps = 100
+  let by = range_at(m, s, o.args[0], at)
+  return by.low >= 0 and by.high < 64
 
 # `at` is the place of the check.
 fn always_fits(m: Maker, s: Signs, o: Op, at: int) -> bool
@@ -152,10 +160,37 @@ fn range_at(m: Maker, s: Signs, v: int, at: int) -> Range
 
 # The same for one part, where a loop or an `if` around it may know more: `i < size` holds inside of `while i < size`.
 fn range_in(m: Maker, s: Signs, v: int, part: int) -> Range
-  let out = range_of(m, s, v)
+  let out = range_of(m, s, v, part)
   if out.low >= 0 and out.high > shift_left(1, 31)
     out.high = least_of(out.high, compared_most(m, s, v, part))
+  if not is_const(m, goes(s, v))
+    compare_with_ints(m, s, out, goes(s, v), part)
   return out
+
+# Makes the range smaller by what was compared around this part, such as `size > 8`.
+fn compare_with_ints(m: Maker, s: Signs, r: Range, v: int, part: int)
+  let far = 0
+  while part >= 0 and far < 12
+    let here = m.parts[part]
+    if here.fact >= 0 and m.ops[here.fact].kind == "lt"
+      let a = goes(s, m.ops[here.fact].args[0])
+      let b = goes(s, m.ops[here.fact].args[1])
+      if a == v and is_const(m, b)
+        let n = m.ops[b].n
+        if not here.truth and n > r.low
+          r.low = n
+        if here.truth and n <= r.high and n > -highest_int()
+          r.high = n - 1
+      else if b == v and is_const(m, a)
+        let n = m.ops[a].n
+        if not here.truth and n < r.high
+          r.high = n
+        if here.truth and n >= r.low and n < highest_int()
+          r.low = n + 1
+    if here.above == part
+      return
+    part = here.above
+    far += 1
 
 # The most that this can be in a part because it was compared there, or the highest int.
 fn compared_most(m: Maker, s: Signs, v: int, part: int) -> int
@@ -187,7 +222,7 @@ fn most_in(m: Maker, s: Signs, v: int, part: int) -> int
     return least_of(out, compared_most(m, s, v, part))
   return out
 
-fn range_of(m: Maker, s: Signs, v: int) -> Range
+fn range_of(m: Maker, s: Signs, v: int, part: int) -> Range
   let o = m.ops[goes(s, v)]
   if o.kind == "const"
     return Range(low=o.n, high=o.n)
@@ -199,19 +234,25 @@ fn range_of(m: Maker, s: Signs, v: int) -> Range
   if o.kind == "item" and o.size == 4
     return Range(low=-2147483648, high=2147483647)
   if o.kind == "sar" and is_const(m, o.args[1])
-    let a = range_of(m, s, o.args[0])
+    let a = range_in(m, s, o.args[0], part)
     let by = m.ops[o.args[1]].n
     return Range(low=shift_right(a.low, by), high=shift_right(a.high, by))
   if o.kind == "choose"
-    let a = range_of(m, s, o.args[2])
-    let b = range_of(m, s, o.args[3])
+    let a = range_in(m, s, o.args[2], part)
+    let b = range_in(m, s, o.args[3], part)
     return with_value(with_value(a, b.low), b.high)
   if o.kind == "phi" and not o.number and not o.wide and has_small_steps(m, s, goes(s, v))
     return Range(low=-shift_left(1, 60), high=shift_left(1, 60))
+  if o.kind == "shl" and is_const(m, o.args[1])
+    let a = range_in(m, s, o.args[0], part)
+    let by = m.ops[o.args[1]].n
+    if by < 0 or by > 32 or a.low < -shift_left(1, 29) or a.high > shift_left(1, 29)
+      return any_int()
+    return Range(low=shift_left(a.low, by), high=shift_left(a.high, by))
   if o.kind != "add" and o.kind != "sub" and o.kind != "mul"
     return any_int()
-  let a = range_of(m, s, o.args[0])
-  let b = range_of(m, s, o.args[1])
+  let a = range_in(m, s, o.args[0], part)
+  let b = range_in(m, s, o.args[1], part)
   if not both_fit("check_" + o.kind, a, b)
     return any_int()
   if o.kind == "add"
