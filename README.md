@@ -4,7 +4,7 @@
 
 An open-source, general-purpose programming language, made for AI first and inspired by Rust and Rattle. An AI should need few tokens to learn it, to write it and to start working in code it has never seen. So Noira has familiar words, one short line for each mistake, and a compiler that is a single file.
 
-Noira's compiler is written in Noira and builds itself. Only the part of Android apps that opens the keyboard is Java, because Android gives typed text to nothing else.
+Noira's compiler is written in Noira and builds itself. Only the part of Android apps for the keyboard and for copied text is Java, because Android gives those to nothing else.
 
 **Status:** early development, and the syntax can still change. You can write command-line tools for Windows and Linux on Intel and AMD processors, and build them for browsers too. Apps for Android are new and not finished. Macs and Linux on ARM processors are paused: Noira still builds for them, but nothing is tested there for now, and new releases have no files for them. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own, and doesn't run games by itself. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
 

@@ -1,20 +1,25 @@
-// The part of an app that Android only takes from Java: text from its keyboards. Everything else is in Noira.
+// The part of an app that Android only takes from Java: text from its keyboards, and what is copied. Everything else is in Noira.
 //
-// The program gets one end of a socket, whose number is in the variable NOIRA_KEYS. A message is a number for what it is, how many
+// The program gets one end of two sockets, whose numbers are in the variables NOIRA_KEYS and NOIRA_COPIES. A message is a number for what it is, how many
 // bytes follow, and those bytes. Numbers have 32 bits, with the lowest byte first.
 //
 // Rebuild `phone.dex` after a change. CONTRIBUTING.md says how.
 package noira;
 
 import android.app.NativeActivity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
 import android.system.OsConstants;
 import android.text.Editable;
 import android.text.InputType;
+import android.view.ActionMode;
 import android.view.KeyEvent;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.BaseInputConnection;
@@ -26,40 +31,98 @@ import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 public class Phone extends NativeActivity implements Runnable {
     // To the program: letters that are done, the word that isn't, how much to delete before and after the cursor, and a key.
     static final int TYPED = 1, WORD = 2, DELETE = 3, KEY = 4;
-    // From the program: open the keyboard for a text or for a password, and close it.
-    static final int TEXT = 1, SECRET = 2, CLOSE = 3;
+    // From the program: open the keyboard for a text or for a password, close it, and show the menu with "Copy" and "Paste" or take it
+    // away. For the menu, two numbers follow: where the finger is, in dots from the left and the top of what the program draws.
+    static final int TEXT = 1, SECRET = 2, CLOSE = 3, MENU = 4, NO_MENU = 5;
+    // Through the other socket: copy this text, or say what was copied. Each gets one message back, with the same number. The
+    // program waits for it, so it comes from a thread of its own.
+    static final int COPY = 1, PASTE = 2;
 
     FileOutputStream to;
     DataInputStream from;
+    ClipboardManager copies;
     Box box;
     Typing typing;
+    ActionMode menu;
     int does;
 
     @Override
     protected void onCreate(Bundle state) {
         try {
-            FileDescriptor own = new FileDescriptor(), other = new FileDescriptor();
-            Os.socketpair(OsConstants.AF_UNIX, OsConstants.SOCK_STREAM, 0, own, other);
+            FileDescriptor own = shared("NOIRA_KEYS");
             to = new FileOutputStream(own);
             from = new DataInputStream(new FileInputStream(own));
-            Os.setenv("NOIRA_KEYS", "" + ParcelFileDescriptor.dup(other).detachFd(), true);
-            Os.close(other);
         } catch (Exception e) {
             // The program goes on without a keyboard.
             to = null;
         }
+        copies = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        try {
+            final FileDescriptor own = shared("NOIRA_COPIES");
+            start(new Runnable() {
+                @Override
+                public void run() {
+                    copy(new DataInputStream(new FileInputStream(own)), new FileOutputStream(own));
+                }
+            });
+        } catch (Exception e) {
+            // And without copies.
+        }
         // This starts the program.
         super.onCreate(state);
         box = new Box(this);
-        addContentView(box, new ViewGroup.LayoutParams(1, 1));
+        addContentView(box, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (to != null) {
-            Thread listens = new Thread(this);
-            listens.setDaemon(true);
-            listens.start();
+            start(this);
+        }
+    }
+
+    static void start(Runnable what) {
+        Thread thread = new Thread(what);
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    // One end of a new socket. The program finds the other one with the variable.
+    static FileDescriptor shared(String variable) throws Exception {
+        FileDescriptor own = new FileDescriptor(), other = new FileDescriptor();
+        Os.socketpair(OsConstants.AF_UNIX, OsConstants.SOCK_STREAM, 0, own, other);
+        Os.setenv(variable, "" + ParcelFileDescriptor.dup(other).detachFd(), true);
+        Os.close(other);
+        return own;
+    }
+
+    void copy(DataInputStream asked, FileOutputStream answers) {
+        try {
+            while (true) {
+                int what = Integer.reverseBytes(asked.readInt());
+                byte[] more = new byte[Integer.reverseBytes(asked.readInt())];
+                asked.readFully(more);
+                byte[] out = new byte[0];
+                try {
+                    if (what == COPY) {
+                        copies.setPrimaryClip(ClipData.newPlainText("", new String(more, "UTF-8")));
+                        out = new byte[1];
+                    } else if (what == PASTE) {
+                        ClipData all = copies.getPrimaryClip();
+                        if (all != null && all.getItemCount() > 0) {
+                            out = all.getItemAt(0).coerceToText(this).toString().getBytes("UTF-8");
+                        }
+                    }
+                } catch (RuntimeException e) {
+                    // The text is too long for Android, or another app doesn't give it away. Then the answer is empty.
+                }
+                answers.write(message(what, out));
+            }
+        } catch (IOException e) {
+            // The program ended.
         }
     }
 
@@ -69,11 +132,12 @@ public class Phone extends NativeActivity implements Runnable {
         try {
             while (true) {
                 final int what = Integer.reverseBytes(from.readInt());
-                from.readFully(new byte[Integer.reverseBytes(from.readInt())]);
+                final byte[] more = new byte[Integer.reverseBytes(from.readInt())];
+                from.readFully(more);
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        ask(what);
+                        ask(what, more);
                     }
                 });
             }
@@ -82,7 +146,17 @@ public class Phone extends NativeActivity implements Runnable {
         }
     }
 
-    void ask(int what) {
+    void ask(int what, byte[] more) {
+        if (menu != null) {
+            menu.finish();
+        }
+        if (what == MENU) {
+            ByteBuffer place = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN);
+            menu = box.startActionMode(new Menu(place.getInt(0), place.getInt(4)), ActionMode.TYPE_FLOATING);
+            return;
+        } else if (what == NO_MENU) {
+            return;
+        }
         InputMethodManager keys = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         // The program kept the word that isn't done already, and Android ends it below.
         if (typing != null) {
@@ -105,15 +179,19 @@ public class Phone extends NativeActivity implements Runnable {
         if (to == null) {
             return;
         }
+        try {
+            to.write(message(what, more));
+        } catch (IOException e) {
+            // The program ended.
+        }
+    }
+
+    static byte[] message(int what, byte[] more) {
         byte[] all = new byte[8 + more.length];
         put(all, 0, what);
         put(all, 4, more.length);
         System.arraycopy(more, 0, all, 8, more.length);
-        try {
-            to.write(all);
-        } catch (IOException e) {
-            // The program ended.
-        }
+        return all;
     }
 
     void tell(int what, int first, int second) {
@@ -163,6 +241,58 @@ public class Phone extends NativeActivity implements Runnable {
             say(TYPED, new String(Character.toChars(letter)));
         }
         return true;
+    }
+
+    // The menu that Android has for texts, in the language of the person. What they choose comes to the program as Ctrl and a letter.
+    class Menu extends ActionMode.Callback2 {
+        final int[] names = {android.R.string.cut, android.R.string.copy, android.R.string.paste, android.R.string.selectAll};
+        final int[] keys = {KeyEvent.KEYCODE_X, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_V, KeyEvent.KEYCODE_A};
+        final int x, y;
+
+        Menu(int x, int y) {
+            this.x = x;
+            this.y = y;
+        }
+
+        @Override
+        public boolean onCreateActionMode(ActionMode mode, android.view.Menu all) {
+            for (int i = 0; i < names.length; i++) {
+                // Nothing goes out of a password.
+                if (does != SECRET || i >= 2) {
+                    all.add(0, i, i, names[i]);
+                }
+            }
+            return true;
+        }
+
+        @Override
+        public boolean onPrepareActionMode(ActionMode mode, android.view.Menu all) {
+            return false;
+        }
+
+        @Override
+        public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+            press(keys[item.getItemId()], 4);
+            mode.finish();
+            return true;
+        }
+
+        @Override
+        public void onDestroyActionMode(ActionMode mode) {
+            menu = null;
+        }
+
+        // The menu stays off the finger.
+        @Override
+        public void onGetContentRect(ActionMode mode, View view, Rect out) {
+            int room = (int) (24 * getResources().getDisplayMetrics().density);
+            out.set(x - room, y - room, x + room, y + room);
+        }
+    }
+
+    void press(int key, int held) {
+        tell(KEY, key, held + 256);
+        tell(KEY, key, held);
     }
 
     // What the keyboard types into. Nobody sees it, because the program draws its text boxes itself.
@@ -270,9 +400,22 @@ public class Phone extends NativeActivity implements Runnable {
 
         @Override
         public boolean performEditorAction(int action) {
-            tell(KEY, KeyEvent.KEYCODE_ENTER, 256);
-            tell(KEY, KeyEvent.KEYCODE_ENTER, 0);
+            press(KeyEvent.KEYCODE_ENTER, 0);
             return true;
+        }
+
+        // Some keyboards have buttons for these.
+        @Override
+        public boolean performContextMenuAction(int which) {
+            int[] known = {android.R.id.cut, android.R.id.copy, android.R.id.paste, android.R.id.selectAll};
+            int[] keys = {KeyEvent.KEYCODE_X, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_V, KeyEvent.KEYCODE_A};
+            for (int i = 0; i < known.length; i++) {
+                if (which == known[i]) {
+                    press(keys[i], 4);
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }
