@@ -4,6 +4,7 @@ noira 1
 fn more_memory(size: int) -> int
   let at = win_VirtualAlloc(0, size, 12288, 4)
   if at == 0
+    pour_out()
     let message = "out of memory\n"
     win_WriteFile(win_GetStdHandle(-12), address(message) + 8, length(message), globals() + 24, 0)
     win_ExitProcess(101)
@@ -77,7 +78,7 @@ fn say_bytes(from: int, size: int)
 
 # A console gets each line at once.
 fn can_hold() -> bool
-  return not win_GetConsoleMode(win_GetStdHandle(-11), globals() + 32)
+  return not win_GetConsoleMode(win_GetStdHandle(-11), globals() + 32) and environment_of("NOIRA_PRINT") != "now"
 
 fn print_error_text(what: text)
   pour_out()

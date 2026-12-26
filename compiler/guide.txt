@@ -77,10 +77,10 @@ Text: split(t) split(t, ",") lines(t) join(list, ", ") find(t, part) contains st
 Math: abs min max clamp(x, low, high) floor round sqrt sin cos atan2 hypot
 Bits: bit_and(a, b) bit_or bit_xor shift_left(n, by) shift_right rotate_right(n, by)
 Files: read_file(path) write_file(path, t) exists is_folder list_folder create_folder rename_file(old, new) delete_file
-System: args() read_line() read_input() print print_error write environment(name) run(program, [words]) clock() sleep(time) exit(1)
+System: args() read_line() read_input() print print_error write flush() environment(name) run(program, [words]) clock() sleep(time) exit(1)
 ```
 
-`write` prints without a new line. `split(t)` splits at spaces and lines, and `lines` leaves out `\r\n`. `find` gives `-1` if nothing is there. `sort` keeps equal ones in their order. `read_line` keeps its `\n`, and `""` is the end. `clock` and `sleep` use microseconds, `rotate_right` 32 bits. `run` gives the exit code.
+`write` prints without a new line. To a file or another program, printed lines can wait until the program ends; `flush()` sends them now. `split(t)` splits at spaces and lines, and `lines` leaves out `\r\n`. `find` gives `-1` if nothing is there. `sort` keeps equal ones in their order. `read_line` keeps its `\n`, and `""` is the end. `clock` and `sleep` use microseconds, `rotate_right` 32 bits. `run` gives the exit code.
 
 In a program you don't know, start with `noira outline`, then `noira outline FILE` or `NAME`.
 

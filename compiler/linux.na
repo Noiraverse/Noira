@@ -21,6 +21,7 @@ fn more_memory(size: int) -> int
   # Memory that can be read and written, and that nobody else sees.
   let at = system(mmap_call(), 0, size, 3, 34, -1, 0)
   if at < 0 and at > -4096
+    pour_out()
     let message = "out of memory\n"
     ask(write_call(), 2, address(message) + 8, length(message), 0)
     quit(101)

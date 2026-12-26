@@ -87,7 +87,7 @@ fn say(file: int, what: text)
   write_all(file, what)
 
 fn can_hold() -> bool
-  return is_file_or_pipe()
+  return is_file_or_pipe() and environment_of("NOIRA_PRINT") != "now"
 
 # In any order, and with `.` and `..`. Gives back whether it could look.
 fn add_names_in(path: text, out: [text]) -> bool
