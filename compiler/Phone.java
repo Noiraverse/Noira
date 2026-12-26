@@ -86,8 +86,9 @@ public class Phone extends NativeActivity implements Runnable {
     // Through the third one, with an answer in the same way: the apps that a person can open, each as "package/class", a zero, its name
     // and a zero. The icon of one, for how many dots a side has and "package/class", as red, green, blue and alpha of each dot. And
     // open one, which gives a byte back when it worked. Android only shows the others to an app that asks for them in its manifest.
-    // OPEN_FROM lets the other app grow out of a place on the screen: left, top, width and height come before "package/class".
-    static final int APPS = 1, ICON = 2, OPEN = 3, OPEN_FROM = 4;
+    // OPEN_FROM lets the other app come out of a place on the screen: left, top, width and height come before "package/class", and then
+    // how: 0 shows more and more of it, 1 lets it grow, and 2 has no animation. Some phones have their own animation for all apps.
+    static final int APPS = 1, ICON = 2, OPEN = 3, OPEN_FROM = 5;
     // Through the fourth one, with an answer too. A stream has any number, and begins when it is named first. It has 48,000 frames in
     // a second, each with a float for left and one for right. SOUND puts some at a place that is counted in frames from the start of the
     // stream, 8 bytes behind the number, and they can still be written over until they play. Where nothing is, there is silence. The
@@ -528,12 +529,17 @@ public class Phone extends NativeActivity implements Runnable {
             }
             return out;
         } else if (what == OPEN || what == OPEN_FROM) {
-            int from = what == OPEN ? 0 : 16;
+            int from = what == OPEN ? 0 : 20;
             Bundle how = null;
             if (what == OPEN_FROM) {
                 ByteBuffer area = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN);
-                how = ActivityOptions.makeClipRevealAnimation(getWindow().getDecorView(), area.getInt(0), area.getInt(4), area.getInt(8),
-                        area.getInt(12)).toBundle();
+                View whole = getWindow().getDecorView();
+                int x = area.getInt(0), y = area.getInt(4), w = area.getInt(8), h = area.getInt(12), kind = area.getInt(16);
+                ActivityOptions options = kind == 0 ? ActivityOptions.makeClipRevealAnimation(whole, x, y, w, h)
+                        : kind == 1 ? ActivityOptions.makeScaleUpAnimation(whole, x, y, w, h)
+                        : ActivityOptions.makeCustomAnimation(this, 0, 0);
+                how = options.toBundle();
+                Log.i("Noira", "Opens an app from " + x + ", " + y + ", " + w + " by " + h + " with " + how);
             }
             opens.setComponent(ComponentName.unflattenFromString(new String(more, from, more.length - from, "UTF-8")));
             startActivity(opens.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED), how);

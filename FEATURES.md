@@ -433,6 +433,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.55
+
+- An app for Android can choose how another app comes out of its icon: uncovered, growing, or without an animation. Noice has `start_app_from` for it.
+
 ### 0.3.54
 
 - Apps for Android also have the program for Intel and AMD processors, so they start on a virtual phone on a PC. This makes an app about twice as large. So far, it was only tried without a real Android around it.
