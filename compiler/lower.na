@@ -2294,6 +2294,9 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
       let by = place_in_record(r, e.given[0].name)
       push(args, whole_number(m, byte_place(r, by)))
       push(args, whole_number(m, way_to_sort(r.fields[by].type)))
+      if flat_record(w, type) >= 0
+        push(args, whole_number(m, size_of_record(r)))
+        kind = "list of flat"
   if name == "reverse"
     push(args, whole_number(m, size_in_list(w, e.args[0].type)))
   if name == "slice" and kind == "list"

@@ -208,6 +208,26 @@ fn sort_records(list: int, by: int, way: int)
   sort_places(load(list + 16), load(list), by * 8 + 8 + way)
 
 # As ints in the same order: -0 comes before 0, and what isn't a number at the end.
+# The same for records that are in the list themselves, as `flat.na` says. Their addresses are sorted, and then each one goes to its
+# place.
+fn sort_flat(list: int, by: int, way: int, size: int)
+  let count = load(list)
+  let items = load(list + 16)
+  let places = alloc(count * (size + 8))
+  for i in 0..count
+    store(places + i * 8, items + i * size)
+  sort_places(places, count, by * 8 + 8 + way)
+  let sorted = places + count * 8
+  for i in 0..count
+    let from = load(places + i * 8)
+    let to = sorted + i * size
+    let at = 0
+    while at < size
+      store(to + at, load(from + at))
+      at += 8
+  copy(sorted, items, count * size)
+  give_back(places, load(globals() + 8))
+
 fn sort_numbers(items: [number])
   let count = length(items)
   let keys = alloc(count * 16 + 2048)

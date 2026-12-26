@@ -462,6 +462,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.94
+
+- Lists that are sorted can have their records inside now too. Grouping 100,000 sorted records takes 3.0 ms instead of 8.6. Sorting them takes 4.6 ms instead of 3.1, because the records themselves move.
+- Fixes 0.3.92: a name that borrowed a small record showed another one after `reverse` on its list.
+
 ### 0.3.93
 
 - **New:** `shows_widgets` in `app.txt` lets a home screen for Android show the widgets of other apps. The part inside Android has not run on a phone yet.

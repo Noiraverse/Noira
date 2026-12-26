@@ -10,6 +10,16 @@ record Dot
   y = 0.0
   on = false
 
+record Pin
+  x = 0
+
+record Nail
+  x = 0
+  name = ""
+
+fn turn(pins: [Pin])
+  reverse(pins)
+
 fn best(cards: [Card]) -> Card
   let out = cards[0]
   for c in cards
@@ -61,4 +71,19 @@ fn main()
     for d in g
       d.x *= 10
   print(groups[0][1].x + groups[1][0].x)
+  let pins = [Pin(x=3), Pin(x=1), Pin(x=2)]
+  let one = pins[0]
+  turn(pins)
+  one.x += 10
+  print(f"{one.x} {pins[0].x} {pins[2].x}")
+  let nails: [Nail] = []
+  for i in 0..300
+    push(nails, Nail(x=i * 7919 % 101, name=f"n{i}"))
+  sort(nails, by=x)
+  print(f"{nails[0].name} {nails[1].name} {nails[299].name} {nails[150].x}")
+  sort(nails, by=name)
+  print(f"{nails[0].name} {nails[1].name} {nails[299].name} {nails[150].x}")
+  let empty: [Nail] = []
+  sort(empty, by=x)
+  print(length(empty))
   print(dots[1].x)

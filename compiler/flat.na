@@ -4,7 +4,7 @@ noira 1
 # there is no address to read first, pushing one needs no memory of its own, and the next one is always near.
 #
 # With `noira 2`, a list owns its records, so nothing else keeps one. All that could tell is a name that borrows one while its list gets
-# more items, because those may need another place. This follows all such names through the whole program. A kind of record is only
+# more items or another order, because the record may be somewhere else then. This follows all such names through the whole program. A kind of record is only
 # `flat` when none of them is ever used after that.
 #
 # In C and Rust, whoever writes the program decides this for each list. Here nobody has to know about it.
@@ -18,11 +18,11 @@ fn most_flat() -> int
   return 64
 
 # `kinds` are the records that could be flat, by their numbers in the program, and `bad` those that can't. `grows` says for each function
-# which lists it can make longer, also through others, and `more` is for finding that out. `grown` counts how often each kind of list got longer
+# in which lists it can move records, also through others, and `more` is for finding that out. `grown` counts how often that happened to each kind of list
 # up to here. `seen` are the names in reach.
 record Flats program:Program records:[Record] functions:[Function] kinds:[int] bad:[bool] grows:[[bool]] more=false grown:[int] seen:[Seen] at=0
 
-# A name with such a record. `boxed` is for one that owns it, so that it has a place of its own. `stale` says that a list got longer
+# A name with such a record. `boxed` is for one that owns it, so that it has a place of its own. `stale` says that a list moved its records
 # since then, and `moved` that the name gave the record away.
 record Seen name="" kind=-1 boxed=false stale=false moved=false
 
@@ -104,9 +104,9 @@ fn plain_name(name: text) -> text
     return slice(name, 1, length(name))
   return name
 
-fn is_growing(name: text) -> bool
-  let plain = plain_name(name)
-  return plain == "push" or plain == "push_all" or plain == "insert"
+# Whether a record can be at another place in its list after this. `owner.na` already knows about those that free one.
+fn is_moving(name: text) -> bool
+  return is_in(["push", "push_all", "insert", "sort", "reverse"], plain_name(name))
 
 fn note_growing(f: Flats, at: int, body: [Stmt])
   for s in body
@@ -135,7 +135,7 @@ fn note_growing_in(f: Flats, at: int, e: Expr)
       if f.grows[to][i] and not f.grows[at][i]
         f.grows[at][i] = true
         f.more = true
-  else if is_growing(e.name)
+  else if is_moving(e.name)
     let i = flat_list(f, e.args[0].type)
     if i >= 0 and not f.grows[at][i]
       f.grows[at][i] = true
@@ -294,7 +294,7 @@ fn follow_in(f: Flats, e: Expr, how: text)
     follow_all(f, e.args, "")
     for i in 0..length(f.kinds)
       if f.grows[to][i]
-        got_longer(f, i)
+        note_moved(f, i)
     return
   let name = plain_name(e.name)
   let into = -1
@@ -304,16 +304,18 @@ fn follow_in(f: Flats, e: Expr, how: text)
     for i in 0..length(e.args) - 1
       follow_in(f, e.args[i], "")
     follow_given(f, e.args[length(e.args) - 1], into)
-    got_longer(f, into)
+    note_moved(f, into)
     return
   follow_all(f, e.args, "")
-  let known = is_in(["pop", "remove", "clear", "length", "reverse"], name) or starts_with(name, "copy_") or starts_with(name, "slice_") or starts_with(name, "drop_")
+  let known = is_in(["pop", "remove", "clear", "length", "reverse", "sort"], name) or starts_with(name, "copy_") or starts_with(name, "slice_") or starts_with(name, "drop_")
   if not known
     # Other functions don't know such lists.
     rule_out(f, e.type)
     for arg in e.args
       if kind_of(arg.type) != "record" and kind_of(arg.type) != "maybe"
         rule_out(f, arg.type)
+  if into >= 0 and is_moving(name)
+    note_moved(f, into)
   if into >= 0 and (name == "remove" or name == "insert" or name == "reverse") and size_of_record(f.records[f.kinds[into]]) > 32
     # Moving addresses is quicker then.
     f.bad[into] = true
@@ -326,7 +328,7 @@ fn rule_out_all_in(f: Flats, type: text)
   for i in 0..length(f.bad)
     f.bad[i] = true
 
-fn got_longer(f: Flats, kind: int)
+fn note_moved(f: Flats, kind: int)
   f.grown[kind] += 1
   for s in f.seen
     if s.kind == kind
