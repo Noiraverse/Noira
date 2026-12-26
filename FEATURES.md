@@ -432,6 +432,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.39
+
+- **Dictionaries whose keys are ints that count up,** such as ids or places in a grid, take a third to half of the time they took. Random ints take about as long as before.
+
 ### 0.3.38
 
 - **Loops over a part of a list or a text take up to 40% less time,** such as `for x in 0..wide` with `cells[y * wide + x]` in it. When both ends of the loop are in the list, everything in between is too, so the program asks once in front of the loop instead of in each round. An index that isn't there still stops the program at the same place, with the same message.

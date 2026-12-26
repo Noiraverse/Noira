@@ -9,13 +9,14 @@ noira 1
 #   40  how many entries there are
 #   48  how often one was added or removed, so that a loop notices
 #   56  how many bytes a value takes
+#   64  how far a hash goes to the right to become a place in the table
 # Entries are in the order in which they were added. A hash is never 0, and a place whose entry was removed has a 0 there.
 # The table has an int32 for each of its places: the place of an entry and 1 more, 0 for nothing, and -1 where one was
 # removed. It has twice as many places as there are for entries, so a search always comes to an end.
 
 fn new_dictionary(size: int) -> int
-  let out = piece(64)
-  for i in 0..7
+  let out = piece(72)
+  for i in 0..9
     store(out + i * 8, 0)
   store(out + 56, size)
   return out
@@ -27,7 +28,7 @@ fn mixed(h: int) -> int
   return bit_xor(out, bit_and(shift_right(out, 32), 4294967295))
 
 fn hash_of_int(key: int) -> int
-  return bit_or(mixed(key), 1)
+  return bit_or(key * -7046029254386353131, 1)
 
 # 8 bytes at once. The last ones overlap with those before, or in a short text with its length, which is in front of it. So
 # all texts with up to 8 bytes take the same way, and the processor has nothing to guess.
@@ -41,8 +42,13 @@ fn hash_of_text(key: int) -> int
     at += 8
   return bit_or(mixed(bit_xor(out, load(last))), 1)
 
-fn first_place(hash: int, last: int) -> int
-  return bit_and(shift_right(hash, 7), last)
+# The upper bits, because each bit of a key changes those. For ints, this is what Knuth calls Fibonacci hashing: ints that
+# are evenly apart, such as 0, 1, 2 or 10, 20, 30, hardly ever get the same place.
+#
+# When a place is taken, the next ones to try are 1, 3, 6, 10 and so on further. That gets to all places, and leaves crowds
+# behind quickly.
+fn first_place(at: int, hash: int, last: int) -> int
+  return bit_and(shift_right(hash, load(at + 64)), last)
 
 # Finding. Both give the place of an entry, or -1.
 
@@ -52,7 +58,8 @@ fn find_text_key(at: int, hash: int, key: int) -> int
   if table == 0
     return few_text_keys(at, hash, key)
   let last = load(at + 8) * 2 - 1
-  let next = first_place(hash, last)
+  let next = first_place(at, hash, last)
+  let step = 0
   while true
     let found = load_small(table + next * 4)
     if found == 0
@@ -61,7 +68,8 @@ fn find_text_key(at: int, hash: int, key: int) -> int
       let entry = entries + found * 16 - 16
       if load(entry) == hash and same_key(load(entry + 8), key)
         return found - 1
-    next = bit_and(next + 1, last)
+    step += 1
+    next = bit_and(next + step, last)
   return -1
 
 # Without a table. They are apart, so that searches in a table need fewer registers.
@@ -99,14 +107,16 @@ fn find_int_key(at: int, hash: int, key: int) -> int
   if table == 0
     return few_int_keys(at, key)
   let last = load(at + 8) * 2 - 1
-  let next = first_place(hash, last)
+  let next = first_place(at, hash, last)
+  let step = 0
   while true
     let found = load_small(table + next * 4)
     if found == 0
       return -1
     if found > 0 and load(entries + found * 16 - 8) == key
       return found - 1
-    next = bit_and(next + 1, last)
+    step += 1
+    next = bit_and(next + step, last)
   return -1
 
 fn place_of_text(at: int, key: int, place: int) -> int
@@ -239,13 +249,15 @@ fn add_entry(at: int, hash: int, key: int) -> int
   store(at + 48, load(at + 48) + 1)
   let table = load(at + 32)
   if table != 0
-    put_in_table(table, load(at + 8) * 2 - 1, hash, place)
+    put_in_table(at, table, load(at + 8) * 2 - 1, hash, place)
   return place
 
-fn put_in_table(table: int, last: int, hash: int, place: int)
-  let next = first_place(hash, last)
+fn put_in_table(at: int, table: int, last: int, hash: int, place: int)
+  let next = first_place(at, hash, last)
+  let step = 0
   while load_small(table + next * 4) > 0
-    next = bit_and(next + 1, last)
+    step += 1
+    next = bit_and(next + step, last)
   store_small(table + next * 4, place + 1)
 
 # Twice as many places, or as many as now when more than a quarter of them only wait for this. The entries move together.
@@ -285,8 +297,12 @@ fn make_entries(at: int)
   table = piece(more * 8)
   store(at + 32, table)
   fill_with_0(table, more * 8)
+  let far = 63
+  while shift_right(more, 64 - far) > 0
+    far -= 1
+  store(at + 64, far)
   for i in 0..count
-    put_in_table(table, more * 2 - 1, load(new_entries + i * 16), i)
+    put_in_table(at, table, more * 2 - 1, load(new_entries + i * 16), i)
 
 fn free_places(at: int)
   let room = load(at + 8)
@@ -309,9 +325,11 @@ fn forget_entry(at: int, place: int)
   let table = load(at + 32)
   if table != 0
     let last = load(at + 8) * 2 - 1
-    let next = first_place(load(entry), last)
+    let next = first_place(at, load(entry), last)
+    let step = 0
     while load_small(table + next * 4) != place + 1
-      next = bit_and(next + 1, last)
+      step += 1
+      next = bit_and(next + step, last)
     store_small(table + next * 4, -1)
   store(entry, 0)
   store(entry + 8, 0)
@@ -333,7 +351,7 @@ fn drop_keys(at: int)
 
 fn drop_dictionary(at: int)
   free_places(at)
-  free(at, 64)
+  free(at, 72)
 
 # With the same values, so whoever calls this makes their own ones of those that need it.
 fn copy_dictionary(from: int, texts: bool) -> int
@@ -342,7 +360,7 @@ fn copy_dictionary(from: int, texts: bool) -> int
   let room = load(from + 8)
   if room == 0
     return out
-  for i in [0, 8, 40]
+  for i in [0, 8, 40, 64]
     store(out + i, load(from + i))
   let entries = piece(room * 16)
   let values = piece(room * load(from + 56))
