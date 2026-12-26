@@ -67,12 +67,20 @@ fn new_piece(class: int) -> int
   let all_pieces = pieces()
   store(all_pieces + 48, load(all_pieces + 48) + 1)
   let need = size_of_class(class)
+  # Processors first compare only the lowest 12 bits of two addresses. When a loop writes to a list while it reads from another
+  # one whose address ends in the same bits, it takes them for the same place, and that can take 3 times as long. The sizes of
+  # large pieces are multiples of 4096, so without this small gap, all of them would end in the same bits.
+  let gap = 0
+  if need >= 32768
+    gap = 576
   let at = load(all_pieces)
-  if at + need > load(all_pieces + 8)
+  if at + need + gap > load(all_pieces + 8)
     let room = need + at_once()
+    let bits = bit_and(at, 4080)
     at = more_memory(room)
     store(all_pieces + 8, at + room - 64)
-  store(all_pieces, at + need)
+    at += bits
+  store(all_pieces, at + need + gap)
   return at
 
 # Whoever has a piece got it from `piece`, so `pieces` is certain to be there.

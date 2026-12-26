@@ -9,6 +9,7 @@ use parse
 use check
 use middle
 use signs
+use together
 
 # `ints` and `numbers` are the registers of each kind. The first `kept_from` of them can have something else after a
 # call, and the others stay as they are. The registers for numbers start at `numbers_from`. `takes_ints` and
@@ -268,13 +269,30 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
     if m.ops[v].kind == "phi"
       for arg in m.ops[v].args
         wishes[arg] = v
+  let able: [bool] = []
+  for i in 0..length(m.ops)
+    push(able, false)
+  for v in s.order
+    let o = m.ops[v]
+    able[v] = is_sat(o) and o.end > o.start and not o.wide
+  let c = find_company(m, able)
+  # The first one of those that share a place stands for all of them. Afterwards, it is itself again.
+  let ends: [int] = []
+  for v in s.order
+    let o = m.ops[v]
+    push(ends, o.end)
+    let first = m.ops[c.leader[v]]
+    if c.leader[v] != v
+      first.weight += o.weight
+      if o.end > first.end
+        first.end = o.end
   let used: [bool] = []
   for i in 0..r.slots_from
     push(used, false)
   for v in s.order
     let o = m.ops[v]
     # What a call gives back isn't always needed.
-    if is_sat(o) and o.end > o.start
+    if is_sat(o) and o.end > o.start and c.leader[v] == v
       # Values that aren't needed any more leave their registers.
       let left = 0
       for i in 0..length(s.active)
@@ -286,10 +304,15 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
           left += 1
       while length(s.active) > left
         pop(s.active)
-      seat(m, r, s, v, wished(m, r, v, wishes[v]))
+      let places: [int] = []
+      for member in members_of(c, v)
+        add_wished(places, m, r, c, member, wishes[member])
+      seat(m, r, s, v, places)
       if o.place >= 0
         used[o.place] = true
-  give_slots(m, r, s, out)
+  give_slots(m, r, s, c, out)
+  for i in 0..length(s.order)
+    m.ops[s.order[i]].end = ends[i]
   for i in 0..length(r.ints)
     if i >= r.ints_kept and used[r.ints[i]]
       push(out.kept, r.ints[i])
@@ -302,23 +325,21 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
 fn is_sat(o: Op) -> bool
   return not has_effect(o) or o.kind == "near_places" or o.kind == "count_places" or o.kind == "find_targets" or o.kind == "pack" or o.kind == "call" or o.kind == "system" or o.kind == "windows"
 
-# The registers in which this value would save a move.
-fn wished(m: Maker, r: Registers, v: int, phi: int) -> [int]
-  let out: [int] = []
+# Adds the registers in which this value would save a move.
+fn add_wished(out: [int], m: Maker, r: Registers, c: Company, v: int, phi: int)
   let o = m.ops[v]
   if o.kind == "param"
     let place = param_place(m, r, v)
     if place < r.slots_from
       push(out, place)
   if phi >= 0
-    push(out, m.ops[phi].place)
+    push(out, m.ops[c.leader[phi]].place)
     for arg in m.ops[phi].args
-      push(out, m.ops[arg].place)
+      push(out, m.ops[c.leader[arg]].place)
   if not is_call(o)
     for arg in o.args
       if m.ops[arg].number == o.number
-        push(out, m.ops[arg].place)
-  return out
+        push(out, m.ops[c.leader[arg]].place)
 
 # Where a function gets this value. On the stack it is `slots_from` and then how many are in front of it.
 fn param_place(m: Maker, r: Registers, v: int) -> int
@@ -400,7 +421,7 @@ fn has_int_in(items: [int], item: int) -> bool
 
 # Values without a register, and those that go to the stack around calls, share slots when they are never there at the
 # same time.
-fn give_slots(m: Maker, r: Registers, s: Seat, out: Places)
+fn give_slots(m: Maker, r: Registers, s: Seat, c: Company, out: Places)
   let ends: [int] = []
   let loose: [bool] = []
   for i in 0..r.slots_from
@@ -411,7 +432,7 @@ fn give_slots(m: Maker, r: Registers, s: Seat, out: Places)
     loose[r.numbers[i]] = true
   for v in s.order
     let o = m.ops[v]
-    if is_sat(o) and o.end > o.start
+    if is_sat(o) and o.end > o.start and c.leader[v] == v
       let saves = o.place >= 0 and loose[o.place] and calls_before(s, o.end) > calls_before(s, o.start)
       if o.wide and calls_before(s, o.end) > calls_before(s, o.start)
         print_error("Noira made a mistake of its own: a call would lose half of a wide value.")
@@ -429,8 +450,11 @@ fn give_slots(m: Maker, r: Registers, s: Seat, out: Places)
           push(ends, 0)
         ends[slot] = o.end
         if saves
-          push(out.savers, v)
-          push(out.saved, r.slots_from + slot)
+          for member in members_of(c, v)
+            push(out.savers, member)
+            push(out.saved, r.slots_from + slot)
         else
           o.place = r.slots_from + slot
+      for member in members_of(c, v)
+        m.ops[member].place = o.place
   out.slots = length(ends)

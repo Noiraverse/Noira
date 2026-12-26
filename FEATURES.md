@@ -460,6 +460,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.82
+
+- A variable that changes in a loop or an `if` stays in one register from beginning to end, so nothing moves where the ways come together. The compiler itself gets 4% smaller, and the small interpreter takes 15% less time.
+- Two large lists of the same size no longer begin at addresses with the same last bits. Processors took one for the other, and a loop that reads from one and writes to the other could take 3 times as long, only in some runs.
+- Two fields that change together are written one by one when one of the next lines reads them, because reading half of what was just written is slow.
+
 ### 0.3.81
 
 - The hash of a key with less than 8 bytes says which text it is, because no two of them have the same. So a search doesn't read the key itself any more, which is mostly far away in memory. Counting words takes 15% less time.

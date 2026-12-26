@@ -1,0 +1,203 @@
+noira 1
+# Finds values that can share one place from beginning to end, so that nothing has to move where ways come together. In
+#
+#   for p in list
+#     if p.age > 30
+#       count += 1
+#
+# `count` is four values: 0, the one at the start of a round, the one with 1 more, and the one after the `if`. No two of
+# them are needed at the same time, so all four get the same register, and `count += 1` is one addition and no move.
+#
+# `registers.na` takes a value for needed until the end of a loop when it is needed there at all. That is quick to find
+# out and nearly always right, but here it would be too much. So this looks at where a value is needed really, for those
+# that come together somewhere.
+# Boissinot, Darte, Rastello, de Dinechin and Guillon, "Revisiting out-of-SSA translation for correctness, code quality,
+# and efficiency".
+use lex
+use parse
+use check
+use middle
+
+# `leader` says for each op which one stands for it, and `members` has all that a leader stands for. `needed` are for some
+# ops the parts where they are needed, each with the time until then. The uses of an op begin at `heads` and go on in
+# `nexts`, with the part and the time of each in `use_parts` and `use_times`. `homes` are the parts of the ops. `marks` and
+# `untils` are for one op at a time.
+record Company leader:[int] members:[[int]] needed:[[int]] heads:[int] nexts:[int] use_parts:[int] use_times:[int] homes:[int] marks:[int] untils:[int]
+
+# `able` says which ops get a place at all.
+fn find_company(m: Maker, able: [bool]) -> Company
+  let c = Company()
+  for i in 0..length(m.ops)
+    push(c.leader, i)
+  let deepest = -1
+  for at in m.order
+    for v in m.parts[at].ops
+      if m.ops[v].kind == "phi" and able[v]
+        deepest = larger_depth(deepest, loops_around(m, at))
+  if deepest < 0
+    return c
+  for i in 0..length(m.ops)
+    push(c.members, [])
+    push(c.needed, [])
+    push(c.heads, -1)
+    push(c.homes, -1)
+  for i in 0..length(m.parts)
+    push(c.marks, -1)
+    push(c.untils, 0)
+  find_uses(c, m, able)
+  # What is inside of the most loops comes first.
+  while deepest >= 0
+    for at in m.order
+      if loops_around(m, at) == deepest
+        for v in m.parts[at].ops
+          if m.ops[v].kind == "phi" and able[v]
+            for arg in m.ops[v].args
+              if able[arg] and arg != v and m.ops[arg].number == m.ops[v].number and m.ops[arg].long == m.ops[v].long
+                put_together(c, m, v, arg)
+    deepest -= 1
+  return c
+
+fn larger_depth(a: int, b: int) -> int
+  if a > b
+    return a
+  return b
+
+fn loops_around(m: Maker, at: int) -> int
+  let loop = m.parts[at].loop
+  if loop < 0
+    return 0
+  return m.loops[loop].depth
+
+fn find_uses(c: Company, m: Maker, able: [bool])
+  let asked: [bool] = []
+  for i in 0..length(m.ops)
+    push(asked, false)
+  for at in m.order
+    for v in m.parts[at].ops
+      c.homes[v] = at
+      if m.ops[v].kind == "phi" and able[v]
+        asked[v] = true
+        for arg in m.ops[v].args
+          asked[arg] = able[arg]
+  for at in m.order
+    let part = m.parts[at]
+    for v in part.ops
+      let o = m.ops[v]
+      if o.used and o.kind == "phi"
+        for j in 0..length(o.args)
+          if asked[o.args[j]]
+            add_need(c, o.args[j], part.from[j], m.parts[part.from[j]].end)
+      else if o.used and not is_nowhere(o)
+        for arg in o.args
+          if asked[arg]
+            add_need(c, arg, at, o.start - 1)
+    if part.by >= 0 and (part.how == "branch" or part.how == "return")
+      if asked[part.by]
+        add_need(c, part.by, at, part.end)
+      for arg in m.ops[part.by].args
+        if asked[arg]
+          add_need(c, arg, at, part.end)
+
+fn is_nowhere(o: Op) -> bool
+  return o.kind == "const" or o.kind == "words" or o.kind == "globals"
+
+fn add_need(c: Company, v: int, at: int, time: int)
+  push(c.use_parts, at)
+  push(c.use_times, time)
+  push(c.nexts, c.heads[v])
+  c.heads[v] = length(c.nexts) - 1
+
+fn members_of(c: Company, v: int) -> [int]
+  if length(c.members) == 0 or length(c.members[v]) == 0
+    return [v]
+  return c.members[v]
+
+fn put_together(c: Company, m: Maker, a: int, b: int)
+  let one = c.leader[a]
+  let two = c.leader[b]
+  if one == two
+    return
+  let ones = members_of(c, one)
+  let twos = members_of(c, two)
+  # So that this never takes long.
+  if length(ones) + length(twos) > 40
+    return
+  if meets(c, m, ones, twos) or meets(c, m, twos, ones)
+    return
+  # The first one leads, because the others come after it.
+  if m.ops[two].start < m.ops[one].start
+    one = c.leader[b]
+    two = c.leader[a]
+  let both_of: [int] = []
+  for v in ones
+    push(both_of, v)
+    c.leader[v] = one
+  for v in twos
+    push(both_of, v)
+    c.leader[v] = one
+  c.members[one] = both_of
+  c.members[two] = []
+
+# Whether one of `ones` is still needed when one of `others` gets its value.
+fn meets(c: Company, m: Maker, ones: [int], others: [int]) -> bool
+  for v in ones
+    if length(c.needed[v]) == 0
+      find_needed(c, m, v)
+    let list = c.needed[v]
+    if length(list) > 400
+      return true
+    let i = 0
+    while i < length(list)
+      c.marks[list[i]] = v
+      c.untils[list[i]] = list[i + 1]
+      i += 2
+    let start = m.ops[v].start
+    for other in others
+      let home = c.homes[other]
+      let then = m.ops[other].start
+      if c.marks[home] == v and c.untils[home] > then and (home != c.homes[v] or start <= then)
+        # Only a search marks a part twice, so what it left has to go.
+        forget_marks(c, list)
+        return true
+    forget_marks(c, list)
+  return false
+
+fn forget_marks(c: Company, list: [int])
+  let i = 0
+  while i < length(list)
+    c.marks[list[i]] = -1
+    i += 2
+
+# From each use back to where the value comes from.
+fn find_needed(c: Company, m: Maker, v: int)
+  let out: [int] = []
+  let todo: [int] = []
+  let home = c.homes[v]
+  let next = c.heads[v]
+  while next >= 0
+    add_needed(c, out, todo, home, c.use_parts[next], c.use_times[next])
+    next = c.nexts[next]
+  while length(todo) > 0 and length(out) <= 400
+    for from in m.parts[pop(todo)].from
+      add_needed(c, out, todo, home, from, m.parts[from].end)
+  let i = 0
+  while i < length(out)
+    out[i + 1] = c.untils[out[i]]
+    c.marks[out[i]] = -1
+    i += 2
+  if length(out) == 0
+    push(out, home)
+    push(out, m.ops[v].start)
+  c.needed[v] = out
+
+fn add_needed(c: Company, out: [int], todo: [int], home: int, at: int, time: int)
+  if c.marks[at] == -2
+    if time > c.untils[at]
+      c.untils[at] = time
+    return
+  c.marks[at] = -2
+  c.untils[at] = time
+  push(out, at)
+  push(out, 0)
+  if at != home
+    push(todo, at)
