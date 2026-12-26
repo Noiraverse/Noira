@@ -1,0 +1,82 @@
+# Several lists of the same type in one function, some of which nothing else can reach.
+
+record Box
+  items: [int]
+
+fn add(list: [int], n: int)
+  push(list, n)
+
+fn mixed(n: int) -> [int]
+  let a: [int] = []
+  let b = [1, 2, 3]
+  let c = filled(4, 0)
+  for i in 0..n
+    push(a, length(b) + length(c))
+    if i % 3 == 0
+      push(b, a[length(a) - 1])
+    c[i % 4] += length(a) + b[0]
+    if i == 4
+      b = [9]
+    if length(a) > 5
+      clear(a)
+  for x in c
+    push(a, x)
+  push_all(a, b)
+  return a
+
+fn shared(n: int) -> int
+  let a = [n]
+  let b = a
+  let c = [5]
+  let box = Box(items=[7])
+  let d = box.items
+  let sum = 0
+  for i in 0..n
+    push(b, i)
+    push(c, length(a))
+    push(box.items, length(d))
+    add(a, length(c))
+    sum += length(a) * 100 + length(d) + c[length(c) - 1]
+  return sum
+
+fn again(n: int) -> int
+  let sum = 0
+  for i in 0..n
+    let part: [int] = []
+    for j in 0..i
+      push(part, j)
+      sum += length(part)
+    for one in part
+      sum += one
+  for i in 0..n
+    let part = [i]
+    sum += part[0] + length(part)
+    part[0] = 3
+    sum += part[0]
+  return sum
+
+fn turned() -> int
+  let a = [3, 1, 2]
+  let b = [6, 5]
+  sort(a)
+  reverse(b)
+  let sum = a[0] * 100 + b[0] * 10 + pop(a) + length(a)
+  insert(b, 0, 8)
+  remove(a, 0)
+  return sum * 1000 + b[0] * 100 + length(a) * 10 + a[0]
+
+fn main()
+  let list = mixed(20)
+  print(join([text(length(list)), text(list[0]), text(list[3]), text(list[length(list) - 1])], " "))
+  push(list, length(list))
+  print(length(list))
+  print(shared(6))
+  print(again(7))
+  print(turned())
+  let a = [1]
+  let i = 0
+  while i < 9
+    push(a, a[i] * 2)
+    i += 1
+  print(a[9])
+  print(a[length(a)])

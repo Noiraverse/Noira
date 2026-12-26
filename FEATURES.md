@@ -464,6 +464,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.102
+
+- A push to one list made Noira read the length and the place of every other list of the same type again. For lists of ints, numbers and bools that a function makes for itself, it now knows that they can't be the same one. A search through a grid takes 7% less time.
+
 ### 0.3.101
 
 - When a value is known to be small, as after `% 1000` or `bit_and`, `//` and `%` by a fixed number take one ordinary multiplication instead of a wide one.

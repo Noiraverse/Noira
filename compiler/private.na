@@ -1,0 +1,149 @@
+noira 1
+# Lists that only one name can reach. Memory is kept apart by types here: after a `push` to some `[int]`, the length of every other `[int]`
+# has to be read again, because it could be the same list. A list that a function makes for itself can't be the same as any
+# other one, as long as only its own name is ever used for it. Such names get a type of their own, like `[int]2`. It means the same
+# everywhere, and only `tag_of_list` tells them apart.
+#
+# In C, somebody would have to write `restrict` for that.
+use lex
+use parse
+use check
+use owner
+
+# How many of these there can be in one function, for each type.
+fn most_private() -> int
+  return 4
+
+# `good` says for each name whether nothing else has been found so far.
+record Private names:[text] types:[text] good:[bool] functions:[Function]
+
+fn find_private(program: Program)
+  for f in program.functions
+    let p = Private(functions=program.functions)
+    note_private(p, f.body)
+    if length(p.names) > 0
+      for param in f.params
+        rule_out_name(p, param.name)
+      look_for_others(p, f.body)
+      let types: [text] = []
+      for i in 0..length(p.names)
+        let type = p.types[i]
+        if p.good[i]
+          let count = 0
+          for other in types
+            if other == type
+              count += 1
+          push(types, type)
+          if count < most_private()
+            type += text(count)
+        p.types[i] = type
+      give_types(p, f.body)
+
+fn private_place(p: Private, name: text) -> int
+  for i in 0..length(p.names)
+    if p.names[i] == name
+      return i
+  return -1
+
+fn rule_out_name(p: Private, name: text)
+  let i = private_place(p, name)
+  if i >= 0
+    p.good[i] = false
+
+# Only lists of ints, numbers and bools. Whatever is in others could be somewhere else too.
+fn is_simple_list(type: text) -> bool
+  return unmarked(type) == "[int]" or unmarked(type) == "[number]" or unmarked(type) == "[bool]"
+
+fn note_private(p: Private, body: [Stmt])
+  for s in body
+    if private_place(p, s.name) >= 0 and s.kind != "set" and s.kind != "call" and s.kind != "return"
+      rule_out_name(p, s.name)
+    else if s.kind == "let"
+      let from = s.args[0]
+      if is_simple_list(from.type) and is_new(from)
+        push(p.names, s.name)
+        push(p.types, unmarked(from.type))
+        push(p.good, true)
+    if s.first != ""
+      rule_out_name(p, s.first)
+    for arm in s.arms
+      if arm.name != ""
+        rule_out_name(p, arm.name)
+      note_private(p, arm.body)
+    note_private(p, s.body)
+
+fn look_for_others(p: Private, body: [Stmt])
+  for s in body
+    for k in 0..length(s.args)
+      let e = s.args[k]
+      if e.kind != "name"
+        look_in(p, e)
+      else if s.kind == "set" and k == 0
+        if s.op != "=" or not is_new(s.args[1])
+          rule_out_name(p, e.name)
+      else if s.kind != "return" and (s.kind != "each" or s.op != "")
+        rule_out_name(p, e.name)
+    for arm in s.arms
+      let condition = arm.condition
+      if condition
+        look_in(p, condition)
+      look_for_others(p, arm.body)
+    look_for_others(p, s.body)
+
+fn look_in(p: Private, e: Expr)
+  if e.kind == "name"
+    rule_out_name(p, e.name)
+    return
+  for k in 0..length(e.args)
+    let arg = e.args[k]
+    if arg.kind != "name" or k > 0 or not reaches_only(p, e)
+      look_in(p, arg)
+  for g in e.given
+    let v = g.value
+    if v
+      look_in(p, v)
+
+# Whether this only reads or changes the list that it gets first, and nothing keeps that.
+fn reaches_only(p: Private, e: Expr) -> bool
+  if e.kind == "index"
+    return true
+  if e.kind != "call"
+    return false
+  if starts_with(e.name, "@drop_")
+    return true
+  let name = without_mark(e.name)
+  return is_in(["length", "push", "pop", "insert", "remove", "clear", "reverse", "sort"], name) and not is_own_function(p, name)
+
+fn is_own_function(p: Private, name: text) -> bool
+  for f in p.functions
+    if f.name == name
+      return true
+  return false
+
+fn give_types(p: Private, body: [Stmt])
+  for s in body
+    for e in s.args
+      give_type(p, e)
+    if s.kind == "let" and s.args[0].kind == "list"
+      let i = private_place(p, s.name)
+      if i >= 0
+        s.args[0].type = p.types[i]
+    for arm in s.arms
+      let condition = arm.condition
+      if condition
+        give_type(p, condition)
+      give_types(p, arm.body)
+    give_types(p, s.body)
+
+fn give_type(p: Private, e: Expr)
+  if e.kind == "name"
+    let i = private_place(p, e.name)
+    if i >= 0
+      if is_simple_list(e.type)
+        e.type = p.types[i]
+  for arg in e.args
+    give_type(p, arg)
+  for g in e.given
+    let v = g.value
+    if v
+      give_type(p, v)

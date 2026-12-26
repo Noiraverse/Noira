@@ -4,7 +4,7 @@ noira 1
 #   int, number, bool, text, bytes    as programs write them
 #   Node, Node?                       a record, and one that may be missing. `mistake` is a record too
 #   #Page                             a choice of the `enum Page`
-#   [int]                             a list
+#   [int]                             a list. `private.na` writes [int]2 for one that nothing else can reach
 #   {text: int}                       a dictionary. After the checker it is [text: int], a list that knows its keys
 #   @int32                            an int that a library keeps in 32 bits
 #   @number64                         a number that a library keeps in 64 bits
@@ -64,7 +64,18 @@ fn item_of(type: text) -> text
   let from = key_end(type)
   if from > 1
     from += 2
-  return slice(type, from, length(type) - 1)
+  return slice(type, from, length(type) - 1 - length(mark_of(type)))
+
+# The digit behind the type of a list that `private.na` keeps apart, or "".
+fn mark_of(type: text) -> text
+  if type != ""
+    let last = type[length(type) - 1]
+    if type[0] == 91 and last >= 48 and last <= 57
+      return slice(type, length(type) - 1, length(type))
+  return ""
+
+fn unmarked(type: text) -> text
+  return slice(type, 0, length(type) - length(mark_of(type)))
 
 fn key_of(type: text) -> text
   if type == "" or type[0] != 91 and type[0] != 123

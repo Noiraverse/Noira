@@ -14,6 +14,7 @@ use pairs
 use pushes
 use carried
 use apart
+use private
 
 # Everything that is known about the whole program. `owners` says of each function whether it is the runtime's.
 # `writes` has the kinds of memory that each function changes, also through others. `flat` are those that never end up
@@ -34,6 +35,8 @@ record Lower whole:Whole maker:Maker
 
 fn new_whole(program: Program, runtime: Program) -> Whole
   let w = Whole(program=program, runtime=runtime, frees=program.rules >= 2)
+  if w.frees
+    find_private(program)
   for p in [program, runtime]
     for f in p.functions
       push(w.functions, f)
@@ -207,7 +210,7 @@ fn callee_of(w: Whole, owner: bool, e: Expr) -> int
 fn tag_of_list(w: Whole, type: text) -> int
   let name = "int"
   if type != ""
-    name = written(item_of(type))
+    name = written(item_of(type)) + mark_of(type)
   for i in 0..length(w.lists)
     if w.lists[i] == name
       return w.lists_at + i * 2
