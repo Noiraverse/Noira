@@ -22,7 +22,7 @@ use apart
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
 # `writes` says of each function what kinds of memory it changes, itself or through others, and `written` has those that it changes. `raw` says whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false arm=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]]
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false arm=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]] mixed:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -314,6 +314,8 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     let tag = tag_of_list(w, e.args[0].type)
     writes[tag] = true
     writes[tag + 1] = true
+    if e.name == "@sort" and not owner and not is_among(w.mixed, tag)
+      push(w.mixed, tag)
   if starts_with(without_mark(e.name), "put_") or without_mark(e.name) == "fill_int32"
     writes[w.own] = true
   if (e.name == "@remove" or e.name == "@clear") and is_dictionary(e.args[0].type)
@@ -641,6 +643,30 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     write_loop(w, m, p, s, sets, writes, outer, list, to, end)
   land(m, end)
 
+# Records lie in memory in the order in which they were made. When a program sorts lists of them, a loop over such a list goes to another
+# place in every round, and mostly waits for memory. So this already asks for a record that comes some rounds later. No other
+# list of these records shows from its type whether it was sorted, so all of them get this.
+fn ask_ahead(w: Whole, m: Maker, list: int, count: int, at: int, type: text)
+  if not m.choose or w.arm or type == "" or not is_kind(item_of(type), "record")
+    return
+  let tag = tag_of_list(w, type)
+  if not is_among(w.mixed, tag)
+    return
+  # Fewer records are near the processor anyway.
+  let fine = new_join(m)
+  let far = new_join(m)
+  split(m, both(m, "lt", false, count, whole_number(m, 16384)), fine, far)
+  land(m, far)
+  if m.at < 0
+    land(m, fine)
+    return
+  let later = both(m, "add", false, at, whole_number(m, 24))
+  # Behind the end, it is the first one.
+  let place = chosen(m, both(m, "lt", false, later, count), true, later, whole_number(m, 0))
+  add_op(m, Op(kind="ask_ahead", args=[item_at(w, m, list, place, tag, item_of(type))]))
+  leave(m, fine, -1)
+  land(m, fine)
+
 # Whether this is a loop such as `for corner in 0..4`, with so few rounds that they can stand one after the other. Then nothing has
 # to count, and much of what a round works out from its place is known already.
 fn has_few_rounds(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> bool
@@ -657,6 +683,9 @@ fn has_few_rounds(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> 
   for callee in callees
     if can_inline(w, p, callee)
       size += w.sizes[callee]
+  # What isn't in another loop here mostly runs only once in a while.
+  if m.loop < 0
+    return rounds * size <= 80
   return rounds * size <= 200
 
 fn has_loop(body: [Stmt]) -> bool
@@ -715,6 +744,7 @@ fn write_loop(w: Whole, m: Maker, p: Place, s: Stmt, sets: [int], writes: [bool]
       if type != "" and item_of(type) != ""
         item = item_of(type)
       let v = item_at(w, m, list, m.values[outer], tag_of_list(w, type), item)
+      ask_ahead(w, m, list, count, m.values[outer], type)
       if s.op == "take"
         # The list still has as many items, but this one is somebody else's now.
         let tag = tag_of_list(w, type)

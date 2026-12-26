@@ -1,0 +1,56 @@
+# Loops over so many sorted records that the program asks for them ahead of time, and over a few.
+
+record Person
+  name = ""
+  age = 0
+  score = 0
+
+record Team
+  people: [Person]
+  lead: Person?
+
+fn older(people: [Person], age: int) -> int
+  let count = 0
+  for p in people
+    if p.age > age
+      count += 1
+  return count
+
+fn make(size: int) -> [Person]
+  let out: [Person] = []
+  let n = 11
+  for i in 0..size
+    n = (n * 1103515245 + 12345) % 2147483648
+    push(out, Person(name="p" + text(i), age=n // 65536 % 90, score=n % 1000003))
+  return out
+
+fn main()
+  for size in [0, 1, 23, 24, 25, 100, 16383, 16384, 16385, 40000]
+    let people = make(size)
+    sort(people, by=score)
+    let sum = 0
+    let last = 0
+    let sorted = true
+    for i, p in people
+      sum = (sum * 31 + p.score * (i % 7) + length(p.name)) % 1000000007
+      sorted = sorted and p.score >= last
+      last = p.score
+      p.age += 1
+      if p.age == 91 and i > 30000
+        break
+    print(f"{size} {sum} {sorted} {older(people, 45)}")
+  let team = Team(people=make(20000))
+  sort(team.people, by=age)
+  team.lead = copy(team.people[0])
+  let lead = team.lead
+  if lead
+    print(lead.name)
+  let names = 0
+  for p in team.people
+    names += length(p.name)
+  print(names)
+  for p in team.people
+    if p.score > 999000
+      push(team.people, copy(p))
+      break
+  print(length(team.people))

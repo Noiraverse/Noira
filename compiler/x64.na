@@ -939,14 +939,21 @@ fn rare_last(f: Fast, order: [int]) -> [int]
   return out
 
 # Where the parts end that begin after this one and are only for two ints that are the same, or -1.
+fn asks_ahead(f: Fast, part: int) -> bool
+  let ops = f.parts[part].ops
+  return length(ops) > 0 and f.ops[ops[length(ops) - 1]].kind == "ask_ahead"
+
 fn rare_end(f: Fast, order: [int], i: int) -> int
   let part = f.parts[order[i]]
   if part.how != "branch" or part.loop < 0 or i + 1 >= length(order)
     return -1
   let by = f.ops[part.by]
-  if by.kind != "eq" or f.ops[by.args[0]].kind == "and" or real_part(f, part.yes) != order[i + 1]
-    return -1
   let usual = real_part(f, part.no)
+  if usual == order[i + 1] and asks_ahead(f, usual)
+    # Most lists are short.
+    usual = real_part(f, part.yes)
+  else if by.kind != "eq" or f.ops[by.args[0]].kind == "and" or real_part(f, part.yes) != order[i + 1]
+    return -1
   for j in i + 1..i + 12
     if j >= length(order)
       return -1
@@ -1130,6 +1137,9 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
   else if kind == "set_two"
     # movsd [spot], v
     op_spot(a, 242, false, 3857, held_long(f, a, o.args[1], 17) - 16, spot_of(f, a, o), 0)
+  else if kind == "ask_ahead"
+    # prefetcht0 [at]
+    op_spot(a, 0, false, 3864, 1, Spot(base=held(f, a, o.args[0], 0)), 0)
   else if kind == "set_items"
     let low = held_long(f, a, o.args[2], 17)
     if length(o.args) == 3

@@ -460,6 +460,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.91
+
+- Loops over 16,384 or more records of a kind that the program sorts ask the processor for later ones ahead of time. Grouping 100,000 sorted records takes 8.6 ms instead of 12.5, and adding up a million takes half the time. A very small loop over a short list of such records can take 10 to 20% longer.
+- Short loops are only written out up to 80 steps when they aren't inside another loop, which makes programs smaller.
+
 ### 0.3.90
 
 - Loops such as `for corner in 0..4` are written out round by round when they are small. Nothing has to count then, and sums with the place in the loop are worked out beforehand.
