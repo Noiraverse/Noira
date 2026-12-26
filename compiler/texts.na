@@ -5,7 +5,32 @@ noira 1
 fn is_blank(c: int) -> bool
   return c == 32 or c >= 9 and c <= 13
 
-# Where `part` begins in `what`, from `start` on, or -1.
+# The searches below look at 8 bytes at once, as one int. Each of them has its highest bit in such a mask when it is what
+# they look for, and no other bits. Nothing that is added here goes over from one byte into the next, so all 8 are right. The
+# last 8 bytes may go up to 7 bytes past the end of the text, where there is always memory.
+# "Exact" tests for a zero byte: Henry S. Warren, "Hacker's Delight", chapter 6.
+fn high_bits() -> int
+  return -9187201950435737472
+
+# The bytes that are the same as in `eight`, which has one letter 8 times.
+fn mask_of_same(bytes: int, eight: int) -> int
+  let x = bit_xor(bytes, eight)
+  return bit_xor(bit_and(bit_or(bit_and(x, 9187201950435737471) + 9187201950435737471, x), high_bits()), high_bits())
+
+# The bytes that `is_blank` says are blank.
+fn mask_of_blanks(bytes: int) -> int
+  let low = bit_and(bytes, 9187201950435737471)
+  # From 9 on, and not from 14 on.
+  let near = bit_xor(low + 8608480567731124087, low + 8246779703540740722)
+  let no_space = bit_xor(low, 2314885530818453536) + 9187201950435737471
+  return bit_and(bit_or(near, bit_xor(no_space, high_bits())), bit_xor(bit_and(bytes, high_bits()), high_bits()))
+
+fn eight_times(letter: int) -> int
+  return letter * 72340172838076673
+
+# Where `part` begins in `what`, from `start` on, or -1. It looks for the first and the last byte of `part` together, so
+# there is little left to compare.
+# Wojciech Mula, "SIMD-friendly algorithms for substring searching", which has this with 8 bytes too.
 fn place_of(what: text, part: text, start: int) -> int
   let size = length(part)
   let last = length(what) - size
@@ -13,12 +38,21 @@ fn place_of(what: text, part: text, start: int) -> int
     return start
   let from = address(what) + 8
   let to = address(part) + 8
-  let first = load_byte(to)
+  let first = eight_times(load_byte(to))
+  let end = eight_times(load_byte(to + size - 1))
   let i = start
   while i <= last
-    if load_byte(from + i) == first and same_bytes(from + i, to, size)
-      return i
-    i += 1
+    let found = mask_of_same(load(from + i), first)
+    if size > 1 and found != 0
+      found = bit_and(found, mask_of_same(load(from + i + size - 1), end))
+    while found != 0
+      let at = i + shift_right(lowest_bit(found), 3)
+      if at > last
+        return -1
+      if size <= 2 or same_bytes(from + at, to, size)
+        return at
+      found = bit_and(found, found - 1)
+    i += 8
   return -1
 
 fn find_text(what: text, part: text) -> int
@@ -73,12 +107,15 @@ fn word_start(what: text, start: int) -> int
   return i
 
 fn word_end(what: text, start: int) -> int
-  let i = start
   let size = length(what)
   let from = address(what) + 8
-  while i < size and not is_blank(load_byte(from + i))
-    i += 1
-  return i
+  let i = start
+  while i < size
+    let found = mask_of_blanks(load(from + i))
+    if found != 0
+      return smaller(i + shift_right(lowest_bit(found), 3), size)
+    i += 8
+  return size
 
 fn line_end(what: text, start: int) -> int
   return part_end(what, "\n", start)
@@ -95,8 +132,7 @@ fn split_at_spaces(what: text) -> [text]
   let i = 0
   while i < length(what)
     let start = i
-    while i < length(what) and not is_blank(what[i])
-      i += 1
+    i = word_end(what, i)
     if i > start
       push(out, slice(what, start, i))
     i += 1
@@ -311,6 +347,49 @@ fn has_blank_ends(what: text) -> bool
   return end > 0 and (is_blank(what[0]) or is_blank(what[end - 1]))
 
 fn is_int_text(what: text) -> bool
+  return quick_int(what) != no_quick_int() or is_long_int(what)
+
+# What `quick_int` gives back when it can't tell. No int with up to 16 digits is as small as this.
+fn no_quick_int() -> int
+  return shift_left(1, 63)
+
+# Nearly every int has up to 16 digits, and nothing else around it than a sign.
+fn quick_int(what: text) -> int
+  let start = after_sign(what)
+  let size = length(what) - start
+  if size < 1 or size > 16
+    return no_quick_int()
+  let at = address(what) + 8 + start
+  let n = 0
+  if size > 8
+    size -= 8
+    n = digits_at(at, size)
+    if n < 0
+      return no_quick_int()
+    at += size
+    size = 8
+  let last = digits_at(at, size)
+  if last < 0
+    return no_quick_int()
+  n = n * 100000000 + last
+  if what[0] == 45
+    return -n
+  return n
+
+# The int that these 1 to 8 digits are, or -1 when something else is among them. All of them at once: pairs of digits
+# first, then fours, then all eight.
+# Daniel Lemire, "Quickly parsing eight digits".
+fn digits_at(at: int, count: int) -> int
+  # Those that are missing become zeros in front.
+  let move = 64 - count * 8
+  let x = bit_xor(shift_left(load(at), move), shift_left(3472328296227680304, move))
+  if bit_and(bit_or(x + 8536140394893047414, x), high_bits()) != 0
+    return -1
+  let pairs = x * 10 + shift_right(x, 8)
+  let ones = 1095216660735
+  return shift_right(bit_and(pairs, ones) * 4294967296000100 + bit_and(shift_right(pairs, 16), ones) * 42949672960001, 32)
+
+fn is_long_int(what: text) -> bool
   if has_blank_ends(what)
     return is_int_text(trimmed(what))
   let start = after_sign(what)
@@ -334,6 +413,9 @@ fn after_sign(what: text) -> int
   return 0
 
 fn try_int_of_text(what: text) -> int
+  let quick = quick_int(what)
+  if quick != no_quick_int()
+    return quick
   if is_int_text(what)
     return int_of_text(what, 0)
   note_mistake("`" + what + "` isn't an int.")
@@ -358,6 +440,9 @@ fn not_a_number(what: text) -> text
   return " isn't a number."
 
 fn int_of_text(what: text, at: int) -> int
+  let quick = quick_int(what)
+  if quick != no_quick_int()
+    return quick
   if has_blank_ends(what)
     return int_of_text(trimmed(what), at)
   if not is_int_text(what)
@@ -454,6 +539,13 @@ fn closest_number(what: text) -> number
     return number_at(sign + 2139095040)
   if digits - after < -50
     return number_at(sign)
+  if few < 16777216 and digits <= 18 and after >= 0 and after <= 10
+    # A number holds both of these exactly, so dividing them gives the closest one.
+    # William D. Clinger, "How to read floating point numbers accurately".
+    let whole = 1
+    for i in 0..after
+      whole *= 10
+    return number_at(sign + bits(number(few) / number(whole)))
   if digits <= 18 and after >= 0 and after <= 18
     return number_at(sign + bits_of_few(few, after))
   let top = [0]

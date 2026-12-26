@@ -50,10 +50,7 @@ fn find_text_key(at: int, hash: int, key: int) -> int
   let entries = load(at + 24)
   let table = load(at + 32)
   if table == 0
-    for i in 0..load(at)
-      if load(entries + i * 16) == hash and same_key(load(entries + i * 16 + 8), key)
-        return i
-    return -1
+    return few_text_keys(at, hash, key)
   let last = load(at + 8) * 2 - 1
   let next = first_place(hash, last)
   while true
@@ -65,6 +62,21 @@ fn find_text_key(at: int, hash: int, key: int) -> int
       if load(entry) == hash and same_key(load(entry + 8), key)
         return found - 1
     next = bit_and(next + 1, last)
+  return -1
+
+# Without a table. They are apart, so that searches in a table need fewer registers.
+fn few_text_keys(at: int, hash: int, key: int) -> int
+  let entries = load(at + 24)
+  for i in 0..load(at)
+    if load(entries + i * 16) == hash and same_key(load(entries + i * 16 + 8), key)
+      return i
+  return -1
+
+fn few_int_keys(at: int, key: int) -> int
+  let entries = load(at + 24)
+  for i in 0..load(at)
+    if load(entries + i * 16 + 8) == key and load(entries + i * 16) != 0
+      return i
   return -1
 
 # In the same steps as `hash_of_text`. `same_bytes` takes long to begin, and most keys are short.
@@ -85,10 +97,7 @@ fn find_int_key(at: int, hash: int, key: int) -> int
   let entries = load(at + 24)
   let table = load(at + 32)
   if table == 0
-    for i in 0..load(at)
-      if load(entries + i * 16 + 8) == key and load(entries + i * 16) != 0
-        return i
-    return -1
+    return few_int_keys(at, key)
   let last = load(at + 8) * 2 - 1
   let next = first_place(hash, last)
   while true

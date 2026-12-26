@@ -432,6 +432,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.35
+
+- **Searching texts is 2 to 4 times as fast**: `find`, `contains`, `replace`, `lines`, and `split` at spaces. They look at 8 bytes at once. `split` with something to split at takes about 15% less time.
+- `int(word)` takes less than half the time, and `number(word)` about a quarter less for short numbers.
+- Dictionaries take about 10% less time. A key that is there already is changed without a call.
+
 ### 0.3.34
 
 - A line `files` in `app.txt` puts files into an app for Android, and names without a folder mean the app's own one there.

@@ -313,7 +313,7 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     writes[tag_of_list(w, e.args[written].type) + 1] = true
   if owner
     # Only runtimes have their own memory, and only what reads it doesn't change it.
-    if not is_in(["load", "load_byte", "load_small", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and"], e.name)
+    if not is_in(["load", "load_byte", "load_small", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right", "lowest_bit", "same_bytes"], e.name)
       writes[w.own] = true
   return size + 1
 
@@ -675,9 +675,7 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   if target.kind == "entry"
     # Only now, because the new value may have changed what is where.
     if target.name == "found"
-      index = call_named(w, m, p, "found_place_for_" + key_kind(target.args[0].type), [holder, index, value(w, m, p, target.args[2]), value(w, m, p, target.args[3])], target.args[1])
-      wrote(w, m, p, tag)
-      wrote(w, m, p, tag + 1)
+      index = found_place(w, m, p, target, [holder, index, value(w, m, p, target.args[2]), value(w, m, p, target.args[3])])
     else if op == ""
       index = call_named(w, m, p, "place_for_" + key_kind(target.args[0].type), [holder, index], target.args[1])
       wrote(w, m, p, tag)
@@ -702,6 +700,24 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   if s.name != ""
     free_with(w, m, p, s.name, old)
   free_used(w, m, p, outer)
+
+# The place of an entry that was looked for already, which is the last of `args`. Only a new key needs a call.
+fn found_place(w: Whole, m: Maker, p: Place, target: Expr, args: [int]) -> int
+  let tag = tag_of_list(w, target.args[0].type)
+  let new = new_join(m)
+  let known = new_join(m)
+  let end = new_join(m)
+  split(m, both(m, "lt", false, args[3], whole_number(m, 0)), new, known)
+  land(m, known)
+  if m.at >= 0
+    leave(m, end, args[3])
+  land(m, new)
+  if m.at >= 0
+    let place = call_named(w, m, p, "found_place_for_" + key_kind(target.args[0].type), args, target.args[1])
+    wrote(w, m, p, tag)
+    wrote(w, m, p, tag + 1)
+    leave(m, end, place)
+  return land_value(m, end)
 
 # Memory of this kind changed. What runtimes do with addresses can be about any memory.
 fn wrote(w: Whole, m: Maker, p: Place, tag: int)
