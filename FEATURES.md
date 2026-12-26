@@ -397,6 +397,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.8
+
+- For tools that write programs, such as NoirEngine: a program from `--runtime-functions` can now use libraries and open a window. This changes nothing for other programs, and [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
+
 ### 0.3.7
 
 - **Records take less memory.** A number in a record takes 4 bytes and a bool 1, where each took 8 before. The order of the fields in the program doesn't matter for that. In Noice, the record `Input` with its 50 fields went from 400 bytes to 184.

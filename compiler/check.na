@@ -138,9 +138,9 @@ fn check(program: Program) -> [Finding]
 # `more` has built-in functions that only this program can use, and then it needs no `main`.
 fn check_with(program: Program, more: [text]) -> [Finding]
   let c = Checker(program=program, builtins=builtins())
-  if program.rules >= 2
+  if program.rules >= 2 and not program.runtime_functions
     push(c.builtins, builtin("copy:o:="))
-  else if has_newer(program)
+  else if program.rules >= 2 or has_newer(program)
     push(c.builtins, builtin("@copy:o:="))
   for f in more
     push(c.builtins, builtin(f))
@@ -220,7 +220,7 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
   let others = false
   for f in program.functions
     check_small(c, f.file, f.line, f.col, "function", short_name(f.name))
-    if find_builtin(c, short_name(f.name)) and not is_newer(short_name(f.name))
+    if find_builtin(c, short_name(f.name)) and not is_newer(short_name(f.name)) and not only_for_tools(program, f)
       mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` is a built-in function; pick another name.")
     for p in f.params
       p.type = check_type(c, p.file, p.line, p.col, p.type)
@@ -1040,6 +1040,9 @@ fn has_count(c: Checker, e: Expr, takes: int) -> bool
 
 fn type_of_call(c: Checker, e: Expr) -> text
   let b = find_builtin(c, without_mark(e.name))
+  let program = c.program
+  if b and program and program.runtime_functions and e.file >= program.raw and not has_mark(e.name) and is_for_tools(e.name)
+    return wrong_value(c, e, "only the files that a tool wrote can use `" + e.name + "`.")
   let f = find_function(c.program, e.name)
   if b and not (f and is_newer(e.name))
     return type_of_builtin(c, e, b)
@@ -1049,7 +1052,6 @@ fn type_of_call(c: Checker, e: Expr) -> text
     let options: [text] = []
     for known in c.builtins
       push(options, known.name)
-    let program = c.program
     if program
       for known in program.functions
         push(options, known.name)
@@ -1072,6 +1074,22 @@ fn type_of_call(c: Checker, e: Expr) -> text
   c.checked = only_names(c.checked)
   c.unsettled += 1
   return gives
+
+# Whether the built-in function with this name is only for what a tool wrote, and a library has it too.
+fn only_for_tools(program: Program, f: Function) -> bool
+  if not program.runtime_functions or f.file < program.raw or program.homes[f.file] == ""
+    return false
+  return is_for_tools(short_name(f.name))
+
+# Whether only what a tool wrote has this built-in function. The caller knows that there is one.
+fn is_for_tools(name: text) -> bool
+  for b in builtins()
+    if b.name == name
+      return false
+  return true
+
+fn has_mark(name: text) -> bool
+  return starts_with(name, "@")
 
 # The built-in functions whose mistakes a program can do something about. `kind` is that of the first value.
 fn can_go_wrong(name: text, kind: text) -> bool
@@ -1513,7 +1531,7 @@ fn is_the_name(e: Expr, name: text) -> bool
 # What `noira 1` only warns about, because its programs were written before this was looked at.
 fn strict(c: Checker, file: int, line: int, col: int, message: text)
   let program = c.program
-  if program and program.rules == 1
+  if program and (program.rules == 1 or is_raw(program, file))
     warn(c, file, line, col, message)
   else
     mistake(c, file, line, col, message)

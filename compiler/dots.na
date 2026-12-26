@@ -26,7 +26,7 @@ record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] wh
 
 # Gives back where the usual loop starts.
 fn lower_dots(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
-  if w.owners[p.function] or w.free or not w.choose or m.at < 0 or m.parts[m.at].gone
+  if w.owners[p.function] or w.raw[p.function] or not w.choose or m.at < 0 or m.parts[m.at].gone
     return from
   let l = Dots(name=s.name)
   if not dots_of_body(w, m, l, s.body, -1) or l.writes < 0

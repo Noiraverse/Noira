@@ -17,6 +17,7 @@ use macho
 use wasm
 use owner
 use exports
+use outside
 
 fn library_kind(system: text) -> text
   let kind = "library"
@@ -113,12 +114,11 @@ fn write_program(out: text, program: Program, system: text)
 
 # Builds what a tool wrote. `list` is a file with the names of its files, one on each line, from the folder that it is in.
 # They are read in that order, which also decides where everything is in the program.
-fn build_listed(list: text, out: text, system: text, for_others: bool)
+fn build_listed(list: text, out: text, system: text, how: text)
   if not exists(list)
     print_error("can't read " + list)
     exit(2)
-  let sources: [text] = []
-  let names: [text] = []
+  let paths: [text] = []
   let listed = read_file(list)
   let start = 0
   for i in 0..length(listed) + 1
@@ -127,18 +127,21 @@ fn build_listed(list: text, out: text, system: text, for_others: bool)
       while end > start and is_blank(listed[end - 1])
         end -= 1
       if end > start
-        let name = slice(listed, start, end)
-        if not exists(folder_of(list) + name)
-          print_error("can't read " + folder_of(list) + name)
-          exit(2)
-        push(names, name)
-        push(sources, read_file(folder_of(list) + name))
+        push(paths, folder_of(list) + slice(listed, start, end))
       start = i + 1
-  if length(names) == 0
+  if length(paths) == 0
     print_error(list + " has no names of files.")
     exit(1)
-  let program = with_runtime_functions(sources, names)
-  if for_others
+  let program = with_runtime_functions(paths, folder_of(list))
+  program.window = how == "--runtime-window"
+  let problem = library_problem(program, system)
+  if problem != ""
+    print_error(problem)
+    exit(1)
+  if how == "--runtime-library"
+    if length(program.files) > program.raw
+      print_error("a library can only have the files of " + list + ", and these use others.")
+      exit(1)
     write_library_to(out, list, program, system)
   else
     if not find_function(program, "main")
@@ -147,23 +150,26 @@ fn build_listed(list: text, out: text, system: text, for_others: bool)
     write_program(out, program, system)
   print(out)
 
-# A program that a tool wrote, from the text of its files. It can use what only runtimes have, so nothing checks what it
-# does with memory. That's why every file it uses has to be one of these, and none can be a library that somebody installed.
-fn with_runtime_functions(sources: [text], names: [text]) -> Program
-  let program = Program(runtime_functions=true)
-  for i in 0..length(names)
-    push(program.files, names[i])
-    let lexed = lex(sources[i])
-    let mistake = lexed.mistake
-    if not mistake
-      mistake = parse(lexed.lines, i, program)
-    if mistake
-      mistake.file = i
-      stop_made(program, [mistake])
-  for u in program.uses
-    if not has(names, u.name + ".na")
-      stop_made(program, [Finding(file=u.file, line=u.line, col=u.col, message="`" + u.name + "` isn't one of these files, and this can't use libraries.")])
+# A program that a tool wrote. The files in `paths` can use what only runtimes have, so nothing checks what they do with
+# memory, and nothing they make is freed. They can also use other files and libraries, and those are as in any program.
+fn with_runtime_functions(paths: [text], folder: text) -> Program
+  let program = Program(runtime_functions=true, raw=length(paths), folder=folder)
+  for path in paths
+    push(program.homes, "")
+    push(program.fronts, 0)
+  let loaded = Loaded(program=program, paths=paths)
+  load_all(loaded, program)
+  if loaded.unreadable != ""
+    print_error(loaded.unreadable)
+    exit(2)
+  stop_made(program, loaded.mistakes)
+  let mixed = length(program.files) > program.raw
+  if mixed
+    program.rules = newest_rules()
+  stop_made(program, settle_names(program))
   stop_made(program, check_with(program, machine()))
+  if mixed
+    stop_made(program, check_owners(program, program.kinds))
   return program
 
 # Whatever is wrong here isn't the fault of the game.

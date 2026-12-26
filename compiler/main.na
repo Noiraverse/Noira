@@ -103,7 +103,7 @@ fn named_file(words: [text]) -> text
   return file
 
 # `words` are what comes after `noira build`: `[file] [--out FILE] [--for SYSTEM] [--library]`,
-# or `LIST --runtime-functions --out FILE [--for SYSTEM] [--library]` for what a tool wrote.
+# or `LIST --runtime-functions --out FILE [--for SYSTEM] [--library|--window]` for what a tool wrote.
 fn build_file(words: [text])
   let named: [text] = []
   let out = ""
@@ -152,7 +152,7 @@ fn build_file(words: [text])
       i += 1
     else
       wrong_words()
-  if window and library or careful and (window or library) or runtime_functions and (careful or window or out == "" or length(named) == 0)
+  if window and library or careful and (window or library) or runtime_functions and (careful or out == "" or length(named) == 0)
     wrong_words()
   let file = named_file(named)
   if system == ""
@@ -177,6 +177,8 @@ fn build_file(words: [text])
     how = "--runtime-functions"
     if library
       how = "--runtime-library"
+    if window
+      how = "--runtime-window"
   let command = ["build", file, "--out", out, how, system]
   do_command(command)
 

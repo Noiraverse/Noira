@@ -1,0 +1,22 @@
+noira 1
+# What a tool would write: it reads and writes memory without a check.
+use other
+
+record Made words:[text] numbers:[int] total=0 at=0
+
+fn main()
+  let w = Made(at=address("12345678abcdefgh"))
+  w.words = ["one" + text(1), "two" + text(2), "three"]
+  w.numbers = [1, 2, 3]
+  play(w)
+  print(text(w.total) + " " + text(load_byte(w.at + 8)) + " " + text_at(w.at))
+
+fn step(w: Made, i: int)
+  let shared = w.numbers
+  shared[i % 3] = i
+  if is_even(i)
+    w.total += 1
+  w.numbers = shared
+
+fn is_even(i: int) -> bool
+  return bit_and(i, 1) == 0

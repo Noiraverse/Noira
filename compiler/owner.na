@@ -63,7 +63,7 @@ fn check_owners(program: Program, kinds: [text]) -> [Finding]
   for i in 0..length(program.functions)
     let f = program.functions[i]
     push(o.lendings, Lending())
-    if f.outside == "" and (program.rules >= 2 or not has_newer(program) or program.newer[f.file] >= 2)
+    if f.outside == "" and not is_raw(program, f.file) and (program.rules >= 2 or not has_newer(program) or program.newer[f.file] >= 2)
       push(looked_at, i)
   # Which functions lend something depends on those that they call, so this goes on until nothing is new.
   o.more = true
@@ -987,6 +987,9 @@ fn look_call(o: Owner, e: Expr) -> Lent?
   if not f
     look_builtin(o, e)
     return none
+  let program = o.program
+  if program and is_raw(program, f.file) and e.type != "" and needs_care(e.type)
+    wrong_use(o, e, "a tool wrote `" + e.name + "`, and nobody knows who owns what it gives back. It can only give an int, a number or a bool here.")
   let out: Lent? = none
   let lending = lending_of(o, e.name)
   let kept: [Held] = []
@@ -1904,7 +1907,7 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Fin
         take_in_body(program.kinds, f.body)
   if length(mistakes) > 0
     return mistakes
-  let made = Program(runtime_functions=true)
+  let made = Program(runtime_functions=true, raw=1)
   let compares = false
   for f in program.functions
     if f.file < length(program.newer) and program.newer[f.file] == newest_rules()

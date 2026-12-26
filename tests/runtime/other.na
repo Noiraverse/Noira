@@ -1,0 +1,22 @@
+# An ordinary file in a program that a tool wrote. It uses a library, and the records and functions of the tool's file.
+use names
+
+fn play(w: Made)
+  let shelf = names.Shelf()
+  let kept: [text] = []
+  for i in 0..200000
+    step(w, i)
+    # The tool's file made this text, and now it's also in here.
+    names.add(shelf, w.words[i % 3])
+    push(kept, w.words[1])
+    if length(kept) > 5
+      kept = []
+    if i % 50000 == 0
+      print(f"{names.line(shelf)} {length(kept)} {w.total} {sum(names.doubled(w.numbers))}")
+  print(f"{names.line(shelf)} {shelf.rounds} {w.words[0]} {w.words[1]} {w.words[2]}")
+
+fn sum(numbers: [int]) -> int
+  let out = 0
+  for n in numbers
+    out += n
+  return out

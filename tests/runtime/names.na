@@ -1,0 +1,17 @@
+# A library that keeps texts and lists, and frees what it no longer needs.
+record Shelf names:[text] rounds=0
+
+fn add(shelf: Shelf, name: text)
+  push(shelf.names, name + "!")
+  if length(shelf.names) > 3
+    remove(shelf.names, 0)
+  shelf.rounds += 1
+
+fn line(shelf: Shelf) -> text
+  return join(shelf.names, ", ")
+
+fn doubled(numbers: [int]) -> [int]
+  let out = copy(numbers)
+  for n in numbers
+    push(out, n * 2)
+  return out

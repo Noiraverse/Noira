@@ -99,6 +99,9 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
   if call
     what = "function"
   if short == name
+    if call and name == "copy" and program.runtime_functions and program.rules >= 2 and not is_raw(program, file)
+      # What a tool wrote has another `copy`, for addresses.
+      return "@copy"
     if home == ""
       return name
     if call and name == "copy" and program.rules == 1 and program.newer[file] >= 2

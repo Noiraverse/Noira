@@ -22,16 +22,20 @@ fn load_any(path: text, older: bool) -> Loaded
   if ending_of(path) != ".na" and exists(path)
     out.unreadable = path + " has to end in `.na`, so rename it."
     return out
-  # Files that are found on the way are added to the end.
+  load_all(out, program)
+  return out
+
+# Reads every file in `out.paths`. Those that are found on the way are added to the end.
+fn load_all(out: Loaded, program: Program)
   for i in 0..1000000
     if i == length(out.paths)
       keep_found(out, circle_in(program))
-      return out
+      return
     let file = out.paths[i]
     if not exists(file)
-      out.unreadable = line_that_asked(program, out.paths, file) + "can't read " + file + in_libraries(file, path)
-      return out
-    push(program.files, slice(file, length(folder), length(file)))
+      out.unreadable = line_that_asked(program, out.paths, file) + "can't read " + file + in_libraries(file, out.paths[0])
+      return
+    push(program.files, slice(file, length(program.folder), length(file)))
     let lexed = lex(read_file(file))
     let begins = length(out.mistakes)
     for m in lexed.mistakes
@@ -47,7 +51,6 @@ fn load_any(path: text, older: bool) -> Loaded
         find_used(out, program, u)
         keep_found(out, out.mistake)
         out.mistake = none
-  return out
 
 fn keep_found(out: Loaded, mistake: Finding?)
   let program = out.program

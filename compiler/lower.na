@@ -16,8 +16,8 @@ use loose
 # very many calls around them, and `sizes` how much is in each. `records` and `firsts` are
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
-# `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] free=false frees=false high=false choose=false scratch:[int] heads:[int] nexts:[int]
+# `raw` says of each function whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false scratch:[int] heads:[int] nexts:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -27,12 +27,13 @@ record Place function=0 base=0 counted=false out=-1 yes=-1 no=-1 depth=0 ends:[i
 record Lower whole:Whole maker:Maker
 
 fn new_whole(program: Program, runtime: Program) -> Whole
-  let w = Whole(program=program, runtime=runtime, free=program.runtime_functions, frees=program.rules >= 2)
+  let w = Whole(program=program, runtime=runtime, frees=program.rules >= 2)
   for p in [program, runtime]
     for f in p.functions
       push(w.functions, f)
       push(w.stops, length(w.functions) <= length(program.functions) and stops_when_large(program, f.file))
       push(w.owners, length(w.functions) > length(program.functions))
+      push(w.raw, length(w.functions) <= length(program.functions) and is_raw(program, f.file))
       push(w.flat, false)
       push(w.ends, false)
       push(w.scratch, -1)
@@ -567,7 +568,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   land(m, next)
   pop(p.ends)
   pop(p.nexts)
-  if m.at >= 0 and count >= 0 and s.op != "take" and w.frees and not w.owners[p.function]
+  if m.at >= 0 and count >= 0 and s.op != "take" and w.frees and not w.owners[p.function] and not w.raw[p.function]
     # With fewer items than at the start of this round, the next one would be skipped.
     let now = length_of(w, m, list, tag_of_list(w, s.args[0].type))
     if now != count
@@ -1042,7 +1043,7 @@ fn land_value(m: Maker, j: int) -> int
 
 # In files for older versions, an int that gets too large starts again at the other end.
 fn stops_when_large(program: Program, file: int) -> bool
-  return not program.runtime_functions and file < length(program.newer) and program.newer[file] == newest_rules()
+  return not is_raw(program, file) and file < length(program.newer) and program.newer[file] == newest_rules()
 
 # `how` is what the program wrote, as in `bad_sum`. When this certainly doesn't fit, it still stops only when it gets here.
 fn check_sum(w: Whole, m: Maker, p: Place, kind: text, how: int, a: int, b: int, at: Expr)
@@ -1238,7 +1239,7 @@ fn truth_split(w: Whole, m: Maker, p: Place, e: Expr, yes: int, no: int)
     free_used(w, m, p, outer)
     if m.at >= 0
       split(m, there, yes, no)
-  else if not w.frees and e.kind == "call" and is_kind(e.type, "bool") and inlined_function(w, m, p, e) >= 0
+  else if e.kind == "call" and is_kind(e.type, "bool") and inlined_function(w, m, p, e) >= 0 and frees_nothing(w, p, inlined_function(w, m, p, e))
     let args = values_of(w, m, p, e)
     inline_call(w, m, p, inlined_function(w, m, p, e), args, packed_place(e), yes, no)
   else
@@ -1313,6 +1314,10 @@ fn values_of(w: Whole, m: Maker, p: Place, e: Expr) -> [int]
     push(out, value(w, m, p, arg))
   return out
 
+# Whether a call leaves nothing behind that somebody has to free, whatever is in it.
+fn frees_nothing(w: Whole, p: Place, callee: int) -> bool
+  return not w.frees or w.raw[p.function] and w.raw[callee]
+
 # The function that a call goes to, if it should be inlined here, or else -1.
 fn inlined_function(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let callee = callee_of(w, w.owners[p.function], e)
@@ -1367,7 +1372,7 @@ fn call_function(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int
 
 # Whether a call has to be counted, because there could be too many inside each other.
 fn counts_calls(w: Whole, p: Place, callee: int) -> bool
-  return not w.free and not w.owners[callee] and not w.owners[p.function] and (w.deep[p.function] or not w.flat[callee])
+  return not w.raw[p.function] and not w.raw[callee] and not w.owners[callee] and not w.owners[p.function] and (w.deep[p.function] or not w.flat[callee])
 
 fn inline_call(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int, yes: int, no: int) -> int
   if m.at < 0 or m.parts[m.at].gone
@@ -1460,7 +1465,7 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return one(m, "number_at", true, out)
   if callee >= 0
     return call_function(w, m, p, callee, args, packed_place(e))
-  if owner or w.free
+  if owner or w.raw[p.function]
     if is_in(lanes(), e.name) or is_in(["wide_ready", "system", "same_bytes"], e.name)
       # Browsers have these as usual functions, in `web_lanes.na`.
       let plain = function_named(w, true, "plain_" + e.name)

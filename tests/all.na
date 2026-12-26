@@ -699,10 +699,28 @@ fn test_runtime(t: Tests) or mistake
       code = exit_code(start(t.compiler, ["build", folder + "/" + name + ".txt", "--runtime-functions", "--out", folder + "/other", "--for", system], "", said))
       check_that(t, "the same for " + system, code == 0, try read_file(said))
   try compare(t, "tests/all/runtime.out", programs, folder)
-  try write_file(folder + "/mixed.na", "noira 1\nuse other\n\nfn main()\n  print(1)\n")
+  # Such a program can also use other files and libraries, which are as in any program.
+  try make_folder(folder + "/libraries")
+  try write_file(folder + "/libraries/names.na", read_file("tests/runtime/names.na"))
+  try write_file(folder + "/other.na", read_file("tests/runtime/other.na"))
+  try write_file(folder + "/mixed.na", read_file("tests/runtime/mixed.na"))
   try write_file(folder + "/mixed.txt", "mixed.na\n")
-  let code = exit_code(start(t.compiler, ["build", folder + "/mixed.txt", "--runtime-functions", "--out", folder + "/mixed"], "", said))
-  check_that(t, "runtime functions and libraries don't mix", code == 3 and says(try read_file(said), "can't use libraries"), read_file(said))
+  let mixed = t.folder + "/runtime-mixed" + ending(t)
+  let code = exit_code(start(t.compiler, ["build", folder + "/mixed.txt", "--runtime-functions", "--out", mixed], "", said))
+  check_that(t, "a program from a tool with a library", code == 0, try read_file(said))
+  try compare(t, "tests/all/runtime-mixed.out", [mixed], folder)
+  for system in ["windows", "linux-arm", "web"]
+    code = exit_code(start(t.compiler, ["build", folder + "/mixed.txt", "--runtime-functions", "--out", folder + "/other", "--for", system], "", said))
+    check_that(t, "the same for " + system, code == 0, try read_file(said))
+  code = exit_code(start(t.compiler, ["build", folder + "/mixed.txt", "--runtime-functions", "--window", "--for", "windows", "--out", folder + "/window.exe"], "", said))
+  check_that(t, "a program from a tool with a window", code == 0, try read_file(said))
+  code = exit_code(start(t.compiler, ["build", folder + "/mixed.txt", "--runtime-functions", "--library", "--out", folder + "/library"], "", said))
+  check_that(t, "a library from a tool can't use others", code == 1 and says(try read_file(said), "and these use others"), read_file(said))
+  try write_file(folder + "/wrong.na", "noira 1\nuse asks\n\nfn title() -> text\n  return text(1)\n\nfn main()\n  ask()\n")
+  try write_file(folder + "/asks.na", "fn ask()\n  print(title())\n")
+  try write_file(folder + "/wrong.txt", "wrong.na\n")
+  code = exit_code(start(t.compiler, ["build", folder + "/wrong.txt", "--runtime-functions", "--out", folder + "/wrong"], "", said))
+  check_that(t, "a text of a tool has no owner", code == 3 and says(try read_file(said), "a tool wrote `title`"), read_file(said))
 
 # The golden rule. `bootstrap.bat` has to accept an honest compiler, and refuse one that was changed or that hides a
 # backdoor. The one with the backdoor does no harm, and is only made in the folder of the tests.

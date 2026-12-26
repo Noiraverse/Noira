@@ -6,13 +6,13 @@ use types
 # `files` has the names of the files, from `folder` on. Everything says which of them it is in. `homes` has the library
 # that each file belongs to, or an empty text, and `fronts` a 1 for the file of a library whose names others can use.
 # `runtime_functions` is for what a tool wrote, such as the program of a game. It can use what only runtimes have, which
-# reads and writes memory without a check, and its lines can be of any length.
+# reads and writes memory without a check, and its lines can be of any length. That goes for the first `raw` files.
 # `exports` are the names of the functions that a library gives to others.
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
 # after `noira`, and `extras` are the files of the runtime that only some programs need, such as `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that. `heads` and `nexts`
 # are for `find_function`: the last function for each hash of a name, and the one before it with the same hash.
-record Program runtime_functions=false window=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] functions:[Function] exports:[text] broken=false warnings:[Finding] heads:[int] nexts:[int]
+record Program runtime_functions=false raw=0 window=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] functions:[Function] exports:[text] broken=false warnings:[Finding] heads:[int] nexts:[int]
 
 # A file with functions that somebody else made, and what they are called in there. `name` is what the file is called on
 # Windows, `linux` on Linux and `mac` on Macs. The ones that the program doesn't say are empty.
@@ -116,7 +116,7 @@ fn parse_all(lines: [Line], file: int, program: Program) -> [Finding]
   if wrong
     program.broken = true
     return [wrong]
-  let p = Parser(lines=lines, file=file, any_length=program.runtime_functions, rules=rules_of(lines))
+  let p = Parser(lines=lines, file=file, any_length=is_raw(program, file), rules=rules_of(lines))
   if p.rules == newest_rules()
     p.line = 0
   let lost = false
@@ -144,6 +144,10 @@ fn is_other_start(p: Parser) -> bool
     if is(p, word)
       return true
   return false
+
+# Whether a tool wrote this file. What such a file does with memory isn't checked, and nothing in it is freed.
+fn is_raw(program: Program, file: int) -> bool
+  return program.runtime_functions and file < program.raw
 
 # How Noira's rules are numbered. A file doesn't say it any more. Older ones began with `noira 1` or `noira 2`.
 fn newest_rules() -> int
@@ -173,7 +177,7 @@ fn wrong_header(lines: [Line], file: int, program: Program) -> Finding?
     first = lines[0]
   if rules < 1 or rules > newest_rules()
     return Finding(file=file, line=first.line, col=1, message="files don't begin with a number any more, so leave out this line.")
-  if rules < newest_rules() and not program.older and not program.runtime_functions
+  if rules < newest_rules() and not program.older and not is_raw(program, file)
     return Finding(file=file, line=first.line, col=1, message="this file is for an older Noira." + how_to_bring_up(program, file))
   if program.rules == 0
     program.rules = rules
@@ -183,7 +187,7 @@ fn wrong_header(lines: [Line], file: int, program: Program) -> Finding?
   if not library and program.rules != rules and program.older
     if rules < program.rules
       program.rules = rules
-  else if not library and program.rules != rules
+  else if not library and program.rules != rules and not program.runtime_functions
     return Finding(file=file, line=first.line, col=1, message="this file is for another version of Noira than the first one. `noira fix` brings both up to date.")
   return none
 

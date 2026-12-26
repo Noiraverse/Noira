@@ -18,7 +18,7 @@ record Eights name="" made:[text] now:[int] lists:[Expr] items:[int] ones:[Expr]
 
 # Gives back where the usual loop starts.
 fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
-  if w.owners[p.function] or w.free
+  if w.owners[p.function] or w.raw[p.function]
     return from
   let l = Eights(name=s.name)
   let writes = false
@@ -113,7 +113,7 @@ fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> in
 # `n += 1` in it. The runtime does that for eight letters at once. Gives back where the usual
 # loop starts.
 fn lower_letters(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
-  if w.owners[p.function] or w.free or length(s.body) != 1 or length(s.body[0].arms) != 1
+  if w.owners[p.function] or w.raw[p.function] or length(s.body) != 1 or length(s.body[0].arms) != 1
     return from
   let arm = s.body[0].arms[0]
   if s.body[0].kind != "if" or length(arm.body) != 1
