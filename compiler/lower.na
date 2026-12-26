@@ -111,7 +111,7 @@ fn new_whole(program: Program, runtime: Program) -> Whole
   for i in 0..length(w.functions)
     let written: [int] = []
     for tag in 0..w.tags
-      if bit_and(shift_right(some[i][tag // 64], bit_and(tag, 63)), 1) == 1
+      if bit_and(shift_right(some[i][shift_right(tag, 6)], bit_and(tag, 63)), 1) == 1
         w.writes[i][tag] = true
         push(written, tag)
     push(w.written, written)
@@ -131,10 +131,10 @@ fn new_whole(program: Program, runtime: Program) -> Whole
 fn packed_bits(list: [bool]) -> [int]
   let out: [int] = []
   for i in 0..length(list)
-    if i % 64 == 0
+    if bit_and(i, 63) == 0
       push(out, 0)
     if list[i]
-      out[i // 64] = bit_or(out[i // 64], shift_left(1, bit_and(i, 63)))
+      out[shift_right(i, 6)] = bit_or(out[shift_right(i, 6)], shift_left(1, bit_and(i, 63)))
   return out
 
 fn never_comes_back(w: Whole, index: int) -> bool

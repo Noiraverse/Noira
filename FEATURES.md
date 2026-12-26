@@ -407,6 +407,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.20
+
+- Fixed: `bootstrap.bat` can build Noira from its first compiler again. 0.3.19 used `//` in a place that this one reads.
+
 ### 0.3.19
 
 - The build of a changed game in NoirEngine takes about a quarter less time. Functions that nothing in a tool's program can call are left out before they are read, and the compiler makes fewer copies of its own lists.
