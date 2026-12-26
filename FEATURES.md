@@ -445,6 +445,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.67
+
+- The lowest 32 bits of a product, as hashes use them, take one 32-bit multiplication. A hash over the bytes of a text takes 20% less time and is as fast as in C++ and Rust.
+- A number times 2.0 is added to itself, which processors do faster and round the same. Drawing the Mandelbrot set takes 10% less time.
+
 ### 0.3.66
 
 - **New:** `opens_notifications` and `locks_phone` in `app.txt` let an Android app open the notifications and lock the phone. So far, only a stand-in for a phone ran this.

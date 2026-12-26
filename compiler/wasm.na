@@ -689,6 +689,12 @@ fn web_op(w: Web, v: int)
     push(w.code, 173)
   else if kind == "div"
     web_division(w, o)
+  else if kind == "mul_low"
+    # i32.mul, i64.extend_i32_u
+    get_short(w, o.args[0])
+    get_short(w, o.args[1])
+    push(w.code, 108)
+    push(w.code, 173)
   else if kind == "turn"
     # i32.rotr, i64.extend_i32_u
     get_short(w, o.args[0])

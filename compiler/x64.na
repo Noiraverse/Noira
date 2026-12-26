@@ -1132,6 +1132,19 @@ fn write_int_op(f: Fast, a: Code, o: Op)
       op_reg(a, 0, true, 211, which, to)
       move(f, a, o.place, to)
     return
+  if kind == "mul_low"
+    if by.kind == "const" and by.n >= 0 and by.n <= 4294967295
+      let to = target(f, a, o, -1)
+      # imul to, left, n, with 32 bits
+      op_reg(a, 0, false, 105, to, held(f, a, left, 0))
+      add(a.code, by.n, 4)
+      move(f, a, o.place, to)
+      return
+    # imul eax, right
+    bring(f, a, 0, left)
+    op_reg(a, 0, false, 4015, 0, held(f, a, right, 1))
+    move(f, a, o.place, 0)
+    return
   if kind == "mul" and by.kind == "const" and fits_half(by.n)
     let to = target(f, a, o, -1)
     let power = power_of_two(by.n)

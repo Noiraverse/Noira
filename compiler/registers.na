@@ -51,6 +51,10 @@ fn is_compare(o: Op) -> bool
 fn fold_address(m: Maker, o: Op)
   fold_scaled(m, o)
   let kind = o.kind
+  if kind == "and" and is_const(m, o.args[1]) and m.ops[o.args[1]].n == 4294967295 and m.ops[o.args[0]].kind == "mul"
+    # A multiplication of 32 bits leaves out the others by itself.
+    o.args = [m.ops[o.args[0]].args[0], m.ops[o.args[0]].args[1]]
+    o.kind = "mul_low"
   if not (kind == "load" or kind == "load_byte" or kind == "store" or kind == "store_byte" or kind == "item" or kind == "set_item")
     return
   if kind == "item" or kind == "set_item"

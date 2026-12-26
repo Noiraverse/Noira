@@ -1,0 +1,22 @@
+# The lowest 32 bits of products, also of ints below 0 and with factors that don't fit in 32 bits, and numbers times 2.0.
+fn low(a: int, b: int) -> int
+  return bit_and(wrapping_mul(a, b), 4294967295)
+
+fn main()
+  for a in [0, 1, -1, 7, 65537, 4294967295, 4294967296, -4294967297, 9223372036854775807]
+    let kept = wrapping_mul(a, 16777619)
+    let out = [low(a, 16777619), low(a, a), low(a, -3), low(a, 4294967295), low(a, 8589934595), low(a, 2147483648)]
+    push(out, bit_and(kept, 4294967295))
+    push(out, kept)
+    for n in out
+      write(f"{n} ")
+    print("")
+  let hash = 2166136261
+  for c in [104, 101, 108, 108, 111]
+    hash = bit_and(wrapping_mul(bit_xor(hash, c), 16777619), 4294967295)
+  print(hash)
+  let x = 0.1
+  for i in 0..5
+    x = 2.0 * x
+    print(x * 2.0 + x)
+  print(-3.5 * 2.0)
