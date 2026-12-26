@@ -189,9 +189,13 @@ fn build_file(words: [text])
     if part
       how = "--runtime-part"
   let command = ["build", file, "--out", out, how, system]
+  let wishes = AppWishes()
+  if system == "android"
+    # A mistake in there comes before the long part.
+    wishes = wishes_for_app(file, out)
   do_command(command)
   if system == "android" and not library and ending_of(out) != ".so"
-    pack_app(out)
+    pack_app(out, wishes)
 
 # Where a program goes when nobody says so: into `build` next to the file. A program is named after its file, because
 # several can be in one folder.

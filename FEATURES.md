@@ -353,14 +353,24 @@ The program looks for the file next to itself first, and then where the system k
 
 `noira build notes.na --for android` makes `build/notes.apk`, which phones and tablets with a 64-bit ARM processor and Android 8 or newer can install. It needs neither Android Studio nor Java.
 
-- The app is named after the file: `--out Notes.apk` makes the app `Notes`.
+- The app is named after the file: `--out Notes.apk` makes the app `Notes`. A file `app.txt` next to the program says it better, with one thing in each line. All of them can be left out:
+
+  ```
+  name My Notes
+  icon notes.png
+  version 1.2
+  id com.example.notes
+  home
+  ```
+
+  The icon is a square PNG, such as 432 dots wide. Android tells apps apart by the `id`, which comes from the name when it isn't there, so an app with another `id` is another app. `home` makes it one that the person can choose as the home screen, and lets it see which other apps are there.
 - The first time, Noira makes a key and signs every app with it: `.noira/android.key` in your home folder, or `noira\android.key` in `%APPDATA%` on Windows. A phone only takes a new version of an app that has the same key. Keep a copy, and don't give it to anyone.
 - What the program prints goes to the log of the phone, which `adb logcat -s Noira` shows. `args()` and `environment` are empty.
 - A library for Linux in `library "libc.so.6"` is also the one for Android, where the number at the end is left out. A library that only Android has, such as `library "libandroid.so"`, is only asked for when lines under `if platform() == "android"` call it.
 - `library "libmain.so"` is the program itself. `fn own_app() -> int = "android_app"` in it gives the address of what Android said when it started the app, for libraries that open windows. `add_android_start` in `compiler/arm64.na` says what is there.
-- The keyboard of the phone and what is copied need Java, so each app has a small part in it, from `compiler/Phone.java`. The variables `NOIRA_KEYS` and `NOIRA_COPIES` of the C library, which `getenv` gives, are the numbers of two sockets to it, and the start of that file says what goes through them. Noice uses them for its text boxes.
+- The keyboard of the phone, what is copied, and other apps need Java, so each app has a small part in it, from `compiler/Phone.java`. The variables `NOIRA_KEYS`, `NOIRA_COPIES` and `NOIRA_APPS` of the C library, which `getenv` gives, are the numbers of three sockets to it, and the start of that file says what goes through them. Noice uses them.
 - With `--out notes.so`, you get only the library, for an app that you put together yourself.
-- The app has the usual icon of Android and version 1.0, and may use the internet. Nothing can change that yet.
+- The app may use the internet. Nothing can change that yet.
 
 ### Functions for other programs
 
@@ -419,6 +429,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.29
+
+- **New:** `app.txt` next to a program gives its Android app a name, an icon, a version and an id, and can make it a home screen.
+- Apps for Android can list the other apps, get their icons and open them, and can use the button for going back themselves.
 
 ### 0.3.28
 

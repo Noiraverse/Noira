@@ -14,12 +14,108 @@ fn oldest_android() -> int
 fn newest_android() -> int
   return 34
 
+# What `app.txt` next to a program says about its app. `icon` has the bytes of a PNG, or nothing.
+record AppWishes name="" id="" version="1.0" count=1 icon:[int] home=false
+
+# Each line is a word and what it is, and those that begin with # are for people.
+fn wishes_for_app(file: text, out: text) -> AppWishes
+  let w = AppWishes(name=name_of_app(out))
+  let folder = folder_of(file)
+  let path = folder + "app.txt"
+  if exists(path)
+    let lines = split_lines_of(read_file(path))
+    for i in 0..length(lines)
+      let line = trim(lines[i])
+      let word = line
+      let what = ""
+      for k in 0..length(line)
+        if line[k] == 32 and what == ""
+          word = slice(line, 0, k)
+          what = trim(slice(line, k, length(line)))
+      if word == "" or word[0] == 35
+        continue
+      if word == "home" and what == ""
+        w.home = true
+      else if word == "name" and what != ""
+        w.name = what
+      else if word == "id" and is_app_id(what)
+        w.id = what
+      else if word == "version" and app_count(what) > 0
+        w.version = what
+        w.count = app_count(what)
+      else if word == "icon" and what != ""
+        w.icon = app_icon(folder + what, path)
+      else
+        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, or `home` alone.")
+  if w.id == ""
+    w.id = id_of_app(w.name)
+    if w.id == "noira.app_"
+      # Nothing in the name can be in there.
+      w.id = id_of_app(name_of_app(out))
+  return w
+
+fn bad_wish(message: text)
+  print_error(message)
+  exit(2)
+
+fn app_icon(file: text, asked: text) -> [int]
+  if not can_read(file)
+    bad_wish(asked + ": can't read the icon " + file)
+  let bytes = numbers_of(read_file(file))
+  if length(bytes) < 33 or slice(bytes, 0, 8) != [137, 80, 78, 71, 13, 10, 26, 10]
+    bad_wish(asked + ": the icon " + file + " isn't a PNG picture.")
+  return bytes
+
+# At least two parts with dots between them. Each begins with a letter.
+fn is_app_id(what: text) -> bool
+  let dots = 0
+  let first = true
+  for i in 0..length(what)
+    let c = what[i]
+    let letter = c >= 97 and c <= 122 or c >= 65 and c <= 90
+    if c == 46 and not first
+      dots += 1
+      first = true
+    else if letter or not first and (c >= 48 and c <= 57 or c == 95)
+      first = false
+    else
+      return false
+  return dots > 0 and not first
+
+# Android takes a version for newer when this number is larger. 1.2.3 is 1002003, and 0 is for what isn't a version.
+fn app_count(what: text) -> int
+  let parts = 0
+  let sum = 0
+  let now = -1
+  for i in 0..length(what) + 1
+    let c = 46
+    if i < length(what)
+      c = what[i]
+    if c >= 48 and c <= 57
+      if now < 0
+        now = 0
+      now = now * 10 + c - 48
+      if now > 999
+        return 0
+    else if c == 46 and now >= 0 and parts < 3
+      sum = sum * 1000 + now
+      parts += 1
+      now = -1
+    else
+      return 0
+  while parts < 3
+    sum = sum * 1000
+    parts += 1
+  return sum
+
 # Turns the library at `path` into the app.
-fn pack_app(path: text)
+fn pack_app(path: text, wishes: AppWishes)
   let library = numbers_of(read_file(path))
-  let name = name_of_app(path)
   let zip = Zip()
-  add_file(zip, "AndroidManifest.xml", about_app(name), 4)
+  add_file(zip, "AndroidManifest.xml", about_app(wishes), 4)
+  if length(wishes.icon) > 0
+    add_file(zip, "resources.arsc", list_of_pictures(wishes.id), 4)
+    add_file(zip, "res/icon.png", wishes.icon, 4)
   # The keyboard needs a little Java, which is `Phone.java`.
   add_file(zip, "classes.dex", numbers_of(embed("phone.dex")), 4)
   # Android 15 maps it right out of the file on phones with pages this large.
@@ -55,12 +151,12 @@ fn id_of_app(name: text) -> text
 # The words of `AndroidManifest.xml`, each once, and its lines. `known` are the numbers that Android has for the first words.
 record Sheet words:[text] known:[int] out:[int]
 
-fn about_app(name: text) -> [int]
+fn about_app(w: AppWishes) -> [int]
   let s = Sheet()
   # What is written about a thing has to be in the order of these numbers.
   # https://developer.android.com/reference/android/R.attr
-  let words = ["theme", "label", "name", "hasCode", "exported", "launchMode", "configChanges", "minSdkVersion", "versionCode"]
-  let known = [16842752, 16842753, 16842755, 16842764, 16842768, 16842781, 16842783, 16843276, 16843291]
+  let words = ["theme", "label", "icon", "name", "hasCode", "exported", "launchMode", "configChanges", "minSdkVersion", "versionCode"]
+  let known = [16842752, 16842753, 16842754, 16842755, 16842764, 16842768, 16842781, 16842783, 16843276, 16843291]
   for word in ["versionName", "windowSoftInputMode", "targetSdkVersion", "extractNativeLibs"]
     push(words, word)
   for n in [16843292, 16843307, 16843376, 16844010]
@@ -68,11 +164,10 @@ fn about_app(name: text) -> [int]
   s.words = words
   s.known = known
   open_space(s, 256)
-  let id = id_of_app(name)
   open_line(s, "manifest", 3)
-  say_int(s, "versionCode", 1)
-  say_text(s, "versionName", "1.0")
-  say_text(s, "package", id)
+  say_int(s, "versionCode", w.count)
+  say_text(s, "versionName", w.version)
+  say_text(s, "package", w.id)
   open_line(s, "uses-sdk", 2)
   say_int(s, "minSdkVersion", oldest_android())
   say_int(s, "targetSdkVersion", newest_android())
@@ -80,8 +175,18 @@ fn about_app(name: text) -> [int]
   open_line(s, "uses-permission", 1)
   say_text(s, "name", "android.permission.INTERNET")
   close_line(s, "uses-permission")
-  open_line(s, "application", 3)
-  say_text(s, "label", name)
+  if w.home
+    # Or Android would hide the other apps from it.
+    open_line(s, "queries", 0)
+    say_intent(s, "intent", ["android.intent.category.LAUNCHER"])
+    close_line(s, "queries")
+  let about = 3
+  if length(w.icon) > 0
+    about += 1
+  open_line(s, "application", about)
+  say_text(s, "label", w.name)
+  if length(w.icon) > 0
+    say(s, "icon", 1, icon_number())
   say_bool(s, "hasCode", true)
   say_bool(s, "extractNativeLibs", false)
   open_line(s, "activity", 6)
@@ -95,18 +200,83 @@ fn about_app(name: text) -> [int]
   say(s, "configChanges", 17, 1342210047)
   # The window gets smaller above the keyboard.
   say(s, "windowSoftInputMode", 17, 16)
-  open_line(s, "intent-filter", 0)
-  for word in ["action", "category"]
-    open_line(s, word, 1)
-    if word == "action"
-      say_text(s, "name", "android.intent.action.MAIN")
-    else
-      say_text(s, "name", "android.intent.category.LAUNCHER")
-    close_line(s, word)
-  for word in ["intent-filter", "activity", "application", "manifest"]
+  say_intent(s, "intent-filter", ["android.intent.category.LAUNCHER"])
+  if w.home
+    say_intent(s, "intent-filter", ["android.intent.category.HOME", "android.intent.category.DEFAULT"])
+  for word in ["activity", "application", "manifest"]
     close_line(s, word)
   open_space(s, 257)
   return sheet_bytes(s)
+
+fn say_intent(s: Sheet, word: text, kinds: [text])
+  open_line(s, word, 0)
+  open_line(s, "action", 1)
+  say_text(s, "name", "android.intent.action.MAIN")
+  close_line(s, "action")
+  for kind in kinds
+    open_line(s, "category", 1)
+    say_text(s, "name", kind)
+    close_line(s, "category")
+  close_line(s, word)
+
+# The first thing of the first kind in the app itself, which is 127.
+fn icon_number() -> int
+  return 2130771968
+
+# `resources.arsc`, where Android looks up which file the icon is.
+fn list_of_pictures(id: text) -> [int]
+  let kinds = words_piece(["drawable"])
+  let names = words_piece(["icon"])
+  # The first kind has one thing, which is the same on every phone.
+  let about: [int] = []
+  add(about, 514, 2)
+  add(about, 16, 2)
+  add(about, 20, 4)
+  add(about, 1, 4)
+  add(about, 1, 4)
+  add(about, 0, 4)
+  let things: [int] = []
+  add(things, 513, 2)
+  # The start has 20 bytes, and then what phone it is for, in 64.
+  add(things, 84, 2)
+  add(things, 104, 4)
+  add(things, 1, 4)
+  add(things, 1, 4)
+  add(things, 88, 4)
+  add(things, 64, 4)
+  add_zeros(things, 60)
+  add(things, 0, 4)
+  # The name is the first one, and the value the first word of the whole file.
+  add(things, 8, 2)
+  add(things, 0, 2)
+  add(things, 0, 4)
+  add(things, 8, 2)
+  add(things, 768, 2)
+  add(things, 0, 4)
+  let inside: [int] = []
+  add(inside, 512, 2)
+  add(inside, 288, 2)
+  add(inside, 288 + length(kinds) + length(names) + length(about) + length(things), 4)
+  add(inside, 127, 4)
+  for i in 0..128
+    if i < length(id) and i < 127
+      add(inside, id[i], 2)
+    else
+      add(inside, 0, 2)
+  add(inside, 288, 4)
+  add(inside, 1, 4)
+  add(inside, 288 + length(kinds), 4)
+  add(inside, 1, 4)
+  add(inside, 0, 4)
+  let files = words_piece(["res/icon.png"])
+  let out: [int] = []
+  add(out, 2, 2)
+  add(out, 12, 2)
+  add(out, 12 + length(files) + length(inside) + length(kinds) + length(names) + length(about) + length(things), 4)
+  add(out, 1, 4)
+  for piece in [files, inside, kinds, names, about, things]
+    push_all(out, piece)
+  return out
 
 fn word_in(s: Sheet, word: text) -> int
   for i in 0..length(s.words)
@@ -176,9 +346,25 @@ fn say_text(s: Sheet, word: text, what: text)
   say_value(s, word, n, 3, n)
 
 fn sheet_bytes(s: Sheet) -> [int]
+  let pool = words_piece(s.words)
+  let out: [int] = []
+  add(out, 3, 2)
+  add(out, 8, 2)
+  add(out, 8 + length(pool) + 8 + length(s.known) * 4 + length(s.out), 4)
+  push_all(out, pool)
+  add(out, 384, 2)
+  add(out, 8, 2)
+  add(out, 8 + length(s.known) * 4, 4)
+  for n in s.known
+    add(out, n, 4)
+  add_all_bytes(out, s.out, length(s.out))
+  return out
+
+# A list of words, as both kinds of files have it.
+fn words_piece(words: [text]) -> [int]
   let letters: [int] = []
   let starts: [int] = []
-  for word in s.words
+  for word in words
     push(starts, length(letters))
     # How long it is in UTF-16, and then in bytes.
     let units = 0
@@ -198,9 +384,6 @@ fn sheet_bytes(s: Sheet) -> [int]
     push(letters, 0)
   let pool = 28 + length(starts) * 4
   let out: [int] = []
-  add(out, 3, 2)
-  add(out, 8, 2)
-  add(out, 8 + pool + length(letters) + 8 + length(s.known) * 4 + length(s.out), 4)
   add(out, 1, 2)
   add(out, 28, 2)
   add(out, pool + length(letters), 4)
@@ -213,12 +396,6 @@ fn sheet_bytes(s: Sheet) -> [int]
   for n in starts
     add(out, n, 4)
   add_all_bytes(out, letters, length(letters))
-  add(out, 384, 2)
-  add(out, 8, 2)
-  add(out, 8 + length(s.known) * 4, 4)
-  for n in s.known
-    add(out, n, 4)
-  add_all_bytes(out, s.out, length(s.out))
   return out
 
 # The files, as they are in the zip, and the list of them that comes after.

@@ -1,6 +1,7 @@
-// The part of an app that Android only takes from Java: text from its keyboards, and what is copied. Everything else is in Noira.
+// The part of an app that Android only takes from Java: text from its keyboards, what is copied, and the other apps. Everything else is in
+// Noira.
 //
-// The program gets one end of two sockets, whose numbers are in the variables NOIRA_KEYS and NOIRA_COPIES. A message is a number for what it is, how many
+// The program gets one end of three sockets, whose numbers are in the variables NOIRA_KEYS, NOIRA_COPIES and NOIRA_APPS. A message is a number for what it is, how many
 // bytes follow, and those bytes. Numbers have 32 bits, with the lowest byte first.
 //
 // Rebuild `phone.dex` after a change. CONTRIBUTING.md says how.
@@ -9,8 +10,15 @@ package noira;
 import android.app.NativeActivity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
@@ -43,9 +51,19 @@ public class Phone extends NativeActivity implements Runnable {
     // AROUND is the text around the cursor, after four numbers: how many messages the program had by then, how many bytes are before the
     // selected part and how many are in it, and 1 when it begins with the whole text plus 2 when it ends with that.
     static final int TEXT = 1, SECRET = 2, CLOSE = 3, MENU = 4, NO_MENU = 5, AROUND = 6;
+    // From the program, once: it wants to hear of the button for going back, as the key of Android for that. Then the button does nothing
+    // else, and the program closes the app itself. Without this, the button leaves the app. The key for the home screen comes too, when the
+    // person goes there while this app is the home screen and is open already.
+    static final int BACK = 7;
+    // And it wants the app to leave the screen, as the button does without that.
+    static final int LEAVE = 8;
     // Through the other socket: copy this text, or say what was copied. Each gets one message back, with the same number. The
     // program waits for it, so it comes from a thread of its own.
     static final int COPY = 1, PASTE = 2;
+    // Through the third one, with an answer in the same way: the apps that a person can open, each as "package/class", a zero, its name
+    // and a zero. The icon of one, for how many dots a side has and "package/class", as red, green, blue and alpha of each dot. And
+    // open one, which gives a byte back when it worked. Android only shows the others to an app that asks for them in its manifest.
+    static final int APPS = 1, ICON = 2, OPEN = 3;
 
     FileOutputStream to;
     DataInputStream from;
@@ -59,6 +77,7 @@ public class Phone extends NativeActivity implements Runnable {
     String around = "";
     int picksFrom, picksTo;
     int does;
+    boolean hearsBack;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -71,17 +90,8 @@ public class Phone extends NativeActivity implements Runnable {
             to = null;
         }
         copies = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        try {
-            final FileDescriptor own = shared("NOIRA_COPIES");
-            start(new Runnable() {
-                @Override
-                public void run() {
-                    copy(new DataInputStream(new FileInputStream(own)), new FileOutputStream(own));
-                }
-            });
-        } catch (Exception e) {
-            // And without copies.
-        }
+        answer("NOIRA_COPIES");
+        answer("NOIRA_APPS");
         // This starts the program.
         super.onCreate(state);
         box = new Box(this);
@@ -107,7 +117,22 @@ public class Phone extends NativeActivity implements Runnable {
         return own;
     }
 
-    void copy(DataInputStream asked, FileOutputStream answers) {
+    // Answers what comes through a new socket, from a thread of its own.
+    void answer(final String variable) {
+        try {
+            final FileDescriptor own = shared(variable);
+            start(new Runnable() {
+                @Override
+                public void run() {
+                    answer(variable.equals("NOIRA_APPS"), new DataInputStream(new FileInputStream(own)), new FileOutputStream(own));
+                }
+            });
+        } catch (Exception e) {
+            // The program goes on without it.
+        }
+    }
+
+    void answer(boolean apps, DataInputStream asked, FileOutputStream answers) {
         try {
             while (true) {
                 int what = Integer.reverseBytes(asked.readInt());
@@ -115,22 +140,80 @@ public class Phone extends NativeActivity implements Runnable {
                 asked.readFully(more);
                 byte[] out = new byte[0];
                 try {
-                    if (what == COPY) {
-                        copies.setPrimaryClip(ClipData.newPlainText("", new String(more, "UTF-8")));
-                        out = new byte[1];
-                    } else if (what == PASTE) {
-                        ClipData all = copies.getPrimaryClip();
-                        if (all != null && all.getItemCount() > 0) {
-                            out = all.getItemAt(0).coerceToText(this).toString().getBytes("UTF-8");
-                        }
-                    }
-                } catch (RuntimeException e) {
-                    // The text is too long for Android, or another app doesn't give it away. Then the answer is empty.
+                    out = apps ? app(what, more) : copy(what, more);
+                } catch (Exception e) {
+                    // The text is too long for Android, another app doesn't give it away, or the app isn't there any more. Then the
+                    // answer is empty.
                 }
                 answers.write(message(what, out));
             }
         } catch (IOException e) {
             // The program ended.
+        }
+    }
+
+    byte[] copy(int what, byte[] more) throws Exception {
+        if (what == COPY) {
+            copies.setPrimaryClip(ClipData.newPlainText("", new String(more, "UTF-8")));
+            return new byte[1];
+        }
+        ClipData all = copies.getPrimaryClip();
+        if (what != PASTE || all == null || all.getItemCount() == 0) {
+            return new byte[0];
+        }
+        return all.getItemAt(0).coerceToText(this).toString().getBytes("UTF-8");
+    }
+
+    byte[] app(int what, byte[] more) throws Exception {
+        PackageManager all = getPackageManager();
+        Intent opens = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        if (what == APPS) {
+            StringBuilder out = new StringBuilder();
+            for (ResolveInfo each : all.queryIntentActivities(opens, 0)) {
+                String name = each.loadLabel(all).toString().replace("\0", "");
+                out.append(each.activityInfo.packageName).append('/').append(each.activityInfo.name).append('\0');
+                out.append(name).append('\0');
+            }
+            return out.toString().getBytes("UTF-8");
+        } else if (what == ICON) {
+            int side = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN).getInt(0);
+            if (side < 1 || side > 1024) {
+                return new byte[0];
+            }
+            Drawable icon = all.getActivityIcon(ComponentName.unflattenFromString(new String(more, 4, more.length - 4, "UTF-8")));
+            Bitmap picture = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+            icon.setBounds(0, 0, side, side);
+            icon.draw(new Canvas(picture));
+            int[] dots = new int[side * side];
+            picture.getPixels(dots, 0, side, 0, 0, side, side);
+            byte[] out = new byte[dots.length * 4];
+            for (int i = 0; i < dots.length; i++) {
+                // From alpha, red, green and blue, with alpha in the highest bits.
+                put(out, i * 4, dots[i] & 0xff00ff00 | dots[i] >> 16 & 255 | (dots[i] & 255) << 16);
+            }
+            return out;
+        } else if (what == OPEN) {
+            opens.setComponent(ComponentName.unflattenFromString(new String(more, "UTF-8")));
+            startActivity(opens.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+            return new byte[1];
+        }
+        return new byte[0];
+    }
+
+    @Override
+    protected void onNewIntent(Intent opened) {
+        super.onNewIntent(opened);
+        if (hearsBack && opened.hasCategory(Intent.CATEGORY_HOME)) {
+            press(KeyEvent.KEYCODE_HOME, 0);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (hearsBack) {
+            press(KeyEvent.KEYCODE_BACK, 0);
+        } else {
+            super.onBackPressed();
         }
     }
 
@@ -160,6 +243,13 @@ public class Phone extends NativeActivity implements Runnable {
             if (place.getInt(0) == sent) {
                 look(more, place.getInt(4), place.getInt(8), place.getInt(12));
             }
+            return;
+        }
+        if (what == BACK) {
+            hearsBack = true;
+            return;
+        } else if (what == LEAVE) {
+            moveTaskToBack(true);
             return;
         }
         if (menu != null) {
