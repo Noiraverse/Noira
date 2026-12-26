@@ -433,6 +433,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.53
+
+- The compiler builds from the released 0.0.32 again. The last two versions used `min` and `max` for ints in the compiler itself, which that one doesn't have.
+
 ### 0.3.52
 
 - Loops such as `while i < size` with `i += 1` or `i += step` in them look once in front whether all places are in the list, as `for` loops do since 0.3.38. When that isn't certain, they look each time, and stop at the same place with the same message. Such loops take about 14% less time.

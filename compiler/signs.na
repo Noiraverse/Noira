@@ -104,7 +104,7 @@ fn both_fit(kind: text, a: Range, b: Range) -> bool
 fn range_in(m: Maker, s: Signs, v: int, part: int) -> Range
   let out = range_of(m, s, v)
   if out.low >= 0 and out.high > shift_left(1, 31)
-    out.high = min(out.high, compared_most(m, s, v, part))
+    out.high = least_of(out.high, compared_most(m, s, v, part))
   return out
 
 # The most that this can be in a part because it was compared there, or the highest int.
@@ -118,18 +118,23 @@ fn compared_most(m: Maker, s: Signs, v: int, part: int) -> int
       if fact.kind == "lt" and goes(s, fact.args[0]) == goes(s, v)
         let most = most_of(m, s, fact.args[1])
         if most > 0
-          out = min(out, most - 1)
+          out = least_of(out, most - 1)
     if here.above == part
       return out
     part = here.above
     far += 1
   return out
 
+fn least_of(a: int, b: int) -> int
+  if a < b
+    return a
+  return b
+
 # `most_of` in this part.
 fn most_in(m: Maker, s: Signs, v: int, part: int) -> int
   let out = most_of(m, s, v)
   if out > shift_left(1, 31)
-    return min(out, compared_most(m, s, v, part))
+    return least_of(out, compared_most(m, s, v, part))
   return out
 
 fn range_of(m: Maker, s: Signs, v: int) -> Range
@@ -316,7 +321,7 @@ fn most_of_phi(m: Maker, s: Signs, v: int) -> int
       let high = compared_most(m, s, o.args[0], o.part)
       if more < 0 or more > shift_left(1, 61) or high > shift_left(1, 61)
         return -1
-      out = max(out, high + more)
+      out = most_of_both(out, high + more)
     else
       out = most_of_both(out, most_of(m, s, other))
       if out < 0
