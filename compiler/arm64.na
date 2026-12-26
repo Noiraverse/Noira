@@ -733,7 +733,21 @@ fn arm_outside(f: Fast, a: Code, o: Op)
     else
       push(moves, new_move(f, places.at[i], o.args[i]))
   move_all(f, a, moves)
+  for i in 0..length(o.args)
+    if not is_double(o, i)
+      continue
+    if places.at[i] < 0
+      # ldr s16, [sp, ...]; fcvt d16, s16; str d16, [sp, ...]
+      arm_memory(a, 2, false, 48, 31, (-places.at[i] - 1) * 8)
+      arm_op(a, "1e22c000", 48, 48, 0)
+      arm_memory(a, 1, true, 48, 31, (-places.at[i] - 1) * 8)
+    else
+      # fcvt d, s
+      arm_op(a, "1e22c000", places.at[i], places.at[i], 0)
   arm_call_mac(a, o.n)
+  if bit_and(o.doubles, 1) == 1
+    # fcvt s0, d0
+    put(a, "00 40 62 1e")
   if o.number
     # fmov s30, s0
     arm_move(f, a, 62, 32)

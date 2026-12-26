@@ -21,6 +21,13 @@ library "ucrtbase.dll", "libm.so.6", "libSystem.B.dylib"
   # `powf` never looks at the last two.
   fn power_and_more(a: number, b: number, c: number, d: number) -> number = "powf"
 
+# The same with 64 bits for each number, which C calls a `double`.
+library "ucrtbase.dll", "libm.so.6", "libSystem.B.dylib"
+  fn double_power(a: number64, b: number64) -> number64 = "pow"
+  fn double_sum(a: number64, b: number64, c: number64) -> number64 = "fma"
+  fn scaled(a: number64, by: int32) -> number64 = "ldexp"
+  fn rounded(a: number64) -> int = "llround"
+
 # Changes the list while the other values are worked out.
 fn grown(l: [number]) -> int
   l[0] = 9.0
@@ -73,6 +80,7 @@ fn main()
     count += size_of("a text of some length, so that a leak would show")
   print(text(count))
   lists_for_c()
+  doubles_for_c(length(args()))
   size_of("a" + from_bytes([0]))
 
 fn lists_for_c()
@@ -85,3 +93,12 @@ fn lists_for_c()
   # A value after the slice changes the list, so the slice is a list of its own.
   copy_out(b, slice(l, 0, 2), grown(l))
   print(f"{get_number(b, 0)} {l[0]}")
+
+fn doubles_for_c(start: int)
+  let half = 0.5 + number(start)
+  let kept = 3.25 + number(start)
+  print(text(double_power(2.0, half)) + " " + text(double_sum(half, 3.0, kept)) + " " + text(scaled(kept, 2 + start)) + " " + text(rounded(kept * 10.0)))
+  let sum = 0.0
+  for i in 0..100
+    sum += double_power(half, 2.0) + kept + half
+  print(text(sum))

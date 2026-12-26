@@ -1740,6 +1740,22 @@ fn write_system(f: Fast, a: Code, o: Op)
 
 # Where C wants the values of a call, except on Windows: `at` has a register for each, from 32 on for numbers, or
 # -1 - n for the place n on the stack. `stack` is how many go there.
+# Whether the library wants this value as a number with 64 bits. `doubles` has a bit for each, after the one for the result.
+fn is_double(o: Op, i: int) -> bool
+  return bit_and(shift_right(o.doubles, i + 1), 1) == 1
+
+# Makes 64 bits of a number that already waits in its register, below xmm8, or on the stack from `rsp` on. `free` is a register
+# that nobody needs.
+fn double_register(a: Code, reg: int)
+  # cvtss2sd reg, reg
+  put(a, "f3 0f 5a")
+  push(a.code, 192 + reg * 9)
+
+fn double_on_stack(a: Code, slot: int, free: int)
+  # cvtss2sd free, [rsp + ...]; movsd [rsp + ...], free
+  op_spot(a, 243, false, 3930, free, Spot(base=4, more=slot * 8), 0)
+  op_spot(a, 242, false, 3857, free, Spot(base=4, more=slot * 8), 0)
+
 record Outside at:[int] stack=0 numbers=0
 
 fn places_outside(a: Code, f: Fast, o: Op) -> Outside
@@ -1786,6 +1802,11 @@ fn write_outside(f: Fast, a: Code, o: Op)
   # Our own functions leave xmm8 to xmm15 as they are, and C doesn't. movsd [rsp + ...], xmm
   for i in 0..8
     op_spot(a, 242, false, 3857, 8 + i, Spot(base=4, more=(places.stack + i) * 8), 0)
+  for i in 0..length(o.args)
+    if is_double(o, i) and places.at[i] < 0
+      double_on_stack(a, -places.at[i] - 1, 8)
+    else if is_double(o, i)
+      double_register(a, places.at[i] - 32)
   # mov eax, how many numbers there are, because functions such as `printf` look there. call [name]
   put_int(a, "b8", places.numbers)
   put(a, "ff 15")
@@ -1793,6 +1814,9 @@ fn write_outside(f: Fast, a: Code, o: Op)
   for i in 0..8
     op_spot(a, 242, false, 3856, 8 + i, Spot(base=4, more=(places.stack + i) * 8), 0)
   write_saves(f, a, o, false)
+  if bit_and(o.doubles, 1) == 1
+    # cvtsd2ss xmm0, xmm0
+    put(a, "f2 0f 5a c0")
   if o.number
     move(f, a, o.place, 16)
   else
@@ -1816,6 +1840,11 @@ fn write_windows(f: Fast, a: Code, o: Op)
       push(moves, new_move(f, 6 + i, o.args[i]))
   # Nothing is in the room for those four yet.
   move_around(f, a, moves, given_to())
+  for i in 0..length(o.args)
+    if is_double(o, i) and i < 4
+      double_register(a, i)
+    else if is_double(o, i)
+      double_on_stack(a, i, 5)
   # call [name]
   put(a, "ff 15")
   fix(a, "windows", o.n)
@@ -1823,6 +1852,9 @@ fn write_windows(f: Fast, a: Code, o: Op)
     # test eax, eax; setne al; movzx eax, al
     put(a, "85 c0 0f 95 c0 0f b6 c0")
   write_saves(f, a, o, false)
+  if bit_and(o.doubles, 1) == 1
+    # cvtsd2ss xmm0, xmm0
+    put(a, "f2 0f 5a c0")
   if o.number
     move(f, a, o.place, 16)
   else

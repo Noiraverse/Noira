@@ -10,7 +10,7 @@ A test fails when a word or function is missing here.
 |---|---|
 | Files | Their names end in `.na`. `use lex` adds the file `lex.na` from the same folder |
 | Libraries of Noira | `use physics` also finds `libraries/physics.na`, and then its names are `physics.load()` and `physics.Body` |
-| Libraries in C | `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use |
+| Libraries in C | `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`, or `library "Metal.framework"` for one of macOS, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use |
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)`. The fields can also stand on lines of their own below, indented |
 | Choices | `enum Page list new import`, used as `Page.list`, and `match`. "Choices" below says how |
@@ -339,7 +339,7 @@ Building for Linux leaves out the call, the library and every function that only
 
 The program looks for the file next to itself first, and then where the system keeps its libraries. It doesn't start if the file or one of the functions is missing. Functions that nothing in the program calls may be missing, and so may a library that has only those.
 
-- A function can take `int`, `int32`, `number`, `bool`, `text`, `bytes` and `[number]`, and give back all of these except the last two. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`, and only works here. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
+- A function can take `int`, `int32`, `number`, `number64`, `bool`, `text`, `bytes` and `[number]`, and give back all of these except the last two. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`, and only works here. So does `number64`, for C's `double`: `number` is a `float`, and what comes back as a `number64` is rounded to one. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
 - A library gets a copy of a text, and only for this call. A text with a 0 in it stops the program. A text that comes back is copied too.
 - `bytes(96)` makes 96 bytes that start as 0. `put_number(corners, 8, 0.5)` writes a number at byte 8, and `get_int32(event, 0)` reads 32 bits at byte 0. They stop the program when the place isn't inside. `length(corners)` is 96.
 - `corners: [number]` gives the library the numbers themselves, in 32 bits each, without a copy. `draw(slice(corners, 80, 160), 10)` hands over a part, also without one. The library doesn't learn how many there are, so tell it, and it can't make the list longer. It may only use the address during the call.
@@ -432,6 +432,12 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.56
+
+- **New in programs:** a function of a library can take and give back `number64`, C's `double`. Noira's own numbers stay at 32 bits and are only made longer for the call.
+- **New in programs:** a library can be a framework of macOS, such as `library "Metal.framework"`. Both are for windows on Macs, which Noice is getting.
+- GitHub tests Noira on a Mac with an Apple chip and on Linux again after every change.
 
 ### 0.3.55
 

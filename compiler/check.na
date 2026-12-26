@@ -487,7 +487,7 @@ fn is_kind(type: text, kind: text) -> bool
   return kind_of(type) == kind
 
 fn same_type(a: text, b: text) -> bool
-  return a == b or kind_of(a) == "int" and kind_of(b) == "int"
+  return a == b or kind_of(a) == "int" and kind_of(b) == "int" or kind_of(a) == "number" and kind_of(b) == "number"
 
 fn check_type(c: Checker, file: int, line: int, col: int, type: text) -> text
   let kind = kind_of(type)
@@ -1122,6 +1122,9 @@ fn type_of_call(c: Checker, e: Expr) -> text
   if not has_count(c, e, length(f.params))
     return ""
   let gives = f.gives
+  # How many bits a library keeps it in matters only to the call.
+  if gives == "@int32" or gives == "@number64"
+    gives = kind_of(gives)
   let covered = c.covered
   let before = length(c.mistakes)
   for i in 0..length(e.args)

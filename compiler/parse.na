@@ -17,6 +17,7 @@ record Program runtime_functions=false raw=0 window=false part=false rules=0 new
 
 # A file with functions that somebody else made, and what they are called in there. `name` is what the file is called on
 # Windows, `linux` on Linux and `mac` on Macs. The ones that the program doesn't say are empty.
+# On Macs it can also be a framework, which is a folder that macOS has.
 record Library file=0 line=0 col=0 name="" linux="" mac="" functions:[text]
 
 # `library` says that this isn't another file of the same program or library.
@@ -550,7 +551,7 @@ fn system_of_library(name: text) -> text
   let size = length(name)
   if size > 4 and slice(name, size - 4, size) == ".dll"
     return "windows"
-  if size > 6 and slice(name, size - 6, size) == ".dylib"
+  if size > 6 and slice(name, size - 6, size) == ".dylib" or size > 10 and slice(name, size - 10, size) == ".framework"
     return "mac"
   let end = size
   while end > 0 and (name[end - 1] >= 48 and name[end - 1] <= 57 or name[end - 1] == 46)
@@ -582,6 +583,8 @@ fn android_file(name: text) -> text
 fn read_outside_type(p: Parser, gives: bool) -> text
   if eat(p, "int32")
     return "@int32"
+  if eat(p, "number64")
+    return "@number64"
   let place = peek(p)
   let type = read_type(p)
   if gives and kind_of(type) == "bytes"
@@ -591,7 +594,7 @@ fn read_outside_type(p: Parser, gives: bool) -> text
       fail(p, place, "a library can't give a list back. Give it one to fill, or take the address as an `int`.")
     return type
   if kind_of(type) == "list" or kind_of(type) == "dictionary" or kind_of(type) == "record" or kind_of(type) == "maybe"
-    fail(p, place, "a library knows `int`, `int32`, `number`, `bool`, `text`, `bytes` and `[number]`.")
+    fail(p, place, "a library knows `int`, `int32`, `number`, `number64`, `bool`, `text`, `bytes` and `[number]`.")
   return type
 
 fn read_function(p: Parser, start: Token, outside: bool, exported: bool) -> Function

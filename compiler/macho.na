@@ -111,7 +111,7 @@ fn mac_file(a: Code, library: bool, libraries: [Library]) -> [int]
     add(out, 0, 8)
   mac_path(out, 12, 24, "/usr/lib/libSystem.B.dylib")
   for l in libraries
-    mac_path(out, 12, 24, "@rpath/" + l.mac)
+    mac_path(out, 12, 24, path_of_library(l.mac))
   for folder in places_of_libraries(libraries)
     mac_path(out, 2147483676, 12, folder)
   # The signature.
@@ -130,6 +130,12 @@ fn mac_file(a: Code, library: bool, libraries: [Library]) -> [int]
   add_all_bytes(out, names, names_size + 16)
   add_signature(out, data_at, library)
   return out
+
+# A framework such as `Metal.framework` has its library inside, under the same name.
+fn path_of_library(name: text) -> text
+  if length(name) > 10 and slice(name, length(name) - 10, length(name)) == ".framework"
+    return "/System/Library/Frameworks/" + name + "/" + slice(name, 0, length(name) - 10)
+  return "@rpath/" + name
 
 # Where macOS looks for the libraries of a program: next to it, where Homebrew has them, and where its own ones are.
 fn places_of_libraries(libraries: [Library]) -> [text]

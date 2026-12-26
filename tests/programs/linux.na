@@ -1,4 +1,7 @@
 # What only Linux has: signals, files that don't say how large they are, and folders in PATH.
+library "libc.so.6"
+  fn write_numbers(to: bytes, size: int, form: text, a: number64, b: number64, c: number64, d: number64, e: number64, f: number64, g: number64, h: number64, i: number64, n: int32, j: number64) -> int32 = "snprintf"
+
 fn main()
   let words = args()
   if length(words) == 2
@@ -10,6 +13,13 @@ fn main()
   print(text(try run("true", [])) + " " + text(run("false", [])) + " " + text(run("/bin/sh", ["-c", "exit 300"])))
   print(text(try run("sh", ["-c", "kill -9 $$"])))
   print(text(length(try read_file("/proc/self/status")) > 100) + " " + text(length(read_file("/dev/null"))))
+  # More of them than fit in registers.
+  let out = bytes(200)
+  write_numbers(out, 200, "%g %g %g %g %g %g %g %g %g %d %g", 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10, 11.5)
+  let said: [int] = []
+  while get_byte(out, length(said)) != 0
+    push(said, get_byte(out, length(said)))
+  print(from_bytes(said))
   # Larger than the first room for a file that doesn't say its size.
   try run("sh", ["-c", "head -c 300000 /dev/zero | tr '\\0' 'a' > large; rm -f pipe; mkfifo pipe; cat large > pipe &"])
   let large = try read_file("pipe")

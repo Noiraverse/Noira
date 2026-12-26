@@ -1,4 +1,4 @@
-# Tests Noira on Windows, and that two unrelated compilers lead to the same bytes.
+# Tests Noira on Windows, Linux and Macs, and that two unrelated compilers lead to the same bytes.
 name: CI
 
 on:
@@ -40,8 +40,6 @@ jobs:
 
   others:
     name: test (${{ matrix.system }})
-    # Linux is paused, so this only starts by hand.
-    if: github.event_name == 'workflow_dispatch'
     needs: windows
     strategy:
       fail-fast: false
@@ -49,6 +47,8 @@ jobs:
         include:
           - system: linux
             os: ubuntu-latest
+          - system: mac
+            os: macos-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -58,8 +58,7 @@ jobs:
           name: noira
           path: build
       - run: chmod +x build/noira-${{ matrix.system }}
-      # Macs and ARM processors are paused. For each of them, add `mac` with `macos-latest` or `linux-arm` with
-      # `ubuntu-24.04-arm` to the list above.
+      # Linux on ARM processors is paused. For it, add `linux-arm` with `ubuntu-24.04-arm` to the list above.
       - name: Look at the Mac program
         if: matrix.system == 'mac'
         run: |

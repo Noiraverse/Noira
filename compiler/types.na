@@ -7,6 +7,7 @@ noira 1
 #   [int]                             a list
 #   {text: int}                       a dictionary. After the checker it is [text: int], a list that knows its keys
 #   @int32                            an int that a library keeps in 32 bits
+#   @number64                         a number that a library keeps in 64 bits
 #   @nothing                          what a function gives back that gives nothing back
 #   @empty                            that of `none`, where nothing says yet which record it stands for
 #
@@ -27,6 +28,8 @@ fn kind_of(type: text) -> text
       return "nothing"
     if type == "@int32"
       return "int"
+    if type == "@number64"
+      return "number"
     return slice(type, 1, length(type))
   if type[length(type) - 1] == 63
     return "maybe"

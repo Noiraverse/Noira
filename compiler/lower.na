@@ -1582,7 +1582,13 @@ fn lower_outside(w: Whole, m: Maker, p: Place, f: Function, args: [int], e: Expr
       push(given, call_named(w, m, p, "text_for_library", [args[i], whole_number(m, packed_place(e))], e))
     else
       push(given, args[i])
-  let out = add_op(m, Op(kind="windows", number=is_number(f.gives), args=given, n=length(windows()) + 1 + f.slot))
+  let doubles = 0
+  for i in 0..length(f.params)
+    if f.params[i].type == "@number64"
+      doubles = bit_or(doubles, shift_left(2, i))
+  if f.gives == "@number64"
+    doubles += 1
+  let out = add_op(m, Op(kind="windows", number=is_number(f.gives), args=given, n=length(windows()) + 1 + f.slot, doubles=doubles))
   changed(m, w.own)
   let gives = f.gives
   if gives == "@int32"
