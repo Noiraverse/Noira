@@ -1175,7 +1175,7 @@ fn has_text_keys(type: text) -> bool
 
 fn use_own_slice(kinds: [text], e: Expr, type: text)
   e.name = "@slice_" + text(kind_number(kinds, type))
-  push(e.args, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=shift_left(e.file, 48) + shift_left(e.line, 24) + e.col))
+  push(e.args, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=shift_left(e.file + 1, 48) + shift_left(e.line, 24) + e.col))
 
 # Lines.
 

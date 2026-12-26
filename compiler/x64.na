@@ -14,6 +14,7 @@ use builtins
 use owner
 use lower
 use code
+use shorten
 use lanes
 use wide
 use arm64
@@ -140,9 +141,24 @@ fn compile(program: Program, system: text) -> Code
   if program.part
     last = "leave_part"
   write_code(a, lower_start(whole, program.files, inside, last), r)
-  for i in 0..length(whole.functions)
-    set_label(a, i)
-    write_code(a, lower_function(whole, i), r)
+  # Only what something calls. Small functions are often inside all those that call them, and then nothing does.
+  let called: [bool] = []
+  for f in whole.functions
+    push(called, false)
+  let seen = 0
+  let found = true
+  while found
+    found = false
+    for i in 0..length(whole.functions)
+      while seen < length(a.fixes)
+        let to = a.fixes[seen].to
+        if a.fixes[seen].kind == "label" and to < length(called)
+          called[to] = true
+        seen += 1
+      if called[i] and a.labels[i] < 0
+        set_label(a, i)
+        write_code(a, lower_function(whole, i), r)
+        found = true
   if a.arm
     add_arm_lanes(a, own)
     return a
@@ -492,6 +508,10 @@ fn move_all(f: Fast, a: Code, moves: [Move])
 
 fn write_code(a: Code, m: Maker, r: Registers)
   let f = Fast()
+  let start = length(a.code)
+  let first_label = length(a.labels)
+  let first_fix = length(a.fixes)
+  begin_short(a)
   if not a.arm
     find_longs(m)
   let places = give_places(m, r)
@@ -537,7 +557,10 @@ fn write_code(a: Code, m: Maker, r: Registers)
   let even = even_starts(f, m, order)
   for i in 0..length(order)
     let at = order[i]
-    fill_up(a, even[i])
+    if even[i] > 1
+      let before = length(a.code)
+      fill_up(a, even[i])
+      push(a.marks, Mark(kind="even", at=before, to=even[i], old=length(a.code) - before))
     set_label(a, f.labels[at])
     let sum = -1
     for v in f.parts[at].ops
@@ -563,6 +586,8 @@ fn write_code(a: Code, m: Maker, r: Registers)
   for late in f.late
     set_label(a, late.label)
     write_late(f, a, late.op, late.sum)
+  if not a.arm
+    shorten(a, start, first_label, first_fix)
 
 fn enter(f: Fast, a: Code)
   let numbers = length(f.kept) - kept_ints(f)
@@ -705,27 +730,6 @@ fn even_starts(f: Fast, m: Maker, order: [int]) -> [int]
       out[at] = size
   return out
 
-# Does nothing until the next address that `size` divides.
-fn fill_up(a: Code, size: int)
-  let left = (size - length(a.code) % size) % size
-  while a.arm and left > 0
-    # nop
-    put(a, "1f 20 03 d5")
-    left -= 4
-  while left >= 9
-    # nop [rax + rax + 0]
-    put(a, "66 0f 1f 84 00 00 00 00 00")
-    left -= 9
-  if left >= 5
-    put(a, "0f 1f 44 00 00")
-    left -= 5
-  if left >= 3
-    put(a, "0f 1f 00")
-    left -= 3
-  while left > 0
-    push(a.code, 144)
-    left -= 1
-
 fn is_short(f: Fast, part: int) -> bool
   let count = 0
   for v in f.parts[part].ops
@@ -750,6 +754,7 @@ fn less() -> int
   return 12
 
 fn jump_when(f: Fast, a: Code, condition: int, label: int)
+  push(a.marks, Mark(kind="when", at=length(a.code), to=label, old=6, size=6))
   push(a.code, 15)
   push(a.code, 128 + condition)
   fix(a, "label", label)
@@ -1448,6 +1453,16 @@ fn const_of(f: Fast, n: int) -> int
   push(f.ops, Op(kind="const", n=n))
   return length(f.ops) - 1
 
+# The place of a mistake in 32 bits when it fits, as `whole_place` in `runtime.na` says.
+fn small_place(at: int) -> int
+  let file = shift_right(at, 48)
+  let line = bit_and(shift_right(at, 24), 16777215)
+  let how = bit_and(shift_right(at, 20), 15)
+  let col = bit_and(at, 1048575)
+  if file > 255 or line > 8191 or col > 127
+    return at
+  return shift_left(file, 24) + shift_left(how, 20) + shift_left(line, 7) + col
+
 # Stops, because a check failed.
 fn write_late(f: Fast, a: Code, v: int, sum: int)
   let o = f.ops[v]
@@ -1487,7 +1502,7 @@ fn write_late(f: Fast, a: Code, v: int, sum: int)
   else
     what = "too many calls are inside each other here."
     place = o.version
-  push(args, const_of(f, place))
+  push(args, const_of(f, small_place(place)))
   if what != ""
     push(a.words, what)
     push(f.ops, Op(kind="words", n=length(a.words) - 1))

@@ -397,6 +397,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.13
+
+- Programs for x64 are about a fifth smaller, and those that jump a lot are faster: the compiler itself needs 15% less time. Jumps take 2 bytes where their goal is near, functions that nothing calls any more are left out, and the place of a mistake takes half as much room. ARM programs only get the last two, and programs for browsers none.
+
 ### 0.3.12
 
 - A `number` becomes text about 3 times faster, with the same digits as before. Numbers from about 0.0000000001 to 9000000000000000 no longer need ints of any size for that.

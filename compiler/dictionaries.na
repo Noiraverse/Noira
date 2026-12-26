@@ -376,4 +376,4 @@ fn runtime_call(at: Expr, name: text, args: [Expr], type: text) -> Expr
 
 # The place of `at` as one int, as the runtime wants it.
 fn packed_at(at: Expr) -> Expr
-  return Expr(file=at.file, line=at.line, col=at.col, kind="int", type=plain("int"), value=shift_left(at.file, 48) + shift_left(at.line, 24) + at.col)
+  return Expr(file=at.file, line=at.line, col=at.col, kind="int", type=plain("int"), value=shift_left(at.file + 1, 48) + shift_left(at.line, 24) + at.col)

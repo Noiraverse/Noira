@@ -89,10 +89,20 @@ fn new_list(count: int, size: int) -> int
 
 # Stopping.
 
-# `at` has the file in its highest bits, then 24 bits for the line and 24 for the column.
-fn stop(at: int, message: text)
+# Where a mistake is: the number of the file, counted from 1, in the highest bits, then 24 bits for the line and 24 for the column.
+# `small_place` in `x64.na` puts most of them into 32 bits, because programs have a lot of them: 8 for the file, 4 for what
+# `bad_sum` says about it, 13 for the line and 7 for the column. This gives back the long form of both.
+fn whole_place(at: int) -> int
+  if at >= 4294967296
+    return at
+  let line = bit_and(shift_right(at, 7), 8191)
+  let how = bit_and(shift_right(at, 20), 15)
+  return shift_left(shift_right(at, 24), 48) + shift_left(line, 24) + shift_left(how, 20) + bit_and(at, 127)
+
+fn stop(small: int, message: text)
+  let at = whole_place(small)
   let names = load(load(globals() + 16) + 16)
-  let name = text_at(load(names + shift_right(at, 48) * 8))
+  let name = text_at(load(names + shift_right(at, 48) * 8 - 8))
   let line = bit_and(shift_right(at, 24), 16777215)
   print_error(name + ":" + text(line) + ":" + text(bit_and(at, 16777215)) + ": " + message)
   exit(1)
@@ -110,7 +120,8 @@ fn bad_byte(size: int, index: int, at: int)
 
 # Between the line and the column, `at` also has what the program wrote: `+`, `-`, `*`, a `-` in front, `//` or `abs`, and
 # 8 more when `a` and `b` are swapped. One value less keeps functions for browsers small, where each has to fit in the stack.
-fn bad_sum(a: int, b: int, at: int)
+fn bad_sum(a: int, b: int, small: int)
+  let at = whole_place(small)
   let how = bit_and(shift_right(at, 20), 15)
   at -= shift_left(how, 20)
   if how >= 8

@@ -11,7 +11,7 @@ use check
 # The rest is what every function needs. `words` and `ends` come from `lower.na`, and `takes_ints` and `takes_numbers` from
 # `registers.na`. `stops` are the functions in `stops_of_checks`. `pool` has the numbers in `fixed`, and `pool_at` where.
 # `lanes` are the labels of the functions in `lanes.na`.
-record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false windows=false leave=-1 exports:[int] names:[text] counted=false words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] pool:[int] pool_at:[int] heads:[int]
+record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false windows=false leave=-1 exports:[int] names:[text] counted=false words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] pool:[int] pool_at:[int] heads:[int] marks:[Mark]
 
 # The 4 bytes at `at` become the distance to a label, or to a place in `fixed`, among the addresses of the functions of
 # Windows, or among the globals.
@@ -19,6 +19,11 @@ record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm
 # On ARM, `how` says how that goes into the instruction at `at`: 26 and 19 are jumps with that many bits, 1 is the page
 # of 4096 bytes that a place is on, and 2 is where it is on that page.
 record Fix at=0 kind="" to=0 how=0
+
+# What `shorten.na` needs to know about the function at hand, in the order of the code: a label, a jump, a jump `when` something is
+# true, or a start that has to be `even`. `to` is the label, or what the address has to be divided by. The `old` bytes at `at`
+# become `size` bytes at `now`.
+record Mark kind="" at=0 to=0 old=0 size=0 now=0
 
 record Constant what="" at=0 next=-1
 
@@ -61,6 +66,7 @@ fn new_label(a: Code) -> int
 
 fn set_label(a: Code, label: int)
   a.labels[label] = length(a.code)
+  push(a.marks, Mark(kind="label", at=length(a.code), to=label))
 
 # A jump, which is `e9`, or a call, which is `e8`.
 fn jump(a: Code, bytes: text, label: int)
@@ -71,6 +77,8 @@ fn jump(a: Code, bytes: text, label: int)
     else
       put(a, "00 00 00 14")
     return
+  if bytes == "e9"
+    push(a.marks, Mark(kind="jump", at=length(a.code), to=label, old=5, size=5))
   put(a, bytes)
   fix(a, "label", label)
 
@@ -133,3 +141,24 @@ fn constant(a: Code, what: text) -> int
   push(a.texts, Constant(what=what, at=at, next=a.heads[hash]))
   a.heads[hash] = length(a.texts) - 1
   return at
+
+# Does nothing until the next address that `size` divides.
+fn fill_up(a: Code, size: int)
+  let left = (size - length(a.code) % size) % size
+  while a.arm and left > 0
+    # nop
+    put(a, "1f 20 03 d5")
+    left -= 4
+  while left >= 9
+    # nop [rax + rax + 0]
+    put(a, "66 0f 1f 84 00 00 00 00 00")
+    left -= 9
+  if left >= 5
+    put(a, "0f 1f 44 00 00")
+    left -= 5
+  if left >= 3
+    put(a, "0f 1f 00")
+    left -= 3
+  while left > 0
+    push(a.code, 144)
+    left -= 1

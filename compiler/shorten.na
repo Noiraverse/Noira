@@ -1,0 +1,99 @@
+noira 1
+# Makes the machine code of one function for x64 shorter, once all of it is there. A jump that ends close by takes 2 bytes
+# in place of 5 or 6, and one to what comes next anyway goes away.
+use code
+
+# Starts a function. What `Code.marks` has after this belongs to it.
+fn begin_short(a: Code)
+  while length(a.marks) > 0
+    pop(a.marks)
+
+# `start` is where the function starts in the code, `label` its first own label, and `fix` its first place in `fixes`.
+fn shorten(a: Code, start: int, label: int, fix: int)
+  let marks = a.marks
+  for i in 0..length(marks)
+    let m = marks[length(marks) - 1 - i]
+    if m.kind != "label" and m.kind != "even" and m.to >= label
+      m.size = 2
+      if m.kind == "jump" and comes_next(marks, length(marks) - 1 - i)
+        m.size = 0
+  # Everything is as short as it can be now. What doesn't reach its end gets longer again, which can move others too far away.
+  let more = true
+  while more
+    more = false
+    let moved = 0
+    for m in marks
+      m.now = m.at + moved
+      if m.kind == "label"
+        a.labels[m.to] = m.now
+      else
+        if m.kind == "even"
+          m.size = (m.to - m.now % m.to) % m.to
+        moved += m.size - m.old
+    for m in marks
+      if m.size == 2 and m.kind != "even"
+        let far = a.labels[m.to] - m.now - 2
+        if far < -128 or far > 127
+          m.size = m.old
+          more = true
+  let code = slice(a.code, start, length(a.code))
+  let fixes = slice(a.fixes, fix, length(a.fixes))
+  while length(a.code) > start
+    pop(a.code)
+  while length(a.fixes) > fix
+    pop(a.fixes)
+  let from = 0
+  let next = 0
+  for m in marks
+    if m.kind != "label"
+      # The code up to here, with the places in it that still need something.
+      let moved = length(a.code) - start - from
+      while next < length(fixes) and fixes[next].at < m.at
+        fixes[next].at += moved
+        push(a.fixes, fixes[next])
+        next += 1
+      while from < m.at - start
+        push(a.code, code[from])
+        from += 1
+      if m.kind == "even"
+        fill_up(a, m.to)
+      else
+        if m.size == 2
+          let first = 235
+          if m.kind == "when"
+            # From 0f 80 to 70, with the condition in the last 4 bits.
+            first = code[from + 1] - 16
+          push(a.code, first)
+          push(a.code, bit_and(a.labels[m.to] - m.now - 2, 255))
+        else if m.size > 0
+          for i in 0..m.old - 4
+            push(a.code, code[from + i])
+          fixes[next].at = length(a.code)
+          push(a.fixes, fixes[next])
+          add(a.code, 0, 4)
+        next += 1
+      from += m.old
+  let moved = length(a.code) - start - from
+  while next < length(fixes)
+    fixes[next].at += moved
+    push(a.fixes, fixes[next])
+    next += 1
+  while from < length(code)
+    push(a.code, code[from])
+    from += 1
+
+# Whether there is no code between this jump and where it goes.
+fn comes_next(marks: [Mark], which: int) -> bool
+  let at = marks[which].at + marks[which].old
+  for i in which + 1..length(marks)
+    let m = marks[i]
+    if m.at != at
+      return false
+    if m.kind == "label"
+      if m.to == marks[which].to
+        return true
+    else if m.kind == "even" or m.size == 0
+      at += m.old
+    else
+      return false
+  return false

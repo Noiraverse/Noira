@@ -688,8 +688,9 @@ fn wrote(w: Whole, m: Maker, p: Place, tag: int)
 
 # Expressions.
 
+# What `whole_place` in `runtime.na` takes apart again.
 fn packed_place(e: Expr) -> int
-  return shift_left(e.file, 48) + shift_left(e.line, 24) + e.col
+  return shift_left(e.file + 1, 48) + shift_left(e.line, 24) + e.col
 
 fn words(w: Whole, m: Maker, what: text) -> int
   for i in 0..length(w.words)
