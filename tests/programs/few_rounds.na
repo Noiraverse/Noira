@@ -1,0 +1,97 @@
+# Loops with so few rounds that they are written out, and pushes of several numbers at once.
+
+record Corner
+  x = 0.0
+  y = 0.0
+
+fn first_odd(list: [int]) -> int
+  for i in 0..4
+    if list[i] % 2 == 1
+      return i
+  return -1
+
+fn early(stop: int) -> int
+  let sum = 0
+  for i in 0..6
+    if i == stop
+      break
+    if i % 2 == 0
+      continue
+    sum += i * 10
+  return sum
+
+fn around(cells: [int], x: int, y: int) -> int
+  let sum = 0
+  for dy in -1..2
+    for dx in -1..2
+      if (dx != 0 or dy != 0) and x + dx >= 0 and y + dy >= 0 and x + dx < 5 and y + dy < 5
+        sum += cells[(y + dy) * 5 + x + dx]
+  return sum
+
+fn quad(points: [number], x: number, y: number, size: number, dark: number)
+  for corner in 0..4
+    push(points, x + number(corner % 2) * size)
+    push(points, y + number(corner // 2) * size)
+    push(points, 0.25)
+    push(points, 0.5)
+    push(points, dark)
+    push(points, 1.0)
+
+fn main()
+  print(first_odd([2, 4, 5, 7]))
+  print(first_odd([2, 4, 6, 8]))
+  for stop in 0..7
+    print(early(stop))
+  let cells: [int] = []
+  for i in 0..25
+    push(cells, i * i % 7)
+  let sum = 0
+  for y in 0..5
+    for x in 0..5
+      sum = sum * 3 + around(cells, x, y)
+  print(sum)
+  let points: [number] = []
+  for i in 0..9
+    quad(points, number(i) * 1.5, -2.0, 3.0, 0.125)
+  quad(points, 0.0, 0.0, -1.0, 0.0)
+  let all = 0.0
+  for i in 0..length(points)
+    all = all * 0.75 + points[i]
+    if i % 11 == 0
+      print(points[i])
+  print(all)
+  print(length(points))
+  let few: [number] = []
+  push(few, 0.0)
+  push(few, 1.0)
+  push(few, 2.0)
+  push(few, 0.0)
+  push(few, 0.0)
+  push(few, 0.0)
+  push(few, 5.0)
+  let at = Corner(x=3.5, y=4.5)
+  push(few, at.x)
+  push(few, at.y)
+  push(few, -1.0)
+  push(few, -2.0)
+  push(few, 7.0)
+  push(few, 8.0)
+  push(few, at.y)
+  push(few, at.x)
+  for n in few
+    print(n)
+  # What is known about 0 and about numbers that are whole.
+  for i in 0..3
+    print(1.0 / (number(i - 1) * 0.0 + 1.0) + number(i) * 0.1 - number(i) * 2.0)
+    print(number(i - 2) * number(i) - number(3 - i))
+    print(number(16777215 - i) + number(i * 3))
+  let last = 5
+  for i in 0..3
+    let more = i * 2
+    i += more
+    last = i
+    print(i)
+  print(last)
+  let gone: [int] = [1, 2]
+  for i in 0..4
+    print(gone[i])

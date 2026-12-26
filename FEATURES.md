@@ -460,6 +460,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.90
+
+- Loops such as `for corner in 0..4` are written out round by round when they are small. Nothing has to count then, and sums with the place in the loop are worked out beforehand.
+- On PC processors, pushes in a row write up to four numbers at once when some of them are always the same, such as a color. Preparing 1,000 rectangles takes 4.4 µs instead of 7.4.
+
 ### 0.3.89
 
 - In loops where Noira has checked all places beforehand, a byte or an item that is the same in every round is read once, in front of the loop. The edit distance of two texts takes 5% less time.

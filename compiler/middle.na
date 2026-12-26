@@ -31,6 +31,7 @@ use check
 #   globals        an address
 #   field, item, byte, load, load_byte           read memory. A field is `n` bytes from the start of its record
 #   set_field, set_item, store, store_byte       write it, with the new value last
+#   set_items      writes two numbers next to each other, or four. The last one or two values have two numbers each. Only for x64
 #   copy, same_bytes, same_numbers, near_places, find_squares, count_places, find_targets, pack, both_bits, move_along
 #   wide_...       8 numbers at once, as `wide.na` says
 #   call           the function number `n`
@@ -215,6 +216,17 @@ fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
     return both(m, kind, number, b, a)
   if kind == "mul" and is_const(m, a)
     return both(m, kind, number, b, a)
+  if (kind == "fadd" or kind == "fsub" or kind == "fmul") and is_whole(m, a) and is_whole(m, b)
+    let x = whole_of(m.ops[a].n)
+    let y = whole_of(m.ops[b].n)
+    let z = x + y
+    if kind == "fsub"
+      z = x - y
+    else if kind == "fmul"
+      z = x * y
+    # 0 times something below 0 is another 0.
+    if has_exact(z) and (z != 0 or kind != "fmul" or x >= 0 and y >= 0)
+      return pure(m, Op(kind="const", number=true, n=bits_of_whole(z)))
   # Adding takes less time on many processors, and rounds to the same.
   if kind == "fmul" and is_const(m, b) and m.ops[b].n == 1073741824
     return pure(m, Op(kind="fadd", number=true, args=[a, a]))
@@ -302,6 +314,40 @@ fn has_32_bits(m: Maker, v: int, far: int) -> bool
     return has_32_bits(m, o.args[0], far - 1) and has_32_bits(m, o.args[1], far - 1)
   return o.kind == "sar" and has_32_bits(m, o.args[0], far - 1)
 
+# Whether this is a number without a fraction that the program names, and small enough that no sum or product of two is rounded away.
+fn is_whole(m: Maker, v: int) -> bool
+  let o = m.ops[v]
+  return o.kind == "const" and (o.n == 0 or has_exact(whole_of(o.n)) and whole_of(o.n) != 0)
+
+fn has_exact(n: int) -> bool
+  return n > -16777216 and n < 16777216
+
+# The int that a number with these bits is, or 0 when it has a fraction or is too large.
+fn whole_of(bits: int) -> int
+  let power = bit_and(shift_right(bits, 23), 255) - 127
+  if power < 0 or power > 23
+    return 0
+  let digits = bit_or(bit_and(bits, 8388607), 8388608)
+  let out = shift_right(digits, 23 - power)
+  if shift_left(out, 23 - power) != digits
+    return 0
+  if bit_and(bits, 2147483648) != 0
+    return -out
+  return out
+
+fn bits_of_whole(n: int) -> int
+  if n == 0
+    return 0
+  let sign = 0
+  if n < 0
+    sign = 2147483648
+    n = -n
+  let power = 23
+  while n < 8388608
+    n = n * 2
+    power -= 1
+  return sign + shift_left(power + 127, 23) + n - 8388608
+
 fn truth_of(m: Maker, yes: bool) -> int
   if yes
     return whole_number(m, 1)
@@ -321,6 +367,8 @@ fn one(m: Maker, kind: text, number: bool, a: int) -> int
     return o.args[0]
   if kind == "not" and o.kind == "const"
     return truth_of(m, o.n == 0)
+  if kind == "number_of" and o.kind == "const" and has_exact(o.n)
+    return pure(m, Op(kind="const", number=true, n=bits_of_whole(o.n)))
   if kind == "neg" and o.kind == "const"
     return whole_number(m, -o.n)
   return pure(m, Op(kind=kind, number=number, args=[a]))
@@ -336,7 +384,7 @@ fn note_written(m: Maker, what: int, place: int, tag: int, value: int)
 # The value that is certain to be there now, or -1. It only looks at the last few.
 fn written_value(m: Maker, what: int, place: int, tag: int) -> int
   let i = length(m.puts) - 1
-  let end = i - 12
+  let end = i - 16
   while i >= 0 and i > end
     let last = m.puts[i]
     if last.what == what and last.place == place and last.tag == tag and last.version == version_of(m.parts[m.at], tag) and above(m, last.part, m.at)

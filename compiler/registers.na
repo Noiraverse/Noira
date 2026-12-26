@@ -69,9 +69,9 @@ fn fold_address(m: Maker, o: Op)
     if of.kind == "eq" or of.kind == "lt"
       o.args = [of.args[0], of.args[1]]
       o.kind = "not_" + of.kind
-  if not (kind == "load" or kind == "load_byte" or kind == "store" or kind == "store_byte" or kind == "item" or kind == "set_item")
+  if not (kind == "load" or kind == "load_byte" or kind == "store" or kind == "store_byte" or kind == "item" or kind == "set_item" or kind == "set_items")
     return
-  if kind == "item" or kind == "set_item"
+  if kind == "item" or kind == "set_item" or kind == "set_items"
     fold_into(m, o, 1, o.size)
   fold_into(m, o, 0, 1)
 

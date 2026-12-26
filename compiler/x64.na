@@ -1074,7 +1074,7 @@ fn spot_with(f: Fast, a: Code, o: Op, one: int, two: int) -> Spot
   if f.ops[o.args[0]].kind == "globals"
     return Spot(global=true, more=o.n)
   let out = Spot(base=held(f, a, o.args[0], one), more=o.n)
-  if o.kind == "item" or o.kind == "set_item" or o.kind == "byte" or o.wide or o.kind == "wide_store"
+  if o.kind == "item" or o.kind == "set_item" or o.kind == "set_items" or o.kind == "byte" or o.wide or o.kind == "wide_store"
     if o.kind != "byte" and o.size == 8
       out.scale = 3
     else if o.size == 4
@@ -1130,6 +1130,23 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
   else if kind == "set_two"
     # movsd [spot], v
     op_spot(a, 242, false, 3857, held_long(f, a, o.args[1], 17) - 16, spot_of(f, a, o), 0)
+  else if kind == "set_items"
+    let low = held_long(f, a, o.args[2], 17)
+    if length(o.args) == 3
+      # movsd [spot], low
+      op_spot(a, 242, false, 3857, low - 16, spot_of(f, a, o), 0)
+    else
+      move(f, a, 17, low)
+      # movhpd xmm1, high
+      if is_long_const(f, o.args[3]) and f.ops[o.args[3]].place < 0
+        put_op(a, 102, false, 3862, 1, 0, 0)
+        push(a.code, 13)
+        fix(a, "fixed", in_pool(a, f.ops[o.args[3]].n))
+      else
+        # unpcklpd xmm1, high
+        op_reg(a, 102, false, 3860, 1, held_long(f, a, o.args[3], 16) - 16)
+      # movups [spot], xmm1
+      op_spot(a, 0, false, 3857, 1, spot_of(f, a, o), 0)
   else if kind == "set_field" or kind == "set_item" or kind == "store"
     write_store(f, a, o)
   else if kind == "store_byte"

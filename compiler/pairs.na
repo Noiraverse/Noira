@@ -216,7 +216,10 @@ fn pair_of(w: Whole, m: Maker, p: Place, a: Expr, b: Expr) -> int
     let left = pair_of(w, m, p, a.args[0], b.args[0])
     return add_op(m, Op(kind=pair_kind(a.kind), number=true, args=[left, pair_of(w, m, p, a.args[1], b.args[1])]))
   let low = value(w, m, p, a)
-  let high = value(w, m, p, b)
+  return two_numbers(m, low, value(w, m, p, b))
+
+# Two numbers with 32 bits as one value.
+fn two_numbers(m: Maker, low: int, high: int) -> int
   if is_const(m, low) and is_const(m, high)
     return whole_number(m, bit_or(bit_and(m.ops[low].n, 4294967295), shift_left(m.ops[high].n, 32)))
   return pure(m, Op(kind="two_of", number=true, args=[low, high]))

@@ -619,6 +619,12 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   let first = -1
   if s.kind != "while"
     first = m.values[outer]
+  if s.kind == "range" and has_few_rounds(w, m, p, s, first, to)
+    for n in m.ops[first].n..m.ops[to].n
+      write_round(w, m, p, s, n, end)
+    leave(m, end, -1)
+    land(m, end)
+    return
   let writes = find_writes(w, p, s)
   if s.kind == "range" or s.kind == "while" or s.kind == "each" and s.first != "" and s.op == "" and not writes[tag_of_list(w, s.args[0].type)]
     let usual = new_join(m)
@@ -634,6 +640,46 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   if m.at >= 0
     write_loop(w, m, p, s, sets, writes, outer, list, to, end)
   land(m, end)
+
+# Whether this is a loop such as `for corner in 0..4`, with so few rounds that they can stand one after the other. Then nothing has
+# to count, and much of what a round works out from its place is known already.
+fn has_few_rounds(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> bool
+  if w.owners[p.function] or not is_const(m, from) or not is_const(m, to) or m.at < 0
+    return false
+  let rounds = m.ops[to].n - m.ops[from].n
+  if rounds < 1 or rounds > 8 or has_loop(s.body)
+    return false
+  let writes: [bool] = []
+  for i in 0..w.tags
+    push(writes, false)
+  let callees: [int] = []
+  let size = look_at_body(w, p.function, s.body, writes, callees)
+  for callee in callees
+    if can_inline(w, p, callee)
+      size += w.sizes[callee]
+  return rounds * size <= 200
+
+fn has_loop(body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "range" or s.kind == "each" or s.kind == "while" or has_loop(s.body)
+      return true
+    for arm in s.arms
+      if has_loop(arm.body)
+        return true
+  return false
+
+fn write_round(w: Whole, m: Maker, p: Place, s: Stmt, n: int, end: int)
+  if m.at < 0 or m.parts[m.at].gone
+    return
+  let next = new_join(m)
+  push(p.ends, end)
+  push(p.nexts, next)
+  add_variable(m, s.name, whole_number(m, n))
+  lower_body(w, m, p, s.body)
+  leave(m, next, -1)
+  land(m, next)
+  pop(p.ends)
+  pop(p.nexts)
 
 # One loop of what `lower_loop` begins. `outer` is where `values` has the place, and `end` is what comes after it.
 fn write_loop(w: Whole, m: Maker, p: Place, s: Stmt, sets: [int], writes: [bool], outer: int, list: int, to: int, end: int)
@@ -1070,13 +1116,26 @@ fn words(w: Whole, m: Maker, what: text) -> int
   return pure(m, Op(kind="words", n=length(w.words) - 1, address=true))
 
 fn length_of(w: Whole, m: Maker, list: int, tag: int) -> int
+  let there = written_value(m, list, noted_length(), tag)
+  if there >= 0
+    return there
   let out = read_op(m, "field", false, [list], 0, tag, m.ops[list].address)
   if not is_const(m, out) and m.ops[out].most < 0
     # No memory has room for more.
     m.ops[out].most = shift_left(1, 47)
   return out
 
+# What a push knows about its list afterwards, as places for `note_written` that no field has.
+fn noted_length() -> int
+  return -2
+
+fn noted_items() -> int
+  return -3
+
 fn items_of(w: Whole, m: Maker, list: int, tag: int) -> int
+  let there = written_value(m, list, noted_items(), tag)
+  if there >= 0
+    return there
   return read_op(m, "field", false, [list], 16, tag, m.ops[list].address)
 
 # An item that is certain to be there.
@@ -2214,6 +2273,18 @@ fn lower_int(w: Whole, m: Maker, p: Place, v: int, e: Expr) -> int
 
 # Most of the time, there is room for one more item.
 # The first value is the list, and all others go to its end.
+# How many of the values from `at` on can be written as one piece: 4 when two of them are the same every time, such as a color,
+# 2 when both are, and otherwise 1.
+fn numbers_at_once(w: Whole, m: Maker, args: [int], at: int) -> int
+  if not m.choose or w.arm or at + 1 >= length(args) or not m.ops[args[at]].number
+    return 1
+  let low = is_const(m, args[at]) and is_const(m, args[at + 1])
+  if at + 3 < length(args) and (low or is_const(m, args[at + 2]) and is_const(m, args[at + 3]))
+    return 4
+  if low
+    return 2
+  return 1
+
 fn lower_push(w: Whole, m: Maker, p: Place, args: [int], e: Expr)
   let list = args[0]
   let more = length(args) - 1
@@ -2237,11 +2308,25 @@ fn lower_push(w: Whole, m: Maker, p: Place, args: [int], e: Expr)
   leave(m, fine, -1)
   land(m, fine)
   let items = items_of(w, m, list, tag)
-  for i in 0..more
-    add_op(m, Op(kind="set_item", args=[items, both(m, "add", false, count, whole_number(m, i)), args[i + 1]], size=size))
+  let i = 0
+  while i < more
+    let place = both(m, "add", false, count, whole_number(m, i))
+    let at_once = numbers_at_once(w, m, args, i + 1)
+    if at_once == 4
+      add_op(m, Op(kind="set_items", args=[items, place, two_numbers(m, args[i + 1], args[i + 2]), two_numbers(m, args[i + 3], args[i + 4])], size=size))
+    else if at_once == 2
+      add_op(m, Op(kind="set_items", args=[items, place, two_numbers(m, args[i + 1], args[i + 2])], size=size))
+    else
+      add_op(m, Op(kind="set_item", args=[items, place, args[i + 1]], size=size))
+    i += at_once
   wrote(w, m, p, tag + 1)
-  add_op(m, Op(kind="set_field", args=[list, both(m, "add", false, count, whole_number(m, more))]))
+  let now = both(m, "add", false, count, whole_number(m, more))
+  add_op(m, Op(kind="set_field", args=[list, now]))
   wrote(w, m, p, tag)
+  if not is_const(m, now) and m.ops[now].most < 0
+    m.ops[now].most = shift_left(1, 47)
+  note_written(m, list, noted_length(), tag, now)
+  note_written(m, list, noted_items(), tag, items)
 
 # A value of a call. For a list and for bytes, `at` is where the first item is that the call may see, `count` is how many there
 # are, and `whole` is the list itself.
