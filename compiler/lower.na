@@ -493,6 +493,10 @@ fn lower_stmt(w: Whole, m: Maker, p: Place, s: Stmt)
     lower_set(w, m, p, s, none)
   else if kind == "if" and sets_one_place(w, m, p, s)
     lower_set(w, m, p, s.arms[0].body[0], s)
+  else if kind == "if" and changes_one_place(w, m, p, s)
+    let condition = s.arms[0].condition
+    if condition
+      change_one_place(w, m, p, condition, s.arms[0].body[0])
   else if kind == "if" and only_moves_ints(w, m, p, s)
     let condition = s.arms[0].condition
     if condition
@@ -738,6 +742,83 @@ fn one_of_two(w: Whole, m: Maker, p: Place, s: Stmt) -> int
   if is_const(m, yes) and is_const(m, no) and m.ops[yes].n == 1 and m.ops[no].n == 0
     return by
   return chosen(m, both(m, "eq", false, by, whole_number(m, 0)), true, no, yes)
+
+# Whether this is an `if` without an `else` that only changes one item of a list, when it depends on what is in memory and
+# everything in it is there already. The processor can't guess that, and a wrong guess takes longer than all of it.
+fn changes_one_place(w: Whole, m: Maker, p: Place, s: Stmt) -> bool
+  if not m.choose or length(s.arms) != 1 or length(s.arms[0].body) != 1
+    return false
+  let line = s.arms[0].body[0]
+  if line.kind != "set" or line.name != "" or not is_in(["=", "+=", "-="], line.op) or line.args[0].kind != "index" or not is_quick(w, p, line.args[1])
+    return false
+  let target = line.args[0]
+  if not is_kind(target.type, "int") and not is_kind(target.type, "bool") or target.args[0].kind != "name" or not is_kind(target.args[0].type, "list")
+    return false
+  if not is_plain(target.args[0]) or not is_quick(w, p, target.args[1])
+    return false
+  let condition = s.arms[0].condition
+  if not condition
+    return false
+  let last = condition
+  if last.kind == "and"
+    last = last.args[1]
+  if not is_in(["==", "!=", "<", "<=", ">", ">="], last.kind) or not is_plain(last)
+    return false
+  return reads_memory(w, p, last.args[0]) and is_quick(w, p, last.args[1]) or is_quick(w, p, last.args[0]) and reads_memory(w, p, last.args[1])
+
+# Whether this is a field or an item that is there, or what is left of one after dividing by a small number. With a large one,
+# the same answer comes nearly every time, and that is easy to guess.
+fn reads_memory(w: Whole, p: Place, e: Expr) -> bool
+  if (e.kind == "%" or e.kind == "mod") and is_plain(e)
+    return e.args[1].kind == "int" and e.args[1].value > 0 and e.args[1].value < 9 and reads_memory(w, p, e.args[0])
+  return (e.kind == "field" or e.kind == "index") and is_quick(w, p, e)
+
+# Does it without going one way or the other. When the answer is no, nothing is added to a place among the globals that
+# nobody reads.
+fn change_one_place(w: Whole, m: Maker, p: Place, condition: Expr, s: Stmt)
+  if condition.kind == "and"
+    let yes = new_join(m)
+    let end = new_join(m)
+    truth_split(w, m, p, condition.args[0], yes, end)
+    land(m, yes)
+    if m.at >= 0
+      change_one_place(w, m, p, condition.args[1], s)
+    leave(m, end, -1)
+    land(m, end)
+    return
+  let compare = value(w, m, p, condition)
+  if is_const(m, compare)
+    if m.ops[compare].n != 0
+      lower_set(w, m, p, s, none)
+    return
+  let zero = whole_number(m, 0)
+  let not_so = both(m, "eq", false, compare, zero)
+  let first = true
+  if m.ops[compare].kind == "not"
+    compare = m.ops[compare].args[0]
+    not_so = compare
+    first = false
+  let asked = m.ops[compare]
+  if asked.kind != "eq" and asked.kind != "lt" or not can_compare(m.ops[asked.args[1]])
+    compare = both(m, "eq", false, compare, zero)
+    first = not first
+  let target = s.args[0]
+  let tag = tag_of_list(w, target.args[0].type)
+  let list = value(w, m, p, target.args[0])
+  let index = chosen(m, compare, first, index_value(w, m, p, target.args[1]), zero)
+  if not is_sure(p, target.args[1])
+    # Without items, 0 would be too far, but it doesn't matter then.
+    check_item(w, m, "check_index", index, both(m, "or", false, length_of(w, m, list, tag), not_so), target.args[1])
+  let nowhere = both(m, "add", false, pure(m, Op(kind="globals")), whole_number(m, globals_size() - 8))
+  let items = chosen(m, compare, first, items_of(w, m, list, tag), nowhere)
+  let v = value(w, m, p, s.args[1])
+  let size = size_of_item(target.args[0].type)
+  if s.op != "="
+    let old = pure(m, Op(kind="item", args=[items, index], size=size, tag=tag + 1, version=version_of(m.parts[m.at], tag + 1)))
+    v = operation(w, m, p, slice(s.op, 0, 1), target, s.args[1], old, chosen(m, compare, first, v, zero))
+  add_op(m, Op(kind="set_item", args=[items, index, v], size=size))
+  wrote(w, m, p, tag + 1)
+  note_version(m, tag + 1)
 
 # Whether this is an `if` without an `else` that only gives ints that are already there to variables, when its last question can be
 # asked without going one way or the other. `choose_ways` can turn that into a choice, with nothing to guess.

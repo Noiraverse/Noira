@@ -230,6 +230,9 @@ fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
     let by = m.ops[m.ops[a].args[1]].n
     if by > 0 and bit_and(by, by - 1) == 0
       return both(m, "eq", false, both(m, "and", false, m.ops[a].args[0], whole_number(m, by - 1)), b)
+  if kind == "eq" and is_const(m, b) and m.ops[b].n == 0 and is_rest(m, m.ops[a])
+    let times = m.ops[m.ops[a].args[1]]
+    return divides(m, m.ops[a].args[0], m.ops[times.args[1]].n)
   # (a + 1) + 2 is a + 3.
   if kind == "sub" and is_const(m, b)
     return both(m, "add", number, a, whole_number(m, -m.ops[b].n))
@@ -238,6 +241,42 @@ fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
     if inner.kind == "add" and is_const(m, inner.args[1])
       return both(m, "add", number, inner.args[0], whole_number(m, m.ops[inner.args[1]].n + m.ops[b].n))
   return pure(m, Op(kind=kind, number=number, args=[a, b]))
+
+# Whether this is what is left after dividing by a number above 2 that the program names: a - a // BY * BY.
+fn is_rest(m: Maker, o: Op) -> bool
+  if o.kind != "sub" or o.number or o.most < 2
+    return false
+  let times = m.ops[o.args[1]]
+  return times.kind == "mul" and is_const(m, times.args[1]) and m.ops[times.args[1]].n == o.most + 1
+
+# Whether `by` divides `a`, without dividing. For an odd number there is another one that gives 1 when the two are
+# multiplied and only the lowest 64 bits are kept. That turns every multiple BY * Q into Q, and all others into something
+# that is too far from 0 to be a Q. Granlund and Montgomery, "Division by invariant integers using multiplication",
+# part 9.
+fn divides(m: Maker, a: int, by: int) -> int
+  let odd = by
+  while bit_and(odd, 1) == 0
+    odd = shift_right(odd, 1)
+  let zero = whole_number(m, 0)
+  let even = both(m, "eq", false, both(m, "and", false, a, whole_number(m, by / odd - 1)), zero)
+  if odd == 1
+    return even
+  # One bit after the other: 1 is always ODD * TIMES + REST * 2^BITS.
+  let times = 0
+  let rest = 1
+  for i in 0..64
+    if bit_and(rest, 1) == 1
+      times = bit_or(times, shift_left(1, i))
+      rest -= odd
+    rest = shift_right(rest, 1)
+  # Moved down, so that one comparison finds those from -FAR to FAR.
+  let far = highest_int() / odd
+  let least = -highest_int() - 1
+  let moved = both(m, "add", false, both(m, "mul", false, a, whole_number(m, times)), whole_number(m, least + far))
+  let fits = both(m, "lt", false, moved, whole_number(m, least + far + far + 1))
+  if odd == by
+    return fits
+  return both(m, "and", false, even, fits)
 
 # Whether `a - b` has the bits that are in only one of the two, as programs wrote it before there was `bit_xor`. It always
 # fits in an int.

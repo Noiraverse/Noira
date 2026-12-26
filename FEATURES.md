@@ -460,6 +460,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.80
+
+- `n % 3 == 0` takes one multiplication, for every number that the program names.
+- `if p.score % 3 != 0` with only `sums[p.age] += p.score` in it doesn't go one way or the other any more. When the processor can't guess the answer, that is up to 6 times faster. When the answer is always the same, it can take 1.8 times as long.
+
 ### 0.3.79
 
 - `if i + 1 < length(list) and is_before(list[i + 1], list[i])` with `i += 1` in it asks everything at once and then chooses, so the processor has nothing to guess. An index that a loop only makes larger isn't checked again after `i < length(list)`. Finding shortest paths takes a third less time.

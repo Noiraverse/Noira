@@ -1,0 +1,96 @@
+# An `if` that changes one item of a list, whether a number divides another one, and what must not happen when the answer
+# is no.
+record P age=0 score=0 done=false
+
+fn add_to(all: [P], sums: [int])
+  for p in all
+    if p.score % 3 != 0
+      sums[p.age] += p.score
+
+fn take_from(all: [P], sums: [int])
+  for p in all
+    if not p.done and p.score % 6 == 0
+      sums[p.age] -= p.score
+
+fn mark(list: [int], seen: [bool], most: int)
+  for i in 0..length(list)
+    if list[i] < most
+      seen[list[i]] = true
+
+fn keep_low(list: [int], low: [int])
+  for i in 0..length(list)
+    if list[i] <= low[0]
+      low[0] = list[i]
+
+fn divided(n: int) -> text
+  let out = ""
+  out += if_so(n % 3 == 0) + if_so(n % 5 == 0) + if_so(n % 6 == 0) + if_so(n % 7 != 0) + if_so(n % 10 == 0)
+  out += if_so(n % 24 == 0) + if_so(n % 1000003 == 0) + if_so(n % 2147483647 == 0) + if_so(n % 2147483646 == 0) + if_so(n % 1 == 0)
+  return out
+
+fn if_so(yes: bool) -> text
+  if yes
+    return "1"
+  return "0"
+
+# The slow way, which the compiler can't see through.
+fn slowly(n: int, by: [int]) -> text
+  let out = ""
+  for i in 0..length(by)
+    let left = n - n // by[i] * by[i]
+    out += if_so((left == 0) == (i != 3))
+  return out
+
+fn show(list: [int])
+  let out = ""
+  for n in list
+    out += f"{n} "
+  print(out)
+
+fn main()
+  let highest_int = 9223372036854775807
+  let sums = filled(4, 0)
+  let all: [P] = []
+  for i in 0..40
+    push(all, P(age=i % 4, score=i * i - 300, done=i % 5 == 0))
+  add_to(all, sums)
+  show(sums)
+  take_from(all, sums)
+  show(sums)
+  # The place is too far, but nobody goes there.
+  push(all, P(age=99, score=9))
+  push(all, P(age=-1, score=-3))
+  push(all, P(age=highest_int, score=0))
+  add_to(all, sums)
+  show(sums)
+  add_to([P(age=5, score=3)], [])
+  let seen = filled(5, false)
+  mark([3, 70, 1, 5, 9], seen, 5)
+  for yes in seen
+    print(yes)
+  let low = [8]
+  keep_low([9, 8, 12, 4, 6, -3, 0], low)
+  show(low)
+  # A sum that would not fit, if it were made.
+  let high = [highest_int]
+  add_to([P(score=highest_int - 1), P(score=6)], [0])
+  add_to([P(score=9)], high)
+  show(high)
+
+  let by = [3, 5, 6, 7, 10, 24, 1000003, 2147483647, 2147483646, 1]
+  let n = 12345
+  let wrong = 0
+  for i in 0..3000
+    n = wrapping_add(wrapping_mul(n, 6364136223846793005), 1442695040888963407)
+    let near = n // by[i % 10] * by[i % 10]
+    for k in -2..3
+      for v in [near // 2 + k, i + k, k * 210, near // 4 * 2]
+        if divided(v) != slowly(v, by)
+          wrong += 1
+  for v in [highest_int, highest_int - 1, -highest_int, -highest_int - 1, highest_int - 7, 0]
+    if v > -highest_int and divided(v) != slowly(v, by)
+      wrong += 1
+    print(divided(v))
+  print(wrong)
+  push(all, P(age=4, score=1))
+  add_to(all, sums)
