@@ -367,6 +367,14 @@ The program looks for the file next to itself first, and then where the system k
   The icon is a square PNG, such as 432 dots wide. Android tells apps apart by the `id`, which comes from the name when it isn't there, so an app with another `id` is another app. `files` is a file or a folder next to the program that the app brings with it, and there can be several such lines. `home` makes it one that the person can choose as the home screen, and lets it see which other apps are there.
 
   Two more lines without anything behind them are about the wallpaper of the phone. `wallpaper` shows it behind the window, wherever the program draws nothing solid. `sets_wallpaper` lets the program change it, and Android asks the person nothing about that. In Noice, this is a faded `ui.back` and `set_wallpaper`.
+
+  `owner` is for an app that controls a whole phone, such as one that pauses all other apps for a while. The line alone changes nothing. Someone has to connect a computer to a phone without any accounts and run this once:
+
+  ```
+  adb shell dpm set-device-owner com.example.notes/noira.Owner
+  ```
+
+  After that, the app can pause other apps and forbid things such as installing new ones, and the phone doesn't let anyone remove it. So give the program a way to stop being the owner, or only a reset of the phone ends it. In Noice, `pause_apps`, `forbid` and `leave_phone` do all this.
 - The first time, Noira makes a key and signs every app with it: `.noira/android.key` in your home folder, or `noira\android.key` in `%APPDATA%` on Windows. A phone only takes a new version of an app that has the same key. Keep a copy, and don't give it to anyone.
 - `read_file("sounds/ring.ogg")` finds what `files sounds` brought, and `write_file("notes.txt", …)` writes into the same folder, which belongs to the app and goes away with it. A new version of the app writes its files over older ones with the same names, so save what the person makes under other names.
 - What the program prints goes to the log of the phone, which `adb logcat -s Noira` shows. `args()` and `environment` are empty.
@@ -434,6 +442,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.64
+
+- **New:** `owner` in `app.txt` makes an Android app one that can be the owner of a phone, which pauses other apps and forbids some things. So far, only a stand-in for a phone ran this.
+- **Fixed:** `noira --version` of 0.3.63 didn't say its number.
 
 ### 0.3.63
 

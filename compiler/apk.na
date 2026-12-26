@@ -15,7 +15,7 @@ fn newest_android() -> int
   return 34
 
 # What `app.txt` next to a program says about its app. `icon` has the bytes of a PNG, or nothing.
-record AppWishes name="" id="" version="1.0" count=1 icon:[int] home=false wallpaper=false sets_wallpaper=false files:[text] from=""
+record AppWishes name="" id="" version="1.0" count=1 icon:[int] home=false wallpaper=false sets_wallpaper=false owner=false files:[text] from=""
 
 # Each line is a word and what it is, and those that begin with # are for people.
 fn wishes_for_app(file: text, out: text) -> AppWishes
@@ -41,6 +41,8 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
         w.wallpaper = true
       else if word == "sets_wallpaper" and what == ""
         w.sets_wallpaper = true
+      else if word == "owner" and what == ""
+        w.owner = true
       else if word == "name" and what != ""
         w.name = what
       else if word == "id" and is_app_id(what)
@@ -55,7 +57,7 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
       else if word == "icon" and what != ""
         w.icon = app_icon(folder + what, path)
       else
-        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper` and `sets_wallpaper` alone.")
+        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper`, `sets_wallpaper` and `owner` alone.")
   if w.id == ""
     w.id = id_of_app(w.name)
     if w.id == "noira.app_"
@@ -150,9 +152,12 @@ fn pack_app(path: text, wishes: AppWishes, other: [int])
   let library = numbers_of(read_file(path))
   let zip = Zip()
   add_file(zip, "AndroidManifest.xml", about_app(wishes), 4)
+  if length(wishes.icon) > 0 or wishes.owner
+    add_file(zip, "resources.arsc", list_of_files(wishes), 4)
   if length(wishes.icon) > 0
-    add_file(zip, "resources.arsc", list_of_pictures(wishes.id), 4)
     add_file(zip, "res/icon.png", wishes.icon, 4)
+  if wishes.owner
+    add_file(zip, "res/owner.xml", about_owner(), 4)
   for i in 0..length(wishes.files)
     let name = wishes.files[i]
     add_file(zip, "assets/" + name, numbers_of(read_file(wishes.from + name)), 4)
@@ -203,6 +208,11 @@ fn about_app(w: AppWishes) -> [int]
     push(words, word)
   for n in [16843292, 16843307, 16843376, 16844010]
     push(known, n)
+  if w.owner
+    for word in ["permission", "resource"]
+      push(words, word)
+    for n in [16842758, 16842789]
+      push(known, n)
   s.words = words
   s.known = known
   open_space(s, 256)
@@ -222,7 +232,7 @@ fn about_app(w: AppWishes) -> [int]
     open_line(s, "uses-permission", 1)
     say_text(s, "name", "android.permission.SET_WALLPAPER")
     close_line(s, "uses-permission")
-  if w.home
+  if w.home or w.owner
     # Or Android would hide the other apps from it.
     open_line(s, "queries", 0)
     say_intent(s, "intent", ["android.intent.category.LAUNCHER"])
@@ -233,7 +243,7 @@ fn about_app(w: AppWishes) -> [int]
   open_line(s, "application", about)
   say_text(s, "label", w.name)
   if length(w.icon) > 0
-    say(s, "icon", 1, icon_number())
+    say(s, "icon", 1, file_number(0))
   say_bool(s, "hasCode", true)
   say_bool(s, "extractNativeLibs", false)
   open_line(s, "activity", 6)
@@ -254,7 +264,24 @@ fn about_app(w: AppWishes) -> [int]
   say_intent(s, "intent-filter", ["android.intent.category.LAUNCHER"])
   if w.home
     say_intent(s, "intent-filter", ["android.intent.category.HOME", "android.intent.category.DEFAULT"])
-  for word in ["activity", "application", "manifest"]
+  close_line(s, "activity")
+  if w.owner
+    # `Owner.java`, which only Android itself can call.
+    open_line(s, "receiver", 3)
+    say_text(s, "name", "noira.Owner")
+    say_text(s, "permission", "android.permission.BIND_DEVICE_ADMIN")
+    say_bool(s, "exported", true)
+    open_line(s, "meta-data", 2)
+    say_text(s, "name", "android.app.device_admin")
+    say(s, "resource", 1, file_number(length(files_of(w)) - 1))
+    close_line(s, "meta-data")
+    open_line(s, "intent-filter", 0)
+    open_line(s, "action", 1)
+    say_text(s, "name", "android.app.action.DEVICE_ADMIN_ENABLED")
+    close_line(s, "action")
+    close_line(s, "intent-filter")
+    close_line(s, "receiver")
+  for word in ["application", "manifest"]
     close_line(s, word)
   open_space(s, 257)
   return sheet_bytes(s)
@@ -270,44 +297,71 @@ fn say_intent(s: Sheet, word: text, kinds: [text])
     close_line(s, "category")
   close_line(s, word)
 
-# The first thing of the first kind in the app itself, which is 127.
-fn icon_number() -> int
-  return 2130771968
+# What an owner of the phone may do by itself, without being the owner of it: nothing.
+fn about_owner() -> [int]
+  let s = Sheet()
+  open_line(s, "device-admin", 0)
+  close_line(s, "device-admin")
+  return sheet_bytes(s)
 
-# `resources.arsc`, where Android looks up which file the icon is.
-fn list_of_pictures(id: text) -> [int]
-  let kinds = words_piece(["drawable"])
-  let names = words_piece(["icon"])
-  # The first kind has one thing, which is the same on every phone.
-  let about: [int] = []
-  add(about, 514, 2)
-  add(about, 16, 2)
-  add(about, 20, 4)
-  add(about, 1, 4)
-  add(about, 1, 4)
-  add(about, 0, 4)
+# The files that Android finds by a number. Each is the only one of its kind.
+fn files_of(w: AppWishes) -> [text]
+  let out: [text] = []
+  if length(w.icon) > 0
+    push(out, "res/icon.png")
+  if w.owner
+    push(out, "res/owner.xml")
+  return out
+
+# The number of a file, counted from 0. What is in the app itself has 127 in front, and then its kind, which counts from 1.
+fn file_number(which: int) -> int
+  return 2130771968 + which * 65536
+
+# `resources.arsc`, where Android looks up which files these numbers are.
+fn list_of_files(w: AppWishes) -> [int]
+  let paths = files_of(w)
+  let kinds: [text] = []
+  let names: [text] = []
+  for path in paths
+    if path == "res/icon.png"
+      push(kinds, "drawable")
+      push(names, "icon")
+    else
+      push(kinds, "xml")
+      push(names, "owner")
   let things: [int] = []
-  add(things, 513, 2)
-  # The start has 20 bytes, and then what phone it is for, in 64.
-  add(things, 84, 2)
-  add(things, 104, 4)
-  add(things, 1, 4)
-  add(things, 1, 4)
-  add(things, 88, 4)
-  add(things, 64, 4)
-  add_zeros(things, 60)
-  add(things, 0, 4)
-  # The name is the first one, and the value the first word of the whole file.
-  add(things, 8, 2)
-  add(things, 0, 2)
-  add(things, 0, 4)
-  add(things, 8, 2)
-  add(things, 768, 2)
-  add(things, 0, 4)
+  for i in 0..length(paths)
+    # A kind has one thing, which is the same on every phone.
+    add(things, 514, 2)
+    add(things, 16, 2)
+    add(things, 20, 4)
+    add(things, i + 1, 4)
+    add(things, 1, 4)
+    add(things, 0, 4)
+    add(things, 513, 2)
+    # The start has 20 bytes, and then what phone it is for, in 64.
+    add(things, 84, 2)
+    add(things, 104, 4)
+    add(things, i + 1, 4)
+    add(things, 1, 4)
+    add(things, 88, 4)
+    add(things, 64, 4)
+    add_zeros(things, 60)
+    add(things, 0, 4)
+    # Its name, and as the value the path, both counted in their lists of words.
+    add(things, 8, 2)
+    add(things, 0, 2)
+    add(things, i, 4)
+    add(things, 8, 2)
+    add(things, 768, 2)
+    add(things, i, 4)
+  let kind_words = words_piece(kinds)
+  let name_words = words_piece(names)
+  let id = w.id
   let inside: [int] = []
   add(inside, 512, 2)
   add(inside, 288, 2)
-  add(inside, 288 + length(kinds) + length(names) + length(about) + length(things), 4)
+  add(inside, 288 + length(kind_words) + length(name_words) + length(things), 4)
   add(inside, 127, 4)
   for i in 0..128
     if i < length(id) and i < 127
@@ -315,17 +369,17 @@ fn list_of_pictures(id: text) -> [int]
     else
       add(inside, 0, 2)
   add(inside, 288, 4)
-  add(inside, 1, 4)
-  add(inside, 288 + length(kinds), 4)
-  add(inside, 1, 4)
+  add(inside, length(paths), 4)
+  add(inside, 288 + length(kind_words), 4)
+  add(inside, length(paths), 4)
   add(inside, 0, 4)
-  let files = words_piece(["res/icon.png"])
+  let files = words_piece(paths)
   let out: [int] = []
   add(out, 2, 2)
   add(out, 12, 2)
-  add(out, 12 + length(files) + length(inside) + length(kinds) + length(names) + length(about) + length(things), 4)
+  add(out, 12 + length(files) + length(inside) + length(kind_words) + length(name_words) + length(things), 4)
   add(out, 1, 4)
-  for piece in [files, inside, kinds, names, about, things]
+  for piece in [files, inside, kind_words, name_words, things]
     push_all(out, piece)
   return out
 

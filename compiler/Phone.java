@@ -12,6 +12,7 @@ package noira;
 import android.app.ActivityOptions;
 import android.app.NativeActivity;
 import android.app.WallpaperManager;
+import android.app.admin.DevicePolicyManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
@@ -69,6 +70,7 @@ import java.nio.FloatBuffer;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -98,6 +100,13 @@ public class Phone extends NativeActivity implements Runnable {
     // WALLPAPER makes a picture the wallpaper of the phone: 1 for the home screen, 2 for the locked one or 3 for both, how wide and how high
     // it is, and its dots as those of an icon. It needs `sets_wallpaper` in app.txt.
     static final int APPS = 1, ICON = 2, OPEN = 3, OPEN_FROM = 5, PLACES = 6, WALLPAPER = 7;
+    // APPS_NOW is APPS with a third text for each app, which is "1" when it is paused.
+    // The rest is for the owner of the phone, which only an app with `owner` in app.txt can be. OWNS gives a byte back when it is. PAUSE has a
+    // number that is 0 to let apps go on, and then their "package/class", each with a zero. It answers with a byte and those that Android
+    // didn't take, in the same way. FORBID has such a number too, and then what a person can't do, from the class UserManager of Android,
+    // and gives a byte back when that holds now. After LEAVE_PHONE, the app isn't the owner any more.
+    static final int APPS_NOW = 8, OWNS = 9, PAUSE = 10, FORBID = 11, LEAVE_PHONE = 12;
+    static final int SUSPENDED = 1 << 30;
     // Through the fourth one, with an answer too. A stream has any number, and begins when it is named first. It has 48,000 frames in
     // a second, each with a float for left and one for right. SOUND puts some at a place that is counted in frames from the start of the
     // stream, 8 bytes behind the number, and they can still be written over until they play. Where nothing is, there is silence. The
@@ -532,12 +541,17 @@ public class Phone extends NativeActivity implements Runnable {
     byte[] app(int what, byte[] more) throws Exception {
         PackageManager all = getPackageManager();
         Intent opens = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        if (what == APPS) {
+        if (what >= OWNS && what <= LEAVE_PHONE) {
+            return own(what, more);
+        } else if (what == APPS || what == APPS_NOW) {
             StringBuilder out = new StringBuilder();
             for (ResolveInfo each : all.queryIntentActivities(opens, 0)) {
                 String name = each.loadLabel(all).toString().replace("\0", "");
                 out.append(each.activityInfo.packageName).append('/').append(each.activityInfo.name).append('\0');
                 out.append(name).append('\0');
+                if (what == APPS_NOW) {
+                    out.append((each.activityInfo.applicationInfo.flags & SUSPENDED) != 0 ? "1" : "").append('\0');
+                }
             }
             return out.toString().getBytes("UTF-8");
         } else if (what == ICON) {
@@ -610,6 +624,49 @@ public class Phone extends NativeActivity implements Runnable {
             return new byte[1];
         }
         return new byte[0];
+    }
+
+    // What only the owner of the phone can do. Android stops anyone else with a SecurityException, and then the answer is empty.
+    byte[] own(int what, byte[] more) throws Exception {
+        DevicePolicyManager rules = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+        ComponentName owner = new ComponentName(this, Owner.class);
+        if (!rules.isDeviceOwnerApp(getPackageName())) {
+            return new byte[0];
+        }
+        if (what == OWNS) {
+            return new byte[1];
+        } else if (what == LEAVE_PHONE) {
+            rules.clearDeviceOwnerApp(getPackageName());
+            return new byte[1];
+        }
+        boolean on = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN).getInt(0) != 0;
+        String said = new String(more, 4, more.length - 4, "UTF-8");
+        if (what == FORBID) {
+            if (on) {
+                rules.addUserRestriction(owner, said);
+            } else {
+                rules.clearUserRestriction(owner, said);
+            }
+            // It says nothing when it doesn't know the word.
+            Bundle all = (Bundle) DevicePolicyManager.class.getMethod("getUserRestrictions", ComponentName.class).invoke(rules, owner);
+            return new byte[all.getBoolean(said) == on ? 1 : 0];
+        }
+        // An app can have more than one name that a person can open, but it is paused as a whole.
+        String[] ids = said.isEmpty() ? new String[0] : said.split("\0");
+        LinkedHashSet<String> names = new LinkedHashSet<String>();
+        for (String id : ids) {
+            names.add(id.split("/")[0]);
+        }
+        String[] refused = (String[]) DevicePolicyManager.class
+                .getMethod("setPackagesSuspended", ComponentName.class, String[].class, boolean.class)
+                .invoke(rules, owner, names.toArray(new String[0]), on);
+        StringBuilder out = new StringBuilder("+");
+        for (String id : ids) {
+            if (Arrays.asList(refused).contains(id.split("/")[0])) {
+                out.append(id).append('\0');
+            }
+        }
+        return out.toString().getBytes("UTF-8");
     }
 
     @Override
