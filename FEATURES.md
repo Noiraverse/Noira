@@ -464,6 +464,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.108
+
+- A value that is only worked out for a call goes right into the register where the call takes it. Programs get a bit shorter: the compiler itself is 8 KB smaller.
+
 ### 0.3.107
 
 - What comes out of a subtraction or a division goes where its first value was, which saves two moves, and testing a few bits takes shorter instructions.

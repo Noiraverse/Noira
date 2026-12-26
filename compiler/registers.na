@@ -301,6 +301,7 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
     if m.ops[v].kind == "phi"
       for arg in m.ops[v].args
         wishes[arg] = v
+  let hands = find_hands(m, r, s)
   let able: [bool] = []
   for i in 0..length(m.ops)
     push(able, false)
@@ -339,6 +340,8 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
       let places: [int] = []
       for member in members_of(c, v)
         add_wished(places, m, r, c, member, wishes[member])
+        if hands[member] >= 0
+          push(places, hands[member])
       seat(m, r, s, v, places)
       if o.place >= 0
         used[o.place] = true
@@ -364,6 +367,26 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
   for i in 0..length(r.numbers)
     if i >= r.numbers_kept and used[r.numbers[i]]
       push(out.kept, r.numbers[i])
+  return out
+
+# The registers where calls take their values. A value that is already there needs no move.
+fn find_hands(m: Maker, r: Registers, s: Seat) -> [int]
+  let out: [int] = []
+  for i in 0..length(m.ops)
+    push(out, -1)
+  for v in s.order
+    if m.ops[v].kind == "call"
+      let ints = 0
+      let numbers = 0
+      for arg in m.ops[v].args
+        if m.ops[arg].number
+          if numbers < length(r.takes_numbers)
+            out[arg] = r.takes_numbers[numbers]
+          numbers += 1
+        else
+          if ints < length(r.takes_ints)
+            out[arg] = r.takes_ints[ints]
+          ints += 1
   return out
 
 # Whether this op gives a value.
