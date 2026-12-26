@@ -1,0 +1,246 @@
+noira 1
+# Loops such as `for x in 0..wide` with `cells[y * wide + x]` in them. When both ends of the loop are certain to be in the
+# list, so is everything in between. This asks for that once, in front of the loop, and then runs a loop that doesn't ask
+# each time. When it isn't certain, the usual loop does it all, and stops at the right place with the right message.
+#
+# An index can have the place of the loop, what stays the same in all rounds, and `+`, `-` and `*` of those. Each part gets
+# the least and the most that it can be, which `Ends` has as the places of two ops.
+use lex
+use parse
+use check
+use middle
+use lower
+use eights
+
+# `name` is the place of the loop, `from` its first value and `last` the last one. `changed` are all names that the loop
+# gives a value. `lets` are those that get one once in each round, and `values` what that is. `writes` are the kinds of
+# memory that change. `found` are the lists and texts with an index that this can ask for, and `sure` those indexes
+# and what `lets` adds to them.
+record Sure name="" from=0 last=0 changed:[text] lets:[text] values:[Expr] writes:[bool] found:[Expr] sure:[Expr] size=0 fits=true
+
+record Ends low=0 high=0
+
+# How large the parts of an index can be, in bits.
+fn part_bits() -> int
+  return 30
+
+# Adds the loop that doesn't ask, and gives back what it can leave out. The usual one comes in `no`. Without any, nothing
+# is added.
+fn sure_items(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int, writes: [bool], no: int) -> [Expr]
+  let l = Sure(name=s.name, writes=writes)
+  if s.kind == "each"
+    l.name = s.first
+  if w.owners[p.function] or w.raw[p.function] or is_const(m, from) and is_const(m, to) and m.ops[to].n - m.ops[from].n < 8
+    return l.sure
+  names_changed(s.body, l.changed)
+  look_for_items(w, p, l, s.body, false)
+  if not l.fits or l.size > 16 * length(l.found) or l.size > 150 or length(l.found) == 0 or is_in(l.changed, l.name)
+    l.sure = []
+    return l.sure
+  # With fewer rounds, asking takes longer than it saves.
+  go_on_if(m, both(m, "lt", false, whole_number(m, 7), both(m, "sub", false, to, from)), no)
+  go_on_unless(m, both(m, "lt", false, from, whole_number(m, 0)), no)
+  go_on_if(m, both(m, "lt", false, to, whole_number(m, shift_left(1, part_bits()))), no)
+  l.from = from
+  l.last = both(m, "sub", false, to, whole_number(m, 1))
+  for e in l.found
+    let list = fixed_value(w, m, p, e.args[0], no)
+    let size = length_of(w, m, list, tag_of_list(w, e.args[0].type))
+    let ends = ends_of(w, m, p, l, e.args[1], no)
+    go_on_unless(m, both(m, "lt", false, ends.low, whole_number(m, 0)), no)
+    go_on_if(m, both(m, "lt", false, ends.high, size), no)
+  return l.sure
+
+fn names_changed(body: [Stmt], out: [text])
+  for s in body
+    if s.kind == "set" and s.args[0].kind == "name"
+      push(out, s.args[0].name)
+    else if s.kind != "set"
+      if s.name != ""
+        push(out, s.name)
+      if s.first != ""
+        push(out, s.first)
+    names_changed(s.body, out)
+    for arm in s.arms
+      names_changed(arm.body, out)
+
+# `sometimes` is for lines that not every round gets to.
+fn look_for_items(w: Whole, p: Place, l: Sure, body: [Stmt], sometimes: bool)
+  let later = sometimes
+  for s in body
+    if s.kind == "each" or s.kind == "range" or s.kind == "while" or length(s.body) > 0
+      l.fits = false
+    for e in s.args
+      look_for_items_in(w, p, l, e, later)
+    if s.kind == "let" and not later and count_name(l.changed, s.name) == 1 and index_bits(w, l, s.args[0]) >= 0
+      push(l.lets, s.name)
+      push(l.values, s.args[0])
+    let first = true
+    for arm in s.arms
+      let by = arm.condition
+      if by
+        look_for_items_in(w, p, l, by, later or not first)
+      look_for_items(w, p, l, arm.body, true)
+      first = false
+    if length(s.arms) > 0
+      # `continue` may be in there.
+      later = later or leaves_round(s.arms)
+
+fn leaves_round(arms: [Arm]) -> bool
+  for arm in arms
+    for s in arm.body
+      if s.kind == "continue" or s.kind == "break" or s.kind == "return" or leaves_round(s.arms)
+        return true
+  return false
+
+fn count_name(names: [text], name: text) -> int
+  let out = 0
+  for other in names
+    if other == name
+      out += 1
+  return out
+
+fn look_for_items_in(w: Whole, p: Place, l: Sure, e: Expr, sometimes: bool)
+  l.size += 1
+  # These take so long that asking makes no difference.
+  if e.kind == "entry" or e.kind == "dictionary" or e.kind == "new" or e.kind == "list" or e.kind == "take" or e.own != "" or e.after != ""
+    l.fits = false
+  if e.kind == "+" and is_kind(e.type, "text")
+    l.fits = false
+  if e.kind == "call"
+    let callee = callee_of(w, false, e)
+    if callee >= 0
+      l.size += w.sizes[callee]
+      if not can_inline(w, p, callee)
+        l.fits = false
+  for i in 0..length(e.args)
+    look_for_items_in(w, p, l, e.args[i], sometimes or i > 0 and (e.kind == "and" or e.kind == "or"))
+  if e.kind != "index" or is_trusted(e.args[1])
+    return
+  let type = e.args[0].type
+  if not is_kind(type, "text") and (not is_kind(type, "list") or l.writes[tag_of_list(w, type)])
+    return
+  if not is_fixed(w, l, e.args[0], 4) or index_bits(w, l, e.args[1]) < 0
+    return
+  # What an `if` is about is often that one of its places isn't in the list.
+  if sometimes and has_whole_number(l, e.args[1])
+    return
+  push(l.found, e)
+  note_sure(l, e.args[1])
+
+fn has_whole_number(l: Sure, e: Expr) -> bool
+  if e.kind == "int"
+    return true
+  if e.kind == "name" and is_in(l.lets, e.name)
+    return has_whole_number(l, l.values[place_of_name(l, e.name)])
+  if e.kind != "+" and e.kind != "-" and e.kind != "*"
+    return false
+  return has_whole_number(l, e.args[0]) or has_whole_number(l, e.args[1])
+
+fn place_of_name(l: Sure, name: text) -> int
+  let i = 0
+  while l.lets[i] != name
+    i += 1
+  return i
+
+fn note_sure(l: Sure, e: Expr)
+  for other in l.sure
+    if other == e
+      return
+  push(l.sure, e)
+  note_lets(l, e)
+
+fn note_lets(l: Sure, e: Expr)
+  if e.kind == "name" and is_in(l.lets, e.name)
+    note_sure(l, l.values[place_of_name(l, e.name)])
+  else if e.kind == "+" or e.kind == "-" or e.kind == "*"
+    note_lets(l, e.args[0])
+    note_lets(l, e.args[1])
+
+# How many bits this can have, when each of its parts has at most `part_bits`. -1 when it can be anything.
+fn index_bits(w: Whole, l: Sure, e: Expr) -> int
+  if not is_plain(e) or not is_kind(e.type, "int")
+    return -1
+  if e.kind == "int"
+    if e.value < 0 or e.value >= shift_left(1, part_bits())
+      return -1
+    return part_bits()
+  if e.kind == "name" and is_in(l.lets, e.name)
+    return index_bits(w, l, l.values[place_of_name(l, e.name)])
+  if e.kind == "name" and e.name == l.name or is_fixed(w, l, e, 4)
+    return part_bits()
+  if e.kind != "+" and e.kind != "-" and e.kind != "*"
+    return -1
+  let a = index_bits(w, l, e.args[0])
+  let b = index_bits(w, l, e.args[1])
+  if a < 0 or b < 0
+    return -1
+  let out = a + b
+  if e.kind != "*"
+    out = a + 1
+    if b > a
+      out = b + 1
+  if out > 62
+    return -1
+  return out
+
+# Whether this is a variable, or a field or an item in others, that has the same value in all rounds.
+fn is_fixed(w: Whole, l: Sure, e: Expr, far: int) -> bool
+  if far == 0 or not is_plain(e)
+    return false
+  if e.kind == "name"
+    return e.name != l.name and not is_in(l.changed, e.name)
+  if e.kind == "field" and is_kind(e.args[0].type, "record")
+    let r = record_index(w, e.args[0].type)
+    return not l.writes[w.firsts[r] + place_in_record(w.records[r], e.name)] and is_fixed(w, l, e.args[0], far - 1)
+  if e.kind != "index" or not is_kind(e.args[0].type, "list")
+    return false
+  let tag = tag_of_list(w, e.args[0].type)
+  let index = e.args[1]
+  if l.writes[tag] or l.writes[tag + 1] or index.kind != "name" and (index.kind != "int" or index.value < 0)
+    return false
+  return is_fixed(w, l, e.args[0], far - 1) and (index.kind == "int" or is_fixed(w, l, index, 1))
+
+# The value of what `is_fixed` said yes to. Goes to `no` when it isn't there.
+fn fixed_value(w: Whole, m: Maker, p: Place, e: Expr, no: int) -> int
+  let out = -1
+  if e.kind == "name"
+    out = value(w, m, p, e)
+  else
+    let holder = fixed_value(w, m, p, e.args[0], no)
+    if e.kind == "field"
+      let r = record_index(w, e.args[0].type)
+      out = read_field(w, m, holder, r, place_in_record(w.records[r], e.name))
+    else
+      let tag = tag_of_list(w, e.args[0].type)
+      let index = value(w, m, p, e.args[1])
+      go_on_unless(m, both(m, "lt", false, index, whole_number(m, 0)), no)
+      go_on_if(m, both(m, "lt", false, index, length_of(w, m, holder, tag)), no)
+      out = item_at(w, m, holder, index, tag, item_of(e.args[0].type))
+  # Only an `if` in the loop may know that a record is there.
+  if not m.ops[out].address and not is_kind(e.type, "int")
+    go_on_unless(m, both(m, "eq", false, out, whole_number(m, 0)), no)
+  return out
+
+fn ends_of(w: Whole, m: Maker, p: Place, l: Sure, e: Expr, no: int) -> Ends
+  if e.kind == "int"
+    let v = value(w, m, p, e)
+    return Ends(low=v, high=v)
+  if e.kind == "name" and is_in(l.lets, e.name)
+    return ends_of(w, m, p, l, l.values[place_of_name(l, e.name)], no)
+  if e.kind == "name" and e.name == l.name
+    return Ends(low=l.from, high=l.last)
+  if e.kind != "+" and e.kind != "-" and e.kind != "*"
+    let v = fixed_value(w, m, p, e, no)
+    go_on_unless(m, both(m, "lt", false, v, whole_number(m, 0)), no)
+    go_on_if(m, both(m, "lt", false, v, whole_number(m, shift_left(1, part_bits()))), no)
+    return Ends(low=v, high=v)
+  let a = ends_of(w, m, p, l, e.args[0], no)
+  let b = ends_of(w, m, p, l, e.args[1], no)
+  if e.kind == "+"
+    return Ends(low=both(m, "add", false, a.low, b.low), high=both(m, "add", false, a.high, b.high))
+  if e.kind == "-"
+    return Ends(low=both(m, "sub", false, a.low, b.high), high=both(m, "sub", false, a.high, b.low))
+  for v in [a.low, b.low]
+    go_on_unless(m, both(m, "lt", false, v, whole_number(m, 0)), no)
+  return Ends(low=both(m, "mul", false, a.low, b.low), high=both(m, "mul", false, a.high, b.high))

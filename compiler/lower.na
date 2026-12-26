@@ -8,6 +8,7 @@ use middle
 use builtins
 use eights
 use dots
+use sure
 use loose
 
 # Everything that is known about the whole program. `owners` says of each function whether it is the runtime's.
@@ -21,8 +22,9 @@ record Whole program:Program runtime:Program functions:[Function] owners:[bool] 
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
-# its value matters. `depth` says how many are inlined around it, and `counted` whether calls count here.
-record Place function=0 base=0 counted=false out=-1 yes=-1 no=-1 depth=0 ends:[int] nexts:[int]
+# its value matters. `depth` says how many are inlined around it, and `counted` whether calls count here. `sure` are
+# indexes that need no check, as `sure.na` says, and `certain` is whether one of them is being worked out.
+record Place function=0 base=0 counted=false out=-1 yes=-1 no=-1 depth=0 ends:[int] nexts:[int] sure:[Expr] certain=false
 
 record Lower whole:Whole maker:Maker
 
@@ -450,7 +452,7 @@ fn lower_body(w: Whole, m: Maker, p: Place, body: [Stmt])
 fn lower_stmt(w: Whole, m: Maker, p: Place, s: Stmt)
   let kind = s.kind
   if kind == "let"
-    add_variable(m, s.name, value(w, m, p, s.args[0]))
+    add_variable(m, s.name, index_value(w, m, p, s.args[0]))
   else if kind == "set"
     lower_set(w, m, p, s)
   else if kind == "if"
@@ -544,7 +546,6 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   let outer = length(m.values)
   let list = -1
   let to = -1
-  let count = -1
   let sets: [int] = []
   find_sets(m, p, s.body, sets)
   if s.kind != "while"
@@ -562,7 +563,29 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   let first = -1
   if s.kind != "while"
     first = m.values[outer]
-  let loop = start_loop(m, sets, find_writes(w, p, s))
+  let writes = find_writes(w, p, s)
+  if s.kind == "range" or s.kind == "each" and s.first != "" and s.op == "" and not writes[tag_of_list(w, s.args[0].type)]
+    let usual = new_join(m)
+    let most = to
+    if s.kind == "each"
+      most = length_of(w, m, list, tag_of_list(w, s.args[0].type))
+    let sure = sure_items(w, m, p, s, first, most, writes, usual)
+    if length(sure) > 0
+      p.sure = sure
+      write_loop(w, m, p, s, sets, writes, outer, list, to, end)
+      p.sure = []
+      land(m, usual)
+  if m.at >= 0
+    write_loop(w, m, p, s, sets, writes, outer, list, to, end)
+  land(m, end)
+
+# One loop of what `lower_loop` begins. `outer` is where `values` has the place, and `end` is what comes after it.
+fn write_loop(w: Whole, m: Maker, p: Place, s: Stmt, sets: [int], writes: [bool], outer: int, list: int, to: int, end: int)
+  let count = -1
+  let first = -1
+  if s.kind != "while"
+    first = m.values[outer]
+  let loop = start_loop(m, sets, writes)
   let yes = new_join(m)
   if s.kind == "while"
     truth_split(w, m, p, s.args[0], yes, end)
@@ -621,7 +644,6 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   if m.at >= 0 and s.kind != "while"
     m.values[outer] = both(m, "add", false, m.values[outer], whole_number(m, 1))
   end_loop(m, loop, sets)
-  land(m, end)
 
 # Whether this adds to a text that nothing needs any more afterwards. `memory.na` can write behind it then.
 fn grows(s: Stmt) -> bool
@@ -669,7 +691,7 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
       free_with(w, m, p, s.name, old)
     free_used(w, m, p, outer)
     return
-  let index = value(w, m, p, target.args[1])
+  let index = index_value(w, m, p, target.args[1])
   let v = value(w, m, p, right)
   let tag = tag_of_list(w, target.args[0].type)
   if target.kind == "entry"
@@ -682,7 +704,7 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
       wrote(w, m, p, tag + 1)
     else
       index = call_named(w, m, p, "place_of_" + key_kind(target.args[0].type), [holder, index, whole_number(m, packed_place(target.args[1]))], target.args[1])
-  else if not is_trusted(target.args[1])
+  else if not is_trusted(target.args[1]) and not is_sure(p, target.args[1])
     check_item(w, m, "check_index", index, length_of(w, m, holder, tag), target.args[1])
   if op != ""
     let list = target.args[0].type
@@ -782,6 +804,19 @@ fn known_address(m: Maker, v: int, type: text)
 fn check_item(w: Whole, m: Maker, kind: text, index: int, size: int, at: Expr)
   # A check that has already been made is known to be true.
   pure_check(m, Op(kind=kind, args=[index, size], n=packed_place(at)))
+
+fn is_sure(p: Place, index: Expr) -> bool
+  for e in p.sure
+    if e == index
+      return true
+  return false
+
+# Nothing in a sure index can be too large.
+fn index_value(w: Whole, m: Maker, p: Place, e: Expr) -> int
+  p.certain = is_sure(p, e)
+  let out = value(w, m, p, e)
+  p.certain = false
+  return out
 
 fn is_trusted(index: Expr) -> bool
   return index.kind == "call" and index.name == "trusted"
@@ -916,14 +951,15 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return read_field(w, m, holder, r, place_in_record(w.records[r], e.name))
   if kind == "index"
     let list = value(w, m, p, e.args[0])
-    let index = value(w, m, p, e.args[1])
+    let index = index_value(w, m, p, e.args[1])
     if is_kind(e.args[0].type, "text")
       # A text never changes.
       let size = pure(m, Op(kind="field", args=[list]))
-      check_item(w, m, "check_byte", index, size, e.args[1])
+      if not is_sure(p, e.args[1])
+        check_item(w, m, "check_byte", index, size, e.args[1])
       return pure(m, Op(kind="byte", args=[list, index], n=8))
     let tag = tag_of_list(w, e.args[0].type)
-    if not is_trusted(e.args[1])
+    if not is_trusted(e.args[1]) and not is_sure(p, e.args[1])
       check_item(w, m, "check_index", index, length_of(w, m, list, tag), e.args[1])
     let type = e.args[0].type
     if type != "" and item_of(type) != ""
@@ -1115,7 +1151,7 @@ fn stops_when_large(program: Program, file: int) -> bool
 
 # `how` is what the program wrote, as in `bad_sum`. When this certainly doesn't fit, it still stops only when it gets here.
 fn check_sum(w: Whole, m: Maker, p: Place, kind: text, how: int, a: int, b: int, at: Expr)
-  if not w.stops[p.function] or m.at < 0 or kind == "check_sub" and is_old_xor(m, a, b)
+  if not w.stops[p.function] or p.certain or m.at < 0 or kind == "check_sub" and is_old_xor(m, a, b)
     return
   if is_const(m, a) and is_const(m, b)
     if fits(kind, m.ops[a].n, m.ops[b].n)
@@ -1369,6 +1405,8 @@ fn start_field(w: Whole, m: Maker, r: int, place: int, holder: int, v: int)
 
 fn make_list(w: Whole, m: Maker, p: Place, items: [int], tag: int, size: int) -> int
   let list = call_function(w, m, p, function_named(w, true, "new_list"), [whole_number(m, length(items)), whole_number(m, size)], 0)
+  # So that loops can read its length and where its items are before they begin.
+  m.ops[list].address = true
   if length(items) > 0
     let at = items_of(w, m, list, tag)
     for i in 0..length(items)

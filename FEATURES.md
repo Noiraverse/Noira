@@ -432,6 +432,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.38
+
+- **Loops over a part of a list or a text take up to 40% less time,** such as `for x in 0..wide` with `cells[y * wide + x]` in it. When both ends of the loop are in the list, everything in between is too, so the program asks once in front of the loop instead of in each round. An index that isn't there still stops the program at the same place, with the same message.
+- Loops read how long a list is, and where it starts, only once, also when the function made the list itself.
+
 ### 0.3.37
 
 - **Printing many lines to a file or another program is much faster:** a million lines take 13 milliseconds instead of 218. `print` and `write` now collect up to 64 KB there before they ask the system to write. In a terminal, each line still comes at once.
