@@ -1,0 +1,440 @@
+noira 1
+# Makes a file that a phone with Android can install from the library that `android.na` writes. It is a zip with that library and
+# with what Android wants to know about the app, and it is signed.
+use systems
+use load
+use running
+use sha256
+use curve
+
+# Android 8. What the app is made for decides which old habits Android keeps for it.
+fn oldest_android() -> int
+  return 26
+
+fn newest_android() -> int
+  return 34
+
+# Turns the library at `path` into the app.
+fn pack_app(path: text)
+  let library: [int] = []
+  let whole = read_file(path)
+  for i in 0..length(whole)
+    push(library, whole[i])
+  let name = name_of_app(path)
+  let zip = Zip()
+  add_file(zip, "AndroidManifest.xml", about_app(name), 4)
+  # Android 15 maps it right out of the file on phones with pages this large.
+  add_file(zip, "lib/arm64-v8a/libmain.so", library, 16384)
+  write_bytes(path, signed_zip(zip, app_key()))
+
+# The name of the file without its ending.
+fn name_of_app(path: text) -> text
+  let start = length(folder_of(path))
+  let end = length(path)
+  for i in start + 1..length(path)
+    if path[i] == 46
+      end = i
+  return slice(path, start, end)
+
+# Android tells apps apart by this. It has the small letters and digits of the name, and a part never begins with a digit.
+fn id_of_app(name: text) -> text
+  let out: [int] = []
+  for i in 0..length(name)
+    let c = name[i]
+    if c >= 65 and c <= 90
+      c += 32
+    if c >= 97 and c <= 122 or c >= 48 and c <= 57
+      push(out, c)
+  return "noira.app_" + from_bytes(out)
+
+# The words of `AndroidManifest.xml`, each once, and its lines. `known` are the numbers that Android has for the first words.
+record Sheet words:[text] known:[int] out:[int]
+
+fn about_app(name: text) -> [int]
+  let s = Sheet()
+  # What is written about a thing has to be in the order of these numbers.
+  # https://developer.android.com/reference/android/R.attr
+  let words = ["theme", "label", "name", "hasCode", "exported", "launchMode", "configChanges", "minSdkVersion", "versionCode"]
+  let known = [16842752, 16842753, 16842755, 16842764, 16842768, 16842781, 16842783, 16843276, 16843291]
+  for word in ["versionName", "windowSoftInputMode", "targetSdkVersion", "extractNativeLibs"]
+    push(words, word)
+  for n in [16843292, 16843307, 16843376, 16844010]
+    push(known, n)
+  s.words = words
+  s.known = known
+  open_space(s, 256)
+  let id = id_of_app(name)
+  open_line(s, "manifest", 3)
+  say_int(s, "versionCode", 1)
+  say_text(s, "versionName", "1.0")
+  say_text(s, "package", id)
+  open_line(s, "uses-sdk", 2)
+  say_int(s, "minSdkVersion", oldest_android())
+  say_int(s, "targetSdkVersion", newest_android())
+  close_line(s, "uses-sdk")
+  open_line(s, "uses-permission", 1)
+  say_text(s, "name", "android.permission.INTERNET")
+  close_line(s, "uses-permission")
+  open_line(s, "application", 3)
+  say_text(s, "label", name)
+  say_bool(s, "hasCode", false)
+  say_bool(s, "extractNativeLibs", false)
+  open_line(s, "activity", 6)
+  # Without a bar for the title: https://developer.android.com/reference/android/R.style#Theme_DeviceDefault_NoActionBar
+  say(s, "theme", 1, 16974121)
+  say_text(s, "name", "android.app.NativeActivity")
+  say_bool(s, "exported", true)
+  # The app is there only once.
+  say(s, "launchMode", 16, 2)
+  # It goes on when the phone turns, gets a keyboard, or changes its language or letters. Without this, Android starts it again.
+  say(s, "configChanges", 17, 1342210047)
+  # The window gets smaller above the keyboard.
+  say(s, "windowSoftInputMode", 17, 16)
+  open_line(s, "intent-filter", 0)
+  for word in ["action", "category"]
+    open_line(s, word, 1)
+    if word == "action"
+      say_text(s, "name", "android.intent.action.MAIN")
+    else
+      say_text(s, "name", "android.intent.category.LAUNCHER")
+    close_line(s, word)
+  for word in ["intent-filter", "activity", "application", "manifest"]
+    close_line(s, word)
+  open_space(s, 257)
+  return sheet_bytes(s)
+
+fn word_in(s: Sheet, word: text) -> int
+  for i in 0..length(s.words)
+    if s.words[i] == word
+      return i
+  push(s.words, word)
+  return length(s.words) - 1
+
+# https://android.googlesource.com/platform/frameworks/base/+/main/libs/androidfw/include/androidfw/ResourceTypes.h
+
+# The start of a piece: its kind, the size of its start and its own size, a line and no comment.
+fn begin_piece(s: Sheet, kind: int, size: int)
+  add(s.out, kind, 2)
+  add(s.out, 16, 2)
+  add(s.out, size, 4)
+  add(s.out, 1, 4)
+  add(s.out, 4294967295, 4)
+
+# 256 says that `android` means the names of Android from here on, and 257 ends that.
+fn open_space(s: Sheet, kind: int)
+  begin_piece(s, kind, 24)
+  add(s.out, word_in(s, "android"), 4)
+  add(s.out, word_in(s, "http://schemas.android.com/apk/res/android"), 4)
+
+# As many values as `count` have to follow.
+fn open_line(s: Sheet, word: text, count: int)
+  begin_piece(s, 258, 36 + count * 20)
+  add(s.out, 4294967295, 4)
+  add(s.out, word_in(s, word), 4)
+  add(s.out, 20, 2)
+  add(s.out, 20, 2)
+  add(s.out, count, 2)
+  add(s.out, 0, 6)
+
+fn close_line(s: Sheet, word: text)
+  begin_piece(s, 259, 24)
+  add(s.out, 4294967295, 4)
+  add(s.out, word_in(s, word), 4)
+
+fn say_value(s: Sheet, word: text, words: int, kind: int, n: int)
+  # Only the package isn't one of Android's own names.
+  if word == "package"
+    add(s.out, 4294967295, 4)
+  else
+    add(s.out, word_in(s, "http://schemas.android.com/apk/res/android"), 4)
+  add(s.out, word_in(s, word), 4)
+  add(s.out, words, 4)
+  add(s.out, 8, 2)
+  add(s.out, 0, 1)
+  add(s.out, kind, 1)
+  add(s.out, n, 4)
+
+fn say(s: Sheet, word: text, kind: int, n: int)
+  say_value(s, word, 4294967295, kind, n)
+
+fn say_int(s: Sheet, word: text, n: int)
+  say(s, word, 16, n)
+
+fn say_bool(s: Sheet, word: text, yes: bool)
+  if yes
+    say(s, word, 18, 4294967295)
+  else
+    say(s, word, 18, 0)
+
+fn say_text(s: Sheet, word: text, what: text)
+  let n = word_in(s, what)
+  say_value(s, word, n, 3, n)
+
+fn sheet_bytes(s: Sheet) -> [int]
+  let letters: [int] = []
+  let starts: [int] = []
+  for word in s.words
+    push(starts, length(letters))
+    # How long it is in UTF-16, and then in bytes.
+    let units = 0
+    for i in 0..length(word)
+      if word[i] < 128 or word[i] >= 192
+        units += 1
+      if word[i] >= 240
+        units += 1
+    for n in [units, length(word)]
+      if n >= 128
+        push(letters, 128 + n / 256)
+      push(letters, n % 256)
+    for i in 0..length(word)
+      push(letters, word[i])
+    push(letters, 0)
+  while length(letters) % 4 != 0
+    push(letters, 0)
+  let pool = 28 + length(starts) * 4
+  let out: [int] = []
+  add(out, 3, 2)
+  add(out, 8, 2)
+  add(out, 8 + pool + length(letters) + 8 + length(s.known) * 4 + length(s.out), 4)
+  add(out, 1, 2)
+  add(out, 28, 2)
+  add(out, pool + length(letters), 4)
+  add(out, length(starts), 4)
+  add(out, 0, 4)
+  # In UTF-8.
+  add(out, 256, 4)
+  add(out, pool, 4)
+  add(out, 0, 4)
+  for n in starts
+    add(out, n, 4)
+  add_all_bytes(out, letters, length(letters))
+  add(out, 384, 2)
+  add(out, 8, 2)
+  add(out, 8 + length(s.known) * 4, 4)
+  for n in s.known
+    add(out, n, 4)
+  add_all_bytes(out, s.out, length(s.out))
+  return out
+
+# The files, as they are in the zip, and the list of them that comes after.
+# https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT
+record Zip out:[int] list:[int] count=0
+
+# Without making it smaller. The file starts at a place that `align` divides.
+fn add_file(z: Zip, name: text, bytes: [int], align: int)
+  let at = length(z.out)
+  let more = (align - (at + 30 + length(name)) % align) % align
+  let about: [int] = []
+  # Version 1.0, letters in UTF-8, as it is, and midnight on January 1, 1980, because an app has no time in it.
+  add(about, 10, 2)
+  add(about, 2048, 2)
+  add(about, 0, 2)
+  add(about, 0, 2)
+  add(about, 33, 2)
+  add(about, zip_sum(bytes), 4)
+  add(about, length(bytes), 4)
+  add(about, length(bytes), 4)
+  add(about, length(name), 2)
+  add(z.out, 67324752, 4)
+  add_all_bytes(z.out, about, length(about))
+  add(z.out, more, 2)
+  add(z.list, 33639248, 4)
+  add(z.list, 10, 2)
+  add_all_bytes(z.list, about, length(about))
+  add_zeros(z.list, 12)
+  add(z.list, at, 4)
+  for i in 0..length(name)
+    push(z.out, name[i])
+    push(z.list, name[i])
+  add_zeros(z.out, more)
+  add_all_bytes(z.out, bytes, length(bytes))
+  z.count += 1
+
+# CRC-32.
+fn zip_sum(bytes: [int]) -> int
+  let table: [int] = []
+  for i in 0..256
+    let n = i
+    for k in 0..8
+      if n % 2 == 1
+        n = differing(n / 2, 3988292384)
+      else
+        n = n / 2
+    push(table, n)
+  let out = 4294967295
+  for b in bytes
+    out = differing(shift_right(out, 8), table[bit_and(differing(out, b), 255)])
+  return 4294967295 - out
+
+# https://source.android.com/docs/security/features/apksigning/v2
+fn signed_zip(z: Zip, key: [int]) -> [int]
+  let files = length(z.out)
+  let end: [int] = []
+  add(end, 101010256, 4)
+  add(end, 0, 4)
+  add(end, z.count, 2)
+  add(end, z.count, 2)
+  add(end, length(z.list), 4)
+  # Here the signature counts as if it weren't there.
+  add(end, files, 4)
+  add(end, 0, 2)
+  let hashes: [int] = []
+  let count = 0
+  for piece in [z.out, z.list, end]
+    let from = 0
+    while from < length(piece)
+      let to = from + 1048576
+      if to > length(piece)
+        to = length(piece)
+      let part: [int] = [165]
+      add(part, to - from, 4)
+      for i in from..to
+        push(part, piece[i])
+      push_all(hashes, sha256(part, 0, length(part)))
+      count += 1
+      from = to
+  let whole: [int] = [90]
+  add(whole, count, 4)
+  push_all(whole, hashes)
+  # 513 is ECDSA with SHA-256.
+  let way: [int] = []
+  add(way, 513, 4)
+  let digest = after(way, sized(sha256(whole, 0, length(whole))))
+  let open = open_key_of(key)
+  let what = after(sized(sized(digest)), after(sized(sized(certificate(key, open))), sized([])))
+  let signer = after(sized(what), after(sized(sized(after(way, sized(signed(key, what))))), sized(open)))
+  let block = sized(sized(signer))
+  let size = length(block) + 36
+  let out = z.out
+  add(out, size, 8)
+  add(out, length(block) + 4, 8)
+  add(out, 1896449818, 4)
+  push_all(out, block)
+  add(out, size, 8)
+  let mark = "APK Sig Block 42"
+  for i in 0..length(mark)
+    push(out, mark[i])
+  let list = length(out)
+  push_all(out, z.list)
+  for i in 0..4
+    end[16 + i] = bit_and(shift_right(list, i * 8), 255)
+  push_all(out, end)
+  return out
+
+# `b` behind `a`.
+fn after(a: [int], b: [int]) -> [int]
+  let out: [int] = []
+  push_all(out, a)
+  push_all(out, b)
+  return out
+
+# With its size in front.
+fn sized(what: [int]) -> [int]
+  let out: [int] = []
+  add(out, length(what), 4)
+  push_all(out, what)
+  return out
+
+# ASN.1, in which keys and certificates are written: https://letsencrypt.org/docs/a-warm-welcome-to-asn1-and-der/
+
+fn tagged(tag: int, what: [int]) -> [int]
+  let out = [tag]
+  if length(what) >= 256
+    push(out, 130)
+    push(out, length(what) / 256)
+  else if length(what) >= 128
+    push(out, 129)
+  push(out, length(what) % 256)
+  push_all(out, what)
+  return out
+
+fn tagged_text(tag: int, what: text) -> [int]
+  let out: [int] = []
+  for i in 0..length(what)
+    push(out, what[i])
+  return tagged(tag, out)
+
+# A number that is never below 0.
+fn tagged_number(bytes: [int]) -> [int]
+  let from = 0
+  while from + 1 < length(bytes) and bytes[from] == 0
+    from += 1
+  let out: [int] = []
+  if bytes[from] >= 128
+    push(out, 0)
+  push_all(out, slice(bytes, from, length(bytes)))
+  return tagged(2, out)
+
+fn signed(key: [int], what: [int]) -> [int]
+  let out = signature(key, sha256(what, 0, length(what)))
+  return tagged(48, after(tagged_number(slice(out, 0, 32)), tagged_number(slice(out, 32, 64))))
+
+# The open part of the key, with the names of ECDSA and P-256.
+fn open_key_of(key: [int]) -> [int]
+  let kind = tagged(48, after(tagged(6, [42, 134, 72, 206, 61, 2, 1]), tagged(6, [42, 134, 72, 206, 61, 3, 1, 7])))
+  return tagged(48, after(kind, tagged(3, after([0, 4], open_key(key)))))
+
+# Android only wants to see that the next version of an app has the same one. So it says nothing about who made the app, and is
+# good until 2075.
+fn certificate(key: [int], open: [int]) -> [int]
+  let way = tagged(48, tagged(6, [42, 134, 72, 206, 61, 4, 3, 2]))
+  let who = tagged(48, tagged(49, tagged(48, after(tagged(6, [85, 4, 3]), tagged_text(12, "Noira")))))
+  let when = tagged(48, after(tagged_text(23, "250101000000Z"), tagged_text(24, "20750101000000Z")))
+  let what = tagged(48, after(after(tagged(2, [1]), way), after(after(who, when), after(who, open))))
+  return tagged(48, after(after(what, way), tagged(3, after([0], signed(key, what)))))
+
+library "bcrypt.dll"
+  fn win_random(how: int, into: bytes, size: int32, more: int32) -> int32 = "BCryptGenRandom"
+
+# The key of this person, which is made once. Android only takes a new version of an app that has the same key as the one before,
+# so nobody should delete the file, and nobody else should have it.
+fn app_key() -> [int]
+  let home = environment("HOME")
+  if platform() == "windows"
+    home = environment("APPDATA")
+  if home == ""
+    print_error("can't find the folder of this user, where the key for Android apps goes.")
+    exit(2)
+  let folder = home + "/.noira"
+  if platform() == "windows"
+    folder = home + "/noira"
+  let path = folder + "/android.key"
+  let key: [int] = []
+  if exists(path)
+    let whole = read_file(path)
+    for i in 0..length(whole)
+      push(key, whole[i])
+    if not is_key(key)
+      print_error(path + " isn't a key for Android apps. Put the right one there, or move it away to get a new one. Phones then only take an app that is already there after it was removed.")
+      exit(2)
+    return key
+  create_folder(folder)
+  while not is_key(key)
+    key = random_bytes(folder)
+  write_bytes(path, key)
+  if platform() != "windows"
+    run("chmod", ["600", path])
+  print_error("Made a key for your Android apps: " + path + ". Keep a copy. Phones only take a new version of an app with the same key.")
+  return key
+
+fn random_bytes(folder: text) -> [int]
+  let out: [int] = []
+  if platform() == "windows"
+    let room = bytes(32)
+    # 2 takes the usual way of Windows to make them.
+    if win_random(0, room, 32, 2) != 0
+      print_error("Windows gave no random numbers for a key.")
+      exit(2)
+    for i in 0..32
+      push(out, get_byte(room, i))
+    return out
+  # `run` can't keep what a program says, and `start` can.
+  let path = folder + "/new.key"
+  if exit_code(start("head", ["-c", "32", "/dev/urandom"], "", path)) != 0
+    print_error("this system gave no random numbers for a key.")
+    exit(2)
+  let whole = read_file(path)
+  delete_file(path)
+  for i in 0..length(whole)
+    push(out, whole[i])
+  return out

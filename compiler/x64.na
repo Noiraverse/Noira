@@ -52,12 +52,12 @@ fn given_from() -> int
 fn given_to() -> int
   return 2000000
 
-# The whole program, for "windows", "linux", "linux-arm", "mac", or one of the kinds that `library.na` makes. It starts at the first byte of the code.
+# The whole program, for "windows", "linux", "linux-arm", "android", "mac", or one of the kinds that `library.na` makes. It starts at the first byte of the code.
 fn compile(program: Program, system: text) -> Code
   let runtime = Program(older=true)
   add_runtime(program, runtime, "runtime.na", embed("runtime.na"))
   let more = machine()
-  let a = Code(arm=system == "linux-arm" or system == "mac" or system == "library-arm", windows=system == "windows", counted=program.rules >= 2, names=exported(program))
+  let a = Code(arm=system == "linux-arm" or system == "android" or system == "mac" or system == "library-arm", windows=system == "windows", counted=program.rules >= 2, names=exported(program))
   let inside = starts_with(system, "library")
   if inside
     add_runtime(program, runtime, "inside.na", embed("inside.na"))
@@ -74,6 +74,10 @@ fn compile(program: Program, system: text) -> Code
         push(more, f)
     else
       add_runtime(program, runtime, "linux_start.na", embed("linux_start.na"))
+      if system == "android"
+        add_runtime(program, runtime, "android_says.na", embed("android_says.na"))
+      else
+        add_runtime(program, runtime, "linux_says.na", embed("linux_says.na"))
     if a.arm
       add_runtime(program, runtime, "linux_arm64.na", embed("linux_arm64.na"))
     else
@@ -102,6 +106,8 @@ fn compile(program: Program, system: text) -> Code
     new_label(a)
   if system == "mac"
     add_mac_start(a)
+  else if system == "android"
+    add_android_start(a, program.libraries)
   else if a.arm and inside
     add_arm_library_start(a)
   else if a.arm

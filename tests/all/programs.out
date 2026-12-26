@@ -558,6 +558,11 @@ exit 1
 $ noira build library.na --for linux
 build/library
 exit 0
+@ library.na
+|library "a.dll"
+|  fn one(a: int32) -> bool = "One"
+|fn main()
+|  print(one(1))
 $ noira build library.na --for web
 library.na:1:1: programs for browsers can't use libraries like this one.
 exit 1
@@ -567,6 +572,7 @@ exit 1
 |  fn two(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int) = "two"
 |fn main()
 |  one(1, 2, 3, 4, 5, 6, 7, 8, 9.0)
+|  two(1, 2, 3, 4, 5, 6, 7, 8, 9)
 $ noira build library.na --out a.exe --for mac
 library.na:3:3: on Macs with an ARM processor, a function of a library can only take 8 numbers and 8 other values so far.
 exit 1
@@ -592,7 +598,7 @@ usage: noira check [main.na]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
        noira outline [main.na] [NAME]
-       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library] [--window]
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
 
@@ -1387,7 +1393,7 @@ usage: noira check [main.na]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
        noira outline [main.na] [NAME]
-       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library] [--window]
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
 
@@ -1399,7 +1405,7 @@ usage: noira check [main.na]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
        noira outline [main.na] [NAME]
-       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|mac|web] [--library] [--window]
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
 

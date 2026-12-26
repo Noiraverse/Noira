@@ -6,6 +6,7 @@ use running
 use shared
 use fix
 use outline
+use apk
 
 fn main()
   let words = args()
@@ -189,6 +190,8 @@ fn build_file(words: [text])
       how = "--runtime-part"
   let command = ["build", file, "--out", out, how, system]
   do_command(command)
+  if system == "android" and not library and ending_of(out) != ".so"
+    pack_app(out)
 
 # Where a program goes when nobody says so: into `build` next to the file. A program is named after its file, because
 # several can be in one folder.
@@ -216,4 +219,6 @@ fn usual_place(file: text, system: text, library: bool) -> text
     return program + ".exe"
   if system == "web"
     return program + ".wasm"
+  if system == "android"
+    return program + ".apk"
   return program

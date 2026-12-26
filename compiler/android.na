@@ -1,0 +1,128 @@
+noira 1
+# Writes a program for Android on ARM processors, as a library that Android loads into an app. `add_android_start` in `arm64.na`
+# has what Android calls in it, and `apk.na` makes a file of it that a phone can install.
+use x64
+use pe
+use elf
+use library
+
+# What the library calls itself. A program that asks for a library with this name means itself.
+fn android_name() -> text
+  return "libmain.so"
+
+fn android_program(program: Program) -> [int]
+  # `add_android_start` looks for these three at the end.
+  let threads = Library(linux="libc.so")
+  for name in ["pthread_attr_init", "pthread_attr_setstacksize", "pthread_create"]
+    push(threads.functions, name)
+  push(program.libraries, threads)
+  let a = compile(program, "android")
+  # This is far enough apart for every phone.
+  let pages = 65536
+  let code_at = pages
+  let fixed_at = code_at + round_up(length(a.code), pages)
+  let words = [0]
+  let own = length(words)
+  add_ended(words, android_name())
+  let needed: [int] = []
+  # Where the name of each function starts and where its address goes, first those of others.
+  let names: [int] = []
+  let slots: [int] = []
+  let slot = 0
+  for l in program.libraries
+    let file = library_file(l, "android")
+    if file != android_name()
+      push(needed, length(words))
+      add_ended(words, file)
+    for name in l.functions
+      push(names, length(words))
+      add_ended(words, name)
+      push(slots, slot)
+      slot += 1
+    slot += 1
+  let count = length(names)
+  for name in ["ANativeActivity_onCreate", "android_app"]
+    push(names, length(words))
+    add_ended(words, name)
+  while length(a.fixed) % 8 != 0
+    push(a.fixed, 0)
+  # Nothing first. Then the name of each function, that everybody can use it, the part it is in, and where: 0 when it isn't here.
+  let functions = length(a.fixed)
+  add_zeros(a.fixed, 24)
+  for i in 0..length(names)
+    add(a.fixed, names[i], 4)
+    add(a.fixed, 18, 2)
+    if i < count
+      add_zeros(a.fixed, 18)
+    else
+      add(a.fixed, 1, 2)
+      add(a.fixed, code_at + a.labels[a.exports[i - count]], 8)
+      add(a.fixed, 4, 8)
+  # One group with the two that are here.
+  let hash = length(a.fixed)
+  add(a.fixed, 1, 4)
+  add(a.fixed, count + 3, 4)
+  add(a.fixed, count + 1, 4)
+  add_zeros(a.fixed, 4 * (count + 1))
+  add(a.fixed, count + 2, 4)
+  add(a.fixed, 0, 4)
+  while length(a.fixed) % 8 != 0
+    push(a.fixed, 0)
+  let places = length(a.fixed)
+  add_zeros(a.fixed, 24 * count)
+  let strings = length(a.fixed)
+  add_all_bytes(a.fixed, words, length(words))
+  let globals_at = fixed_at + round_up(length(a.fixed), pages)
+  let slots_at = globals_at + globals_size()
+  place_labels(a, code_at, fixed_at, slots_at - before_libraries() * 8, globals_at)
+  let addresses: [int] = []
+  for i in 0..count
+    add(addresses, slots_at + slots[i] * 8, 8)
+    add(addresses, 1025, 4)
+    add(addresses, i + 1, 4)
+    add(addresses, 0, 8)
+  for i in 0..length(addresses)
+    a.fixed[places + i] = addresses[i]
+  let list: [int] = []
+  for name in needed
+    add(list, 1, 8)
+    add(list, name, 8)
+  # As in `elf.na`, and 14 is its own name.
+  let facts = [14, own, 4, fixed_at + hash, 5, fixed_at + strings, 6, fixed_at + functions, 10, length(words), 11, 24]
+  for n in facts
+    add(list, n, 8)
+  for n in [7, fixed_at + places, 8, count * 24, 9, 24, 30, 8, 0, 0]
+    add(list, n, 8)
+  let list_at = slots_at + count_slots(program.libraries) * 8 + 64
+  let sections_at = list_at + length(list)
+  let headers = 6
+  let out: [int] = []
+  add(out, 1179403647, 4)
+  add(out, 65794, 3)
+  add_zeros(out, 9)
+  add(out, 3, 2)
+  add(out, 183, 2)
+  add(out, 1, 4)
+  add(out, 0, 8)
+  add(out, 64, 8)
+  add(out, sections_at, 8)
+  add(out, 0, 4)
+  add(out, 64, 2)
+  add(out, 56, 2)
+  add(out, headers, 2)
+  add(out, 64, 2)
+  add(out, 4, 2)
+  add(out, 3, 2)
+  add_segment(out, 1, 4, 0, 64 + headers * 56, pages)
+  add_segment(out, 1, 5, code_at, length(a.code), pages)
+  add_segment(out, 1, 4, fixed_at, length(a.fixed), pages)
+  add_segment(out, 1, 6, globals_at, sections_at - globals_at, pages)
+  add_segment(out, 2, 6, list_at, length(list), 8)
+  add_segment(out, 1685382481, 6, 0, 0, 16)
+  add_zeros(out, code_at - length(out))
+  add_all_bytes(out, a.code, fixed_at - code_at)
+  add_all_bytes(out, a.fixed, globals_at - fixed_at)
+  add_zeros(out, list_at - globals_at)
+  add_all_bytes(out, list, length(list))
+  add_parts_for_android(out, sections_at, list_at, length(list), fixed_at + strings, length(words))
+  return out

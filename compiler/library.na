@@ -99,18 +99,21 @@ fn shared(a: Code) -> [int]
   add_zeros(out, globals_size())
   add_all_bytes(out, list, length(list))
   add_zeros(out, sections_at - length(out))
-  # Only Android reads these: nothing first, then the facts, the names that they use, and the names of these three.
+  add_parts_for_android(out, sections_at, facts_at, length(list), fixed_at + strings, length(words))
+  return out
+
+# Only Android reads these: nothing first, then the facts, the names that they use, and the names of these three.
+fn add_parts_for_android(out: [int], sections_at: int, facts_at: int, facts_size: int, strings_at: int, strings_size: int)
   let titles = "?.dynamic?.dynstr?.shstrtab?"
   add_zeros(out, 64)
-  describe_part(out, 1, 6, 3, facts_at, length(list), 2, 8, 16)
-  describe_part(out, 10, 3, 2, fixed_at + strings, length(words), 0, 1, 0)
+  describe_part(out, 1, 6, 3, facts_at, facts_size, 2, 8, 16)
+  describe_part(out, 10, 3, 2, strings_at, strings_size, 0, 1, 0)
   describe_part(out, 18, 3, 0, sections_at + 4 * 64, length(titles), 0, 1, 0)
   for i in 0..length(titles)
     if titles[i] == 63
       push(out, 0)
     else
       push(out, titles[i])
-  return out
 
 # Where a part of the file is, for Android: its name, its kind, how it is used, its place, its size, the part with its
 # names, how it is aligned, and how big each thing in it is.

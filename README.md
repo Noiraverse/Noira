@@ -6,7 +6,7 @@ An open-source, general-purpose programming language, made for AI first and insp
 
 Noira's compiler is written in Noira and builds itself.
 
-**Status:** early development, and the syntax can still change. You can write command-line tools for Windows and Linux on Intel and AMD processors, and build them for browsers too. Macs, ARM processors and Android are paused: Noira still builds for Macs and for Linux on ARM, but nothing is tested there for now, and new releases have no files for them. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own, and doesn't run games by itself. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
+**Status:** early development, and the syntax can still change. You can write command-line tools for Windows and Linux on Intel and AMD processors, and build them for browsers too. Apps for Android are new and not finished. Macs and Linux on ARM processors are paused: Noira still builds for them, but nothing is tested there for now, and new releases have no files for them. Programs can't use the network or do several things at once yet, so there are no servers in Noira so far. Noira has no window, picture or sound of its own, and doesn't run games by itself. Noice and NoirEngine, [listed below](#what-belongs-to-noira), bring those.
 
 ## What it looks like
 
@@ -97,7 +97,7 @@ fn main()
 
 A program gives memory back as soon as nobody needs it, so it can stay open for hours. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) shows how. If a program was written for an older Noira, `noira fix` brings it up to date.
 
-`noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system, but only Windows and Linux on Intel and AMD processors are tested at the moment.
+`noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system, but only Windows and Linux on Intel and AMD processors are tested at the moment. `--for android` makes an `.apk`, an app that phones can install.
 
 `noira run hello.na An Mai` builds the program and runs it with two names. `noira test` runs its functions whose names begin with `test_`, where `expect(add(1, 2) == 3)` says what it got when that is wrong.
 

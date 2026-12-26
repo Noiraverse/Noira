@@ -1,0 +1,49 @@
+noira 1
+# What Android does in another way than Linux. An app has no terminal, so what it prints goes to the log of the phone, which
+# `adb logcat -s Noira` shows.
+
+fn platform_name() -> text
+  return "android"
+
+# The log takes at most about 4000 bytes at once, and is a socket: https://android.googlesource.com/platform/system/logging
+fn say(file: int, what: text)
+  # Without the new line at the end, because each message is a line.
+  let left = length(what)
+  if left > 0 and what[left - 1] == 10
+    left -= 1
+  let from = address(what) + 8
+  while left > 3000
+    say_piece(file, from, 3000)
+    from += 3000
+    left -= 3000
+  say_piece(file, from, left)
+
+fn say_piece(file: int, from: int, size: int)
+  let memory = load(globals())
+  let end = load(globals() + 8)
+  # 1 is a socket on this phone, and 524290 one for whole messages, which other programs don't get.
+  let socket = ask(198, 1, 524290, 0, 0)
+  if socket >= 0
+    let place = "/dev/socket/logdw"
+    let where = alloc(120)
+    store_byte(where, 1)
+    copy(address(place) + 8, where + 2, length(place))
+    if ask(203, socket, where, 110, 0) == 0
+      # Which log, the thread, the time, how bad it is, and then the name of who says it and what, each with a 0 at the end.
+      let out = alloc(size + 32)
+      let now = alloc(16)
+      let thread = system(178, 0, 0, 0, 0, 0, 0)
+      store_byte(out + 1, bit_and(thread, 255))
+      store_byte(out + 2, bit_and(shift_right(thread, 8), 255))
+      system(clock_gettime_call(), 0, now, 0, 0, 0, 0)
+      for i in 0..4
+        store_byte(out + 3 + i, bit_and(shift_right(load(now), i * 8), 255))
+        store_byte(out + 7 + i, bit_and(shift_right(load(now + 8), i * 8), 255))
+      # 4 is something to know, and 6 a mistake.
+      store_byte(out + 11, 2 + file * 2)
+      let who = "Noira"
+      copy(address(who) + 8, out + 12, length(who))
+      copy(from, out + 18, size)
+      ask(write_call(), socket, out, size + 19, 0)
+    system(close_call(), socket, 0, 0, 0, 0, 0)
+  give_back(memory, end)

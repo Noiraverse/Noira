@@ -172,7 +172,7 @@ fn rgb(red: int, green: int, blue: int) -> int
 | `can_read("notes.txt")` | Whether `read_file` would work right now |
 | `delete_file("a.txt")` | Deletes the file. When it may be gone already, ask `exists` first |
 | `create_folder("a/b")` | Makes a folder and the ones around it. One that is there already is fine |
-| `platform()` | The system the program was built for, as `--for` calls it: `"windows"`, `"linux"`, `"linux-arm"`, `"mac"` or `"web"`. Empty in a library |
+| `platform()` | The system the program was built for, as `--for` calls it: `"windows"`, `"linux"`, `"linux-arm"`, `"android"`, `"mac"` or `"web"`. Empty in a library |
 | `uses(play_music)` | Whether something in the program can call this function. "Libraries" says what that is for |
 
 `read_file`, `write_file`, `rename_file`, `list_folder`, `delete_file` and `create_folder` can go wrong, as the next part explains. The message says why: `can't read `a.txt`, because it isn't there.` A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
@@ -337,7 +337,7 @@ fn main()
 
 Building for Linux leaves out the call, the library and every function that only runs on Windows. The question has to be in the `if` itself, also with `!=`, `not`, `and`, `or` and `else`, or as `if platform() != "windows"` with a `return` under it.
 
-The program looks for the file next to itself first, and then where the system keeps its libraries. It doesn't start if the file or one of the functions is missing.
+The program looks for the file next to itself first, and then where the system keeps its libraries. It doesn't start if the file or one of the functions is missing. Functions that nothing in the program calls may be missing, and so may a library that has only those.
 
 - A function can take `int`, `int32`, `number`, `bool`, `text`, `bytes` and `[number]`, and give back all of these except the last two. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`, and only works here. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
 - A library gets a copy of a text, and only for this call. A text with a 0 in it stops the program. A text that comes back is copied too.
@@ -348,6 +348,18 @@ The program looks for the file next to itself first, and then where the system k
 - On Linux, a program with such a library also needs the usual C library of Linux, `glibc`. Alpine Linux has another one. Programs without such libraries need nothing.
 - On Macs with an ARM processor, a function can take 8 numbers and 8 other values at most, and functions such as `printf`, which take any number of values, don't work there. Programs for browsers can't use these libraries.
 - `noira build main.na --window` makes a program that opens no console next to its window.
+
+### Apps for Android
+
+`noira build notes.na --for android` makes `build/notes.apk`, which phones and tablets with a 64-bit ARM processor and Android 8 or newer can install. It needs neither Android Studio nor Java.
+
+- The app is named after the file: `--out Notes.apk` makes the app `Notes`.
+- The first time, Noira makes a key and signs every app with it: `.noira/android.key` in your home folder, or `noira\android.key` in `%APPDATA%` on Windows. A phone only takes a new version of an app that has the same key. Keep a copy, and don't give it to anyone.
+- What the program prints goes to the log of the phone, which `adb logcat -s Noira` shows. `args()` and `environment` are empty.
+- A library for Linux in `library "libc.so.6"` is also the one for Android, where the number at the end is left out. A library that only Android has, such as `library "libandroid.so"`, is only asked for when lines under `if platform() == "android"` call it.
+- `library "libmain.so"` is the program itself. `fn own_app() -> int = "android_app"` in it gives the address of what Android said when it started the app, for libraries that open windows. `add_android_start` in `compiler/arm64.na` says what is there.
+- With `--out notes.so`, you get only the library, for an app that you put together yourself.
+- The app has the usual icon of Android and version 1.0, and may use the internet. Nothing can change that yet.
 
 ### Functions for other programs
 
@@ -406,6 +418,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.23
+
+- **New: apps for Android.** `noira build notes.na --for android` makes `notes.apk`, which a phone can install. "Apps for Android" above says how. So far, they were only tried in an emulated ARM processor and with Android's tools for checking apps, and not on a phone.
+- A program only asks a library for the functions that it calls, and doesn't ask for a library at all when it calls nothing in it. Until now, it asked for everything that a `library` line named.
 
 ### 0.3.22
 

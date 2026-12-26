@@ -31,17 +31,10 @@ fn needs_stack(f: Function) -> bool
 record Called name="" file=0 line=0 col=0
 
 # A library can be missing on a system when no line that runs there calls it. Which lines those are, `if platform() == "windows"`
-# says. What is left out goes from the program. Gives back what is wrong, with the place.
+# says. What is left out goes from the program, and so does a library that nothing calls. Gives back what is wrong, with the place.
 fn leave_out_missing(program: Program, system: text) -> text
-  let kept: [Library] = []
-  let gone: [text] = []
-  for l in program.libraries
-    if library_file(l, system) == "" and system != "web"
-      push(gone, l.name)
-    else
-      push(kept, l)
   let asks = asks_for_uses(program)
-  if length(gone) == 0 and not asks
+  if length(program.libraries) == 0 and not asks
     return ""
   # What is under a `uses` can call more functions, which can be what another `uses` waits for.
   while asks
@@ -56,18 +49,38 @@ fn leave_out_missing(program: Program, system: text) -> text
   let e = missing_call(program, system, places, system != "web")
   if e
     return program.folder + program.files[e.file] + ":" + text(e.line) + ":" + text(e.col) + ": " + said_missing(program, e, system)
+  # Only what something calls is asked of a library, so one can lack a function that this program never uses there.
   let functions: [Function] = []
+  let kept: [Library] = []
+  for l in program.libraries
+    push(kept, Library(file=l.file, line=l.line, col=l.col, name=l.name, linux=l.linux, mac=l.mac))
+  let homes: [int] = []
   for i in places
     let f = program.functions[i]
     f.body = lines_for(program, f.body, system)
+    let home = -1
     if f.outside != ""
-      f.slot = new_slot(program, f, system)
+      home = place_of_library(program, f)
+      push(kept[home].functions, f.outside)
+    push(homes, home)
     push(functions, f)
+  let starts: [int] = []
+  let slot = 0
+  let libraries: [Library] = []
+  for l in kept
+    push(starts, slot)
+    if length(l.functions) > 0
+      slot += length(l.functions) + 1
+      push(libraries, l)
+  for i in 0..length(functions)
+    if homes[i] >= 0
+      functions[i].slot = starts[homes[i]]
+      starts[homes[i]] += 1
   for f in functions
     answer_uses(program, f.body)
   program.functions = functions
   forget_places(program)
-  program.libraries = kept
+  program.libraries = libraries
   return ""
 
 fn said_missing(program: Program, e: Called, system: text) -> text
@@ -109,25 +122,16 @@ fn missing_call(program: Program, system: text, places: [int], stops: bool) -> C
 fn library_of(program: Program, f: Function) -> Library?
   if f.outside == ""
     return none
-  let slot = 0
-  for l in program.libraries
-    slot += length(l.functions) + 1
-    if f.slot < slot
-      return l
-  return none
+  return program.libraries[place_of_library(program, f)]
 
-# Its place once the libraries before it that are missing are gone.
-fn new_slot(program: Program, f: Function, system: text) -> int
+# The number of its library.
+fn place_of_library(program: Program, f: Function) -> int
   let slot = 0
-  let less = 0
-  for l in program.libraries
-    let next = slot + length(l.functions) + 1
-    if f.slot < next
-      return f.slot - less
-    if library_file(l, system) == ""
-      less += length(l.functions) + 1
-    slot = next
-  return f.slot - less
+  for i in 0..length(program.libraries)
+    slot += length(program.libraries[i].functions) + 1
+    if f.slot < slot
+      return i
+  return -1
 
 # 1 when a condition is always true on this system, 0 when it never is, and -1 when nobody knows.
 fn known_for(program: Program, e: Expr, system: text) -> int

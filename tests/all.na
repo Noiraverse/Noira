@@ -211,9 +211,10 @@ fn ending(t: Tests) -> text
 # that, so this needs none of the systems.
 fn test_everywhere(t: Tests) or mistake
   let said = t.folder + "/everywhere.said"
-  for system in ["windows", "linux", "linux-arm", "mac", "web"]
+  for system in ["windows", "linux", "linux-arm", "android", "mac", "web"]
     for as_library in [false, true]
-      let words = ["build", "tests/programs/everywhere.na", "--out", t.folder + "/everywhere-" + system, "--for", system]
+      # With this ending, there is no app around it, whose key would go into the folder of whoever runs the tests.
+      let words = ["build", "tests/programs/everywhere.na", "--out", t.folder + "/everywhere-" + system + ".so", "--for", system]
       if as_library
         words = ["build", "tests/programs/everywhere.na", "--library", "--out", t.folder + "/everywhere-library-" + system, "--for", system]
       let code = exit_code(start(t.compiler, words, "", said))

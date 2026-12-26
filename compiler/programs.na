@@ -13,6 +13,7 @@ use pe
 use library
 use assembly
 use elf
+use android
 use macho
 use wasm
 use owner
@@ -24,7 +25,7 @@ fn library_kind(system: text) -> text
   let kind = "library"
   if system == "windows"
     kind = "library-windows"
-  if system == "linux-arm"
+  if system == "linux-arm" or system == "android"
     kind = "library-arm"
   if system == "mac"
     kind = "library-mac"
@@ -98,6 +99,8 @@ fn checked_to_run(path: text) -> Program
 fn write_program(out: text, program: Program, system: text)
   if system == "web"
     write_bytes(out, wasm(program, false))
+  else if system == "android"
+    write_bytes(out, android_program(program))
   else if system != "windows"
     if this_system() == "mac"
       # A Mac remembers the signature of a file that it ran, so new bytes in the same file would not run.

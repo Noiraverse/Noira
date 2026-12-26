@@ -1,0 +1,247 @@
+noira 1
+# Signatures with the curve P-256 and SHA-256, for apps on Android: https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf
+#
+# A large number is a list of 10 parts with 26 bits each, the lowest first. Numbers are multiplied as in
+# https://en.wikipedia.org/wiki/Montgomery_modular_multiplication, where each one stands for itself times 2 to the power of 260.
+#
+# How long this takes depends on the key. That would matter for a server, which others can measure, and not for a compiler.
+use sha256
+
+fn parts() -> int
+  return 10
+
+fn part() -> int
+  return 67108864
+
+# What numbers are divided by. `turn` is what makes the lowest part 0, and `square` is 2 to the power of 520 in here.
+record Divisor size:[int] turn=0 square:[int] one:[int]
+
+# A place on the curve, with x divided by the square of z and y by its cube. A z of 0 is the place that changes nothing.
+record Station x:[int] y:[int] z:[int]
+
+fn new_field(size: text) -> Divisor
+  let f = Divisor(size=from_hex(size), one=filled(parts(), 0))
+  let known = 1
+  for i in 0..5
+    known = known * (2 - f.size[0] * known % part() + part()) % part()
+  f.turn = (part() - known) % part()
+  f.one[0] = 1
+  f.square = f.one
+  for i in 0..520
+    f.square = plus(f, f.square, f.square)
+  f.one = times(f, f.one, f.square)
+  return f
+
+fn from_hex(what: text) -> [int]
+  let bytes: [int] = []
+  for i in 0..length(what) // 2
+    push(bytes, digit(what[i * 2]) * 16 + digit(what[i * 2 + 1]))
+  return large(bytes)
+
+fn digit(c: int) -> int
+  if c >= 97
+    return c - 87
+  return c - 48
+
+# From bytes with the highest first.
+fn large(bytes: [int]) -> [int]
+  let out = filled(parts(), 0)
+  let count = length(bytes)
+  for i in 0..count
+    for k in 0..8
+      let bit = i * 8 + k
+      if bit_and(shift_right(bytes[count - 1 - i], k), 1) == 1
+        out[bit // 26] += shift_left(1, bit % 26)
+  return out
+
+fn has_bit(n: [int], bit: int) -> bool
+  return bit_and(shift_right(n[bit // 26], bit % 26), 1) == 1
+
+fn bytes_of(n: [int]) -> [int]
+  let out: [int] = []
+  for i in 0..32
+    let one = 0
+    for k in 0..8
+      if has_bit(n, (31 - i) * 8 + k)
+        one += shift_left(1, k)
+    push(out, one)
+  return out
+
+fn is_zero(n: [int]) -> bool
+  for i in n
+    if i != 0
+      return false
+  return true
+
+# Takes `size` away once when `n` is at least as large.
+fn smaller(f: Divisor, n: [int]) -> [int]
+  let out: [int] = []
+  let borrow = 0
+  for i in 0..parts()
+    let next = n[i] - f.size[i] - borrow
+    borrow = 0
+    if next < 0
+      next += part()
+      borrow = 1
+    push(out, next)
+  if borrow == 1
+    return n
+  return out
+
+fn plus(f: Divisor, a: [int], b: [int]) -> [int]
+  let out: [int] = []
+  let carry = 0
+  for i in 0..parts()
+    let next = a[i] + b[i] + carry
+    push(out, next % part())
+    carry = next // part()
+  return smaller(f, out)
+
+fn minus(f: Divisor, a: [int], b: [int]) -> [int]
+  let other: [int] = []
+  let borrow = 0
+  for i in 0..parts()
+    let next = f.size[i] - b[i] - borrow
+    borrow = 0
+    if next < 0
+      next += part()
+      borrow = 1
+    push(other, next)
+  return plus(f, a, other)
+
+fn times(f: Divisor, a: [int], b: [int]) -> [int]
+  let sum = filled(parts() + 1, 0)
+  for i in 0..parts()
+    let one = a[i]
+    let turn = (sum[0] + one * b[0]) % part() * f.turn % part()
+    let carry = (sum[0] + one * b[0] + turn * f.size[0]) // part()
+    for k in 1..parts()
+      let next = sum[k] + one * b[k] + turn * f.size[k] + carry
+      sum[k - 1] = next % part()
+      carry = next // part()
+    carry += sum[parts()]
+    sum[parts() - 1] = carry % part()
+    sum[parts()] = carry // part()
+  return smaller(f, sum)
+
+# `n` to the power of `size` - 2, which is 1 divided by `n`.
+fn one_over(f: Divisor, n: [int]) -> [int]
+  let power = slice(f.size, 0, parts())
+  power[0] -= 2
+  let out = f.one
+  for i in 0..256
+    out = times(f, out, out)
+    if has_bit(power, 255 - i)
+      out = times(f, out, n)
+  return out
+
+fn into(f: Divisor, n: [int]) -> [int]
+  return times(f, n, f.square)
+
+fn out_of(f: Divisor, n: [int]) -> [int]
+  let one = filled(parts(), 0)
+  one[0] = 1
+  return times(f, n, one)
+
+# https://hyperelliptic.org/EFD/g1p/auto-shortw-jacobian-3.html
+
+fn doubled(f: Divisor, p: Station) -> Station
+  if is_zero(p.z)
+    return p
+  let delta = times(f, p.z, p.z)
+  let gamma = times(f, p.y, p.y)
+  let beta = times(f, p.x, gamma)
+  let alpha = times(f, minus(f, p.x, delta), plus(f, p.x, delta))
+  alpha = plus(f, plus(f, alpha, alpha), alpha)
+  let four = plus(f, beta, beta)
+  four = plus(f, four, four)
+  let x = minus(f, times(f, alpha, alpha), plus(f, four, four))
+  let both = plus(f, p.y, p.z)
+  let z = minus(f, minus(f, times(f, both, both), gamma), delta)
+  let eight = times(f, gamma, gamma)
+  eight = plus(f, eight, eight)
+  eight = plus(f, eight, eight)
+  eight = plus(f, eight, eight)
+  let y = minus(f, times(f, alpha, minus(f, four, x)), eight)
+  return Station(x=x, y=y, z=z)
+
+fn added(f: Divisor, p: Station, q: Station) -> Station
+  if is_zero(p.z)
+    return q
+  if is_zero(q.z)
+    return p
+  let pz = times(f, p.z, p.z)
+  let qz = times(f, q.z, q.z)
+  let px = times(f, p.x, qz)
+  let qx = times(f, q.x, pz)
+  let py = times(f, times(f, p.y, q.z), qz)
+  let qy = times(f, times(f, q.y, p.z), pz)
+  let h = minus(f, qx, px)
+  let r = minus(f, qy, py)
+  if is_zero(h)
+    if is_zero(r)
+      return doubled(f, p)
+    return Station(x=f.one, y=f.one, z=filled(parts(), 0))
+  let hh = times(f, h, h)
+  let hhh = times(f, h, hh)
+  let v = times(f, px, hh)
+  let x = minus(f, minus(f, times(f, r, r), hhh), plus(f, v, v))
+  let y = minus(f, times(f, r, minus(f, v, x)), times(f, py, hhh))
+  return Station(x=x, y=y, z=times(f, h, times(f, p.z, q.z)))
+
+fn curve_field() -> Divisor
+  return new_field("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff")
+
+fn curve_order() -> Divisor
+  return new_field("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")
+
+# The start of the curve so many times, as the bytes of its x and then of its y.
+fn on_curve(count: [int]) -> [int]
+  let f = curve_field()
+  let start = Station(z=f.one)
+  start.x = into(f, from_hex("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"))
+  start.y = into(f, from_hex("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"))
+  let p = Station(x=f.one, y=f.one, z=filled(parts(), 0))
+  for i in 0..256
+    p = doubled(f, p)
+    if has_bit(count, 255 - i)
+      p = added(f, p, start)
+  let over = one_over(f, p.z)
+  let square = times(f, over, over)
+  let out = bytes_of(out_of(f, times(f, p.x, square)))
+  push_all(out, bytes_of(out_of(f, times(f, p.y, times(f, square, over)))))
+  return out
+
+# A key is 32 bytes, and as a number at least 1 and less than the order of the curve.
+fn is_key(key: [int]) -> bool
+  if length(key) != 32
+    return false
+  let n = large(key)
+  return not is_zero(n) and smaller(curve_order(), n) == n
+
+fn open_key(key: [int]) -> [int]
+  return on_curve(large(key))
+
+# Signs a hash of 32 bytes. Gives back the two numbers of the signature, with 32 bytes each. The number that has to be new for each
+# signature comes from the key and the hash, so the same app always gets the same bytes.
+fn signature(key: [int], hash: [int]) -> [int]
+  let order = curve_order()
+  let secret = into(order, large(key))
+  let seed = slice(key, 0, 32)
+  push_all(seed, hash)
+  while true
+    seed = sha256(seed, 0, length(seed))
+    if not is_key(seed)
+      push_all(seed, key)
+      continue
+    let once = large(seed)
+    let r = smaller(order, large(slice(on_curve(once), 0, 32)))
+    let s = plus(order, into(order, smaller(order, large(hash))), times(order, secret, into(order, r)))
+    s = out_of(order, times(order, s, one_over(order, into(order, once))))
+    if is_zero(r) or is_zero(s)
+      push_all(seed, key)
+      continue
+    let out = bytes_of(r)
+    push_all(out, bytes_of(s))
+    return out
+  return []

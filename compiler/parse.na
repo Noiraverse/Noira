@@ -564,9 +564,18 @@ fn library_file(l: Library, system: text) -> text
     return l.name
   if system == "linux" or system == "linux-arm"
     return l.linux
+  if system == "android"
+    return android_file(l.linux)
   if system == "mac"
     return l.mac
   return ""
+
+# Android has most of the libraries of Linux, but without a number behind the name, as in `libc.so.6`.
+fn android_file(name: text) -> text
+  let end = length(name)
+  while end > 3 and slice(name, end - 3, end) != ".so"
+    end -= 1
+  return slice(name, 0, end)
 
 # What a library can take. It can give back all of these but bytes, because nothing says how many those are.
 fn read_outside_type(p: Parser, gives: bool) -> text
