@@ -15,7 +15,7 @@ fn newest_android() -> int
   return 34
 
 # What `app.txt` next to a program says about its app. `icon` has the bytes of a PNG, or nothing.
-record AppWishes name="" id="" version="1.0" count=1 icon:[int] home=false wallpaper=false sets_wallpaper=false owner=false notifications=false locks=false files:[text] from=""
+record AppWishes name="" id="" version="1.0" count=1 icon:[int] home=false wallpaper=false sets_wallpaper=false owner=false notifications=false locks=false widgets=false files:[text] from=""
 
 # Each line is a word and what it is, and those that begin with # are for people.
 fn wishes_for_app(file: text, out: text) -> AppWishes
@@ -47,6 +47,8 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
         w.notifications = true
       else if word == "locks_phone" and what == ""
         w.locks = true
+      else if word == "shows_widgets" and what == ""
+        w.widgets = true
       else if word == "name" and what != ""
         w.name = what
       else if word == "id" and is_app_id(what)
@@ -61,7 +63,7 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
       else if word == "icon" and what != ""
         w.icon = app_icon(folder + what, path)
       else
-        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper`, `sets_wallpaper`, `opens_notifications`, `locks_phone` and `owner` alone.")
+        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper`, `sets_wallpaper`, `opens_notifications`, `locks_phone`, `shows_widgets` and `owner` alone.")
   if w.id == ""
     w.id = id_of_app(w.name)
     if w.id == "noira.app_"
@@ -243,10 +245,16 @@ fn about_app(w: AppWishes) -> [int]
     open_line(s, "uses-permission", 1)
     say_text(s, "name", "android.permission.EXPAND_STATUS_BAR")
     close_line(s, "uses-permission")
-  if w.home or w.owner
+  if w.home or w.owner or w.widgets
     # Or Android would hide the other apps from it.
     open_line(s, "queries", 0)
     say_intent(s, "intent", ["android.intent.category.LAUNCHER"])
+    if w.widgets
+      open_line(s, "intent", 0)
+      open_line(s, "action", 1)
+      say_text(s, "name", "android.appwidget.action.APPWIDGET_UPDATE")
+      close_line(s, "action")
+      close_line(s, "intent")
     close_line(s, "queries")
   let about = 3
   if length(w.icon) > 0

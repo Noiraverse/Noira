@@ -370,6 +370,8 @@ The program looks for the file next to itself first, and then where the system k
 
   `opens_notifications` lets the app open the notifications of the phone, and `locks_phone` lets it lock the phone. For the second one, the app has an accessibility service that does nothing else and can't read the screen, and the person has to allow it in the settings. In Noice, these are `open_notifications` and `lock_phone`.
 
+  `shows_widgets` is for a home screen that shows the widgets of other apps. In Noice, `add_phone_widget` and `phone_widget_picture` do that.
+
   `owner` is for an app that controls a whole phone, such as one that pauses all other apps for a while. The line alone changes nothing. Someone has to connect a computer to a phone without any accounts and run this once:
 
   ```
@@ -459,6 +461,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.93
+
+- **New:** `shows_widgets` in `app.txt` lets a home screen for Android show the widgets of other apps. The part inside Android has not run on a phone yet.
 
 ### 0.3.92
 

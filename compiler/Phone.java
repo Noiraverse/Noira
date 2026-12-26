@@ -69,6 +69,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -79,6 +80,8 @@ import java.util.zip.ZipFile;
 public class Phone extends NativeActivity implements Runnable {
     // To the program: letters that are done, the word that isn't, how much to delete before and after the cursor, and a key.
     static final int TYPED = 1, WORD = 2, DELETE = 3, KEY = 4;
+    // Also to it: there is a new picture of the widget with this number, and the number of one that a person added, or -1.
+    static final int WIDGET_CHANGED = 5, WIDGET_ADDED = 6;
     // From the program: open the keyboard for a text or for a password, close it, and show the menu with "Copy" and "Paste" or take it
     // away. For the menu, two numbers follow: where the finger is, in dots from the left and the top of what the program draws.
     // AROUND is the text around the cursor, after four numbers: how many messages the program had by then, how many bytes are before the
@@ -95,6 +98,10 @@ public class Phone extends NativeActivity implements Runnable {
     // when none comes in time, Android goes on.
     static final int TELLS_SHOWN = 9, SHOWN = 10;
     static final int LONGEST_WAIT = 500;
+    // For the widgets of other apps, which are in `Widgets.java`. SHOW_WIDGET has its number, and how wide and how high it is. TOUCH_WIDGET has the
+    // number, what the finger does in the numbers of the class MotionEvent, and where. ADD_WIDGET has the "package/class" of a kind, and
+    // REMOVE_WIDGET a number.
+    static final int SHOW_WIDGET = 11, TOUCH_WIDGET = 12, ADD_WIDGET = 13, REMOVE_WIDGET = 14;
     // Through the other socket: copy this text, or say what was copied. Each gets one message back, with the same number. The
     // program waits for it, so it comes from a thread of its own.
     static final int COPY = 1, PASTE = 2;
@@ -118,6 +125,9 @@ public class Phone extends NativeActivity implements Runnable {
     // NOTIFICATIONS opens them, which needs `opens_notifications` in app.txt. LOCK locks the phone, MAY_LOCK says whether the person allowed that,
     // and ASK_TO_LOCK opens the page of the settings for it. These need `locks_phone`. Each gives a byte back when it worked.
     static final int NOTIFICATIONS = 13, LOCK = 14, MAY_LOCK = 15, ASK_TO_LOCK = 16, OWNER_SAYS = 17;
+    // The kinds of widgets that there are, each with four texts and a zero after each of them. What one looks like, for the longest side and
+    // its "package/class". And the last picture of a widget, for its number. Pictures begin with how wide and how high they are.
+    static final int WIDGETS = 18, WIDGET_PREVIEW = 19, WIDGET_PICTURE = 20;
     static final int SUSPENDED = 1 << 30;
     // Through the fourth one, with an answer too. A stream has any number, and begins when it is named first. It has 48,000 frames in
     // a second, each with a float for left and one for right. SOUND puts some at a place that is counted in frames from the start of the
@@ -148,6 +158,8 @@ public class Phone extends NativeActivity implements Runnable {
     float rate;
     final HashMap<Integer, Stream> streams = new HashMap<Integer, Stream>();
     boolean silent;
+    // From when the program shows the first one.
+    volatile Widgets widgets;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -447,6 +459,9 @@ public class Phone extends NativeActivity implements Runnable {
     @Override
     protected void onStart() {
         super.onStart();
+        if (widgets != null) {
+            widgets.listen(true);
+        }
         synchronized (streams) {
             silent = false;
         }
@@ -455,6 +470,9 @@ public class Phone extends NativeActivity implements Runnable {
     @Override
     protected void onStop() {
         super.onStop();
+        if (widgets != null) {
+            widgets.listen(false);
+        }
         synchronized (streams) {
             silent = true;
             for (Stream each : streams.values()) {
@@ -598,11 +616,33 @@ public class Phone extends NativeActivity implements Runnable {
         }
     }
 
+    // How wide and how high a picture is, and red, green, blue and alpha of each dot.
+    static byte[] dots_of(Bitmap picture) {
+        int w = picture.getWidth(), h = picture.getHeight();
+        int[] dots = new int[w * h];
+        picture.getPixels(dots, 0, w, 0, 0, w, h);
+        byte[] out = new byte[8 + dots.length * 4];
+        put(out, 0, w);
+        put(out, 4, h);
+        for (int i = 0; i < dots.length; i++) {
+            // From alpha, red, green and blue, with alpha in the highest bits.
+            put(out, 8 + i * 4, dots[i] & 0xff00ff00 | dots[i] >> 16 & 255 | (dots[i] & 255) << 16);
+        }
+        return out;
+    }
+
     byte[] app(int what, byte[] more) throws Exception {
         PackageManager all = getPackageManager();
         Intent opens = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         if (what >= OWNS && what <= LEAVE_PHONE || what == OWNER_SAYS) {
             return own(what, more);
+        } else if (what == WIDGETS) {
+            return Widgets.kinds(this).getBytes("UTF-8");
+        } else if (what == WIDGET_PREVIEW) {
+            int side = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN).getInt(0);
+            return side < 1 || side > 2048 ? new byte[0] : Widgets.preview(this, new String(more, 4, more.length - 4, "UTF-8"), side);
+        } else if (what == WIDGET_PICTURE) {
+            return widgets == null ? new byte[0] : widgets.take(ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN).getInt(0));
         } else if (what == NOTIFICATIONS) {
             // Android has no other call for it that needs nothing from the person. "statusbar" is the name of the service.
             Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(getSystemService("statusbar"));
@@ -642,14 +682,8 @@ public class Phone extends NativeActivity implements Runnable {
             Bitmap picture = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
             icon.setBounds(0, 0, side, side);
             icon.draw(new Canvas(picture));
-            int[] dots = new int[side * side];
-            picture.getPixels(dots, 0, side, 0, 0, side, side);
-            byte[] out = new byte[dots.length * 4];
-            for (int i = 0; i < dots.length; i++) {
-                // From alpha, red, green and blue, with alpha in the highest bits.
-                put(out, i * 4, dots[i] & 0xff00ff00 | dots[i] >> 16 & 255 | (dots[i] & 255) << 16);
-            }
-            return out;
+            byte[] out = dots_of(picture);
+            return Arrays.copyOfRange(out, 8, out.length);
         } else if (what == PLACES) {
             HashMap<String, RectF> now = new HashMap<String, RectF>();
             ByteBuffer from = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN);
@@ -757,6 +791,14 @@ public class Phone extends NativeActivity implements Runnable {
     }
 
     @Override
+    protected void onActivityResult(int what, int answer, Intent more) {
+        super.onActivityResult(what, answer, more);
+        if (widgets != null) {
+            widgets.answered(what, answer);
+        }
+    }
+
+    @Override
     protected void onNewIntent(Intent opened) {
         super.onNewIntent(opened);
         if (hearsBack && opened.hasCategory(Intent.CATEGORY_HOME)) {
@@ -843,6 +885,20 @@ public class Phone extends NativeActivity implements Runnable {
         } else if (what == SHOWN) {
             goOn();
             return;
+        } else if (what >= SHOW_WIDGET && what <= REMOVE_WIDGET) {
+            if (widgets == null) {
+                widgets = new Widgets(this);
+            }
+            if (what == SHOW_WIDGET) {
+                widgets.show(place.getInt(0), place.getInt(4), place.getInt(8));
+            } else if (what == TOUCH_WIDGET) {
+                widgets.touch(place.getInt(0), place.getInt(4), place.getInt(8), place.getInt(12));
+            } else if (what == REMOVE_WIDGET) {
+                widgets.remove(place.getInt(0));
+            } else {
+                widgets.add(new String(more, StandardCharsets.UTF_8));
+            }
+            return;
         }
         closeMenu();
         if (what == MENU) {
@@ -920,6 +976,12 @@ public class Phone extends NativeActivity implements Runnable {
         } catch (IOException e) {
             // The program ended.
         }
+    }
+
+    void tell(int what, int number) {
+        byte[] more = new byte[4];
+        put(more, 0, number);
+        tell(what, more);
     }
 
     static byte[] message(int what, byte[] more) {
