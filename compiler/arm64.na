@@ -807,6 +807,8 @@ fn add_android_start(a: Code, libraries: [Library])
   jump(a, "e9", done)
   # For both pipes: add x0, x19, 16; mov x1, 524288; mov x8, 59; svc 0
   put(a, "60 42 00 91 01 01 a0 d2 68 07 80 d2 01 00 00 d4 60 62 00 91 01 01 a0 d2 68 07 80 d2 01 00 00 d4")
+  # Files without a folder in their names are in the app's own one: ldr x0, [x19]; ldr x0, [x0, 32]; mov x8, 49; svc 0
+  put(a, "60 02 40 f9 00 10 40 f9 28 06 80 d2 01 00 00 d4")
   # mov x9, 1; str x9, [x19, 32]; sub sp, sp, 128; mov x0, sp
   put(a, "29 00 80 d2 69 12 00 f9 ff 03 02 d1 e0 03 00 91")
   arm_call_mac(a, threads)

@@ -360,11 +360,13 @@ The program looks for the file next to itself first, and then where the system k
   icon notes.png
   version 1.2
   id com.example.notes
+  files sounds
   home
   ```
 
-  The icon is a square PNG, such as 432 dots wide. Android tells apps apart by the `id`, which comes from the name when it isn't there, so an app with another `id` is another app. `home` makes it one that the person can choose as the home screen, and lets it see which other apps are there.
+  The icon is a square PNG, such as 432 dots wide. Android tells apps apart by the `id`, which comes from the name when it isn't there, so an app with another `id` is another app. `files` is a file or a folder next to the program that the app brings with it, and there can be several such lines. `home` makes it one that the person can choose as the home screen, and lets it see which other apps are there.
 - The first time, Noira makes a key and signs every app with it: `.noira/android.key` in your home folder, or `noira\android.key` in `%APPDATA%` on Windows. A phone only takes a new version of an app that has the same key. Keep a copy, and don't give it to anyone.
+- `read_file("sounds/ring.ogg")` finds what `files sounds` brought, and `write_file("notes.txt", …)` writes into the same folder, which belongs to the app and goes away with it. A new version of the app writes its files over older ones with the same names, so save what the person makes under other names.
 - What the program prints goes to the log of the phone, which `adb logcat -s Noira` shows. `args()` and `environment` are empty.
 - A library for Linux in `library "libc.so.6"` is also the one for Android, where the number at the end is left out. A library that only Android has, such as `library "libandroid.so"`, is only asked for when lines under `if platform() == "android"` call it.
 - `library "libmain.so"` is the program itself. `fn own_app() -> int = "android_app"` in it gives the address of what Android said when it started the app, for libraries that open windows. `add_android_start` in `compiler/arm64.na` says what is there.
@@ -429,6 +431,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.34
+
+- A line `files` in `app.txt` puts files into an app for Android, and names without a folder mean the app's own one there.
 
 ### 0.3.33
 

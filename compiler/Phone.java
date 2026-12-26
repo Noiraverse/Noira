@@ -30,6 +30,7 @@ import android.system.OsConstants;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
+import android.util.Log;
 import android.view.ActionMode;
 import android.view.KeyEvent;
 import android.view.MenuItem;
@@ -39,16 +40,23 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import java.io.BufferedReader;
 import java.io.DataInputStream;
+import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileReader;
+import java.io.InputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 public class Phone extends NativeActivity implements Runnable {
     // To the program: letters that are done, the word that isn't, how much to delete before and after the cursor, and a key.
@@ -107,6 +115,7 @@ public class Phone extends NativeActivity implements Runnable {
         answer("NOIRA_COPIES");
         answer("NOIRA_APPS");
         answer("NOIRA_SOUNDS");
+        unpack();
         // This starts the program.
         super.onCreate(state);
         box = new Box(this);
@@ -114,6 +123,38 @@ public class Phone extends NativeActivity implements Runnable {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (to != null) {
             start(this);
+        }
+    }
+
+    // Puts the files that the app brings into its folder, once after each installation, so that the program reads them like any others.
+    void unpack() {
+        File done = new File(getNoBackupFilesDir(), "noira_files");
+        try {
+            String now = "" + getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+            if (done.exists() && new BufferedReader(new FileReader(done)).readLine().equals(now)) {
+                return;
+            }
+            try (ZipFile all = new ZipFile(getPackageCodePath())) {
+                byte[] some = new byte[65536];
+                for (ZipEntry each : Collections.list(all.entries())) {
+                    if (!each.getName().startsWith("assets/")) {
+                        continue;
+                    }
+                    File out = new File(getFilesDir(), each.getName().substring(7));
+                    out.getParentFile().mkdirs();
+                    try (InputStream in = all.getInputStream(each); FileOutputStream to = new FileOutputStream(out)) {
+                        for (int count = in.read(some); count >= 0; count = in.read(some)) {
+                            to.write(some, 0, count);
+                        }
+                    }
+                }
+            }
+            try (FileOutputStream to = new FileOutputStream(done)) {
+                to.write(now.getBytes());
+            }
+        } catch (Exception e) {
+            // The program says which file it misses, and the next start tries again.
+            Log.e("Noira", "Can't unpack the files of the app", e);
         }
     }
 
