@@ -16,16 +16,21 @@ fn newest_android() -> int
 
 # Turns the library at `path` into the app.
 fn pack_app(path: text)
-  let library: [int] = []
-  let whole = read_file(path)
-  for i in 0..length(whole)
-    push(library, whole[i])
+  let library = numbers_of(read_file(path))
   let name = name_of_app(path)
   let zip = Zip()
   add_file(zip, "AndroidManifest.xml", about_app(name), 4)
+  # The keyboard needs a little Java, which is `Phone.java` in the folder `android`.
+  add_file(zip, "classes.dex", numbers_of(embed("android/phone.dex")), 4)
   # Android 15 maps it right out of the file on phones with pages this large.
   add_file(zip, "lib/arm64-v8a/libmain.so", library, 16384)
   write_bytes(path, signed_zip(zip, app_key()))
+
+fn numbers_of(bytes: text) -> [int]
+  let out: [int] = []
+  for i in 0..length(bytes)
+    push(out, bytes[i])
+  return out
 
 # The name of the file without its ending.
 fn name_of_app(path: text) -> text
@@ -77,12 +82,12 @@ fn about_app(name: text) -> [int]
   close_line(s, "uses-permission")
   open_line(s, "application", 3)
   say_text(s, "label", name)
-  say_bool(s, "hasCode", false)
+  say_bool(s, "hasCode", true)
   say_bool(s, "extractNativeLibs", false)
   open_line(s, "activity", 6)
   # Without a bar for the title: https://developer.android.com/reference/android/R.style#Theme_DeviceDefault_NoActionBar
   say(s, "theme", 1, 16974121)
-  say_text(s, "name", "android.app.NativeActivity")
+  say_text(s, "name", "noira.Phone")
   say_bool(s, "exported", true)
   # The app is there only once.
   say(s, "launchMode", 16, 2)

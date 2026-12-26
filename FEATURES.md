@@ -358,6 +358,7 @@ The program looks for the file next to itself first, and then where the system k
 - What the program prints goes to the log of the phone, which `adb logcat -s Noira` shows. `args()` and `environment` are empty.
 - A library for Linux in `library "libc.so.6"` is also the one for Android, where the number at the end is left out. A library that only Android has, such as `library "libandroid.so"`, is only asked for when lines under `if platform() == "android"` call it.
 - `library "libmain.so"` is the program itself. `fn own_app() -> int = "android_app"` in it gives the address of what Android said when it started the app, for libraries that open windows. `add_android_start` in `compiler/arm64.na` says what is there.
+- The keyboard of the phone needs Java, so each app has a small part in it, from `compiler/android/Phone.java`. The variable `NOIRA_KEYS` of the C library, which `getenv` gives, is the number of a socket to it, and the start of that file says what goes through it. Noice uses it for its text boxes.
 - With `--out notes.so`, you get only the library, for an app that you put together yourself.
 - The app has the usual icon of Android and version 1.0, and may use the internet. Nothing can change that yet.
 
@@ -418,6 +419,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.25
+
+- Apps for Android can open the keyboard and get what is typed, also from input methods such as Telex. This makes them 8 KB larger.
 
 ### 0.3.24
 
