@@ -283,6 +283,11 @@ fn size_of_field(type: text) -> int
 # Where a field is in its record. Those with 8 bytes come first, then the numbers and then the bools, so each is at a place
 # that its own size divides. After the last field, this is how many bytes all of them take.
 fn byte_place(r: Record, place: int) -> int
+  while length(r.places) <= length(r.fields)
+    push(r.places, find_byte_place(r, length(r.places)))
+  return r.places[place]
+
+fn find_byte_place(r: Record, place: int) -> int
   let size = 0
   if place < length(r.fields)
     size = size_of_field(r.fields[place].type)
@@ -1665,6 +1670,9 @@ fn expr_has_effects(c: Checker, f: Function, e: Expr, own: [text]) -> bool
 
 # The functions of the file with `fn main()` that nothing else calls. Other programs may use the other files.
 fn warn_of_unused(c: Checker, program: Program)
+  # What a tool wrote has no reader for this.
+  if program.runtime_functions
+    return
   let called: [text] = []
   let start = false
   for k in program.constants

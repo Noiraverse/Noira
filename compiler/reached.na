@@ -1,0 +1,139 @@
+noira 1
+# Leaves out the functions that a program from a tool can't reach, before anything reads them. A tool gives all files of an engine for
+# each game, and a small game needs about half of them. `drop_uncalled` in `programs.na` looks closer, once the program is read.
+
+# A function in the text of file `file`. `next` is the next one whose name has the same hash.
+record Written file=0 from=0 end=0 name="" next=-1 lines=0 reached=false
+
+# The texts of files, without the functions that no `main`, no constant and no exported function gets to by their names. Empty lines
+# take their place, so everything else stays on its line.
+fn reached_texts(texts: [text]) -> [text]
+  let found: [Written] = []
+  let heads: [int] = []
+  for i in 0..4096
+    push(heads, -1)
+  # What stays in any case has names in it too.
+  let waiting: [Written] = []
+  for file in 0..length(texts)
+    find_written(texts[file], file, found, heads, waiting)
+  while length(waiting) > 0
+    let f = pop(waiting)
+    reach_names(texts[f.file], f.from, f.end, found, heads, waiting)
+  let gaps = "\n"
+  while length(gaps) < 4096
+    gaps += gaps
+  let out: [text] = []
+  let at = 0
+  for file in 0..length(texts)
+    let pieces: [text] = []
+    let from = 0
+    while at < length(found) and found[at].file == file
+      let f = found[at]
+      at += 1
+      if f.reached or f.lines > length(gaps)
+        continue
+      push(pieces, slice(texts[file], from, f.from))
+      push(pieces, slice(gaps, 0, f.lines))
+      from = f.end
+    push(pieces, slice(texts[file], from, length(texts[file])))
+    push(out, join(pieces, ""))
+  return out
+
+# Everything that starts at the left edge with `fn`, up to the next thing there.
+fn find_written(source: text, file: int, found: [Written], heads: [int], waiting: [Written])
+  let now = Written(file=file)
+  let is_function = false
+  let lines = 0
+  let start = true
+  for i in 0..length(source)
+    let c = source[i]
+    if start and c != 32 and c != 10 and c != 13
+      end_written(now, is_function, i, lines, found, heads, waiting)
+      now = Written(file=file, from=i)
+      lines = 0
+      is_function = c == 102 and i + 3 < length(source) and source[i + 1] == 110 and source[i + 2] == 32
+      if is_function
+        let end = i + 3
+        while end < length(source) and is_in_name(source[end])
+          end += 1
+        now.name = slice(source, i + 3, end)
+        if now.name == "main"
+          is_function = false
+    start = c == 10
+    if start
+      lines += 1
+  end_written(now, is_function, length(source), lines, found, heads, waiting)
+
+fn end_written(now: Written, is_function: bool, end: int, lines: int, found: [Written], heads: [int], waiting: [Written])
+  now.end = end
+  now.lines = lines
+  if not is_function
+    push(waiting, now)
+    return
+  let hash = 0
+  for i in 0..length(now.name)
+    hash = bit_and(hash * 31 + now.name[i], 4095)
+  now.next = heads[hash]
+  heads[hash] = length(found)
+  push(found, now)
+
+fn is_in_name(c: int) -> bool
+  return c >= 97 and c <= 122 or c == 95 or c >= 48 and c <= 57 or c >= 65 and c <= 90
+
+# Notes the functions that are named here, but not those in what comes after a `#`. A word in a text counts too, which does no harm.
+fn reach_names(source: text, from: int, end: int, found: [Written], heads: [int], waiting: [Written])
+  let i = from
+  let quoted = false
+  while i < end
+    let c = source[i]
+    if c == 92 and quoted
+      # What comes next can be a quote that doesn't end the text.
+      i += 2
+      continue
+    if c == 34
+      quoted = not quoted
+    if c == 10
+      quoted = false
+    if c == 35 and not quoted
+      while i < end and source[i] != 10
+        i += 1
+      quoted = false
+      continue
+    if not is_in_name(c)
+      i += 1
+      continue
+    let start = i
+    let hash = 0
+    while i < end and is_in_name(source[i])
+      hash = bit_and(hash * 31 + source[i], 4095)
+      i += 1
+    let at = heads[hash]
+    while at >= 0
+      let f = found[at]
+      if not f.reached and i - start == length(f.name) and slice(source, start, i) == f.name
+        f.reached = true
+        push(waiting, f)
+      at = f.next
+
+# The texts of these files if they use no other ones, because those could have a name that only they call. Otherwise nothing.
+fn texts_alone(paths: [text]) -> [text]
+  let out: [text] = []
+  let nothing: [text] = []
+  for path in paths
+    if not exists(path)
+      return nothing
+    push(out, read_file(path))
+  for source in out
+    let start = 0
+    for i in 0..length(source)
+      if source[i] != 10
+        continue
+      if i > start + 4 and slice(source, start, start + 4) == "use "
+        let name = slice(source, start + 4, i) + ".na"
+        let found = false
+        for path in paths
+          found = found or path == folder_of(path) + name
+        if not found
+          return nothing
+      start = i + 1
+  return out

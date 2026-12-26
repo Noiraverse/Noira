@@ -55,8 +55,9 @@ record Op kind="" number=false args:[int] n=0 size=8 tag=-1 version=0 part=-1 sa
 
 # `how` it ends: `jump` to `yes`, `branch` to `yes` or `no` by `by`, `return` with `by`, or `stop`, when nothing gets
 # there. Nothing at all gets to one that is `gone`. `above` is the part that is always run before this one, and `depth` counts those. `fact` is an op that is known
-# to be `truth` in here. `versions` counts the changes of each kind of memory, as they are at its end.
-record Block ops:[int] from:[int] how="" by=-1 yes=-1 no=-1 above=-1 depth=0 loop=-1 fact=-1 truth=false versions:[int] placed=false gone=false start=0 end=0
+# to be `truth` in here. `versions` counts the changes of each kind of memory, as they are at its end. With `shares`, other parts have the same
+# list.
+record Block ops:[int] from:[int] how="" by=-1 yes=-1 no=-1 above=-1 depth=0 loop=-1 fact=-1 truth=false versions:[int] shares=false placed=false gone=false start=0 end=0
 
 # `before` is the part in front of the loop. `first` and `last` are the first and last part inside.
 record Loop before=0 first=0 last=0 outer=-1 depth=1
@@ -71,10 +72,13 @@ record Used value=0 by=""
 # Several ways that come together. Each has where it comes from, what the variables hold there, and its own value.
 record Join size=0 from:[int] values:[[int]] own:[int]
 
-fn new_maker(tags: int) -> Maker
-  let m = Maker()
-  for i in 0..1024
-    push(m.heads, -1)
+# Only one maker at a time can have `heads`, which every new one takes over and clears.
+fn new_maker(tags: int, heads: [int]) -> Maker
+  let m = Maker(heads=heads)
+  for i in 0..length(heads)
+    heads[i] = -1
+  while length(heads) < 1024
+    push(heads, -1)
   let first = Block(placed=true)
   for i in 0..tags
     push(first.versions, 0)
@@ -262,14 +266,22 @@ fn read_op(m: Maker, kind: text, number: bool, args: [int], n: int, tag: int, sa
 # Says that memory of this kind changed.
 fn changed(m: Maker, tag: int)
   m.version += 1
-  m.parts[m.at].versions[tag] = m.version
+  own_versions(m.parts[m.at])[tag] = m.version
+
+# The list of this part, for changing it.
+fn own_versions(part: Block) -> [int]
+  if part.shares
+    part.versions = slice(part.versions, 0, length(part.versions))
+    part.shares = false
+  return part.versions
 
 # Parts.
 
 # A new part that is only reached from the one at hand.
 fn part_below(m: Maker, from: int) -> int
   let old = m.parts[from]
-  let new = Block(from=[from], above=from, depth=old.depth + 1, loop=m.loop, versions=slice(old.versions, 0, length(old.versions)))
+  old.shares = true
+  let new = Block(from=[from], above=from, depth=old.depth + 1, loop=m.loop, versions=old.versions, shares=true)
   push(m.parts, new)
   return length(m.parts) - 1
 
@@ -335,17 +347,15 @@ fn land(m: Maker, join: int) -> int
   m.at = length(m.parts) - 1
   place_part(m, m.at)
   let ways = m.parts[first].versions
-  new.versions = slice(ways, 0, length(ways))
-  let versions = new.versions
-  for k in 1..length(j.from)
-    let others = m.parts[j.from[k]].versions
-    for tag in 0..length(ways)
-      if others[tag] != ways[tag]
-        versions[tag] = -1
-  for tag in 0..length(versions)
-    if versions[tag] < 0
-      m.version += 1
-      versions[tag] = m.version
+  m.parts[first].shares = true
+  new.versions = ways
+  new.shares = true
+  for tag in 0..length(ways)
+    for k in 1..length(j.from)
+      if m.parts[j.from[k]].versions[tag] != ways[tag]
+        m.version += 1
+        own_versions(new)[tag] = m.version
+        break
   for from in j.from
     m.parts[from].yes = m.at
   for i in 0..j.size

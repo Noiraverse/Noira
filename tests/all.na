@@ -733,6 +733,16 @@ fn test_runtime(t: Tests) or mistake
   try write_file(folder + "/wrong.txt", "wrong.na\n")
   code = exit_code(start(t.compiler, ["build", folder + "/wrong.txt", "--runtime-functions", "--out", folder + "/wrong"], "", said))
   check_that(t, "a text of a tool has no owner", code == 3 and says(try read_file(said), "a tool wrote `title`"), read_file(said))
+  # Nothing reads a function that nothing can call, and everything else stays on its line.
+  let short = "noira 1\nuse far\n\nfn unused()\n  nobody_has_this(\"\")\n\nfn main()\n  print(\"\\\" # \" + named()) # unused()\n  let list = [1]\n  print(text(list[far()]))\n"
+  try write_file(folder + "/short.na", short)
+  try write_file(folder + "/far.na", "noira 1\nfn wrong()\n  let a = ]\n\nfn far() -> int\n  return 7\n# Between.\nfn named() -> text\n  return \"named\"\n")
+  try write_file(folder + "/short.txt", "short.na\nfar.na\n")
+  let made = t.folder + "/runtime-short" + ending(t)
+  code = exit_code(start(t.compiler, ["build", folder + "/short.txt", "--runtime-functions", "--out", made], "", said))
+  check_that(t, "a tool's program without what nothing calls", code == 0, try read_file(said))
+  let ran = join(try output_of(t, made, [], folder, false), "\n")
+  check_that(t, "what it says", ran == "\" # named\nshort.na:10:19: this list has 1 item, counted from 0, and none at 7.\nexit 1", ran)
 
 # The golden rule. `bootstrap.bat` has to accept an honest compiler, and refuse one that was changed or that hides a
 # backdoor. The one with the backdoor does no harm, and is only made in the folder of the tests.

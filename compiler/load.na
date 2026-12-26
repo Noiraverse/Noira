@@ -4,8 +4,8 @@ use lex
 use parse
 
 # `paths` says where each file is, and `program.files` how it is called. `unreadable` says which file can't be read.
-# `mistake` is what `find_used` found, until `load` adds it to the others.
-record Loaded program:Program paths:[text] mistake:Finding mistakes:[Finding] unreadable=""
+# `texts` are those of the first files, if something has read them already. `mistake` is what `find_used` found, until `load` adds it to the others.
+record Loaded program:Program paths:[text] texts:[text] mistake:Finding mistakes:[Finding] unreadable=""
 
 fn load(path: text) -> Loaded
   return load_any(path, is_older_part(folder_of(path)))
@@ -36,7 +36,12 @@ fn load_all(out: Loaded, program: Program)
       out.unreadable = line_that_asked(program, out.paths, file) + "can't read " + file + in_libraries(file, out.paths[0])
       return
     push(program.files, slice(file, length(program.folder), length(file)))
-    let lexed = lex(read_file(file))
+    let source = ""
+    if i < length(out.texts)
+      source = out.texts[i]
+    else
+      source = read_file(file)
+    let lexed = lex(source)
     let begins = length(out.mistakes)
     for m in lexed.mistakes
       m.file = i

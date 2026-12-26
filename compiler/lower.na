@@ -16,8 +16,8 @@ use loose
 # very many calls around them, and `sizes` how much is in each. `records` and `firsts` are
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
-# `raw` says of each function whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false scratch:[int] heads:[int] nexts:[int]
+# `writes` says of each function what kinds of memory it changes, itself or through others, and `written` has those that it changes. `raw` says whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false scratch:[int] heads:[int] nexts:[int] table:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -70,7 +70,10 @@ fn new_whole(program: Program, runtime: Program) -> Whole
       # This can start a part, as `part.na` says, and that changes the records and lists of this program.
       for j in 0..w.tags
         w.writes[i][j] = true
-  # What a function does through others.
+  # What a function does through others. `some` has a bit for each kind of memory, 64 in each int.
+  let some: [[int]] = []
+  for writes in w.writes
+    push(some, packed_bits(writes))
   let more = true
   let seen: [int] = []
   let moved: [int] = []
@@ -88,11 +91,11 @@ fn new_whole(program: Program, runtime: Program) -> Whole
       for callee in w.callees[i]
         flat = flat and w.flat[callee]
         if moved[callee] >= last
-          let from = w.writes[callee]
-          let to = w.writes[i]
-          for tag in 0..w.tags
-            if from[tag] and not to[tag]
-              to[tag] = true
+          let from = some[callee]
+          let to = some[i]
+          for j in 0..length(to)
+            if bit_or(from[j], to[j]) != to[j]
+              to[j] = bit_or(from[j], to[j])
               more = true
               moved[i] = time
       if flat and not w.flat[i]
@@ -105,6 +108,13 @@ fn new_whole(program: Program, runtime: Program) -> Whole
       if not w.ends[i] and never_comes_back(w, i)
         w.ends[i] = true
         more = true
+  for i in 0..length(w.functions)
+    let written: [int] = []
+    for tag in 0..w.tags
+      if bit_and(shift_right(some[i][tag // 64], bit_and(tag, 63)), 1) == 1
+        w.writes[i][tag] = true
+        push(written, tag)
+    push(w.written, written)
   # Whether there can be a lot of calls around a function.
   for i in 0..length(w.functions)
     push(w.deep, not w.flat[i])
@@ -117,6 +127,15 @@ fn new_whole(program: Program, runtime: Program) -> Whole
           more = more or not w.deep[callee]
           w.deep[callee] = true
   return w
+
+fn packed_bits(list: [bool]) -> [int]
+  let out: [int] = []
+  for i in 0..length(list)
+    if i % 64 == 0
+      push(out, 0)
+    if list[i]
+      out[i // 64] = bit_or(out[i // 64], shift_left(1, bit_and(i, 63)))
+  return out
 
 fn never_comes_back(w: Whole, index: int) -> bool
   for s in w.functions[index].body
@@ -336,7 +355,7 @@ fn gives_number(e: Expr) -> bool
 # A library runs this for every event, and has no list of files when a tool wrote it, because that says itself where a mistake is.
 # `last` is the function that ends it, or "".
 fn lower_start(w: Whole, files: [text], inside: bool, last: text) -> Maker
-  let m = new_maker(w.tags)
+  let m = new_maker(w.tags, w.table)
   m.choose = w.choose
   let p = Place(function=length(w.functions) - 1)
   let begin = function_named(w, true, "begin_call")
@@ -374,7 +393,7 @@ fn lower_start(w: Whole, files: [text], inside: bool, last: text) -> Maker
   return m
 
 fn lower_function(w: Whole, index: int) -> Maker
-  let m = new_maker(w.tags)
+  let m = new_maker(w.tags, w.table)
   m.choose = w.choose
   let f = w.functions[index]
   let p = Place(function=index)
@@ -1388,8 +1407,12 @@ fn call_function(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int
   if counts_calls(w, p, callee)
     depth = p.depth + 1
   let out = add_op(m, Op(kind="call", number=is_number(f.gives), args=given, n=callee, tag=depth, version=at, address=is_address(f.gives), drops=w.owners[callee] and starts_with(f.name, "drop_")))
-  for tag in 0..w.tags
-    if w.writes[callee][tag] or w.owners[p.function] and tag >= w.lists_at
+  if w.owners[p.function]
+    for tag in 0..w.tags
+      if w.writes[callee][tag] or tag >= w.lists_at
+        changed(m, tag)
+  else
+    for tag in w.written[callee]
       changed(m, tag)
   if w.ends[callee]
     m.parts[m.at].how = "stop"

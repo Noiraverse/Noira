@@ -18,6 +18,7 @@ use wasm
 use owner
 use exports
 use outside
+use reached
 
 fn library_kind(system: text) -> text
   let kind = "library"
@@ -158,6 +159,7 @@ fn with_runtime_functions(paths: [text], folder: text, part: bool) -> Program
     push(program.homes, "")
     push(program.fronts, 0)
   let loaded = Loaded(program=program, paths=paths)
+  loaded.texts = reached_texts(texts_alone(paths))
   load_all(loaded, program)
   if loaded.unreadable != ""
     print_error(loaded.unreadable)

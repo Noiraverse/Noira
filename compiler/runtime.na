@@ -158,6 +158,9 @@ fn bad_shift(by: int, at: int)
 fn make_room(list: int, size: int)
   let count = load(list)
   let room = count * 2 + 4
+  # What a list leaves behind stays in memory, and room that nothing uses yet takes none. So a long one gets more at once.
+  if count * size >= 32768
+    room = count * 4
   let items = alloc(room * size)
   copy(load(list + 16), items, count * size)
   store(list + 8, room)
