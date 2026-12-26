@@ -430,6 +430,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.30
+
+- The menu for copying in Android apps closes when the person types.
+
 ### 0.3.29
 
 - **New:** `app.txt` next to a program gives its Android app a name, an icon, a version and an id, and can make it a home screen.

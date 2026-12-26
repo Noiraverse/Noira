@@ -252,9 +252,7 @@ public class Phone extends NativeActivity implements Runnable {
             moveTaskToBack(true);
             return;
         }
-        if (menu != null) {
-            menu.finish();
-        }
+        closeMenu();
         if (what == MENU) {
             menu = box.startActionMode(new Menu(place.getInt(0), place.getInt(4)), ActionMode.TYPE_FLOATING);
             return;
@@ -387,6 +385,13 @@ public class Phone extends NativeActivity implements Runnable {
             say(TYPED, new String(Character.toChars(letter)));
         }
         return true;
+    }
+
+    // It is about a text that changes now.
+    void closeMenu() {
+        if (menu != null) {
+            menu.finish();
+        }
     }
 
     // The menu that Android has for texts, in the language of the person. What they choose comes to the program as Ctrl and a letter.
@@ -531,6 +536,7 @@ public class Phone extends NativeActivity implements Runnable {
 
         @Override
         public boolean commitText(CharSequence text, int cursor) {
+            closeMenu();
             takeBack();
             if (text.length() == 0 && from() != until() && getComposingSpanStart(getEditable()) < 0) {
                 press(KeyEvent.KEYCODE_DEL, 0);
@@ -542,6 +548,7 @@ public class Phone extends NativeActivity implements Runnable {
 
         @Override
         public boolean setComposingText(CharSequence text, int cursor) {
+            closeMenu();
             takeBack();
             say(WORD, text);
             return super.setComposingText(text, cursor);
@@ -601,6 +608,7 @@ public class Phone extends NativeActivity implements Runnable {
 
         @Override
         public boolean deleteSurroundingText(int before, int after) {
+            closeMenu();
             Editable all = getEditable();
             int start = from(), end = until();
             if (!there && getComposingSpanStart(all) >= 0) {
@@ -615,6 +623,7 @@ public class Phone extends NativeActivity implements Runnable {
 
         @Override
         public boolean sendKeyEvent(KeyEvent e) {
+            closeMenu();
             Editable all = getEditable();
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getKeyCode() == KeyEvent.KEYCODE_DEL) {
                 if (from() != until()) {
