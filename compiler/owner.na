@@ -1596,6 +1596,51 @@ fn cut_owned(m: Moment, count: int)
 
 # Functions for each type, as a file of the runtime.
 
+# The names of all records that the program makes anywhere. Another program that shares its records can make others.
+fn note_made(program: Program, runtime: Program)
+  program.made = []
+  program.knows_made = not program.runtime_functions and not program.part and length(program.exports) == 0
+  if not program.knows_made
+    return
+  for p in [program, runtime]
+    for f in p.functions
+      note_made_in(program, f.body)
+    for r in p.records
+      for field in r.fields
+        if field.default
+          note_made_by(program, field.default)
+    for c in p.constants
+      if c.value
+        note_made_by(program, c.value)
+
+fn note_made_in(program: Program, body: [Stmt])
+  for s in body
+    for e in s.args
+      note_made_by(program, e)
+    for arm in s.arms
+      if arm.condition
+        note_made_by(program, arm.condition)
+      note_made_in(program, arm.body)
+    note_made_in(program, s.body)
+
+fn note_made_by(program: Program, e: Expr)
+  if e.kind == "new" or e.kind == "convert"
+    for name in [e.name, name_of(e.type)]
+      if not is_in(program.made, name)
+        push(program.made, name)
+  for arg in e.args
+    note_made_by(program, arg)
+  for g in e.given
+    if g.value
+      note_made_by(program, g.value)
+
+# Whether a field of this type is always empty, because nothing makes such a record.
+fn is_never_there(program: Program, type: text) -> bool
+  if not program.knows_made or not is_kind(type, "record") and not is_kind(type, "maybe")
+    return false
+  let name = name_of(type)
+  return name != "" and name != "mistake" and not is_in(program.made, name)
+
 fn owner_source(program: Program, runtime: Program, compares: bool) -> text
   let out = ["noira 1"]
   if program.rules == 1
@@ -1745,7 +1790,7 @@ fn write_record_functions(out: [text], program: Program, runtime: Program, i: in
     push(out, "fn drop_inside_" + id + "(at: int)")
   for k in 0..length(r.fields)
     let field = r.fields[k].type
-    if field != "" and needs_care(field)
+    if field != "" and needs_care(field) and not is_never_there(program, field)
       push(out, "  " + drop_call(program.kinds, field, "load(at + " + text(byte_place(r, k)) + ")"))
   push(out, "  free(at, " + size + ")")
   push(out, "fn copy_" + id + "(at: int) -> int")
@@ -1759,7 +1804,7 @@ fn write_record_functions(out: [text], program: Program, runtime: Program, i: in
     if size_of_field(field) == 8
       let place = text(byte_place(r, k))
       let value = "load(at + " + place + ")"
-      if field != "" and needs_care(field)
+      if field != "" and needs_care(field) and not is_never_there(program, field)
         value = copy_call(program.kinds, field, value)
       push(out, "  store(out + " + place + ", " + value + ")")
       small += 8
@@ -1927,6 +1972,7 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Fin
         take_in_body(program.kinds, f.body)
   if length(mistakes) > 0
     return mistakes
+  note_made(program, runtime)
   let made = Program(runtime_functions=true, raw=1)
   let compares = false
   for f in program.functions

@@ -12,7 +12,7 @@ use types
 # after `noira`, and `extras` are the files of the runtime that only some programs need, such as `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that. `heads` and `nexts`
 # are for `find_function`: the last function for each hash of a name, and the one before it with the same hash.
-record Program runtime_functions=false raw=0 window=false part=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] functions:[Function] exports:[text] broken=false warnings:[Finding] heads:[int] nexts:[int]
+record Program runtime_functions=false raw=0 window=false part=false rules=0 newer:[int] extras:[text] careful=false older=false loose=false kinds:[text] knows_made=false made:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] functions:[Function] exports:[text] broken=false warnings:[Finding] heads:[int] nexts:[int]
 
 # A file with functions that somebody else made, and what they are called in there. `name` is what the file is called on
 # Windows, `linux` on Linux and `mac` on Macs. The ones that the program doesn't say are empty.

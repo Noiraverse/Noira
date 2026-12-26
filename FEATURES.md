@@ -407,6 +407,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.18
+
+- When nothing in a program makes a kind of record, the code that frees and copies it is left out. Programs with Noice are about 9 KB smaller.
+
 ### 0.3.17
 
 - NoirEngine gets a changed game back in about 150 ms instead of 270, because reading a program takes less time and functions of an engine that a game never calls are left out.
