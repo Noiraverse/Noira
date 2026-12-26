@@ -432,6 +432,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.47
+
+- **Neighbouring numbers of a record are updated two at once** on x64, in lines such as `b.x += b.vx * time` and `b.y += b.vy * time`, when `x` and `y` are next to each other in the record and `vx` and `vy` are too. Updating 10,000 records takes 26% less time. The results are the same to the last bit, and records are shared as before.
+- Lines that would get slower this way stay as they are, for example when one of the fields was just set alone.
+
 ### 0.3.46
 
 - The test of 0.3.45 expects the right output. Nothing else changed.

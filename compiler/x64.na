@@ -982,6 +982,9 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     let to = target(f, a, o, -1)
     op_spot(a, 0, false, 4022, to, spot_of(f, a, o), 0)
     move(f, a, o.place, to)
+  else if kind == "set_two"
+    # movsd [spot], v
+    op_spot(a, 242, false, 3857, held_long(f, a, o.args[1], 17) - 16, spot_of(f, a, o), 0)
   else if kind == "set_field" or kind == "set_item" or kind == "store"
     write_store(f, a, o)
   else if kind == "store_byte"
@@ -1039,6 +1042,8 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     move(f, a, o.place, to)
   else if starts_with(kind, "f64_")
     write_f64(f, a, o)
+  else if starts_with(kind, "two_")
+    write_two(f, a, o)
   else if o.number and length(o.args) == 2
     write_number_op(f, a, o)
   else if length(o.args) == 2
@@ -1388,6 +1393,32 @@ fn write_f64(f: Fast, a: Code, o: Op)
     # addsd, subsd, mulsd or divsd to, right
     op_reg(a, 242, false, sum_of_longs(kind), to - 16, right - 16)
   settle_long(f, a, o, to)
+
+# What `pairs.na` makes: two numbers with 32 bits in one register.
+fn write_two(f: Fast, a: Code, o: Op)
+  let kind = o.kind
+  let to = target(f, a, o, -1)
+  if kind == "two_field"
+    # movsd to, [spot]
+    op_spot(a, 242, false, 3856, to - 16, spot_of(f, a, o), 0)
+  else if kind == "two_of"
+    let high = held(f, a, o.args[1], 17)
+    if high == to and o.args[0] != o.args[1]
+      move(f, a, 17, high)
+      high = 17
+    bring(f, a, to, o.args[0])
+    # unpcklps to, high
+    op_reg(a, 0, false, 3860, to - 16, high - 16)
+  else
+    let right = held_long(f, a, o.args[1], 17)
+    let left = held_long(f, a, o.args[0], 16)
+    if right == to and left != to
+      move(f, a, 17, right)
+      right = 17
+    move(f, a, to, left)
+    # addps, subps, mulps or divps to, right
+    op_reg(a, 0, false, sum_of_longs("f64" + slice(kind, 3, length(kind))), to - 16, right - 16)
+  move(f, a, o.place, to)
 
 # addsd, subsd, mulsd or divsd
 fn sum_of_longs(kind: text) -> int

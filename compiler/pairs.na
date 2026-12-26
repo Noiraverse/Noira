@@ -1,0 +1,166 @@
+noira 1
+# Two lines such as `b.x += b.vx * time` and `b.y += b.vy * time`, where the fields lie next to each other. Processors work both
+# numbers out at once and round them as they round one, so the results are the same to the last bit.
+#
+# Memory that was written in two pieces takes long to read in one piece right afterwards. So this only reads two fields at once
+# when nothing has just set one of them alone.
+use lex
+use parse
+use check
+use middle
+use lower
+
+# `gain` is about how many instructions two at once save. The first line sets `field` of record
+# number `about`, which `holder` names.
+record Pair gain=0 about=0 field=0 holder=""
+
+# Does the lines `at` and `at + 1` of `body` at once if that is possible and helps.
+fn lower_pair(w: Whole, m: Maker, p: Place, body: [Stmt], at: int) -> bool
+  if not w.choose or at + 1 >= length(body)
+    return false
+  let s = body[at]
+  let next = body[at + 1]
+  if s.kind != "set" or next.kind != "set" or s.op != next.op or s.name != "" or next.name != ""
+    return false
+  let first = s.args[0]
+  let second = next.args[0]
+  if first.kind != "field" or second.kind != "field" or not is_number(first.type) or not are_neighbours(w, first, second)
+    return false
+  let pair = Pair(about=record_index(w, first.args[0].type), holder=holder_of(first.args[0]))
+  pair.field = place_in_record(w.records[pair.about], first.name)
+  let holder = value(w, m, p, first.args[0])
+  let kind = pair_kind(slice(s.op, 0, length(s.op) - 1))
+  if s.op != "="
+    if kind == "" or not can_read_pair(w, m, holder, first)
+      return false
+    pair.gain += 2
+  if reads_field(w, pair, next.args[1]) or not can_pair(w, m, p, pair, s.args[1], next.args[1]) or pair.gain < 2
+    return false
+  let v = pair_of(w, m, p, s.args[1], next.args[1])
+  let place = byte_place(w.records[pair.about], pair.field)
+  if s.op != "="
+    v = add_op(m, Op(kind=kind, number=true, args=[add_op(m, Op(kind="two_field", number=true, args=[holder], n=place)), v]))
+  add_op(m, Op(kind="set_two", args=[holder, v], n=place))
+  for more in 0..2
+    wrote(w, m, p, w.firsts[pair.about] + place_in_record(w.records[pair.about], [first, second][more].name))
+  return true
+
+fn pair_kind(op: text) -> text
+  if op == "+"
+    return "two_add"
+  if op == "-"
+    return "two_subtract"
+  if op == "*"
+    return "two_multiply"
+  if op == "/"
+    return "two_divide"
+  return ""
+
+# What a record is called, such as `b`, `b.speed` or `bodies[i]`, or "" when it takes more to find it.
+fn holder_of(e: Expr) -> text
+  if e.kind != "index" or e.args[1].kind != "name" or not is_kind(e.args[0].type, "list")
+    return path_of(e)
+  let list = path_of(e.args[0])
+  if list == ""
+    return ""
+  return list + "[" + e.args[1].name + "]"
+
+# Whether these are numbers in the same record, and the second one comes right after the first.
+fn are_neighbours(w: Whole, a: Expr, b: Expr) -> bool
+  let holder = holder_of(a.args[0])
+  if holder == "" or holder != holder_of(b.args[0]) or not is_number(a.type) or not is_number(b.type) or not is_kind(a.args[0].type, "record")
+    return false
+  let about = w.records[record_index(w, a.args[0].type)]
+  return byte_place(about, place_in_record(about, a.name)) + 4 == byte_place(about, place_in_record(about, b.name))
+
+# Whether the field of `first` and the one after it can be read at once.
+fn can_read_pair(w: Whole, m: Maker, holder: int, first: Expr) -> bool
+  let o = m.ops[holder]
+  # A record that is made here may not need any memory.
+  if o.kind != "item" and o.kind != "field" and o.kind != "param"
+    return false
+  # With the same record each time, a line further down could have set one of them the last time.
+  if m.loop >= 0 and above(m, o.part, m.loops[m.loop].before)
+    return false
+  let about = w.records[record_index(w, first.args[0].type)]
+  let place = byte_place(about, place_in_record(about, first.name))
+  let begins = 0
+  if m.loop >= 0
+    begins = m.loops[m.loop].first
+  let i = length(m.ops)
+  let last = i - 64
+  while i > 0 and i > last
+    i -= 1
+    let set = m.ops[i]
+    if set.kind == "set_field" and set.size == 4 and set.part >= begins and (set.n == place or set.n == place + 4)
+      return false
+  return true
+
+# Whether working this out only takes names, fields and sums, so that nothing happens on the way. An index could be too large, but the
+# one of the record that gets the results was looked at before.
+fn is_plain_sum(e: Expr, pair: Pair) -> bool
+  if e.kind == "number" or e.kind == "name"
+    return true
+  if e.kind == "field"
+    return path_of(e) != "" or holder_of(e.args[0]) == pair.holder
+  if pair_kind(e.kind) == "" or length(e.args) != 2
+    return false
+  return is_plain_sum(e.args[0], pair) and is_plain_sum(e.args[1], pair)
+
+fn is_same_sum(a: Expr, b: Expr) -> bool
+  if a.kind != b.kind or a.name != b.name or a.value != b.value and a.kind == "number" or length(a.args) != length(b.args)
+    return false
+  for i in 0..length(a.args)
+    if not is_same_sum(a.args[i], b.args[i])
+      return false
+  return true
+
+# Whether the second line needs what the first one sets, maybe under another name for the same record.
+fn reads_field(w: Whole, pair: Pair, e: Expr) -> bool
+  if e.kind == "field" and is_kind(e.args[0].type, "record")
+    let r = record_index(w, e.args[0].type)
+    if r == pair.about and place_in_record(w.records[r], e.name) == pair.field
+      return true
+  for arg in e.args
+    if reads_field(w, pair, arg)
+      return true
+  return false
+
+fn is_same_kind_of_sum(a: Expr, b: Expr) -> bool
+  return a.kind == b.kind and pair_kind(a.kind) != "" and length(a.args) == 2 and length(b.args) == 2
+
+fn can_pair(w: Whole, m: Maker, p: Place, pair: Pair, a: Expr, b: Expr) -> bool
+  if not gives_number(a) or not gives_number(b) or not is_plain_sum(a, pair) or not is_plain_sum(b, pair)
+    return false
+  if is_same_sum(a, b)
+    if a.kind != "number"
+      pair.gain -= 1
+    return true
+  if a.kind == "number" and b.kind == "number"
+    return true
+  if reads_pair(w, m, p, a, b)
+    pair.gain += 1
+    return true
+  if is_same_kind_of_sum(a, b)
+    pair.gain += 1
+    return can_pair(w, m, p, pair, a.args[0], b.args[0]) and can_pair(w, m, p, pair, a.args[1], b.args[1])
+  pair.gain -= 1
+  return true
+
+fn reads_pair(w: Whole, m: Maker, p: Place, a: Expr, b: Expr) -> bool
+  return a.kind == "field" and b.kind == "field" and are_neighbours(w, a, b) and can_read_pair(w, m, value(w, m, p, a.args[0]), a)
+
+# Makes what `can_pair` looked at.
+fn pair_of(w: Whole, m: Maker, p: Place, a: Expr, b: Expr) -> int
+  let same = is_same_sum(a, b)
+  if not same and reads_pair(w, m, p, a, b)
+    let about = w.records[record_index(w, a.args[0].type)]
+    return add_op(m, Op(kind="two_field", number=true, args=[value(w, m, p, a.args[0])], n=byte_place(about, place_in_record(about, a.name))))
+  if not same and is_same_kind_of_sum(a, b)
+    let left = pair_of(w, m, p, a.args[0], b.args[0])
+    return add_op(m, Op(kind=pair_kind(a.kind), number=true, args=[left, pair_of(w, m, p, a.args[1], b.args[1])]))
+  let low = value(w, m, p, a)
+  let high = value(w, m, p, b)
+  if is_const(m, low) and is_const(m, high)
+    return whole_number(m, bit_or(bit_and(m.ops[low].n, 4294967295), shift_left(m.ops[high].n, 32)))
+  return pure(m, Op(kind="two_of", number=true, args=[low, high]))
