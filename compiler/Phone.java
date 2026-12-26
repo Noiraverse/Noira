@@ -1,7 +1,8 @@
-// The part of an app that Android only takes from Java: text from its keyboards, what is copied, and the other apps. Everything else is in
-// Noira.
+// The part of an app that Android only takes from Java: text from its keyboards, what is copied, the other apps, and sound, which needs a
+// thread that is never late. Everything else is in Noira.
 //
-// The program gets one end of three sockets, whose numbers are in the variables NOIRA_KEYS, NOIRA_COPIES and NOIRA_APPS. A message is a number for what it is, how many
+// The program gets one end of four sockets, whose numbers are in the variables NOIRA_KEYS, NOIRA_COPIES, NOIRA_APPS and NOIRA_SOUNDS. A
+// message is a number for what it is, how many
 // bytes follow, and those bytes. Numbers have 32 bits, with the lowest byte first.
 //
 // Rebuild `phone.dex` after a change. CONTRIBUTING.md says how.
@@ -19,6 +20,9 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
@@ -42,6 +46,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import java.util.Arrays;
+import java.util.HashMap;
 
 public class Phone extends NativeActivity implements Runnable {
     // To the program: letters that are done, the word that isn't, how much to delete before and after the cursor, and a key.
@@ -64,6 +71,11 @@ public class Phone extends NativeActivity implements Runnable {
     // and a zero. The icon of one, for how many dots a side has and "package/class", as red, green, blue and alpha of each dot. And
     // open one, which gives a byte back when it worked. Android only shows the others to an app that asks for them in its manifest.
     static final int APPS = 1, ICON = 2, OPEN = 3;
+    // Through the fourth one, with an answer too. A stream has any number, and begins when it is named first. It has 48,000 frames in
+    // a second, each with a float for left and one for right. SOUND puts some at a place that is counted in frames from the start of the
+    // stream, 8 bytes behind the number, and they can still be written over until they play. Where nothing is, there is silence. The
+    // answer to SOUND and WHERE is the frame that plays next, in 8 bytes.
+    static final int SOUND = 1, WHERE = 2, END = 3;
 
     FileOutputStream to;
     DataInputStream from;
@@ -78,6 +90,8 @@ public class Phone extends NativeActivity implements Runnable {
     int picksFrom, picksTo;
     int does;
     boolean hearsBack;
+    final HashMap<Integer, Stream> streams = new HashMap<Integer, Stream>();
+    boolean silent;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -92,6 +106,7 @@ public class Phone extends NativeActivity implements Runnable {
         copies = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         answer("NOIRA_COPIES");
         answer("NOIRA_APPS");
+        answer("NOIRA_SOUNDS");
         // This starts the program.
         super.onCreate(state);
         box = new Box(this);
@@ -124,7 +139,7 @@ public class Phone extends NativeActivity implements Runnable {
             start(new Runnable() {
                 @Override
                 public void run() {
-                    answer(variable.equals("NOIRA_APPS"), new DataInputStream(new FileInputStream(own)), new FileOutputStream(own));
+                    answer(variable, new DataInputStream(new FileInputStream(own)), new FileOutputStream(own));
                 }
             });
         } catch (Exception e) {
@@ -132,7 +147,7 @@ public class Phone extends NativeActivity implements Runnable {
         }
     }
 
-    void answer(boolean apps, DataInputStream asked, FileOutputStream answers) {
+    void answer(String variable, DataInputStream asked, FileOutputStream answers) {
         try {
             while (true) {
                 int what = Integer.reverseBytes(asked.readInt());
@@ -140,7 +155,8 @@ public class Phone extends NativeActivity implements Runnable {
                 asked.readFully(more);
                 byte[] out = new byte[0];
                 try {
-                    out = apps ? app(what, more) : copy(what, more);
+                    out = variable.equals("NOIRA_APPS") ? app(what, more)
+                            : variable.equals("NOIRA_SOUNDS") ? sound(what, more) : copy(what, more);
                 } catch (Exception e) {
                     // The text is too long for Android, another app doesn't give it away, or the app isn't there any more. Then the
                     // answer is empty.
@@ -162,6 +178,187 @@ public class Phone extends NativeActivity implements Runnable {
             return new byte[0];
         }
         return all.getItemAt(0).coerceToText(this).toString().getBytes("UTF-8");
+    }
+
+    byte[] sound(int what, byte[] more) {
+        ByteBuffer all = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN);
+        int which = all.getInt();
+        Stream stream;
+        synchronized (streams) {
+            stream = streams.get(which);
+            if (what == END) {
+                streams.remove(which);
+                if (stream != null) {
+                    stream.end();
+                }
+                return new byte[0];
+            }
+            if (stream == null) {
+                stream = new Stream();
+                streams.put(which, stream);
+                stream.setDaemon(true);
+                stream.start();
+            }
+            if (what == SOUND && !silent) {
+                stream.put(all.getLong(), all);
+            }
+        }
+        return ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(stream.where()).array();
+    }
+
+    // An app that isn't on the screen is silent. The time of its streams goes on.
+    @Override
+    protected void onStart() {
+        super.onStart();
+        synchronized (streams) {
+            silent = false;
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        synchronized (streams) {
+            silent = true;
+            for (Stream each : streams.values()) {
+                each.forget();
+            }
+        }
+    }
+
+    static class Stream extends Thread {
+        static final int RATE = 48000, TURN = 480;
+        // So many turns wait at the phone, 40 milliseconds.
+        static final int WAITS = 4;
+        // Almost 11 seconds, and a power of 2.
+        static final int ROOM = 524288;
+
+        final float[] room = new float[ROOM * 2];
+        // The frame that plays next, and up to where something was put.
+        long at, end;
+        // When it began to rest, or 0. It doesn't keep the speaker while nothing plays.
+        long rests = System.nanoTime();
+        boolean over;
+
+        synchronized long where() {
+            return rests == 0 ? at : at + (System.nanoTime() - rests) * 3 / 62500;
+        }
+
+        synchronized void put(long from, ByteBuffer all) {
+            wake();
+            FloatBuffer waves = all.slice().order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+            int count = waves.remaining() / 2;
+            for (int i = 0; i < count; i++) {
+                if (from + i >= at && from + i < at + ROOM) {
+                    int k = (int) ((from + i) % ROOM) * 2;
+                    room[k] = waves.get(i * 2);
+                    room[k + 1] = waves.get(i * 2 + 1);
+                    end = Math.max(end, from + i + 1);
+                }
+            }
+            notifyAll();
+        }
+
+        void wake() {
+            at = where();
+            rests = rests == 0 ? 0 : System.nanoTime();
+        }
+
+        synchronized void forget() {
+            wake();
+            Arrays.fill(room, 0);
+            end = at;
+        }
+
+        synchronized void end() {
+            over = true;
+            notifyAll();
+        }
+
+        // The next frames, or false after the end. It waits while there is nothing to play.
+        synchronized boolean next(float[] out) throws InterruptedException {
+            while (!over && rests != 0 && end <= at) {
+                wait();
+            }
+            if (rests != 0) {
+                wake();
+                rests = 0;
+            }
+            for (int i = 0; i < TURN; i++) {
+                int k = (int) ((at + i) % ROOM) * 2;
+                out[i * 2] = room[k];
+                out[i * 2 + 1] = room[k + 1];
+                room[k] = 0;
+                room[k + 1] = 0;
+            }
+            at += TURN;
+            return !over;
+        }
+
+        // Whether nothing came for three seconds. Starting takes a moment, so short pauses are played.
+        synchronized boolean rests() {
+            if (at - end < 3 * RATE) {
+                return false;
+            }
+            rests = System.nanoTime();
+            return true;
+        }
+
+        // What Android 7 and 8 brought isn't in the library that this is built with.
+        static void ask(Object whom, String what, int value) {
+            try {
+                whom.getClass().getMethod(what, int.class).invoke(whom, value);
+            } catch (ReflectiveOperationException e) {
+                // Then the sound comes a little later.
+            }
+        }
+
+        @Override
+        public void run() {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO);
+            int size = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT);
+            AudioTrack track = null;
+            float[] some = new float[TURN * 2];
+            try {
+                AudioTrack.Builder builder = new AudioTrack.Builder()
+                        .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                        .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
+                        .setBufferSizeInBytes(Math.max(size, WAITS * TURN * 8));
+                // Fast sound.
+                ask(builder, "setPerformanceMode", 1);
+                track = builder.build();
+                ask(track, "setBufferSizeInFrames", WAITS * TURN);
+                while (next(some)) {
+                    if (track.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
+                        track.play();
+                        // It starts when its room is full, and that would take what is still being mixed.
+                        float[] silence = new float[TURN * 2];
+                        while (track.write(silence, 0, silence.length, AudioTrack.WRITE_NON_BLOCKING) == silence.length) {
+                            // On to the next.
+                        }
+                    }
+                    if (track.write(some, 0, some.length, AudioTrack.WRITE_BLOCKING) < 0) {
+                        // The speaker went away, and Android gives no other one.
+                        break;
+                    }
+                    if (rests()) {
+                        track.stop();
+                    }
+                }
+            } catch (InterruptedException e) {
+                // Nobody does that.
+            } catch (RuntimeException e) {
+                // This phone gives the app no sound. The time goes on.
+            }
+            if (track != null) {
+                track.release();
+            }
+            synchronized (this) {
+                rests = System.nanoTime();
+            }
+        }
     }
 
     byte[] app(int what, byte[] more) throws Exception {
