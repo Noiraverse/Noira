@@ -464,6 +464,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.103
+
+- `split` at one letter finds all the places in 16 bytes at once, and `join` and short slices copy 16 bytes without a loop. A program that turns the words of many lines around takes 4.6 ms instead of 8.5.
+
 ### 0.3.102
 
 - A push to one list made Noira read the length and the place of every other list of the same type again. For lists of ints, numbers and bools that a function makes for itself, it now knows that they can't be the same one. A search through a grid takes 7% less time.

@@ -104,9 +104,32 @@ fn finishes_with(what: text, part: text) -> bool
     return false
   return same_bytes(address(what) + 8 + from, address(part) + 8, length(part))
 
+# One look at the next bytes finds all the places in them.
+fn split_at_letter(what: text, letter: int) -> [text]
+  let out: [text] = []
+  let from = address(what) + 8
+  let size = length(what)
+  let eight = eight_times(letter)
+  let start = 0
+  let i = 0
+  while i < size
+    let found = same_at(from + i, eight)
+    while found != 0
+      let end = i + which_byte(found)
+      if end >= size
+        break
+      push(out, slice(what, start, end))
+      start = end + 1
+      found = bit_and(found, found - 1)
+    i += bytes_at_once()
+  push(out, slice(what, start, size))
+  return out
+
 fn split_text(what: text, between: text, at: int) -> [text]
   if between == ""
     stop(at, "`split` needs something to split at, and this is an empty text. `split(line)` splits at spaces.")
+  if length(between) == 1
+    return split_at_letter(what, between[0])
   let out: [text] = []
   let start = 0
   while true

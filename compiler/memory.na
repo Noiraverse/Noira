@@ -154,6 +154,32 @@ fn new_text(size: int) -> int
     return text_in(size, shift_right(size + 15, 4))
   return text_in(size, large_class(size + 16))
 
+# Most parts of texts are short. Then there is one size of piece for all of them, and 16 bytes are copied in any case.
+fn text_slice(what: int, from: int, to: int, at: int) -> int
+  let size = to - from
+  let all_pieces = load(globals() + 80)
+  if from >= 0 and size > 0 and size <= 16 and to <= load(what) and all_pieces != 0 and not is_careful()
+    let first = all_pieces + 72
+    let out = load(first)
+    if out != 0
+      store(first, load(out))
+      let start = what + 8 + from
+      let low = load(start)
+      let high = load(start + 8)
+      store(out, shift_left(1, 48) + 1)
+      store(out + 8, size)
+      store(out + 16, low)
+      store(out + 24, high)
+      return out + 8
+  return any_slice(what, from, to, at)
+
+fn any_slice(what: int, from: int, to: int, at: int) -> int
+  check_slice(from, to, load(what), at)
+  let size = to - from
+  let out = new_text(size)
+  copy(what + 8 + from, out + 8, size)
+  return out
+
 # As in `runtime.na`, with room for 7 more bytes.
 fn text_for_pieces(size: int) -> int
   return text_in(size, class_of(size + 24))

@@ -468,12 +468,29 @@ fn join_texts(texts: [text], between: text) -> text
     return ""
   let out = new_text(size - length(between))
   let to = out + 8
+  let gap = length(between)
+  # Up to here, 16 bytes can be written in any case. What is too much of them is written over by the next part.
+  let last = to + size - gap - 16
+  let letter = 0
+  if gap == 1
+    letter = between[0]
   for i in 0..length(texts)
     if i > 0
-      copy(address(between) + 8, to, length(between))
-      to += length(between)
-    copy(address(texts[i]) + 8, to, length(texts[i]))
-    to += length(texts[i])
+      if gap == 1
+        store_byte(to, letter)
+      else
+        copy(address(between) + 8, to, gap)
+      to += gap
+    let from = address(texts[i]) + 8
+    let count = length(texts[i])
+    if count <= 16 and to <= last
+      let low = load(from)
+      let high = load(from + 8)
+      store(to, low)
+      store(to + 8, high)
+    else
+      copy(from, to, count)
+    to += count
   return text_at(out)
 
 fn text_of_bytes(items: [int], at: int) -> text

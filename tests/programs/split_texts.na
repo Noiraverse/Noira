@@ -1,0 +1,80 @@
+# Splitting at one letter, and short parts of texts, with every length around 8 and 16 bytes.
+
+# Splits one letter at a time, to compare with.
+fn slow_split(line: text, letter: text) -> [text]
+  let out: [text] = []
+  let start = 0
+  for i in 0..length(line)
+    if line[i] == letter[0]
+      push(out, slice(line, start, i))
+      start = i + 1
+  push(out, slice(line, start, length(line)))
+  return out
+
+fn same(a: [text], b: [text]) -> bool
+  if length(a) != length(b)
+    return false
+  for i in 0..length(a)
+    if a[i] != b[i]
+      return false
+  return true
+
+fn show(parts: [text])
+  print(f"{length(parts)}: {join(parts, "|")}")
+  print(join(parts, "") + "." + join(parts, ", "))
+
+fn main()
+  let tried = 0
+  let wrong = 0
+  let seed = 7
+  for size in 0..70
+    for round in 0..40
+      let line = ""
+      for i in 0..size
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        let kind = seed // 65536 % (2 + round)
+        if kind == 0
+          line += ","
+        else if kind == 1
+          line += "-"
+        else if kind == 2
+          line += "é"
+        else
+          line += slice("abcdefghij", kind % 10, kind % 10 + 1)
+      let parts = split(line, ",")
+      tried += 1
+      if not same(parts, slow_split(line, ",")) or join(parts, ",") != line
+        wrong += 1
+        print("wrong: " + line)
+  print(f"{tried} lines, {wrong} wrong")
+
+  show(split("", ","))
+  show(split(",", ","))
+  show(split(",,a,,", ","))
+  show(split("no comma in this line, except one", ","))
+  show(split("sixteen letters.,sixteen letters.,seventeen letters", ","))
+  show(split("á,é,í", ","))
+  show(split("a::b:c::d", "::"))
+
+  # Each part is a text of its own.
+  let line = "one two three"
+  let parts = split(line, " ")
+  parts[0] += "!"
+  line += "?"
+  show(parts)
+  print(line)
+
+  let long = "0123456789abcdefghijklmnopqrstuvwxyz"
+  let total = 0
+  for from in 0..length(long) + 1
+    for to in from..length(long) + 1
+      let part = slice(long, from, to)
+      if length(part) != to - from
+        print("wrong length")
+      for i in 0..length(part)
+        if part[i] != long[from + i]
+          print("wrong letter")
+      total += length(part)
+  print(total)
+  let to = 40
+  print(slice(long, 30, to))
