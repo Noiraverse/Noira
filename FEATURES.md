@@ -368,6 +368,8 @@ The program looks for the file next to itself first, and then where the system k
 
   Two more lines without anything behind them are about the wallpaper of the phone. `wallpaper` shows it behind the window, wherever the program draws nothing solid. `sets_wallpaper` lets the program change it, and Android asks the person nothing about that. In Noice, this is a faded `ui.back` and `set_wallpaper`.
 
+  `opens_notifications` lets the app open the notifications of the phone, and `locks_phone` lets it lock the phone. For the second one, the app has an accessibility service that does nothing else and can't read the screen, and the person has to allow it in the settings. In Noice, these are `open_notifications` and `lock_phone`.
+
   `owner` is for an app that controls a whole phone, such as one that pauses all other apps for a while. The line alone changes nothing. Someone has to connect a computer to a phone without any accounts and run this once:
 
   ```
@@ -442,6 +444,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.66
+
+- **New:** `opens_notifications` and `locks_phone` in `app.txt` let an Android app open the notifications and lock the phone. So far, only a stand-in for a phone ran this.
 
 ### 0.3.65
 

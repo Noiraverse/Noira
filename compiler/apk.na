@@ -15,7 +15,7 @@ fn newest_android() -> int
   return 34
 
 # What `app.txt` next to a program says about its app. `icon` has the bytes of a PNG, or nothing.
-record AppWishes name="" id="" version="1.0" count=1 icon:[int] home=false wallpaper=false sets_wallpaper=false owner=false files:[text] from=""
+record AppWishes name="" id="" version="1.0" count=1 icon:[int] home=false wallpaper=false sets_wallpaper=false owner=false notifications=false locks=false files:[text] from=""
 
 # Each line is a word and what it is, and those that begin with # are for people.
 fn wishes_for_app(file: text, out: text) -> AppWishes
@@ -43,6 +43,10 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
         w.sets_wallpaper = true
       else if word == "owner" and what == ""
         w.owner = true
+      else if word == "opens_notifications" and what == ""
+        w.notifications = true
+      else if word == "locks_phone" and what == ""
+        w.locks = true
       else if word == "name" and what != ""
         w.name = what
       else if word == "id" and is_app_id(what)
@@ -57,7 +61,7 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
       else if word == "icon" and what != ""
         w.icon = app_icon(folder + what, path)
       else
-        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper`, `sets_wallpaper` and `owner` alone.")
+        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper`, `sets_wallpaper`, `opens_notifications`, `locks_phone` and `owner` alone.")
   if w.id == ""
     w.id = id_of_app(w.name)
     if w.id == "noira.app_"
@@ -152,12 +156,14 @@ fn pack_app(path: text, wishes: AppWishes, other: [int])
   let library = numbers_of(read_file(path))
   let zip = Zip()
   add_file(zip, "AndroidManifest.xml", about_app(wishes), 4)
-  if length(wishes.icon) > 0 or wishes.owner
+  if length(files_of(wishes)) > 0
     add_file(zip, "resources.arsc", list_of_files(wishes), 4)
   if length(wishes.icon) > 0
     add_file(zip, "res/icon.png", wishes.icon, 4)
   if wishes.owner
     add_file(zip, "res/owner.xml", about_owner(), 4)
+  if wishes.locks
+    add_file(zip, "res/locker.xml", about_locker(wishes), 4)
   for i in 0..length(wishes.files)
     let name = wishes.files[i]
     add_file(zip, "assets/" + name, numbers_of(read_file(wishes.from + name)), 4)
@@ -208,7 +214,7 @@ fn about_app(w: AppWishes) -> [int]
     push(words, word)
   for n in [16843292, 16843307, 16843376, 16844010]
     push(known, n)
-  if w.owner
+  if w.owner or w.locks
     for word in ["permission", "resource"]
       push(words, word)
     for n in [16842758, 16842789]
@@ -232,6 +238,11 @@ fn about_app(w: AppWishes) -> [int]
     open_line(s, "uses-permission", 1)
     say_text(s, "name", "android.permission.SET_WALLPAPER")
     close_line(s, "uses-permission")
+  if w.notifications
+    # Android gives this one without asking the person too.
+    open_line(s, "uses-permission", 1)
+    say_text(s, "name", "android.permission.EXPAND_STATUS_BAR")
+    close_line(s, "uses-permission")
   if w.home or w.owner
     # Or Android would hide the other apps from it.
     open_line(s, "queries", 0)
@@ -243,7 +254,7 @@ fn about_app(w: AppWishes) -> [int]
   open_line(s, "application", about)
   say_text(s, "label", w.name)
   if length(w.icon) > 0
-    say(s, "icon", 1, file_number(0))
+    say(s, "icon", 1, file_number(w, "res/icon.png"))
   say_bool(s, "hasCode", true)
   say_bool(s, "extractNativeLibs", false)
   open_line(s, "activity", 6)
@@ -268,19 +279,13 @@ fn about_app(w: AppWishes) -> [int]
   if w.owner
     # `Owner.java`, which only Android itself can call.
     open_line(s, "receiver", 3)
-    say_text(s, "name", "noira.Owner")
-    say_text(s, "permission", "android.permission.BIND_DEVICE_ADMIN")
-    say_bool(s, "exported", true)
-    open_line(s, "meta-data", 2)
-    say_text(s, "name", "android.app.device_admin")
-    say(s, "resource", 1, file_number(length(files_of(w)) - 1))
-    close_line(s, "meta-data")
-    open_line(s, "intent-filter", 0)
-    open_line(s, "action", 1)
-    say_text(s, "name", "android.app.action.DEVICE_ADMIN_ENABLED")
-    close_line(s, "action")
-    close_line(s, "intent-filter")
+    say_part(s, "noira.Owner", "android.permission.BIND_DEVICE_ADMIN", "android.app.device_admin", file_number(w, "res/owner.xml"), "android.app.action.DEVICE_ADMIN_ENABLED")
     close_line(s, "receiver")
+  if w.locks
+    # `Locker.java`, and nobody else can call it either.
+    open_line(s, "service", 3)
+    say_part(s, "noira.Locker", "android.permission.BIND_ACCESSIBILITY_SERVICE", "android.accessibilityservice", file_number(w, "res/locker.xml"), "android.accessibilityservice.AccessibilityService")
+    close_line(s, "service")
   for word in ["application", "manifest"]
     close_line(s, word)
   open_space(s, 257)
@@ -297,11 +302,40 @@ fn say_intent(s: Sheet, word: text, kinds: [text])
     close_line(s, "category")
   close_line(s, word)
 
+# What is in the line of a class that Android calls: its name, who may call it, where Android reads about it, and for what it is.
+fn say_part(s: Sheet, name: text, only: text, about: text, file: int, action: text)
+  say_text(s, "name", name)
+  say_text(s, "permission", only)
+  say_bool(s, "exported", true)
+  open_line(s, "meta-data", 2)
+  say_text(s, "name", about)
+  say(s, "resource", 1, file)
+  close_line(s, "meta-data")
+  open_line(s, "intent-filter", 0)
+  open_line(s, "action", 1)
+  say_text(s, "name", action)
+  close_line(s, "action")
+  close_line(s, "intent-filter")
+
 # What an owner of the phone may do by itself, without being the owner of it: nothing.
 fn about_owner() -> [int]
   let s = Sheet()
   open_line(s, "device-admin", 0)
   close_line(s, "device-admin")
+  return sheet_bytes(s)
+
+# The service that locks the phone hears nothing and can't read the screen. The person sees the description where they allow it.
+fn about_locker(w: AppWishes) -> [int]
+  let s = Sheet()
+  s.words = ["description", "accessibilityFeedbackType", "canRetrieveWindowContent"]
+  s.known = [16842784, 16843650, 16843653]
+  open_space(s, 256)
+  open_line(s, "accessibility-service", 3)
+  say_text(s, "description", w.name + " uses this only to lock the screen when you ask for it. It can't read what is on the screen or what you type.")
+  say(s, "accessibilityFeedbackType", 17, 16)
+  say_bool(s, "canRetrieveWindowContent", false)
+  close_line(s, "accessibility-service")
+  open_space(s, 257)
   return sheet_bytes(s)
 
 # The files that Android finds by a number. Each is the only one of its kind.
@@ -311,11 +345,17 @@ fn files_of(w: AppWishes) -> [text]
     push(out, "res/icon.png")
   if w.owner
     push(out, "res/owner.xml")
+  if w.locks
+    push(out, "res/locker.xml")
   return out
 
-# The number of a file, counted from 0. What is in the app itself has 127 in front, and then its kind, which counts from 1.
-fn file_number(which: int) -> int
-  return 2130771968 + which * 65536
+# The number of a file. What is in the app itself has 127 in front, and then its kind, which counts from 1.
+fn file_number(w: AppWishes, path: text) -> int
+  let paths = files_of(w)
+  for i in 0..length(paths)
+    if paths[i] == path
+      return 2130771968 + i * 65536
+  return 0
 
 # `resources.arsc`, where Android looks up which files these numbers are.
 fn list_of_files(w: AppWishes) -> [int]
@@ -326,9 +366,13 @@ fn list_of_files(w: AppWishes) -> [int]
     if path == "res/icon.png"
       push(kinds, "drawable")
       push(names, "icon")
-    else
+    else if path == "res/owner.xml"
       push(kinds, "xml")
       push(names, "owner")
+    else
+      # The name of a kind doesn't matter to Android, but no other has it.
+      push(kinds, "raw")
+      push(names, "locker")
   let things: [int] = []
   for i in 0..length(paths)
     # A kind has one thing, which is the same on every phone.

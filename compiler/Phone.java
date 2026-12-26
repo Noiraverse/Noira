@@ -35,6 +35,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 import android.os.ParcelFileDescriptor;
+import android.provider.Settings;
 import android.system.Os;
 import android.system.OsConstants;
 import android.text.Editable;
@@ -106,6 +107,9 @@ public class Phone extends NativeActivity implements Runnable {
     // didn't take, in the same way. FORBID has such a number too, and then what a person can't do, from the class UserManager of Android,
     // and gives a byte back when that holds now. After LEAVE_PHONE, the app isn't the owner any more.
     static final int APPS_NOW = 8, OWNS = 9, PAUSE = 10, FORBID = 11, LEAVE_PHONE = 12;
+    // NOTIFICATIONS opens them, which needs `opens_notifications` in app.txt. LOCK locks the phone, MAY_LOCK says whether the person allowed that,
+    // and ASK_TO_LOCK opens the page of the settings for it. These need `locks_phone`. Each gives a byte back when it worked.
+    static final int NOTIFICATIONS = 13, LOCK = 14, MAY_LOCK = 15, ASK_TO_LOCK = 16;
     static final int SUSPENDED = 1 << 30;
     // Through the fourth one, with an answer too. A stream has any number, and begins when it is named first. It has 48,000 frames in
     // a second, each with a float for left and one for right. SOUND puts some at a place that is counted in frames from the start of the
@@ -543,6 +547,25 @@ public class Phone extends NativeActivity implements Runnable {
         Intent opens = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         if (what >= OWNS && what <= LEAVE_PHONE) {
             return own(what, more);
+        } else if (what == NOTIFICATIONS) {
+            // Android has no other call for it that needs nothing from the person. "statusbar" is the name of the service.
+            Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(getSystemService("statusbar"));
+            return new byte[1];
+        } else if (what == LOCK) {
+            return new byte[Locker.lock() ? 1 : 0];
+        } else if (what == MAY_LOCK) {
+            String allowed = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (allowed != null) {
+                for (String each : allowed.split(":")) {
+                    if (new ComponentName(this, Locker.class).equals(ComponentName.unflattenFromString(each))) {
+                        return new byte[1];
+                    }
+                }
+            }
+            return new byte[0];
+        } else if (what == ASK_TO_LOCK) {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return new byte[1];
         } else if (what == APPS || what == APPS_NOW) {
             StringBuilder out = new StringBuilder();
             for (ResolveInfo each : all.queryIntentActivities(opens, 0)) {
