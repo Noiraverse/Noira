@@ -194,12 +194,20 @@ fn new_list(count: int, size: int) -> int
   let list = piece(24)
   store(list, count)
   store(list + 8, count)
-  store(list + 16, piece(count * size))
+  # Many lists stay empty. Nothing is ever read or written where the items of an empty one are.
+  let items = list
+  if count > 0
+    items = piece(count * size)
+  store(list + 16, items)
   return list
 
 fn make_room(list: int, size: int)
   let count = load(list)
   let room = count * 2 + 4
+  if load(list + 8) == 0
+    store(list + 8, room)
+    store(list + 16, piece(room * size))
+    return
   if grows_in_place(load(list + 16), class_of(load(list + 8) * size), class_of(room * size))
     store(list + 8, room)
     return
@@ -213,7 +221,8 @@ fn new_items(size: int) -> int
   return piece(size)
 
 fn let_go(at: int, size: int)
-  free(at, size)
+  if size > 0
+    free(at, size)
 
 # Texts never change, so a second one is only counted.
 fn dup_text(at: int) -> int
@@ -304,7 +313,9 @@ fn copy_bytes(at: int) -> int
   return out
 
 fn drop_items(list: int, size: int)
-  free(load(list + 16), load(list + 8) * size)
+  let room = load(list + 8)
+  if room > 0
+    free(load(list + 16), room * size)
   free(list, 24)
 
 # Records that can have others of their own kind inside wait here, because a long chain of them would need too many calls

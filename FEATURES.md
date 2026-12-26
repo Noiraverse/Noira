@@ -462,6 +462,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.96
+
+- An empty list took a small piece of memory for the items that it didn't have. Now it waits until the first one. Reading JSON into records takes a fifth less time.
+
 ### 0.3.95
 
 - Inside a loop, an index that every way there has compared with the length isn't checked again, and a sum that can't get too large isn't either. A heap with a list in it needs a third less time.

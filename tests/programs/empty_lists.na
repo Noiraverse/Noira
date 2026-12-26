@@ -1,0 +1,63 @@
+# Lists that are empty for a while, in every way that they can get items then.
+
+record Leaf
+  names: [text]
+  marks: [bool]
+  parts: [number]
+  below: [Leaf]
+
+fn total(l: Leaf) -> int
+  let sum = length(l.names) + length(l.marks) * 10 + length(l.parts) * 100
+  for one in l.below
+    sum += total(one)
+  return sum
+
+fn grown(n: int) -> Leaf
+  let l = Leaf()
+  if n > 0
+    push(l.below, grown(n - 1))
+    push(l.below, Leaf())
+    insert(l.marks, 0, n % 2 == 0)
+  if n % 2 == 1
+    push_all(l.names, ["a", "b"])
+    push_all(l.parts, l.parts)
+    push(l.parts, 0.5)
+  return l
+
+fn main()
+  let sum = 0
+  for i in 0..500
+    let l = grown(i % 7)
+    sum += total(l)
+    let other = copy(l)
+    clear(l.below)
+    sum += total(l) + total(other)
+  print(sum)
+  let a: [int] = []
+  let b = copy(a)
+  push_all(a, b)
+  push_all(b, [1, 2, 3])
+  a = slice(b, 1, 1)
+  reverse(a)
+  sort(a)
+  print(length(a))
+  push(a, 5)
+  push_all(a, a)
+  print(f"{length(a)} {a[1]} {length(b)}")
+  let words = split("", " ")
+  clear(words)
+  push(words, "x" + text(sum))
+  print(join(words, ","))
+  while length(b) > 0
+    pop(b)
+  push_all(b, a)
+  print(length(b))
+  let none_at_all = filled(0, 7)
+  push(none_at_all, 8)
+  print(none_at_all[0])
+  let lists: [[int]] = [[], [], [4]]
+  for list in lists
+    push(list, length(list))
+  print(f"{lists[0][0]} {lists[1][0]} {lists[2][1]}")
+  let empty: [int] = []
+  print(empty[0])
