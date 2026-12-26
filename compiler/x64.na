@@ -38,7 +38,7 @@ fn slots_from() -> int
 
 fn registers() -> Registers
   let r = Registers(ints_kept=6, numbers_kept=6, numbers_from=16, slots_from=32)
-  # r15 is how many calls are inside each other.
+  # r15 is how many more calls can be inside each other. Below 0, there were too many.
   r.ints = [6, 7, 8, 9, 10, 11, 3, 5, 12, 13, 14]
   r.numbers = [18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
   r.takes_ints = [6, 7, 8, 9, 10, 11]
@@ -113,8 +113,8 @@ fn compile(program: Program, system: text) -> Code
     # push rax, so that the stack is as if this had been called
     put(a, "50")
   if not a.arm and not inside and not program.part
-    # xor r15d, r15d
-    put(a, "45 31 ff")
+    # mov r15d, max_calls
+    put_int(a, "41 bf", max_calls())
     add_question(a)
   let stops: [int] = []
   for name in stops_of_checks()
@@ -238,8 +238,8 @@ fn add_library_start(a: Code, windows: bool, stack: bool)
   fix(a, "global", 24)
   put(a, "48 89 05")
   fix(a, "global", 32)
-  # xor r15d, r15d
-  put(a, "45 31 ff")
+  # mov r15d, max_calls
+  put_int(a, "41 bf", max_calls())
   # mov rcx, [globals + 40]; test rcx, rcx; mov [globals + 40], rsp; jne known
   put(a, "48 8b 0d")
   fix(a, "global", 40)
@@ -583,9 +583,7 @@ fn write_code(a: Code, m: Maker, r: Registers)
     if i + 1 < length(order)
       next = order[i + 1]
     write_end(f, a, at, next, true)
-  for late in f.late
-    set_label(a, late.label)
-    write_late(f, a, late.op, late.sum)
+  write_lates(f, a)
   if not a.arm
     shorten(a, start, first_label, first_fix)
 
@@ -1432,10 +1430,9 @@ fn write_check(f: Fast, a: Code, v: int)
     push(a.code, 63)
     jump_when(f, a, not_above() + 1, late)
   else
-    # cmp r15, n; ja late
-    op_reg(a, 0, true, 129, 7, 15)
-    add(a.code, max_calls() - o.tag, 4)
-    jump_when(f, a, not_above() + 1, late)
+    # cmp r15, n; jl late
+    count_calls(a, 7, o.tag)
+    jump_when(f, a, less(), late)
   push(f.late, Late(label=late, op=v))
 
 # These stop when the first value isn't from 0 to below the second one.
@@ -1444,7 +1441,7 @@ fn checks_of_size() -> [text]
 
 # The functions of the runtime that say what is wrong.
 fn stops_of_checks() -> [text]
-  return ["stop", "bad_item", "bad_byte", "bad_shift", "bad_part", "bad_fit", "bad_sum", "product_fits"]
+  return ["stop", "bad_item", "bad_byte", "bad_shift", "bad_part", "bad_fit", "bad_sum", "product_fits", "bad_zero", "too_deep"]
 
 fn whole_zero(f: Fast) -> int
   return const_of(f, 0)
@@ -1475,40 +1472,55 @@ fn write_late(f: Fast, a: Code, v: int, sum: int)
     if f.ops[sum].kind == "add" and place_of(f, other) == f.ops[sum].place
       other = f.ops[sum].args[0]
     int_op(f, a, which, f.ops[sum].place, other)
-  let stop = 0
-  let what = ""
   let args: [int] = []
   let place = o.n
-  if o.kind == "check_index"
-    stop = 1
-    args = [o.args[1], o.args[0]]
-  else if o.kind == "check_byte"
-    stop = 2
+  if o.kind == "check_index" or o.kind == "check_byte"
     args = [o.args[1], o.args[0]]
   else if o.kind == "check_shift"
-    stop = 3
     args = [o.args[0]]
   else if is_sum_check(o)
-    stop = 6
     args = [o.args[0], o.args[1]]
   else if o.kind == "check_part"
-    stop = 4
     args = [o.args[2], o.args[0], const_of(f, o.size)]
   else if o.kind == "check_fits"
-    stop = 5
     args = [o.args[2], const_of(f, o.size)]
-  else if o.kind == "check_zero"
-    what = "this divides by 0."
-  else
-    what = "too many calls are inside each other here."
+  else if o.kind != "check_zero"
     place = o.version
   push(args, const_of(f, small_place(place)))
-  if what != ""
-    push(a.words, what)
-    push(f.ops, Op(kind="words", n=length(a.words) - 1))
-    push(args, length(f.ops) - 1)
   give_values(f, a, args)
-  jump(a, "e8", a.stops[stop])
+
+# Which of `stops_of_checks` says what is wrong when this check fails.
+fn stop_of(o: Op) -> int
+  let kinds = ["", "check_index", "check_byte", "check_shift", "check_part", "check_fits", "", "", "check_zero", "check_depth"]
+  for i in 1..length(kinds)
+    if o.kind == kinds[i]
+      return i
+  return 6
+
+# What comes after everything else in a function: for each check, what gets there when it fails. Those that end with the same call
+# are together, so that several can share one that a short jump reaches.
+fn write_lates(f: Fast, a: Code)
+  for stop in 1..length(a.stops)
+    let group: [Late] = []
+    for late in f.late
+      if stop_of(f.ops[late.op]) == stop
+        push(group, late)
+    # Where the next call is, and where the first jump to it is.
+    let shared = -1
+    let from = 0
+    for i in 0..length(group)
+      set_label(a, group[i].label)
+      write_late(f, a, group[i].op, group[i].sum)
+      if a.arm or i + 1 == length(group) or shared >= 0 and length(a.code) - from > 95
+        if shared >= 0
+          set_label(a, shared)
+        jump(a, "e8", a.stops[stop])
+        shared = -1
+      else
+        if shared < 0
+          shared = new_label(a)
+          from = length(a.code)
+        jump(a, "e9", shared)
 
 # Puts values where the next function gets them.
 fn give_values(f: Fast, a: Code, args: [int])
@@ -1554,12 +1566,10 @@ fn write_call(f: Fast, a: Code, v: int)
   if not last
     write_saves(f, a, o, true)
   if o.tag >= 0
-    # add r15, n; cmp r15, max_calls; ja late
-    count_calls(a, 0, o.tag)
-    op_reg(a, 0, true, 129, 7, 15)
-    add(a.code, max_calls(), 4)
+    # sub r15, n; jl late
+    count_calls(a, 5, o.tag)
     let late = new_label(a)
-    jump_when(f, a, not_above() + 1, late)
+    jump_when(f, a, less(), late)
     push(f.ops, Op(kind="check_depth", version=o.version))
     push(f.late, Late(label=late, op=length(f.ops) - 1))
   give_values(f, a, o.args)
@@ -1567,7 +1577,7 @@ fn write_call(f: Fast, a: Code, v: int)
   if last
     return
   if o.tag >= 0
-    count_calls(a, 5, o.tag)
+    count_calls(a, 0, o.tag)
   write_saves(f, a, o, false)
   if o.place >= 0
     if o.number

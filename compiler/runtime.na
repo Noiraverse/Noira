@@ -143,6 +143,12 @@ fn product_fits(a: int, b: int) -> bool
     return a != least
   return (a != -1 or b != least) and a * b / b == a
 
+fn bad_zero(at: int)
+  stop(at, "this divides by 0.")
+
+fn too_deep(at: int)
+  stop(at, "too many calls are inside each other here.")
+
 fn bad_shift(by: int, at: int)
   stop(at, "a shift goes from 0 to 63 places, and this is " + text(by) + ".")
 

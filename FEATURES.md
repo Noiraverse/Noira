@@ -407,6 +407,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.15
+
+- Programs for x64 are 6 to 8% smaller again, and a call takes one instruction less. The lines that stop a program after a mistake share what they have in common.
+
 ### 0.3.14
 
 - **New: `uses(play_music)`** says whether something in the program can call this function, so that a library can leave out what a program doesn't need. "Libraries" above has an example. A program with its own function `uses` keeps it.
