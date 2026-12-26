@@ -460,6 +460,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.81
+
+- The hash of a key with less than 8 bytes says which text it is, because no two of them have the same. So a search doesn't read the key itself any more, which is mostly far away in memory. Counting words takes 15% less time.
+
 ### 0.3.80
 
 - `n % 3 == 0` takes one multiplication, for every number that the program names.

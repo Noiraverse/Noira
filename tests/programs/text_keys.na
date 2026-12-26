@@ -1,0 +1,42 @@
+# Dictionaries with keys of all lengths, and with keys that are parts of other texts. A list says what has to be there.
+fn place_in(list: [text], what: text) -> int
+  for i in 0..length(list)
+    if list[i] == what
+      return i
+  return -1
+
+fn main()
+  let counts: {text: int} = {}
+  let names: [text] = []
+  let numbers: [int] = []
+  let line = "aab abaababb bbaaabab  aaaaaaaaaaaaaaaaabaaaaaaaaaaaaaaaaaaaaabébaé ab ab"
+  let wrong = 0
+  for size in 0..24
+    for from in 0..length(line) - size
+      let key = slice(line, from, from + size)
+      counts[key] = get(counts, key, 0) + 1
+      let at = place_in(names, key)
+      if at < 0
+        push(names, key)
+        push(numbers, 1)
+      else
+        numbers[at] += 1
+      if not contains(counts, slice(line, from, from + size))
+        wrong += 1
+      if contains(counts, slice(line, from, from + size) + "c")
+        wrong += 1
+  print(f"{length(counts)} {length(names)} {wrong}")
+  for i in 0..length(names)
+    if counts[names[i]] != numbers[i]
+      wrong += 1
+    if i % 3 == 0
+      remove(counts, names[i])
+  for i in 0..length(names)
+    if contains(counts, names[i]) != (i % 3 != 0)
+      wrong += 1
+  print(f"{length(counts)} {wrong}")
+  # Few keys, without a table.
+  let few = {"": 1, "a": 2, "aa": 3, "aaaaaaa": 4, "aaaaaaaa": 5, "aaaaaaaaa": 6}
+  for size in 0..11
+    print(get(few, slice("aaaaaaaaaaaa", 1, size + 1), -size))
+  print(few["aaaaaa"])

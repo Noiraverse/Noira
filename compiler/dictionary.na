@@ -30,33 +30,35 @@ fn mixed(h: int) -> int
 fn hash_of_int(key: int) -> int
   return bit_or(key * -7046029254386353131, 1)
 
-# 8 bytes at once. The last ones overlap with those before, or in a short text with its length, which is in front of it. So
-# all texts with up to 8 bytes take the same way, and the processor has nothing to guess.
+# Two different texts with less than 8 bytes never have the same hash. Their bytes and their length fit in an even int, and
+# such an int times an odd number is another one for each. So the hash says which text it is, and a search doesn't have to
+# read the key, which is mostly somewhere far away in memory. The lowest bit is 1 for those, and 0 for longer texts.
+fn hash_of_few(bytes_there: int, size: int) -> int
+  let whole = bit_or(shift_left(shift_left(bytes_there, 8), 56 - size * 8), size * 2)
+  return bit_or(whole * -7046029254386353131, 1)
+
 fn hash_of_text(key: int) -> int
   let size = load(key)
+  if size < 8
+    return hash_of_few(load(key + 8), size)
+  return hash_of_more(key, size)
+
+# What `hash_of_text` says for the same bytes in a part of a text. `views.na` makes these.
+fn hash_of_part(what: int, from: int, to: int) -> int
+  let size = to - from
+  if size < 8
+    return hash_of_few(load(what + from + 8), size)
+  return hash_of_more(what + from, size)
+
+# 8 bytes at once. The last ones overlap with those before.
+fn hash_of_more(key: int, size: int) -> int
   let last = key + size
   let at = key + 8
   let out = size
   while at < last
     out = mixed(bit_xor(out, load(at)))
     at += 8
-  return bit_or(mixed(bit_xor(out, load(last))), 1)
-
-# What `hash_of_text` says for the same bytes in a part of a text. `views.na` makes these.
-fn hash_of_part(what: int, from: int, to: int) -> int
-  let size = to - from
-  let last = what + to
-  let at = what + from + 8
-  let out = size
-  while at < last
-    out = mixed(bit_xor(out, load(at)))
-    at += 8
-  # There is no length in front of it.
-  if size >= 8
-    return bit_or(mixed(bit_xor(out, load(last))), 1)
-  if size > 0
-    return bit_or(mixed(bit_xor(out, shift_left(load(at), 64 - size * 8))), 1)
-  return bit_or(mixed(out), 1)
+  return bit_or(bit_and(mixed(bit_xor(out, load(last))), -2), 2)
 
 # The upper bits, because each bit of a key changes those. For ints, this is what Knuth calls Fibonacci hashing: ints that
 # are evenly apart, such as 0, 1, 2 or 10, 20, 30, hardly ever get the same place.
@@ -89,7 +91,7 @@ fn find_bytes(at: int, hash: int, key: int, size: int) -> int
       return -1
     if found > 0
       let entry = entries + found * 16 - 16
-      if load(entry) == hash and same_key(load(entry + 8), key, size)
+      if load(entry) == hash and (size < 8 or same_key(load(entry + 8), key, size))
         return found - 1
     step += 1
     next = bit_and(next + step, last)
@@ -99,7 +101,7 @@ fn find_bytes(at: int, hash: int, key: int, size: int) -> int
 fn few_text_keys(at: int, hash: int, key: int, size: int) -> int
   let entries = load(at + 24)
   for i in 0..load(at)
-    if load(entries + i * 16) == hash and same_key(load(entries + i * 16 + 8), key, size)
+    if load(entries + i * 16) == hash and (size < 8 or same_key(load(entries + i * 16 + 8), key, size))
       return i
   return -1
 
@@ -110,12 +112,10 @@ fn few_int_keys(at: int, key: int) -> int
       return i
   return -1
 
-# In the same steps as `hash_of_text`. `same_bytes` takes long to begin, and most keys are short.
+# For keys with 8 bytes or more. `same_bytes` takes long to begin, and most keys are short.
 fn same_key(a: int, b: int, size: int) -> bool
   if load(a) != size
     return false
-  if size < 8
-    return size == 0 or shift_left(bit_xor(load(a + 8), load(b + 8)), 64 - size * 8) == 0
   let last = a + size
   let far = b - a
   let at = a + 8
