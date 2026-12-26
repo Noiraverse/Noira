@@ -462,6 +462,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.97
+
+- **Fixed:** some widgets of other Android apps had almost square corners in a home screen with `shows_widgets`.
+
 ### 0.3.96
 
 - An empty list took a small piece of memory for the items that it didn't have. Now it waits until the first one. Reading JSON into records takes a fifth less time.

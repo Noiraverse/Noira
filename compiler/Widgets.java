@@ -189,15 +189,19 @@ class Widgets {
             }
         }
 
-        // From Android 12 on, all widgets have round corners. Only the graphics card cuts them by itself.
+        // From Android 12 on, all widgets have round corners. Only the graphics card cuts them by itself. A widget can say which part is its
+        // background and how round that is. For the others, it is the part that Android's own home screen takes.
         void cut(Bitmap out) {
-            View back = view.findViewById(android.R.id.background);
-            if (back == null) {
-                back = view.getChildCount() == 1 ? view.getChildAt(0) : view;
+            View back = named(view);
+            boolean itself = back != null && back.getClipToOutline();
+            if (back == null && view.getChildCount() > 0) {
+                back = first(view.getChildAt(0));
             }
-            float round = -1;
+            if (back == null) {
+                back = view;
+            }
+            float round = 0;
             if (back.getClipToOutline() && back.getOutlineProvider() != null) {
-                // It says itself how round it is.
                 try {
                     Outline line = new Outline();
                     back.getOutlineProvider().getOutline(back, line);
@@ -206,9 +210,10 @@ class Widgets {
                     // Then as all others.
                 }
             }
-            if (round < 0) {
+            if (!itself || round < 0) {
                 int id = getResources().getIdentifier("system_app_widget_background_radius", "dimen", "android");
-                round = id == 0 ? 0 : Math.min(getResources().getDimension(id), 16 * getResources().getDisplayMetrics().density);
+                float most = 16 * getResources().getDisplayMetrics().density;
+                round = Math.max(round, id == 0 ? 0 : Math.min(getResources().getDimension(id), most));
             }
             if (round <= 0) {
                 return;
@@ -348,6 +353,49 @@ class Widgets {
             pictures.remove(number);
         }
         host.deleteAppWidgetId(number);
+    }
+
+    // The part that a widget calls its background, or null when there is none or more than one.
+    static View named(View all) {
+        View[] found = new View[1];
+        return count(all, found) == 1 ? found[0] : null;
+    }
+
+    static int count(View from, View[] found) {
+        if (from.getId() == android.R.id.background) {
+            found[0] = from;
+            return 1;
+        }
+        int out = 0;
+        if (from instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) from;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                out += count(group.getChildAt(i), found);
+            }
+        }
+        return out;
+    }
+
+    // The outermost part that shows something itself or holds more than one that does. Parts around it only leave room.
+    static View first(View from) {
+        if (from.getVisibility() != View.VISIBLE) {
+            return null;
+        }
+        if (!from.willNotDraw() || from.getForeground() != null || from.getBackground() != null) {
+            return from;
+        }
+        View out = null;
+        if (from instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) from;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View one = first(group.getChildAt(i));
+                if (one != null && out != null) {
+                    return from;
+                }
+                out = one != null ? one : out;
+            }
+        }
+        return out;
     }
 
     static int features(AppWidgetProviderInfo about) {
