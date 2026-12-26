@@ -449,6 +449,21 @@ fn lower_body(w: Whole, m: Maker, p: Place, body: [Stmt])
     pop(m.values)
     pop(m.names)
 
+# Whether a loop only takes out all items of a list, and nothing has to be freed for them: `while length(l) > 0` with `pop(l)`.
+fn empties(w: Whole, p: Place, s: Stmt) -> bool
+  let more = s.args[0]
+  if length(s.body) != 1 or s.body[0].kind != "call" or more.kind != ">" or more.args[1].kind != "int" or more.args[1].value != 0
+    return false
+  let long = more.args[0]
+  let taken = s.body[0].args[0]
+  if long.name != "length" or taken.name != "pop" or length(long.args) != 1 or length(taken.args) != 1
+    return false
+  let list = path_of(long.args[0])
+  if list == "" or list != path_of(taken.args[0]) or not is_kind(long.args[0].type, "list") or needs_care(taken.type)
+    return false
+  let owner = w.owners[p.function]
+  return callee_of(w, owner, long) < 0 and callee_of(w, owner, taken) < 0
+
 fn lower_stmt(w: Whole, m: Maker, p: Place, s: Stmt)
   let kind = s.kind
   if kind == "let"
@@ -472,6 +487,10 @@ fn lower_stmt(w: Whole, m: Maker, p: Place, s: Stmt)
         lower_body(w, m, p, arm.body)
     leave(m, end, -1)
     land(m, end)
+  else if kind == "while" and empties(w, p, s)
+    let list = s.args[0].args[0].args[0]
+    add_op(m, Op(kind="set_field", args=[value(w, m, p, list), whole_number(m, 0)]))
+    wrote(w, m, p, tag_of_list(w, list.type))
   else if kind == "while" or kind == "each" or kind == "range"
     lower_loop(w, m, p, s)
   else if kind == "call"

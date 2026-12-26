@@ -1,0 +1,25 @@
+record Box items:[int] names:[text] other:[number]
+
+fn main()
+  let b = Box()
+  let l = [1, 2, 3]
+  while length(l) > 0
+    pop(l)
+  print(length(l))
+  push(l, 7)
+  print(l[0])
+  push(b.items, 4)
+  push(b.other, 0.5)
+  let same = b.items
+  while length(b.items) > 0
+    pop(b.items)
+  print(length(same) + length(b.other))
+  push(b.names, "a" + text(length(l)))
+  while length(b.names) > 0
+    pop(b.names)
+  print(length(b.names))
+  # This one ends when the other list is empty.
+  push(l, 8)
+  while length(l) > 1
+    pop(l)
+  print(length(l))
