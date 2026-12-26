@@ -355,6 +355,10 @@ fn put_text_piece(to: int, from: int, size: int)
     i += 8
 
 fn size_of_int(n: int) -> int
+  if n >= 0 and n < 100
+    if n < 10
+      return 1
+    return 2
   let size = 1
   if n < 0
     if n < -999999999999999999
@@ -389,6 +393,21 @@ fn put_int_piece(to: int, n: int, size: int)
 
 fn put_digits(to: int, n: int, size: int)
   store(to, few_digits(n, size))
+
+# Writes an int whose size nobody knows yet, and gives back where it ends. This may write 7 bytes more.
+fn put_int_at(to: int, n: int) -> int
+  if n >= 0 and n < 10
+    store(to, n + 48)
+    return to + 1
+  if n > 0 and n < 100000000
+    # Zeros in front are the lowest bytes here, and the last digit isn't looked at.
+    let digits = eight_digits(n)
+    let skip = bit_and(lowest_bit(digits - 3472328296227680304), -8)
+    store(to, shift_right(digits, skip))
+    return to + 8 - shift_right(skip, 3)
+  let size = size_of_int(n)
+  put_int_piece(to, n, size)
+  return to + size
 
 # Ints with a sign or more than 8 digits.
 fn put_long_int(to: int, n: int, size: int)

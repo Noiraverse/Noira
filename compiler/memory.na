@@ -192,6 +192,9 @@ fn new_list(count: int, size: int) -> int
 fn make_room(list: int, size: int)
   let count = load(list)
   let room = count * 2 + 4
+  if grows_in_place(load(list + 16), class_of(load(list + 8) * size), class_of(room * size))
+    store(list + 8, room)
+    return
   let items = piece(room * size)
   copy(load(list + 16), items, count * size)
   free(load(list + 16), load(list + 8) * size)
@@ -221,15 +224,51 @@ fn grow_text(a: int, b: int) -> int
     copy(b + 8, a + 8 + size, more)
     store(a, size + more)
     return a
-  let room = size + more
+  let out = longer_text(a, size, size + more)
+  copy(b + 8, out + 8 + size, more)
+  store(out, size + more)
+  drop_shorter(a, out)
+  return out
+
+# The same when `lower.na` writes what is new by itself. There is room for `more` bytes behind the old ones, and for 7 after those.
+# The text may be another one now, and then `drop_shorter` gives back the old one. `ends_here` says how long it is in the end.
+fn room_behind(a: int, more: int) -> int
+  let used = load(a - 8)
+  let size = load(a)
+  if bit_and(used, 281474976710655) == 1 and size + more + 24 <= size_of_class(shift_right(used, 48))
+    return a
+  return longer_text(a, size, size + more + 8)
+
+fn longer_text(a: int, size: int, room: int) -> int
   if room > 256
     room += shift_right(room, 1)
+    let used = load(a - 8)
+    if bit_and(used, 281474976710655) == 1
+      let class = class_of(room + 16)
+      if grows_in_place(a - 8, shift_right(used, 48), class)
+        store(a - 8, shift_left(class, 48) + 1)
+        return a
   let out = new_text(room)
-  store(out, size + more)
   copy(a + 8, out + 8, size)
-  copy(b + 8, out + 8 + size, more)
-  drop_text(a)
   return out
+
+# What was made last can get longer without moving when there is still free memory behind it.
+fn grows_in_place(at: int, class: int, wanted: int) -> bool
+  if class < 16 or is_careful()
+    return false
+  let all_pieces = pieces()
+  if at + size_of_class(class) != load(all_pieces) or at + size_of_class(wanted) > load(all_pieces + 8)
+    return false
+  store(all_pieces, at + size_of_class(wanted))
+  return true
+
+fn ends_here(old: int, out: int, end: int)
+  store(out, end - out - 8)
+  drop_shorter(old, out)
+
+fn drop_shorter(old: int, now: int)
+  if old != now
+    drop_text(old)
 
 fn share_text(at: int, more: int)
   let used = load(at - 8)

@@ -684,6 +684,17 @@ fn write_loop(w: Whole, m: Maker, p: Place, s: Stmt, sets: [int], writes: [bool]
 fn grows(s: Stmt) -> bool
   return s.op == "+=" and s.name == "@drop_text"
 
+# What such a line adds, when all of it can be written behind the text without making another one first. Otherwise nothing.
+fn pieces_to_add(w: Whole, s: Stmt) -> [Expr]
+  let out: [Expr] = []
+  if grows(s) and w.frees
+    let right = s.args[1]
+    if right.own == "" and (right.kind == "+" or is_int_piece(right) or is_short_word(right))
+      text_pieces(right, out)
+      if not pieces_stay(w, out)
+        return []
+  return out
+
 # First the record or list, then the index, then the new value, and only then the old one.
 fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   let target = s.args[0]
@@ -694,6 +705,11 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   if target.kind == "name"
     let at = variable(m, p, target.name)
     let outer = length(m.used_up)
+    let more = pieces_to_add(w, s)
+    if length(more) > 0
+      m.values[at] = lower_pieces(w, m, p, right, more, s, -1)
+      free_used(w, m, p, outer)
+      return
     let v = value(w, m, p, right)
     if grows(s)
       m.values[at] = call_named(w, m, p, "grow_text", [m.values[at], v], right)
@@ -712,6 +728,14 @@ fn lower_set(w: Whole, m: Maker, p: Place, s: Stmt)
   if target.kind == "field"
     let r = record_index(w, target.args[0].type)
     let place = place_in_record(w.records[r], target.name)
+    let more = pieces_to_add(w, s)
+    if length(more) > 0
+      let longer = lower_pieces(w, m, p, right, more, s, holder)
+      set_field(w, m, r, place, holder, longer)
+      wrote(w, m, p, w.firsts[r] + place)
+      note_version(m, w.firsts[r] + place)
+      free_used(w, m, p, outer)
+      return
     let v = value(w, m, p, right)
     let old = -1
     if s.name != "" and not grows(s)
@@ -1054,7 +1078,7 @@ fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
     let pieces: [Expr] = []
     text_pieces(e, pieces)
     if (has_int_piece(pieces) or length(pieces) > 2) and pieces_stay(w, pieces)
-      return lower_pieces(w, m, p, e, pieces)
+      return lower_pieces(w, m, p, e, pieces, none, -1)
   let left = value(w, m, p, e.args[0])
   let right = value(w, m, p, e.args[1])
   if (kind == "==" or kind == "!=") and e.value != 0
@@ -1151,8 +1175,9 @@ fn has_int_piece(pieces: [Expr]) -> bool
       return true
   return false
 
-# One text for all of them. First everything is worked out, then how long it gets, and then each piece is written once.
-fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr]) -> int
+# One text for all of them. With `adds`, they go behind the text of that line, which is in the record `holder` if it isn't a variable.
+# First everything is worked out, then how long it gets, and then each piece is written once.
+fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr], adds: Stmt?, holder: int) -> int
   let values: [int] = []
   for piece in pieces
     if is_int_piece(piece)
@@ -1163,17 +1188,37 @@ fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr]) -> int
   let sizes: [int] = []
   for i in 0..length(pieces)
     let piece = pieces[i]
-    if is_int_piece(piece)
+    if is_int_piece(piece) and adds
+      # The most that it can have. Where it ends is only known when it is there.
+      push(sizes, whole_number(m, 20))
+    else if is_int_piece(piece)
       push(sizes, call_named(w, m, p, "size_of_int", [values[i]], piece))
     else if is_short_word(piece)
       push(sizes, whole_number(m, length(piece.name)))
     else
       push(sizes, pure(m, Op(kind="field", args=[values[i]])))
     size = both(m, "add", false, size, sizes[i])
-  let out = call_named(w, m, p, "text_for_pieces", [size], e)
-  let to = both(m, "add", false, out, whole_number(m, 8))
+  let out = -1
+  let to = -1
+  let old = -1
+  if adds
+    let target = adds.args[0]
+    if target.kind == "name"
+      old = m.values[variable(m, p, target.name)]
+    else
+      let r = record_index(w, target.args[0].type)
+      old = read_field(w, m, holder, r, place_in_record(w.records[r], target.name))
+    let before = pure(m, Op(kind="field", args=[old]))
+    out = call_named(w, m, p, "room_behind", [old, size], e)
+    to = both(m, "add", false, both(m, "add", false, out, before), whole_number(m, 8))
+  else
+    out = call_named(w, m, p, "text_for_pieces", [size], e)
+    to = both(m, "add", false, out, whole_number(m, 8))
   for i in 0..length(pieces)
     let piece = pieces[i]
+    if is_int_piece(piece) and adds
+      to = call_named(w, m, p, "put_int_at", [to, values[i]], piece)
+      continue
     if is_int_piece(piece)
       call_named(w, m, p, "put_int_piece", [to, values[i], sizes[i]], piece)
     else if is_short_word(piece)
@@ -1184,6 +1229,9 @@ fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr]) -> int
     else
       call_named(w, m, p, "put_text_piece", [to, values[i], sizes[i]], piece)
     to = both(m, "add", false, to, sizes[i])
+  if old >= 0
+    # Only now, because a piece can be the old text.
+    call_named(w, m, p, "ends_here", [old, out, to], e)
   return out
 
 # There has to be a value even when nothing gets here.

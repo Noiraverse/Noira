@@ -1,0 +1,64 @@
+# Texts that get longer, with pieces that are written behind them.
+record Page body="" title="" lines=0
+
+fn twice(what: text) -> text
+  return what + what
+
+fn note(page: Page, n: int) -> text
+  page.lines += 1
+  page.body += "<" + text(n) + ">"
+  return "note " + text(page.lines)
+
+fn sum(what: text) -> int
+  let out = length(what)
+  for i in 0..length(what)
+    out = (out * 31 + what[i]) % 1000003
+  return out
+
+fn main()
+  let out = ""
+  for i in 0..40
+    out += text(i - 3)
+    out += ","
+    out += "a word that is longer than sixteen letters"
+    if i % 7 == 0
+      out += out + "|" + text(i)
+    if i % 11 == 3
+      out += "x" + out
+    if length(out) > 3000
+      print(f"{length(out)} {sum(out)}")
+      out = slice(out, 0, 20) + "!"
+  print(f"{length(out)} {sum(out)}")
+  # Somebody else has the text too, so that one has to stay as it is.
+  let kept = out
+  out += "new" + text(1)
+  print(f"{length(kept)} {sum(kept)} {length(out)} {sum(out)}")
+  let same = out
+  out += same + "-" + same
+  print(f"{sum(same)} {sum(out)}")
+  let all: [text] = []
+  let line = "line"
+  for i in 0..5
+    line += " " + text(i * 1000000007) + "/" + text(-i)
+    push(all, line)
+  for each in all
+    print(each)
+  let page = Page()
+  for i in 0..30
+    let before = page.body
+    page.body += "[" + text(i) + before + "]"
+    page.title += "."
+    if length(page.body) > 400
+      page.body = "again" + text(i)
+  print(f"{length(page.body)} {sum(page.body)} {page.title}")
+  page.body += page.title + "=" + text(length(page.body)) + page.body
+  print(page.body)
+  # What is added changes the page while it is worked out.
+  page.body = "start"
+  page.body += "(" + note(page, 5) + ")" + text(7)
+  print(page.body)
+  page.body += page.title + note(page, 6) + twice("t")
+  print(page.body)
+  let short = "é"
+  short += "ü" + twice("ß") + "12345678" + "123456789abcdefg"
+  print(short)

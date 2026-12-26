@@ -22,6 +22,7 @@ fn keep_parts_in_place(program: Program)
     if f.outside == ""
       changed = keep_in_body(f.body) or changed
       changed = ask_parts_in(f.body) or changed
+      join_additions(f.body)
   if changed and not is_in(program.extras, "texts.na")
     push(program.extras, "texts.na")
 
@@ -272,3 +273,43 @@ fn ask_part(e: Expr, i: int, part: Expr) -> bool
   e.name = twin
   e.args = args
   return true
+
+# `out += a` and `out += b` below it become `out += a + b`, which looks only once whether there is room behind the text.
+fn join_additions(body: [Stmt])
+  let count = 0
+  let joined = 0
+  for i in 0..length(body)
+    let s = body[i]
+    let last = body[larger_place(count - 1)]
+    if count > 0 and joined < 8 and adds_text(s) and adds_text(last) and last.args[0].name == s.args[0].name and is_plain_piece(s.args[1], s.args[0].name)
+      let old = last.args[1]
+      last.args[1] = Expr(file=old.file, line=old.line, col=old.col, kind="+", type=old.type, args=[old, s.args[1]])
+      joined += 1
+    else
+      joined = 0
+      body[count] = s
+      count += 1
+      join_additions(s.body)
+      for arm in s.arms
+        join_additions(arm.body)
+  while length(body) > count
+    pop(body)
+
+fn larger_place(i: int) -> int
+  if i < 0
+    return 0
+  return i
+
+fn adds_text(s: Stmt) -> bool
+  return s.kind == "set" and s.op == "+=" and s.args[0].kind == "name" and is_kind(s.args[0].type, "text")
+
+# Whether this changes nothing and doesn't look at the text that gets longer.
+fn is_plain_piece(e: Expr, name: text) -> bool
+  if e.kind == "name"
+    return e.name != name
+  if e.kind == "call" and e.name != "text" or not is_in(["call", "field", "index", "text", "int", "+", "-", "*", "/", "//", "%"], e.kind)
+    return false
+  for arg in e.args
+    if not is_plain_piece(arg, name)
+      return false
+  return length(e.given) == 0
