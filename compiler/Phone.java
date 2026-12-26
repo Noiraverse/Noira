@@ -102,14 +102,16 @@ public class Phone extends NativeActivity implements Runnable {
     // it is, and its dots as those of an icon. It needs `sets_wallpaper` in app.txt.
     static final int APPS = 1, ICON = 2, OPEN = 3, OPEN_FROM = 5, PLACES = 6, WALLPAPER = 7;
     // APPS_NOW is APPS with a third text for each app, which is "1" when it is paused.
-    // The rest is for the owner of the phone, which only an app with `owner` in app.txt can be. OWNS gives a byte back when it is. PAUSE has a
+    // These are for the owner of the phone, which only an app with `owner` in app.txt can be. OWNS gives a byte back when it is. PAUSE has a
     // number that is 0 to let apps go on, and then their "package/class", each with a zero. It answers with a byte and those that Android
     // didn't take, in the same way. FORBID has such a number too, and then what a person can't do, from the class UserManager of Android,
     // and gives a byte back when that holds now. After LEAVE_PHONE, the app isn't the owner any more.
+    // OWNER_SAYS has two texts, each with a zero: what the locked screen says about the owner, and what a person reads who opens a paused app
+    // or does something that is forbidden. An empty one gives the words of Android back.
     static final int APPS_NOW = 8, OWNS = 9, PAUSE = 10, FORBID = 11, LEAVE_PHONE = 12;
     // NOTIFICATIONS opens them, which needs `opens_notifications` in app.txt. LOCK locks the phone, MAY_LOCK says whether the person allowed that,
     // and ASK_TO_LOCK opens the page of the settings for it. These need `locks_phone`. Each gives a byte back when it worked.
-    static final int NOTIFICATIONS = 13, LOCK = 14, MAY_LOCK = 15, ASK_TO_LOCK = 16;
+    static final int NOTIFICATIONS = 13, LOCK = 14, MAY_LOCK = 15, ASK_TO_LOCK = 16, OWNER_SAYS = 17;
     static final int SUSPENDED = 1 << 30;
     // Through the fourth one, with an answer too. A stream has any number, and begins when it is named first. It has 48,000 frames in
     // a second, each with a float for left and one for right. SOUND puts some at a place that is counted in frames from the start of the
@@ -545,7 +547,7 @@ public class Phone extends NativeActivity implements Runnable {
     byte[] app(int what, byte[] more) throws Exception {
         PackageManager all = getPackageManager();
         Intent opens = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        if (what >= OWNS && what <= LEAVE_PHONE) {
+        if (what >= OWNS && what <= LEAVE_PHONE || what == OWNER_SAYS) {
             return own(what, more);
         } else if (what == NOTIFICATIONS) {
             // Android has no other call for it that needs nothing from the person. "statusbar" is the name of the service.
@@ -660,6 +662,14 @@ public class Phone extends NativeActivity implements Runnable {
             return new byte[1];
         } else if (what == LEAVE_PHONE) {
             rules.clearDeviceOwnerApp(getPackageName());
+            return new byte[1];
+        } else if (what == OWNER_SAYS) {
+            String[] texts = new String(more, "UTF-8").split("\0", -1);
+            String[] calls = {"setDeviceOwnerLockScreenInfo", "setShortSupportMessage"};
+            for (int i = 0; i < calls.length; i++) {
+                DevicePolicyManager.class.getMethod(calls[i], ComponentName.class, CharSequence.class)
+                        .invoke(rules, owner, texts[i].isEmpty() ? null : texts[i]);
+            }
             return new byte[1];
         }
         boolean on = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN).getInt(0) != 0;

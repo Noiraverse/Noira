@@ -268,8 +268,11 @@ fn about_app(w: AppWishes) -> [int]
   say_bool(s, "exported", true)
   # The app is there only once.
   say(s, "launchMode", 16, 2)
-  # It goes on when the phone turns, gets a keyboard, or changes its language or letters. Without this, Android starts it again.
-  say(s, "configChanges", 17, 1342210047)
+  # It goes on when the phone turns, gets a keyboard, or changes its language, its letters or its colors. Without this, Android makes the
+  # activity again in the same process, and the program can't begin twice there. All changes that Android knows are in it. The colors have
+  # the highest bit, CONFIG_ASSETS_PATHS, for which a manifest has no word.
+  # https://developer.android.com/reference/android/content/pm/ActivityInfo#CONFIG_RESOURCES_UNUSED
+  say(s, "configChanges", 17, 4160815103)
   # The window gets smaller above the keyboard.
   say(s, "windowSoftInputMode", 17, 16)
   say_intent(s, "intent-filter", ["android.intent.category.LAUNCHER"])

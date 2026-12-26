@@ -445,6 +445,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.70
+
+- **Fixed:** an Android app ended when the colors of the phone changed, such as with a new wallpaper. Now it goes on.
+- **New:** the owner of a phone can set what the locked screen says about it and what a person reads who opens a paused app. Noice has `owner_says` for it.
+
 ### 0.3.69
 
 - A loop that reads what its last round wrote, such as `row[i + 1] = row[i] + 1` or `sums[0] += x`, no longer waits for memory. The distance between two texts takes half the time, 2.5 ms instead of 5.2, where g++ takes 2.8, clang 2.0 and Rust 2.0.
