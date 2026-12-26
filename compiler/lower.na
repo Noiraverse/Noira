@@ -1931,7 +1931,8 @@ fn divided(w: Whole, m: Maker, kind: text, a: int, by: int) -> int
       rest -= by
       times += 1
   let high = both(m, "mulh", false, a, whole_number(m, times + 1))
-  let down = both(m, "sar", false, both(m, "add", false, high, a), whole_number(m, bits - 1))
+  # `signs.na` may find a quicker way when it knows what this divides by.
+  let down = pure(m, Op(kind="sar", args=[both(m, "add", false, high, a), whole_number(m, bits - 1)], n=by))
   # One more below 0, because the result is rounded towards 0.
   let out = both(m, "sub", false, down, both(m, "sar", false, a, whole_number(m, 63)))
   if kind == "div"

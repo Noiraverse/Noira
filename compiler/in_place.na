@@ -64,6 +64,8 @@ fn take_in(m: Maker, part: Block, counts: [int], homes: [int], at: int, to: int,
   let first = false
   let second = false
   let turns = false
+  if o.bits
+    return
   if kind == "add" or kind == "and" or kind == "or" or kind == "xor" or kind == "check_add" or kind == "fadd" or kind == "fmul" or kind == "feq" or kind == "eq" or kind == "not_eq"
     second = true
     first = not is_loose(m.ops[b])

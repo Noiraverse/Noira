@@ -8,11 +8,12 @@ use parse
 use check
 use middle
 
-# `moved` has the value to take instead of each one, or -1. `halved` says which sums `divide_faster` has changed, and `most`
+# `moved` has the value to take instead of each one, or -1. `halved` says which sums `divide_faster` has changed, `less` how much less
+# the shift after them is, and `consts` are the constants that this adds. `most` says
 # how large the value can be that they divide. `steps` is how much one question may still look at. `checks` has the last check of an
 # index for each value that such an index is so much more or less than, and `older` the one before each check, or -1. `asking` has the
 # variables that `most_of_phi` is still looking at.
-record Signs asking:[int] moved:[int] halved:[bool] most:[int] zero=-1 steps=0 checks:[int] older:[int]
+record Signs asking:[int] moved:[int] halved:[bool] less:[int] consts:[int] most:[int] zero=-1 steps=0 at=-1 checks:[int] older:[int]
 
 fn settle_signs(m: Maker)
   let some = false
@@ -28,6 +29,7 @@ fn settle_signs(m: Maker)
   for i in 0..count
     push(s.moved, -1)
     push(s.halved, false)
+    push(s.less, 0)
     push(s.most, -1)
   for i in 0..count
     let o = m.ops[i]
@@ -284,6 +286,7 @@ fn more_than_base(m: Maker, v: int) -> int
 # The same where the op `at` is. After `list[i + 1]`, everybody knows that `i` is from -1 to the largest length.
 fn range_at(m: Maker, s: Signs, v: int, at: int) -> Range
   let part = m.ops[at].part
+  s.at = at
   let out = range_in(m, s, v, part)
   if is_const(m, v) or out.low >= 0 and out.high < shift_left(1, 60)
     return out
@@ -386,6 +389,16 @@ fn range_of(m: Maker, s: Signs, v: int, part: int) -> Range
     return with_value(with_value(a, b.low), b.high)
   if o.kind == "phi" and not o.number and not o.wide and has_small_steps(m, s, goes(s, v))
     return Range(low=-shift_left(1, 60), high=shift_left(1, 60))
+  if o.kind == "mul" and is_const(m, o.args[1]) and m.ops[o.args[1]].n > 1 and s.at >= 0 and was_multiplied(m, s, o.args[0], m.ops[o.args[1]].n, part, s.at) and m.ops[s.at].part == part
+    let near = range_in(m, s, o.args[0], part)
+    if not both_fit("check_mul", near, range_in(m, s, o.args[1], part))
+      # As that didn't get too large, it isn't more than the last multiple that an int can have. So `n * 3 + 1` always fits.
+      let by = m.ops[o.args[1]].n
+      let last = highest_int() / by * by
+      if bit_and(by, by - 1) == 0
+        # The lowest int of all is a multiple of these.
+        return Range(low=-last - by, high=last)
+      return Range(low=-last, high=last)
   if o.kind == "phi" and not o.number and not o.wide
     let high = highest_at(m, s, Climb(), v, part)
     if high >= 0 and high < shift_left(1, 60) and never_below_0(m, s, v, part, length(m.ops))
@@ -460,9 +473,14 @@ fn goes(s: Signs, v: int) -> int
   return v
 
 fn new_const(m: Maker, s: Signs, n: int) -> int
+  for v in s.consts
+    if m.ops[v].n == n
+      return v
+  push(s.consts, length(m.ops))
   push(m.ops, Op(kind="const", n=n, part=0))
   push(s.moved, -1)
   push(s.halved, false)
+  push(s.less, 0)
   push(s.most, -1)
   push(m.parts[0].ops, length(m.ops) - 1)
   return length(m.ops) - 1
@@ -488,13 +506,35 @@ fn divide_faster(m: Maker, s: Signs, o: Op)
     let times = m.ops[high.args[1]].n
     if most < 0 or most > shift_left(1, 62) or times >= 0
       return
-    sum.kind = "mulh"
-    sum.args = [high.args[0], new_const(m, s, bit_and(shift_right(times - 1, 1), highest_int()) + 1)]
+    let power = short_power(most, o.n)
+    if power > 0
+      sum.kind = "mul"
+      sum.args = [high.args[0], new_const(m, s, shift_left(1, power) / o.n + 1)]
+      s.less[o.args[0]] = m.ops[o.args[1]].n - power
+    else
+      sum.kind = "mulh"
+      sum.args = [high.args[0], new_const(m, s, bit_and(shift_right(times - 1, 1), highest_int()) + 1)]
+      s.less[o.args[0]] = 1
     s.halved[o.args[0]] = true
     s.most[o.args[0]] = most
   # What comes out is never more than what is divided.
   o.most = s.most[o.args[0]]
-  o.args[1] = new_const(m, s, m.ops[o.args[1]].n - 1)
+  o.args[1] = new_const(m, s, m.ops[o.args[1]].n - s.less[o.args[0]])
+
+# What is from 0 to `most` can be divided by `by` with one multiplication that fits into 64 bits when `most` is small enough: `x // 1000` is
+# `x * 274877907 >> 38` up to 2^31. The factor is a bit more than 2^38 / 1000, by `extra` / 1000, and that never adds up to another
+# whole number. This is the 38, or 0 when there is none.
+fn short_power(most: int, by: int) -> int
+  if by < 3 or most >= shift_left(1, 40)
+    return 0
+  for power in 4..62
+    let times = shift_left(1, power) / by + 1
+    let extra = times * by - shift_left(1, power)
+    if times >= 2147483648 or times > shift_left(1, 62) / (most + 1)
+      return 0
+    if most == 0 or extra <= (shift_left(1, power) - 1) / most
+      return power
+  return 0
 
 fn asked(m: Maker, s: Signs, v: int) -> int
   s.steps = 100

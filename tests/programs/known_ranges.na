@@ -1,0 +1,50 @@
+# Divisions of values that can't be large, sums behind products, and questions about single bits.
+
+fn parts(x: int) -> int
+  let y = bit_and(x, 2147483647)
+  return y // 1000 * 7 + y % 1000 + y // 3 % 5 + y // 10 * 3 + y // 5
+
+fn wide_parts(x: int) -> int
+  let y = bit_and(x, 1099511627775)
+  return y // 97 + y % 641 + y // 2147483647
+
+fn below(x: int) -> int
+  return x // 1000 * 7 + x % 1000
+
+fn chain(n: int) -> int
+  let steps = 0
+  while n != 1
+    if n % 2 == 0
+      n = n // 2
+    else
+      n = n * 3 + 1
+    steps += 1
+  return steps
+
+fn bits(x: int) -> text
+  let out = ""
+  if bit_and(x, 4) == 0
+    out += "a"
+  if bit_and(x, 1073741824) != 0
+    out += "b"
+  let more = 1
+  if bit_and(x, 255) == 0
+    more = 2
+  return out + text(more)
+
+fn after(n: int) -> int
+  return n * 3 + 1
+
+fn after_two(n: int) -> int
+  return n * 3 + 2
+
+fn main()
+  for x in [0, 1, 2, 999, 1000, 1001, 999999, 1000000, 2147482999, 2147483000, 2147483646, 2147483647, -1, -1000, -1001]
+    print(f"{parts(x)} {wide_parts(x)} {below(x)} {bits(x)}")
+  for x in [1099511627775, 1099511627774, 1099511627000, 1073741824, 256, 4294967296, 5]
+    print(f"{parts(x)} {wide_parts(x)} {below(x)} {bits(x)}")
+  print(f"{chain(27)} {chain(97)} {chain(230631)}")
+  print(after(3074457345618258602))
+  print(after(-3074457345618258602))
+  print(after_two(3074457345618258601))
+  print(after_two(3074457345618258602))

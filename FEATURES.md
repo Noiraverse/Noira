@@ -464,6 +464,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.101
+
+- When a value is known to be small, as after `% 1000` or `bit_and`, `//` and `%` by a fixed number take one ordinary multiplication instead of a wide one.
+- `if n % 2 == 0` asks for the bit and compares in one step.
+- `n * 3 + 1` checks once whether it gets too large. When the product fits, so does the sum.
+
 ### 0.3.100
 
 - **New:** the own Java part of an Android app can lend pictures in the memory of the graphics card to the program. Widgets of other apps use it from Android 12 on. The part inside Android has not run on a phone yet.
