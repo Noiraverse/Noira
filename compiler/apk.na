@@ -20,8 +20,8 @@ fn pack_app(path: text)
   let name = name_of_app(path)
   let zip = Zip()
   add_file(zip, "AndroidManifest.xml", about_app(name), 4)
-  # The keyboard needs a little Java, which is `Phone.java` in the folder `android`.
-  add_file(zip, "classes.dex", numbers_of(embed("android/phone.dex")), 4)
+  # The keyboard needs a little Java, which is `Phone.java`.
+  add_file(zip, "classes.dex", numbers_of(embed("phone.dex")), 4)
   # Android 15 maps it right out of the file on phones with pages this large.
   add_file(zip, "lib/arm64-v8a/libmain.so", library, 16384)
   write_bytes(path, signed_zip(zip, app_key()))
