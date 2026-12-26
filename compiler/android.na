@@ -25,18 +25,20 @@ fn android_program(program: Program) -> [int]
   let own = length(words)
   add_ended(words, android_name())
   let needed: [int] = []
+  let asked: [text] = []
   # Where the name of each function starts and where its address goes, first those of others.
   let names: [int] = []
   let slots: [int] = []
   let slot = 0
   for l in program.libraries
     let file = library_file(l, "android")
-    if file != android_name()
-      push(needed, length(words))
-      add_ended(words, file)
+    need_library(needed, words, asked, file)
     for name in l.functions
+      # The C library of Linux has these too.
+      if name == "dlopen" or name == "dlsym" or name == "dlclose" or name == "dlerror"
+        need_library(needed, words, asked, "libdl.so")
       push(names, length(words))
-      add_ended(words, name)
+      add_ended(words, function_on_android(name))
       push(slots, slot)
       slot += 1
     slot += 1
@@ -126,3 +128,19 @@ fn android_program(program: Program) -> [int]
   add_all_bytes(out, list, length(list))
   add_parts_for_android(out, sections_at, list_at, length(list), fixed_at + strings, length(words))
   return out
+
+# Each library once, and not the program itself.
+fn need_library(needed: [int], words: [int], asked: [text], file: text)
+  for old in asked
+    if old == file
+      return
+  push(asked, file)
+  if file != android_name()
+    push(needed, length(words))
+    add_ended(words, file)
+
+# A few functions of C have another name there.
+fn function_on_android(name: text) -> text
+  if name == "__errno_location"
+    return "__errno"
+  return name

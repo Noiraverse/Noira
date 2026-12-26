@@ -777,7 +777,7 @@ fn test_bootstrap(t: Tests, part: int) or mistake
 # Thompson's attack: a compiler that puts itself back whenever it reads the source of a compiler.
 fn test_backdoor(t: Tests, verify: bool) or mistake
   let evil = try as_released(t, "evil", "", "") + "/compiler"
-  let right = try replaced(evil + "/load.na", "lex(read_file(file))", "lex(seen(file))")
+  let right = try replaced(evil + "/load.na", "source = read_file(file)", "source = seen(file)")
   right = try replaced(evil + "/lower.na", "read_file(embedded(program, e.args[0]))", "seen(embedded(program, e.args[0]))") and right
   let seen = "\nfn seen(path: text) -> text\n  let name = slice(path, length(folder_of(path)), length(path))\n"
   for name in ["load.na", "lower.na"]

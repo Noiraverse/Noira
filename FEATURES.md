@@ -419,6 +419,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.24
+
+- Apps for Android find the functions of C that have another name there, or that are in another library.
+
 ### 0.3.23
 
 - **New: apps for Android.** `noira build notes.na --for android` makes `notes.apk`, which a phone can install. "Apps for Android" above says how. So far, they were only tried in an emulated ARM processor and with Android's tools for checking apps, and not on a phone.
