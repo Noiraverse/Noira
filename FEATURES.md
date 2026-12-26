@@ -397,6 +397,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.12
+
+- A `number` becomes text about 3 times faster, with the same digits as before. Numbers from about 0.0000000001 to 9000000000000000 no longer need ints of any size for that.
+
 ### 0.3.11
 
 - For tools that write programs, such as NoirEngine: `--runtime-functions --part` makes a DLL that a running program loads, and both can use the same records. NoirEngine needs it to change the rules of a game while somebody plays. This changes nothing for other programs, and [CONTRIBUTING.md](CONTRIBUTING.md) has the details.

@@ -476,6 +476,9 @@ fn text_of_number(n: number) -> text
   # The number is top / under. Reading gives it back for anything less than `more / under` above it or
   # `less / under` below it, and when it is even also for exactly that far.
   let even = part % 2 == 0
+  if power > -57 and power < 30
+    # From 0.0000000001 to 9000000000000000, the same fits into usual ints.
+    return near_text_of(length(sign), part, power, even)
   let top = [part]
   let under = [1]
   let more = [1]
@@ -525,6 +528,83 @@ fn text_of_number(n: number) -> text
     multiply(more, 10)
     multiply(less, 10)
   return ""
+
+# `minus` is 1 for a number below 0.
+fn near_text_of(minus: int, part: int, power: int, even: bool) -> text
+  let top = part * 4
+  let under = 4
+  let more = 2
+  let less = 2
+  if part == 8388608
+    less = 1
+  if power > 0
+    top = shift_left(top, power)
+    more = shift_left(more, power)
+    less = shift_left(less, power)
+  else
+    under = shift_left(under, -power)
+  # When the number is even, what is exactly that far away counts too.
+  let edge = 1
+  if even
+    edge = 0
+  let dot = 0
+  while top + more >= under + edge
+    under *= 10
+    dot += 1
+  while (top + more) * 10 < under + edge
+    top *= 10
+    more *= 10
+    less *= 10
+    dot -= 1
+  let digits = 0
+  let count = 0
+  while true
+    top *= 10
+    more *= 10
+    less *= 10
+    let digit = top // under
+    top -= digit * under
+    let low = top + edge <= less
+    let high = top + more >= under + edge
+    if low or high
+      if high and (not low or top * 2 >= under)
+        digit += 1
+      return near_placed(minus, digits * 10 + digit, count + 1, dot)
+    digits = digits * 10 + digit
+    count += 1
+  return ""
+
+# As `placed`, but the digits are one int. They are written from the last one to the first.
+fn near_placed(minus: int, digits: int, count: int, dot: int) -> text
+  let size = count + 1
+  if dot <= 0
+    size = count + 2 - dot
+  else if dot >= count
+    size = dot
+  let out = new_text(minus + size)
+  let to = out + 8
+  let at = to + minus + size
+  for i in count..dot
+    at -= 1
+    store_byte(at, 48)
+  let left = digits
+  for i in 0..count
+    if i > 0 and count - i == dot
+      at -= 1
+      store_byte(at, 46)
+    let rest = left // 10
+    at -= 1
+    store_byte(at, 48 + left - rest * 10)
+    left = rest
+  if dot <= 0
+    for i in dot..0
+      at -= 1
+      store_byte(at, 48)
+    store_byte(at - 1, 46)
+    store_byte(at - 2, 48)
+  if minus > 0
+    store_byte(to, 45)
+  return text_at(out)
 
 fn placed(digits: [int], dot: int) -> text
   let out: [int] = []
