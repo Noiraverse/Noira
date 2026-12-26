@@ -1754,6 +1754,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)
   if m.at >= 0 and is_number(e.type) and not m.ops[out].number
     return one(m, "number_at", true, out)
+  if m.at >= 0
+    known_address(m, out, e.type)
   return out
 
 # The value goes to whoever asks, and leaves nothing behind.
