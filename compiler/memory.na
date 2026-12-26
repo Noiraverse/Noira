@@ -261,20 +261,10 @@ fn drop_items(list: int, size: int)
 # Records that can have others of their own kind inside wait here, because a long chain of them would need too many calls
 # inside each other. True when nobody frees them yet, so that the caller does.
 fn wait_to_drop(at: int, kind: int) -> bool
-  let all_pieces = pieces()
+  let all_pieces = load(globals() + 80)
   let count = load(all_pieces + 24)
-  let room = load(all_pieces + 32)
-  if count == room
-    let more = room * 2 + 64
-    let items = piece(more * 16)
-    if room > 0
-      copy(load(all_pieces + 16), items, count * 16)
-      free(load(all_pieces + 16), room * 16)
-    else
-      # This one stays.
-      store(all_pieces + 56, load(all_pieces + 56) + 1)
-    store(all_pieces + 16, items)
-    store(all_pieces + 32, more)
+  if count == load(all_pieces + 32)
+    more_waiting(all_pieces, count)
   let place = load(all_pieces + 16) + count * 16
   store(place, at)
   store(place + 8, kind)
@@ -284,9 +274,21 @@ fn wait_to_drop(at: int, kind: int) -> bool
   store(all_pieces + 40, 1)
   return true
 
+fn more_waiting(all_pieces: int, room: int)
+  let more = room * 2 + 64
+  let items = piece(more * 16)
+  if room > 0
+    copy(load(all_pieces + 16), items, room * 16)
+    free(load(all_pieces + 16), room * 16)
+  else
+    # This one stays.
+    store(all_pieces + 56, load(all_pieces + 56) + 1)
+  store(all_pieces + 16, items)
+  store(all_pieces + 32, more)
+
 # The address of the next one and its kind, or 0 when none is left.
 fn next_to_drop() -> int
-  let all_pieces = pieces()
+  let all_pieces = load(globals() + 80)
   let count = load(all_pieces + 24)
   if count == 0
     store(all_pieces + 40, 0)

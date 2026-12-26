@@ -162,6 +162,8 @@ fn compile(program: Program, system: text) -> Code
           called[to] = true
         seen += 1
       if called[i] and a.labels[i] < 0
+        # A processor reads code in blocks, and a short function that lies in two of them can take a third longer.
+        fill_up(a, 16)
         set_label(a, i)
         write_code(a, lower_function(whole, i), r)
         found = true
@@ -554,6 +556,7 @@ fn write_code(a: Code, m: Maker, r: Registers)
         f.out = larger_of(f.out, larger_of(4, length(o.args)) * 8)
         if is_from_library(a, o)
           f.out = larger_of(f.out, places_outside(a, f, o).stack * 8 + 64)
+  let early = write_early_return(f, a, m, r)
   if a.arm
     arm_enter(f, a)
   else
@@ -570,7 +573,7 @@ fn write_code(a: Code, m: Maker, r: Registers)
   # What never goes on comes after everything else.
   let order: [int] = []
   for at in f.order
-    if f.parts[at].how != "stop"
+    if f.parts[at].how != "stop" and at != early
       push(order, at)
   for at in f.order
     if f.parts[at].how == "stop"
@@ -607,6 +610,71 @@ fn write_code(a: Code, m: Maker, r: Registers)
   write_lates(f, a)
   if not a.arm
     shorten(a, start, first_label, first_fix)
+
+# Many functions begin with something like `if n < 2` and `return n`, above all those that call themselves. When this only
+# needs what the function was given, it comes before anything is put on the stack. Gives back the part that this has written,
+# or -1.
+# Andrew Chow, "Minimizing register usage penalty at procedure calls", calls this shrink-wrapping.
+fn write_early_return(f: Fast, a: Code, m: Maker, r: Registers) -> int
+  let top = f.parts[f.order[0]]
+  if top.how != "branch" or length(f.kept) == 0 or has_wide(f.ops)
+    return -1
+  let out = top.yes
+  let stay = top.no
+  if not returns_at_once(f, out)
+    out = top.no
+    stay = top.yes
+    if not returns_at_once(f, out)
+      return -1
+  for v in top.ops
+    let o = f.ops[v]
+    if o.used and not is_loose(o) and o.kind != "param"
+      return -1
+  let needs = [top.by]
+  if is_compare(f.ops[top.by])
+    needs = slice(f.ops[top.by].args, 0, 2)
+  if f.parts[out].by >= 0
+    push(needs, f.parts[out].by)
+  for v in needs
+    let o = f.ops[v]
+    if not is_loose(o) and (o.kind != "param" or param_place(m, r, v) >= r.slots_from)
+      return -1
+  # For now, everything is where the function gets it.
+  let places: [int] = []
+  for v in needs
+    push(places, f.ops[v].place)
+  for v in needs
+    if f.ops[v].kind == "param"
+      f.ops[v].place = param_place(m, r, v)
+  let usual = new_label(a)
+  let label = f.labels[stay]
+  f.labels[stay] = usual
+  write_branch(f, a, top.by, top.yes, top.no, out)
+  f.labels[stay] = label
+  if f.parts[out].by >= 0
+    bring(f, a, free_place(a, f.ops[f.parts[out].by].number), f.parts[out].by)
+  if a.arm
+    arm(a, "d65f03c0", 0)
+  else
+    put(a, "c3")
+  set_label(a, usual)
+  for i in 0..length(needs)
+    f.ops[needs[i]].place = places[i]
+  top.how = "jump"
+  top.by = -1
+  top.yes = stay
+  top.no = -1
+  return out
+
+# Whether this part does nothing else than to give something back.
+fn returns_at_once(f: Fast, at: int) -> bool
+  let part = f.parts[at]
+  if part.how != "return" or length(part.from) != 1
+    return false
+  for v in part.ops
+    if f.ops[v].used and not is_loose(f.ops[v])
+      return false
+  return true
 
 fn enter(f: Fast, a: Code)
   let numbers = length(f.kept) - kept_ints(f)

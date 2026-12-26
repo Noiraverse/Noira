@@ -1655,6 +1655,8 @@ fn owner_source(program: Program, runtime: Program, compares: bool) -> text
     push(out, "  return alloc(size)")
     push(out, "fn free(at: int, size: int)")
     push(out, "  return")
+    push(out, "fn free_class(at: int, class: int)")
+    push(out, "  return")
     push(out, "fn drop_text(at: int)")
     push(out, "  return")
     push(out, "fn drop_items(list: int, size: int)")
@@ -1785,6 +1787,16 @@ fn write_record_functions(out: [text], program: Program, runtime: Program, i: in
   push(out, "  if at == 0")
   push(out, "    return")
   if circle
+    # Many have nothing of that inside, like the leaves of a tree, and don't have to wait.
+    let empty: [text] = []
+    for k in 0..length(r.fields)
+      let field = r.fields[k].type
+      if field != "" and needs_care(field) and kind_of(field) != "text" and not is_never_there(program, field)
+        push(empty, "load(at + " + text(byte_place(r, k)) + ") == 0")
+    if length(empty) > 0
+      push(out, "  if " + join(empty, " and "))
+      push(out, "    drop_inside_" + id + "(at)")
+      push(out, "    return")
     push(out, "  if wait_to_drop(at, " + id + ")")
     push(out, "    drop_waiting()")
     push(out, "fn drop_inside_" + id + "(at: int)")
@@ -1792,7 +1804,12 @@ fn write_record_functions(out: [text], program: Program, runtime: Program, i: in
     let field = r.fields[k].type
     if field != "" and needs_care(field) and not is_never_there(program, field)
       push(out, "  " + drop_call(program.kinds, field, "load(at + " + text(byte_place(r, k)) + ")"))
-  push(out, "  free(at, " + size + ")")
+  let bytes = size_of_record(r)
+  if bytes > 0 and bytes <= 1024
+    # As `class_of` in `memory.na` says.
+    push(out, "  free_class(at, " + text((bytes - 1) / 16) + ")")
+  else
+    push(out, "  free(at, " + size + ")")
   push(out, "fn copy_" + id + "(at: int) -> int")
   push(out, "  if at == 0")
   push(out, "    return 0")
@@ -1988,7 +2005,7 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Fin
   let known = copied_names(more)
   let called = ["new_text:i:i", "new_list:ii:i", "alloc:i:i", "list_slice:iiiii:i"]
   if program.rules >= 2
-    called = ["next_to_drop::i", "drop_items:ii:-", "new_list:ii:i", "list_slice:iiiii:i", "free:ii:-", "new_record:i:i", "wait_to_drop:ii:b", "drop_text:i:-", "dup_text:i:i", "copy_bytes:i:i"]
+    called = ["next_to_drop::i", "drop_items:ii:-", "new_list:ii:i", "list_slice:iiiii:i", "free:ii:-", "free_class:ii:-", "new_record:i:i", "wait_to_drop:ii:b", "drop_text:i:-", "dup_text:i:i", "copy_bytes:i:i"]
   if is_in(program.extras, "dictionary.na")
     for name in ["count_entries:i:i", "copy_dictionary:ib:i", "drop_dictionary:i:-", "drop_keys:i:-", "same_place:iiib:i", "value_in:ii:i"]
       push(called, name)

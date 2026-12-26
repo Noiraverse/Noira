@@ -432,6 +432,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.36
+
+- Programs with many small functions run a few percent faster, and the compiler itself builds 5% faster. A function that begins with something like `if n < 2` and `return n` does that before it puts anything on the stack.
+- Trees of records are freed in about a quarter less time.
+
 ### 0.3.35
 
 - **Searching texts is 2 to 4 times as fast**: `find`, `contains`, `replace`, `lines`, and `split` at spaces. They look at 8 bytes at once. `split` with something to split at takes about 15% less time.
