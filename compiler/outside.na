@@ -69,11 +69,11 @@ fn said_missing(program: Program, e: Called, system: text) -> text
 
 # The first call on this system of something that it doesn't have. `places` gets every function that can run there.
 fn missing_call(program: Program, system: text, places: [int]) -> Called?
-  let seen: [text] = []
+  let seen: [bool] = []
   for i in 0..length(program.functions)
     let f = program.functions[i]
-    if f.name == "main" or f.name == "@start" or f.exported
-      push(seen, f.name)
+    push(seen, f.name == "main" or f.name == "@start" or f.exported)
+    if seen[i]
       push(places, i)
   let done = 0
   while done < length(places)
@@ -81,22 +81,16 @@ fn missing_call(program: Program, system: text, places: [int]) -> Called?
     add_calls_for(program.functions[places[done]].body, system, calls)
     done += 1
     for e in calls
-      let place = place_of_function(program, e.name)
+      let place = number_of_function(program, e.name)
       if place >= 0
         let other = program.functions[place]
         let l = library_of(program, other)
         if l and library_file(l, system) == ""
           return e
-        if not is_in(seen, e.name)
-          push(seen, e.name)
+        if not seen[place]
+          seen[place] = true
           push(places, place)
   return none
-
-fn place_of_function(program: Program, name: text) -> int
-  for i in 0..length(program.functions)
-    if program.functions[i].name == name
-      return i
-  return -1
 
 fn library_of(program: Program, f: Function) -> Library?
   if f.outside == ""

@@ -108,7 +108,7 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
       # The program may have a `copy` of its own.
       return "@copy"
     let full = home + "." + name
-    if is_in(names_in(program, home, call, false), name)
+    if is_name_in(program, home, name, call, false)
       return full
     if call
       for b in n.known
@@ -124,15 +124,14 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
   for u in program.uses
     if u.name == library and program.homes[u.file] == home
       if u.library
-        let open = names_in(program, library, call, true)
-        if is_in(open, short)
+        if is_name_in(program, library, short, call, true)
           return name
-        message = "`" + library + "` has no " + what + " `" + short + "`." + did_you_mean(short, open)
-        if is_in(names_in(program, library, call, false), short)
+        message = "`" + library + "` has no " + what + " `" + short + "`." + did_you_mean(short, names_in(program, library, call, true))
+        if is_name_in(program, library, short, call, false)
           message = "`" + short + "` is in another file of `" + library + "`, and only that library can use it."
       else
         # A file of the program's own, or of the library that this is in.
-        if is_in(names_of_file(program, library, home, call), short)
+        if is_name_of_file(program, library, home, short, call)
           if home == ""
             return short
           return home + "." + short
@@ -147,6 +146,27 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
     message = "Noira has no function `" + short + "`."
   push(n.mistakes, Finding(file=file, line=line, col=col, message=message))
   return name
+
+# Whether `names_in` has this name. Programs call functions far more often than anything else, so this doesn't go through all of them.
+fn is_name_in(program: Program, library: text, name: text, call: bool, open: bool) -> bool
+  if not call
+    return is_in(names_in(program, library, call, open), name)
+  let f = find_function(program, library + "." + name)
+  if f
+    return program.homes[f.file] == library and (not open or program.fronts[f.file] == 1)
+  return false
+
+# The same for `names_of_file`.
+fn is_name_of_file(program: Program, file: text, home: text, name: text, call: bool) -> bool
+  if not call
+    return is_in(names_of_file(program, file, home, call), name)
+  let full = name
+  if home != ""
+    full = home + "." + name
+  let f = find_function(program, full)
+  if f
+    return is_from(program, f.file, file, home)
+  return false
 
 # What is in the file `name.na` of these.
 fn names_of_file(program: Program, name: text, home: text, call: bool) -> [text]

@@ -397,6 +397,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.9
+
+- Programs that use a large library are checked and built much faster. A window with Noice takes 1.9 seconds instead of 8, and a game with a window 3.6 instead of 10.4. The compiler looked for the name of each function that a library calls in the whole library, and went through all calls again until nothing changed. What it builds is the same, byte for byte.
+
 ### 0.3.8
 
 - For tools that write programs, such as NoirEngine: a program from `--runtime-functions` can now use libraries and open a window. This changes nothing for other programs, and [CONTRIBUTING.md](CONTRIBUTING.md) has the details.

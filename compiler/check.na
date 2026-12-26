@@ -311,21 +311,28 @@ fn forget_places(program: Program)
 
 fn find_function(program: Program?, name: text) -> Function?
   if program
-    if length(program.heads) == 0
-      for i in 0..4096
-        push(program.heads, -1)
-    # Functions that were added since the last time.
-    while length(program.nexts) < length(program.functions)
-      let at = length(program.nexts)
-      let hash = name_hash(program.functions[at].name)
-      push(program.nexts, program.heads[hash])
-      program.heads[hash] = at
-    let i = program.heads[name_hash(name)]
-    while i >= 0
-      if program.functions[i].name == name
-        return program.functions[i]
-      i = program.nexts[i]
+    let i = number_of_function(program, name)
+    if i >= 0
+      return program.functions[i]
   return none
+
+# Its number in `program.functions`, or -1.
+fn number_of_function(program: Program, name: text) -> int
+  if length(program.heads) == 0
+    for i in 0..4096
+      push(program.heads, -1)
+  # Functions that were added since the last time.
+  while length(program.nexts) < length(program.functions)
+    let at = length(program.nexts)
+    let hash = name_hash(program.functions[at].name)
+    push(program.nexts, program.heads[hash])
+    program.heads[hash] = at
+  let i = program.heads[name_hash(name)]
+  while i >= 0
+    if program.functions[i].name == name
+      return i
+    i = program.nexts[i]
+  return -1
 
 fn find_local(c: Checker, name: text) -> Local?
   for l in c.locals

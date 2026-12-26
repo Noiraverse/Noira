@@ -32,11 +32,12 @@ record Drop edge="" file=0 line=0 inside=""
 
 # What a function can free, also through others: `edges`, for each the line that does it, and the numbers of the
 # parameters that it is reached through.
-record Frees edges:[text] drops:[Drop] through:[[int]]
+record Frees edges:[text] drops:[Drop] through:[[int]] changed=0
 
 # Which parameters each name of a function could be inside of, by their numbers. `kept` is true when nothing borrowed can
-# be inside something new, and `calls` are all calls of functions.
-record Reach names:[text] inside:[[int]] more=false kept=false calls:[Expr]
+# be inside something new, and `calls` are all calls of functions,
+# with the numbers of those in `called`.
+record Reach names:[text] inside:[[int]] more=false kept=false calls:[Expr] called:[int] seen=0
 
 # What a function lends to whoever calls it: something of the parameters with the numbers in `roots`, on the way in `edges`.
 # `line` is where it does that first.
@@ -52,7 +53,7 @@ record Moment held:[Held] reached=true
 record Round outer=0 depth=0 ends:[Moment] nexts:[Moment]
 
 # `frees` has for each function what it can free.
-record Owner program:Program names:[text] frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Finding] kinds:[text] gives="" fresh_names=0 lendings:[Lending] at=0 owning:[bool] depth=0 sets:[text] more=false
+record Owner program:Program frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Finding] kinds:[text] gives="" fresh_names=0 lendings:[Lending] at=0 owning:[bool] depth=0 sets:[text] more=false
 
 # Everything that breaks the rules. `kinds` are the types that something frees, and more of them are added.
 fn check_owners(program: Program, kinds: [text]) -> [Finding]
@@ -146,8 +147,10 @@ fn mark_lent_in(o: Owner, e: Expr, lent: [text])
     e.args = []
 
 fn lending_of(o: Owner, name: text) -> Lending?
-  for i in 0..length(o.names)
-    if o.names[i] == name
+  let program = o.program
+  if program
+    let i = number_of_function(program, name)
+    if i >= 0 and i < length(o.lendings)
       return o.lendings[i]
   return none
 
@@ -314,16 +317,29 @@ fn find_drops(o: Owner, program: Program)
     let r = reach_of(f, program.rules >= 2)
     let out = Frees()
     add_body_drops(f.name, f.body, out, r)
-    push(o.names, f.name)
     push(o.frees, out)
     push(reaches, r)
+  for r in reaches
+    for call in r.calls
+      push(r.called, number_of_function(program, call.name))
+  # `changed` says when the drops of a function last got more, and `seen` when its caller last looked at all of them. Most don't change
+  # any more after the first round.
+  let now = 1
   let more = true
   while more
     more = false
     for i in 0..length(reaches)
       let r = reaches[i]
-      for call in r.calls
-        let frees = frees_of(o, call.name)
+      let before = r.seen
+      now += 1
+      r.seen = now
+      for j in 0..length(r.calls)
+        if r.called[j] < 0
+          continue
+        let call = r.calls[j]
+        let frees = o.frees[r.called[j]]
+        if frees.changed < before
+          continue
         for k in 0..length(frees.edges)
           let through: [int] = []
           for p in frees.through[k]
@@ -331,6 +347,7 @@ fn find_drops(o: Owner, program: Program)
               add_inside(r, call.args[p], through)
           if add_drop(o.frees[i], frees.drops[k], through)
             more = true
+            o.frees[i].changed = now
 
 # Goes through a function until no name can be inside of more. This doesn't look at the order of the lines.
 fn reach_of(f: Function, kept: bool) -> Reach
@@ -418,8 +435,11 @@ fn add_inside(r: Reach, e: Expr, out: [int])
       add_inside(r, g.value, out)
 
 fn frees_of(o: Owner, name: text) -> Frees
-  for i in 0..length(o.names)
-    if o.names[i] == name
+  let program = o.program
+  if program
+    let i = number_of_function(program, name)
+    # Functions that were added later free nothing.
+    if i >= 0 and i < length(o.frees)
       return o.frees[i]
   return Frees()
 
