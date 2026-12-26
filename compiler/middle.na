@@ -694,6 +694,49 @@ fn start_loop(m: Maker, sets: [int], tags: [bool]) -> int
     m.values[i] = add_op(m, Op(kind="phi", number=m.ops[old].number, args=[old], wide=m.ops[old].wide))
   return m.loop
 
+# Products of `counter`, which gets 1 more in each round, and something that stays the same. Those become a phi of their own that
+# gets that much more in each round, because adding is quicker. Only for products that nothing checks. `phis` is how many the loop has.
+fn add_up_products(m: Maker, loop: int, counter: int, phis: int)
+  let l = m.loops[loop]
+  if m.at < 0
+    return
+  let first = m.parts[l.first]
+  let made = 0
+  for v in counter + 1..length(m.ops)
+    let o = m.ops[v]
+    if o.kind == "mul" and made < 2 and o.args[0] == counter and above(m, m.ops[o.args[1]].part, l.before) and not is_quick_product(m, o.args[1])
+      let by = o.args[1]
+      let here = m.at
+      m.at = l.before
+      m.loop = l.outer
+      let start = both(m, "mul", false, m.ops[counter].args[0], by)
+      m.at = here
+      m.loop = loop
+      let ops = m.parts[o.part].ops
+      let i = place_in(ops, v)
+      while i + 1 < length(ops)
+        ops[i] = ops[i + 1]
+        i += 1
+      pop(ops)
+      push(first.ops, v)
+      i = length(first.ops) - 1
+      while i > phis + made
+        first.ops[i] = first.ops[i - 1]
+        i -= 1
+      first.ops[i] = v
+      o.kind = "phi"
+      o.part = l.first
+      o.args = [start]
+      push(o.args, both(m, "add", false, v, by))
+      made += 1
+
+# Whether the processor gets this product as part of an address or by moving bits.
+fn is_quick_product(m: Maker, by: int) -> bool
+  if not is_const(m, by)
+    return false
+  let n = m.ops[by].n
+  return n == 3 or n == 5 or n == 9 or n > 0 and bit_and(n, n - 1) == 0
+
 # Goes back to the start of a loop. All that is left of it are the ways out.
 fn end_loop(m: Maker, loop: int, sets: [int])
   let l = m.loops[loop]

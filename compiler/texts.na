@@ -102,7 +102,10 @@ fn word_start(what: text, start: int) -> int
   let i = start
   let size = length(what)
   let from = address(what) + 8
-  while i < size and is_blank(load_byte(from + i))
+  while i < size
+    let c = load_byte(from + i)
+    if c > 32 or not is_blank(c)
+      return i
     i += 1
   return i
 

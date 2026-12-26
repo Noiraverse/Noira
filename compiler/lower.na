@@ -643,6 +643,8 @@ fn write_loop(w: Whole, m: Maker, p: Place, s: Stmt, sets: [int], writes: [bool]
       land(m, fine)
   if m.at >= 0 and s.kind != "while"
     m.values[outer] = both(m, "add", false, m.values[outer], whole_number(m, 1))
+    if length(p.sure) > 0
+      add_up_products(m, loop, m.parts[m.loops[loop].first].ops[length(sets) - 1], length(sets))
   end_loop(m, loop, sets)
 
 # Whether this adds to a text that nothing needs any more afterwards. `memory.na` can write behind it then.
@@ -1435,6 +1437,8 @@ fn inlined_function(w: Whole, m: Maker, p: Place, e: Expr) -> int
 fn can_inline(w: Whole, p: Place, callee: int) -> bool
   if w.functions[callee].outside != ""
     return false
+  if callee == p.function and (p.depth == 0 and w.sizes[callee] <= 40 or p.depth == 1 and w.sizes[callee] <= 20) and not w.owners[callee] and not w.raw[callee]
+    return true
   if not w.flat[callee] or w.ends[callee] or w.sizes[callee] > largest_inlined()
     return false
   # Runtimes change memory in ways that nothing else has to know about.

@@ -224,7 +224,11 @@ fn got_shorter(at: int)
 
 fn check_slice(from: int, to: int, size: int, at: int)
   if from < 0 or to < from or to > size
-    stop(at, "a slice from " + text(from) + " to " + text(to) + " doesn't fit in " + text(size) + ".")
+    bad_slice(from, to, size, at)
+
+# Apart, because everything that takes a slice would otherwise need registers for this.
+fn bad_slice(from: int, to: int, size: int, at: int)
+  stop(at, "a slice from " + text(from) + " to " + text(to) + " doesn't fit in " + text(size) + ".")
 
 fn list_slice(list: int, from: int, to: int, size: int, at: int) -> int
   check_slice(from, to, load(list), at)
@@ -265,8 +269,10 @@ fn share_text(at: int, more: int)
 
 fn text_slice(what: int, from: int, to: int, at: int) -> int
   check_slice(from, to, load(what), at)
-  let out = new_text(to - from)
-  copy(what + 8 + from, out + 8, to - from)
+  let size = to - from
+  let start = what + 8 + from
+  let out = new_text(size)
+  copy(start, out + 8, size)
   return out
 
 # Whether a part of a text is the same as another text, or as a part of one.

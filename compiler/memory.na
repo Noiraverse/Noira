@@ -127,7 +127,9 @@ fn new_record(size: int) -> int
   return at
 
 fn new_text(size: int) -> int
-  return text_in(size, class_of(size + 16))
+  if size <= 1008
+    return text_in(size, shift_right(size + 15, 4))
+  return text_in(size, large_class(size + 16))
 
 # As in `runtime.na`, with room for 7 more bytes.
 fn text_for_pieces(size: int) -> int

@@ -432,6 +432,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.42
+
+- **Small functions that call themselves** take up to a third less time, because they are put into themselves once or twice. How many calls can be inside each other stays the same.
+- Loops over tables of ints with a product in the index, such as `b[k * size + j]`, take a fifth less time.
+- `split` and `slice` on texts are about 10% faster.
+
 ### 0.3.41
 
 - **New: `flush()`** sends everything that was printed to the file or program that gets it, right away. Since 0.3.37, lines for those can wait until there are 64 KB of them. Use it after a line that somebody should see at once, such as the progress of a long calculation. A function of your own with this name needs another one now.

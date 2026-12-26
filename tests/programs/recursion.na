@@ -1,0 +1,63 @@
+# Functions that call themselves are put into themselves once or twice. That changes nothing about what they do, or how
+# often they can.
+record Tree left:Tree right:Tree value=0
+
+fn down(n: int, sum: int) -> int
+  if n == 0
+    return sum
+  return down(n - 1, sum + n) + 1
+
+fn add(t: Tree?, name: text) -> text
+  if not t
+    return ""
+  return add(t.left, name) + name + text(t.value) + add(t.right, name + "x")
+
+fn even(n: int) -> bool
+  if n == 0
+    return true
+  return not even(n - 1)
+
+fn grow(depth: int) -> Tree
+  if depth == 0
+    return Tree(value=1)
+  return Tree(left=grow(depth - 1), right=grow(depth - 1), value=depth)
+
+fn gcd(a: int, b: int) -> int
+  if b == 0
+    return a
+  return gcd(b, a % b)
+
+fn moves(n: int, from: text, to: text, by: text) -> int
+  if n == 0
+    return 0
+  return moves(n - 1, from, by, to) + 1 + moves(n - 1, by, to, from)
+
+fn count(n: int) -> int
+  let sum = 0
+  for i in 0..n
+    sum += count(i) + 1
+  return sum
+
+fn main()
+  print(down(1000, 0))
+  print(down(9000, 0))
+  print(add(grow(3), "a"))
+  print(even(1001))
+  print(gcd(1071, 462))
+  print(moves(10, "a", "b", "c"))
+  print(count(12))
+  print(steps(30, 7))
+  print(down(1000000, 0))
+
+# A loop that skips rounds, with a product that gets the same amount more in each.
+fn steps(high: int, wide: int) -> int
+  let list = filled(high * wide, 2)
+  let sum = 0
+  for i in 0..high
+    if i % 3 == 1
+      continue
+    sum += list[i * wide] * i + list[i * wide + 3]
+    list[i * wide + 1] = sum
+  for n in list
+    sum += n
+  return sum
