@@ -420,6 +420,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.28
+
+- Keyboards on Android know the text around the cursor. Without that, some of them deleted nothing after the cursor was moved. The menu for copying shows "Cut" and "Copy" only when something is selected, and stays open after "Select all".
+
 ### 0.3.27
 
 - Apps for Android can copy and paste text, and show the menu of Android for that. This makes them 4 KB larger.

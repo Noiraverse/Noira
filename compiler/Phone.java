@@ -17,6 +17,7 @@ import android.system.Os;
 import android.system.OsConstants;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.Selection;
 import android.view.ActionMode;
 import android.view.KeyEvent;
 import android.view.MenuItem;
@@ -39,7 +40,9 @@ public class Phone extends NativeActivity implements Runnable {
     static final int TYPED = 1, WORD = 2, DELETE = 3, KEY = 4;
     // From the program: open the keyboard for a text or for a password, close it, and show the menu with "Copy" and "Paste" or take it
     // away. For the menu, two numbers follow: where the finger is, in dots from the left and the top of what the program draws.
-    static final int TEXT = 1, SECRET = 2, CLOSE = 3, MENU = 4, NO_MENU = 5;
+    // AROUND is the text around the cursor, after four numbers: how many messages the program had by then, how many bytes are before the
+    // selected part and how many are in it, and 1 when it begins with the whole text plus 2 when it ends with that.
+    static final int TEXT = 1, SECRET = 2, CLOSE = 3, MENU = 4, NO_MENU = 5, AROUND = 6;
     // Through the other socket: copy this text, or say what was copied. Each gets one message back, with the same number. The
     // program waits for it, so it comes from a thread of its own.
     static final int COPY = 1, PASTE = 2;
@@ -50,6 +53,11 @@ public class Phone extends NativeActivity implements Runnable {
     Box box;
     Typing typing;
     ActionMode menu;
+    // How many messages went to the program.
+    int sent;
+    // What the program said last of the text around the cursor.
+    String around = "";
+    int picksFrom, picksTo;
     int does;
 
     @Override
@@ -147,11 +155,17 @@ public class Phone extends NativeActivity implements Runnable {
     }
 
     void ask(int what, byte[] more) {
+        ByteBuffer place = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN);
+        if (what == AROUND) {
+            if (place.getInt(0) == sent) {
+                look(more, place.getInt(4), place.getInt(8), place.getInt(12));
+            }
+            return;
+        }
         if (menu != null) {
             menu.finish();
         }
         if (what == MENU) {
-            ByteBuffer place = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN);
             menu = box.startActionMode(new Menu(place.getInt(0), place.getInt(4)), ActionMode.TYPE_FLOATING);
             return;
         } else if (what == NO_MENU) {
@@ -175,10 +189,52 @@ public class Phone extends NativeActivity implements Runnable {
         }
     }
 
+    // The keyboard may think that the text is another one, because the person moved the cursor, or the program changed it. Then it
+    // hears of that. When both agree, which is after each letter, it is left alone.
+    void look(byte[] more, int before, int picked, int ends) {
+        String first, chosen, last;
+        try {
+            first = new String(more, 16, before, "UTF-8");
+            chosen = new String(more, 16 + before, picked, "UTF-8");
+            last = new String(more, 16 + before + picked, more.length - 16 - before - picked, "UTF-8");
+        } catch (IOException e) {
+            return;
+        }
+        around = first + chosen + last;
+        picksFrom = first.length();
+        picksTo = picksFrom + chosen.length();
+        if (menu != null) {
+            menu.invalidate();
+        }
+        if (does != TEXT || typing == null) {
+            return;
+        }
+        Editable all = typing.getEditable();
+        int from = typing.from(), until = typing.until();
+        boolean starts = (ends & 1) != 0, stops = (ends & 2) != 0;
+        if (all.subSequence(from, until).toString().equals(chosen)
+                && (starts ? first.contentEquals(all.subSequence(0, from)) : all.subSequence(0, from).toString().endsWith(first))
+                && (stops ? last.contentEquals(all.subSequence(until, all.length()))
+                        : all.subSequence(until, all.length()).toString().startsWith(last))) {
+            return;
+        }
+        InputMethodManager keys = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (around.contentEquals(all)) {
+            // Only the cursor is somewhere else.
+            typing.move(picksFrom, picksTo);
+            keys.updateSelection(box, picksFrom, picksTo, BaseInputConnection.getComposingSpanStart(all),
+                    BaseInputConnection.getComposingSpanEnd(all));
+        } else {
+            typing.quiet = true;
+            keys.restartInput(box);
+        }
+    }
+
     void tell(int what, byte[] more) {
         if (to == null) {
             return;
         }
+        sent++;
         try {
             to.write(message(what, more));
         } catch (IOException e) {
@@ -262,18 +318,27 @@ public class Phone extends NativeActivity implements Runnable {
                     all.add(0, i, i, names[i]);
                 }
             }
+            onPrepareActionMode(mode, all);
             return true;
         }
 
         @Override
         public boolean onPrepareActionMode(ActionMode mode, android.view.Menu all) {
-            return false;
+            for (int i = 0; i < 2; i++) {
+                if (all.findItem(i) != null) {
+                    all.findItem(i).setVisible(picksFrom != picksTo);
+                }
+            }
+            return true;
         }
 
         @Override
         public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
             press(keys[item.getItemId()], 4);
-            mode.finish();
+            // After "Select all", the person wants to copy or cut it.
+            if (item.getItemId() != 3) {
+                mode.finish();
+            }
             return true;
         }
 
@@ -321,79 +386,152 @@ public class Phone extends NativeActivity implements Runnable {
             }
             // The keyboard never covers everything with a text box of its own.
             about.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
-            about.initialSelStart = 0;
-            about.initialSelEnd = 0;
             typing = new Typing(this);
+            if (does == TEXT) {
+                typing.getEditable().append(around);
+                typing.move(picksFrom, picksTo);
+            }
+            about.initialSelStart = typing.from();
+            about.initialSelEnd = typing.until();
             return typing;
         }
     }
 
-    // `super` keeps what was typed since the keyboard opened, because some keyboards ask for it.
+    // `super` keeps the text around the cursor, as the keyboard knows it.
     class Typing extends BaseInputConnection {
         boolean quiet;
+        // The word that isn't done is in the text of the program already, as when the keyboard takes up one from before.
+        boolean there;
 
         Typing(View view) {
             super(view, true);
         }
 
-        @Override
-        public boolean commitText(CharSequence text, int cursor) {
-            super.commitText(text, cursor);
-            say(TYPED, text);
-            return true;
+        // Both ends of what is selected.
+        int from() {
+            return Math.max(Math.min(Selection.getSelectionStart(getEditable()), Selection.getSelectionEnd(getEditable())), 0);
         }
 
-        @Override
-        public boolean setComposingText(CharSequence text, int cursor) {
-            super.setComposingText(text, cursor);
-            say(WORD, text);
-            return true;
+        int until() {
+            return Math.max(Math.max(Selection.getSelectionStart(getEditable()), Selection.getSelectionEnd(getEditable())), 0);
         }
 
-        @Override
-        public boolean finishComposingText() {
-            Editable all = getEditable();
-            int start = getComposingSpanStart(all), end = getComposingSpanEnd(all);
-            if (!quiet && start >= 0 && end > start) {
-                say(TYPED, all.subSequence(start, end));
-            }
-            return super.finishComposingText();
-        }
-
-        // Makes the last word one that isn't done again, as when the person deletes the space behind it.
-        @Override
-        public boolean setComposingRegion(int start, int end) {
-            Editable all = getEditable();
-            int from = Math.max(Math.min(start, end), 0), until = Math.min(Math.max(start, end), all.length());
-            if (from >= until || until != all.length() || getComposingSpanStart(all) >= 0) {
-                return false;
-            }
-            tell(DELETE, letters(from, until), 0);
-            super.setComposingRegion(from, until);
-            say(WORD, all.subSequence(from, until));
-            return true;
-        }
-
-        @Override
-        public boolean deleteSurroundingText(int before, int after) {
-            Editable all = getEditable();
-            int word = getComposingSpanStart(all);
-            int end = word >= 0 ? word : all.length();
-            // What is before that was there already when the keyboard opened.
-            int known = Math.min(before, end);
-            tell(DELETE, letters(end - known, end) + before - known, after);
-            return super.deleteSurroundingText(before, after);
+        void move(int from, int until) {
+            Selection.setSelection(getEditable(), from, until);
         }
 
         int letters(int from, int until) {
             return Character.codePointCount(getEditable(), from, until);
         }
 
+        // Before other letters take the place of a word that the program has already.
+        void takeBack() {
+            Editable all = getEditable();
+            int start = getComposingSpanStart(all), end = getComposingSpanEnd(all);
+            if (!there || start < 0 || end <= start) {
+                there = false;
+                return;
+            }
+            there = false;
+            if (from() != until() || from() < start || from() > end) {
+                setSelection(end, end);
+            }
+            tell(DELETE, letters(start, from()), letters(from(), end));
+        }
+
+        @Override
+        public boolean commitText(CharSequence text, int cursor) {
+            takeBack();
+            if (text.length() == 0 && from() != until() && getComposingSpanStart(getEditable()) < 0) {
+                press(KeyEvent.KEYCODE_DEL, 0);
+            } else {
+                say(TYPED, text);
+            }
+            return super.commitText(text, cursor);
+        }
+
+        @Override
+        public boolean setComposingText(CharSequence text, int cursor) {
+            takeBack();
+            say(WORD, text);
+            return super.setComposingText(text, cursor);
+        }
+
+        @Override
+        public boolean finishComposingText() {
+            Editable all = getEditable();
+            int start = getComposingSpanStart(all), end = getComposingSpanEnd(all);
+            if (!quiet && !there && start >= 0 && end > start) {
+                say(TYPED, all.subSequence(start, end));
+            }
+            there = false;
+            return super.finishComposingText();
+        }
+
+        // Takes up a word that is done, as when the person deletes the space behind it. The program hears of it when it changes.
+        @Override
+        public boolean setComposingRegion(int start, int end) {
+            if (getComposingSpanStart(getEditable()) >= 0) {
+                finishComposingText();
+            }
+            there = start != end;
+            return super.setComposingRegion(start, end);
+        }
+
+        // As the arrows do it: from what is selected to its beginning, then to the new place, and with Shift to the end.
+        @Override
+        public boolean setSelection(int start, int end) {
+            Editable all = getEditable();
+            if (start < 0 || end < 0 || start > all.length() || end > all.length()) {
+                return super.setSelection(start, end);
+            }
+            if (!there) {
+                finishComposingText();
+            }
+            if (start == from() && end == until()) {
+                return true;
+            }
+            int now = from();
+            if (from() != until()) {
+                // One of them only leaves what is selected.
+                boolean right = start >= until();
+                now = right ? until() : from();
+                press(right ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT, 0);
+            }
+            arrows(now, start, 0);
+            arrows(start, end, 1);
+            return super.setSelection(start, end);
+        }
+
+        void arrows(int from, int until, int held) {
+            for (int i = letters(Math.min(from, until), Math.max(from, until)); i > 0; i--) {
+                press(from < until ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT, held);
+            }
+        }
+
+        @Override
+        public boolean deleteSurroundingText(int before, int after) {
+            Editable all = getEditable();
+            int start = from(), end = until();
+            if (!there && getComposingSpanStart(all) >= 0) {
+                start = Math.min(start, getComposingSpanStart(all));
+                end = Math.max(end, getComposingSpanEnd(all));
+            }
+            // The program may have more than is known here.
+            int first = Math.max(start - before, 0), last = Math.min(end + after, all.length());
+            tell(DELETE, letters(first, start) + before - (start - first), letters(end, last) + after - (last - end));
+            return super.deleteSurroundingText(before, after);
+        }
+
         @Override
         public boolean sendKeyEvent(KeyEvent e) {
             Editable all = getEditable();
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getKeyCode() == KeyEvent.KEYCODE_DEL && all.length() > 0) {
-                all.delete(Character.offsetByCodePoints(all, all.length(), -1), all.length());
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getKeyCode() == KeyEvent.KEYCODE_DEL) {
+                if (from() != until()) {
+                    all.delete(from(), until());
+                } else if (from() > 0) {
+                    all.delete(Character.offsetByCodePoints(all, from(), -1), from());
+                }
             }
             return take(e) || super.sendKeyEvent(e);
         }
