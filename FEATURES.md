@@ -365,6 +365,8 @@ The program looks for the file next to itself first, and then where the system k
   ```
 
   The icon is a square PNG, such as 432 dots wide. Android tells apps apart by the `id`, which comes from the name when it isn't there, so an app with another `id` is another app. `files` is a file or a folder next to the program that the app brings with it, and there can be several such lines. `home` makes it one that the person can choose as the home screen, and lets it see which other apps are there.
+
+  Two more lines without anything behind them are about the wallpaper of the phone. `wallpaper` shows it behind the window, wherever the program draws nothing solid. `sets_wallpaper` lets the program change it, and Android asks the person nothing about that. In Noice, this is a faded `ui.back` and `set_wallpaper`.
 - The first time, Noira makes a key and signs every app with it: `.noira/android.key` in your home folder, or `noira\android.key` in `%APPDATA%` on Windows. A phone only takes a new version of an app that has the same key. Keep a copy, and don't give it to anyone.
 - `read_file("sounds/ring.ogg")` finds what `files sounds` brought, and `write_file("notes.txt", …)` writes into the same folder, which belongs to the app and goes away with it. A new version of the app writes its files over older ones with the same names, so save what the person makes under other names.
 - What the program prints goes to the log of the phone, which `adb logcat -s Noira` shows. `args()` and `environment` are empty.
@@ -432,6 +434,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.63
+
+- **New:** `wallpaper` in `app.txt` shows the wallpaper of the phone behind an Android app, and `sets_wallpaper` lets the app change it. So far, only a stand-in for a phone ran this.
 
 ### 0.3.62
 

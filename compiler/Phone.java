@@ -3,13 +3,15 @@
 //
 // The program gets one end of five sockets, whose numbers are in the variables NOIRA_KEYS, NOIRA_COPIES, NOIRA_APPS, NOIRA_SOUNDS and
 // NOIRA_TURNS. In the first four, a message is a number for what it is, how many bytes follow, and those bytes. Numbers have 32 bits,
-// with the lowest byte first. NOIRA_RATE is how many pictures a second the screen can show at most, times 1,000.
+// with the lowest byte first. NOIRA_RATE is how many pictures a second the screen can show at most, times 1,000. NOIRA_WALLPAPER is 1 when
+// the wallpaper of the phone shows through the window, wherever the program leaves it clear.
 //
 // Rebuild `phone.dex` after a change. CONTRIBUTING.md says how.
 package noira;
 
 import android.app.ActivityOptions;
 import android.app.NativeActivity;
+import android.app.WallpaperManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
@@ -17,8 +19,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.TypedArray;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
@@ -91,7 +95,9 @@ public class Phone extends NativeActivity implements Runnable {
     // OPEN_FROM lets the other app come out of a place on the screen: left, top, width and height come before "package/class", and then
     // how: 0 shows more and more of it, 1 lets it grow, and 2 has no animation. Some phones have their own animation for all apps.
     // PLACES says where the icons of a home screen are, in place of those before: for each the same four numbers, "package/class" and a zero.
-    static final int APPS = 1, ICON = 2, OPEN = 3, OPEN_FROM = 5, PLACES = 6;
+    // WALLPAPER makes a picture the wallpaper of the phone: 1 for the home screen, 2 for the locked one or 3 for both, how wide and how high
+    // it is, and its dots as those of an icon. It needs `sets_wallpaper` in app.txt.
+    static final int APPS = 1, ICON = 2, OPEN = 3, OPEN_FROM = 5, PLACES = 6, WALLPAPER = 7;
     // Through the fourth one, with an answer too. A stream has any number, and begins when it is named first. It has 48,000 frames in
     // a second, each with a float for left and one for right. SOUND puts some at a place that is counted in frames from the start of the
     // stream, 8 bytes behind the number, and they can still be written over until they play. Where nothing is, there is silence. The
@@ -136,14 +142,32 @@ public class Phone extends NativeActivity implements Runnable {
         hurry();
         turns();
         unpack();
+        boolean clear = isClear();
         // This starts the program.
         super.onCreate(state);
+        if (clear) {
+            // What came before makes it solid.
+            getWindow().setFormat(PixelFormat.TRANSLUCENT);
+        }
         box = new Box(this);
         addContentView(box, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (to != null) {
             start(this);
         }
+    }
+
+    // Whether the wallpaper is behind the window, which the theme in the manifest says. The program hears it too.
+    boolean isClear() {
+        TypedArray theme = obtainStyledAttributes(new int[] {android.R.attr.windowShowWallpaper});
+        boolean clear = theme.getBoolean(0, false);
+        theme.recycle();
+        try {
+            Os.setenv("NOIRA_WALLPAPER", clear ? "1" : "0", true);
+        } catch (Exception e) {
+            // Then the program draws a solid window.
+        }
+        return clear;
     }
 
     // Puts the files that the app brings into its folder, once after each installation, so that the program reads them like any others.
@@ -547,6 +571,19 @@ public class Phone extends NativeActivity implements Runnable {
                 now.put(name.split("/")[0], place);
             }
             places = now;
+            return new byte[1];
+        } else if (what == WALLPAPER) {
+            ByteBuffer from = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN);
+            int where = from.getInt(0), w = from.getInt(4), h = from.getInt(8);
+            int[] dots = new int[w * h];
+            for (int i = 0; i < dots.length; i++) {
+                int dot = from.getInt(12 + i * 4);
+                dots[i] = 0xff000000 | dot & 0xff00 | dot >> 16 & 255 | (dot & 255) << 16;
+            }
+            Bitmap picture = Bitmap.createBitmap(dots, w, h, Bitmap.Config.ARGB_8888);
+            // Android 7 brought the choice between the two screens.
+            WallpaperManager.class.getMethod("setBitmap", Bitmap.class, Rect.class, boolean.class, int.class)
+                    .invoke(WallpaperManager.getInstance(this), picture, null, true, where);
             return new byte[1];
         } else if (what == OPEN || what == OPEN_FROM) {
             int from = what == OPEN ? 0 : 20;

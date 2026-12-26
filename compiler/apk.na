@@ -15,7 +15,7 @@ fn newest_android() -> int
   return 34
 
 # What `app.txt` next to a program says about its app. `icon` has the bytes of a PNG, or nothing.
-record AppWishes name="" id="" version="1.0" count=1 icon:[int] home=false files:[text] from=""
+record AppWishes name="" id="" version="1.0" count=1 icon:[int] home=false wallpaper=false sets_wallpaper=false files:[text] from=""
 
 # Each line is a word and what it is, and those that begin with # are for people.
 fn wishes_for_app(file: text, out: text) -> AppWishes
@@ -37,6 +37,10 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
         continue
       if word == "home" and what == ""
         w.home = true
+      else if word == "wallpaper" and what == ""
+        w.wallpaper = true
+      else if word == "sets_wallpaper" and what == ""
+        w.sets_wallpaper = true
       else if word == "name" and what != ""
         w.name = what
       else if word == "id" and is_app_id(what)
@@ -51,7 +55,7 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
       else if word == "icon" and what != ""
         w.icon = app_icon(folder + what, path)
       else
-        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or `home` alone.")
+        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper` and `sets_wallpaper` alone.")
   if w.id == ""
     w.id = id_of_app(w.name)
     if w.id == "noira.app_"
@@ -213,6 +217,11 @@ fn about_app(w: AppWishes) -> [int]
   open_line(s, "uses-permission", 1)
   say_text(s, "name", "android.permission.INTERNET")
   close_line(s, "uses-permission")
+  if w.sets_wallpaper
+    # Android gives this one without asking the person.
+    open_line(s, "uses-permission", 1)
+    say_text(s, "name", "android.permission.SET_WALLPAPER")
+    close_line(s, "uses-permission")
   if w.home
     # Or Android would hide the other apps from it.
     open_line(s, "queries", 0)
@@ -229,7 +238,11 @@ fn about_app(w: AppWishes) -> [int]
   say_bool(s, "extractNativeLibs", false)
   open_line(s, "activity", 6)
   # Without a bar for the title: https://developer.android.com/reference/android/R.style#Theme_DeviceDefault_NoActionBar
-  say(s, "theme", 1, 16974121)
+  let theme = 16974121
+  if w.wallpaper
+    # The wallpaper of the phone is behind the window: Theme_DeviceDefault_Wallpaper_NoTitleBar.
+    theme = 16974141
+  say(s, "theme", 1, theme)
   say_text(s, "name", "noira.Phone")
   say_bool(s, "exported", true)
   # The app is there only once.
