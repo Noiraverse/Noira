@@ -11,6 +11,7 @@ use dots
 use sure
 use loose
 use pairs
+use pushes
 
 # Everything that is known about the whole program. `owners` says of each function whether it is the runtime's.
 # `writes` has the kinds of memory that each function changes, also through others. `flat` are those that never end up
@@ -448,7 +449,12 @@ fn lower_body(w: Whole, m: Maker, p: Place, body: [Stmt])
       else if lower_pair(w, m, p, body, i)
         i += 1
       else
-        lower_stmt(w, m, p, body[i])
+        let pushes = count_pushes(w, p, body, i)
+        if pushes > 1
+          value(w, m, p, push_together(body, i, pushes))
+          i += pushes - 1
+        else
+          lower_stmt(w, m, p, body[i])
     i += 1
   while length(m.values) > outer
     pop(m.values)

@@ -1,0 +1,52 @@
+noira 1
+# Lines such as `push(points, x)` and `push(points, y)` right after each other. Together they only have to look once whether there is
+# room, just as `push(points, x, y)` does.
+use lex
+use parse
+use check
+use lower
+
+# How many lines from `at` on push to the same list and can do it together.
+fn count_pushes(w: Whole, p: Place, body: [Stmt], at: int) -> int
+  let list = ""
+  # Every value waits in a register until all of them are there. A constant needs none.
+  let waiting = 0
+  let count = 0
+  while at + count < length(body) and count < 16
+    let s = body[at + count]
+    if s.kind != "call" or s.args[0].kind != "call" or s.args[0].name != "push" or length(s.args[0].args) != 2
+      return count
+    let e = s.args[0]
+    let here = path_of(e.args[0])
+    if here == "" or list != "" and here != list or needs_care(e.args[1].type) or not is_quiet(w, p, e.args[1])
+      return count
+    if e.args[1].kind != "number" and e.args[1].kind != "int"
+      waiting += 1
+    if waiting > 6 or callee_of(w, w.owners[p.function], e) >= 0
+      return count
+    list = here
+    count += 1
+  return count
+
+# Whether a value stays the same when something was pushed before, and working it out changes nothing.
+fn is_quiet(w: Whole, p: Place, e: Expr) -> bool
+  let kind = e.kind
+  if kind == "number" or kind == "int" or kind == "bool" or kind == "name"
+    return true
+  if kind == "field"
+    return path_of(e) != ""
+  if kind == "call"
+    return length(e.args) == 1 and e.name == "number" and is_quiet(w, p, e.args[0]) and callee_of(w, w.owners[p.function], e) < 0
+  if not is_in(["+", "-", "*", "/", "//", "%", "mod", "over", "neg"], kind)
+    return false
+  for arg in e.args
+    if not is_quiet(w, p, arg)
+      return false
+  return true
+
+fn push_together(body: [Stmt], at: int, count: int) -> Expr
+  let e = body[at].args[0]
+  let out = Expr(file=e.file, line=e.line, col=e.col, kind="call", name="push", type=e.type, args=[e.args[0]])
+  for i in 0..count
+    push(out.args, body[at + i].args[0].args[1])
+  return out

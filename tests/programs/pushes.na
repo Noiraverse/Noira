@@ -1,0 +1,82 @@
+# Several lines that push to the same list are done together where that is possible. The list has to be the same as one by one.
+record Mesh points:[number] marks:[int] size=0 flags:[bool]
+
+fn corner(mesh: Mesh, x: number, y: number)
+  push(mesh.points, x)
+  push(mesh.points, y)
+  push(mesh.points, x * y + 1.0)
+  push(mesh.points, 0.5)
+  push(mesh.marks, mesh.size)
+  push(mesh.marks, mesh.size + 1)
+  push(mesh.marks, mesh.size * 2)
+  push(mesh.flags, x > y)
+  push(mesh.flags, true)
+  mesh.size += 3
+
+fn main()
+  let mesh = Mesh()
+  for i in 0..50
+    corner(mesh, number(i) * 0.5, number(50 - i) / 3.0)
+  let sum = 0.0
+  for p in mesh.points
+    sum = sum * 0.5 + p
+  let marks = 0
+  for m in mesh.marks
+    marks = marks * 3 % 1000003 + m
+  print(f"{length(mesh.points)} {sum} {length(mesh.marks)} {marks} {length(mesh.flags)} {mesh.flags[0]} {mesh.flags[98]}")
+  # These need what was pushed before.
+  let l: [int] = []
+  push(l, 5)
+  push(l, length(l))
+  push(l, l[0] + 1)
+  push(l, l[2] + length(l))
+  let same = l
+  push(l, 1)
+  push(same, 2)
+  push(l, 3)
+  push(l, 4)
+  print(f"{l[0]} {l[1]} {l[2]} {l[3]} {l[4]} {l[5]} {l[6]} {l[7]} {length(same)}")
+  # More than there are registers, more than fit in one go, and another list in between.
+  let other: [int] = []
+  for i in 0..20
+    push(l, i)
+    push(l, i + 1)
+    push(l, i + 2)
+    push(l, i * 3)
+    push(l, i * 4)
+    push(l, i * 5)
+    push(l, i * 6)
+    push(l, i * 7)
+    push(l, i * 8)
+    push(other, i)
+    push(l, 1)
+    push(l, 2)
+    push(l, 3)
+    push(l, 4)
+    push(l, 5)
+    push(l, 6)
+    push(l, 7)
+    push(l, 8)
+    push(l, 9)
+    push(l, 10)
+    push(l, 11)
+    push(l, 12)
+    push(l, 13)
+    push(l, 14)
+    push(l, 15)
+    push(l, 16)
+    push(l, 17)
+  let all = 0
+  for n in l
+    all = (all * 31 + n) % 1000003
+  print(f"{length(l)} {all} {length(other)}")
+  let words: [text] = []
+  push(words, "a")
+  push(words, text(length(words)))
+  push(words, words[1] + "b")
+  print(join(words, ","))
+  # The first of these stops the program.
+  let large = 9000000000000000000
+  let none_yet = length(words) - 3
+  push(l, large + large)
+  push(l, large // none_yet)

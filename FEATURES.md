@@ -433,9 +433,14 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.49
+
+- **Several `push` lines below each other that add numbers, ints or bools to the same list** look for room once instead of once each, as `push(list, a, b, c)` always did. Filling the buffers of 1,000 rectangles with 26 values each takes half the time.
+
 ### 0.3.48
 
 - An app for Android asks for the highest rate of the phone's screen, can hear when each picture of the screen begins, and can let another app grow out of its icon. The newest Noice uses all three.
+
 
 ### 0.3.47
 
