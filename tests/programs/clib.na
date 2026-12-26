@@ -11,6 +11,11 @@ library "ucrtbase.dll", "libc.so.6", "libSystem.B.dylib"
   fn number_in(what: text) -> int32 = "atoi"
   fn read_whole(what: text, end: int, base: int32) -> int = "strtoll"
 
+# A function that takes any number of values looks for them after the first 8 on a Mac, where each has 8 bytes.
+library "libc.so.6", "libSystem.B.dylib"
+  fn write_two(to: bytes, size: int, how: text, first: int, second: int) -> int32 = "snprintf"
+  fn write_after(to: bytes, size: int, how: text, a: int, b: int, c: int, d: int, e: int, first: int, second: int) -> int32 = "snprintf"
+
 library "ucrtbase.dll", "libc.so.6", "libSystem.B.dylib"
   fn copy_out(to: bytes, from: [number], size: int) -> int = "memcpy"
   fn copy_in(to: [number], from: bytes, size: int) -> int = "memcpy"
@@ -81,6 +86,7 @@ fn main()
   print(text(count))
   lists_for_c()
   doubles_for_c(length(args()))
+  values_after_eight(length(args()))
   size_of("a" + from_bytes([0]))
 
 fn lists_for_c()
@@ -102,3 +108,15 @@ fn doubles_for_c(start: int)
   for i in 0..100
     sum += double_power(half, 2.0) + kept + half
   print(text(sum))
+
+fn values_after_eight(start: int)
+  let b = bytes(40)
+  copy_text(b, f"{-5000000000 - start} {start + 17}")
+  if platform() == "mac"
+    write_after(b, 40, "%lld %lld", 1, 2, 3, 4, 5, -5000000000 - start, start + 17)
+  else if platform() == "linux"
+    write_two(b, 40, "%lld %lld", -5000000000 - start, start + 17)
+  let letters: [int] = []
+  while get_byte(b, length(letters)) != 0
+    push(letters, get_byte(b, length(letters)))
+  print(from_bytes(letters))

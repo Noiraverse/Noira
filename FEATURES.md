@@ -346,7 +346,7 @@ The program looks for the file next to itself first, and then where the system k
 - `get_text(event, 24)` is the text at an address that the library wrote at byte 24.
 - Noira can't check what a library does. A wrong type or an old address can crash the program.
 - On Linux, a program with such a library also needs the usual C library of Linux, `glibc`. Alpine Linux has another one. Programs without such libraries need nothing.
-- On Macs with an ARM processor, a function can take 8 numbers and 8 other values at most, and functions such as `printf`, which take any number of values, don't work there. Programs for browsers can't use these libraries.
+- On Macs with an ARM processor, what comes after the first 8 numbers and the first 8 other values can't be a `number`, an `int32` or a `bool`, but `number64` and `int` work. Functions such as `printf`, which take any number of values, look for those only after the first 8. So zeros have to fill the places before them. Programs for browsers can't use these libraries.
 - `noira build main.na --window` makes a program that opens no console next to its window.
 
 ### Apps for Android
@@ -432,6 +432,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.57
+
+- **Better on Macs:** a function of a library can take more than 8 numbers and 8 other values, as long as those after them are `number64`, `int`, `text` or `bytes`.
+- **Better on Macs:** a library that several files ask for is loaded once.
 
 ### 0.3.56
 

@@ -569,12 +569,12 @@ exit 1
 @ library.na
 |library "a.dll", "a.so.1.2", "a.dylib"
 |  fn one(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: number) = "one"
-|  fn two(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int) = "two"
+|  fn two(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int32) = "two"
 |fn main()
 |  one(1, 2, 3, 4, 5, 6, 7, 8, 9.0)
 |  two(1, 2, 3, 4, 5, 6, 7, 8, 9)
 $ noira build library.na --out a.exe --for mac
-library.na:3:3: on Macs with an ARM processor, a function of a library can only take 8 numbers and 8 other values so far.
+library.na:3:3: on Macs with an ARM processor, a function of a library can't take a `number`, an `int32` or a `bool` after the first 8 numbers and the first 8 other values yet. `number64` and `int` work there.
 exit 1
 $ noira build library.na --out a.exe --for mac-intel
 Noira no longer builds for Macs with an Intel processor. `--for mac` is for those with an Apple chip.

@@ -16,16 +16,23 @@ fn library_problem(program: Program, system: text) -> text
   if system == "mac"
     for f in program.functions
       if f.outside != "" and needs_stack(f)
-        return program.folder + program.files[f.file] + ":" + text(f.line) + ":" + text(f.col) + ": on Macs with an ARM processor, a function of a library can only take 8 numbers and 8 other values so far."
+        return program.folder + program.files[f.file] + ":" + text(f.line) + ":" + text(f.col) + ": on Macs with an ARM processor, a function of a library can't take a `number`, an `int32` or a `bool` after the first 8 numbers and the first 8 other values yet. `number64` and `int` work there."
   return ""
 
-# shortcut: those Macs put more values on the stack without room between them, and `arm64.na` doesn't do that.
+# shortcut: those Macs put what doesn't fit into the registers on the stack without room between it, and `arm64.na` always takes 8 bytes.
 fn needs_stack(f: Function) -> bool
   let numbers = 0
+  let others = 0
   for p in f.params
     if is_kind(p.type, "number")
       numbers += 1
-  return numbers > 8 or length(f.params) - numbers > 8
+      if numbers > 8 and p.type != "@number64"
+        return true
+    else
+      others += 1
+      if others > 8 and (p.type == "@int32" or is_kind(p.type, "bool"))
+        return true
+  return false
 
 # A call of this function, and where it is.
 record Called name="" file=0 line=0 col=0

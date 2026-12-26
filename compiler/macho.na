@@ -48,7 +48,7 @@ fn mac_file(a: Code, library: bool, libraries: [Library]) -> [int]
     add(out, 11, 4)
   else
     add(out, 2, 4)
-    add(out, 13 + length(libraries) + length(places_of_libraries(libraries)), 4)
+    add(out, 12 + length(mac_libraries(libraries)) + length(places_of_libraries(libraries)), 4)
   let size_at = length(out)
   add(out, 0, 4)
   if library
@@ -109,9 +109,8 @@ fn mac_file(a: Code, library: bool, libraries: [Library]) -> [int]
     add(out, 24, 4)
     add(out, code_at, 8)
     add(out, 0, 8)
-  mac_path(out, 12, 24, "/usr/lib/libSystem.B.dylib")
-  for l in libraries
-    mac_path(out, 12, 24, path_of_library(l.mac))
+  for path in mac_libraries(libraries)
+    mac_path(out, 12, 24, path)
   for folder in places_of_libraries(libraries)
     mac_path(out, 2147483676, 12, folder)
   # The signature.
@@ -135,7 +134,24 @@ fn mac_file(a: Code, library: bool, libraries: [Library]) -> [int]
 fn path_of_library(name: text) -> text
   if length(name) > 10 and slice(name, length(name) - 10, length(name)) == ".framework"
     return "/System/Library/Frameworks/" + name + "/" + slice(name, 0, length(name) - 10)
+  if name == "libSystem.B.dylib"
+    return "/usr/lib/" + name
   return "@rpath/" + name
+
+# Each of them once, also when several files ask for it. The first one is what every program needs.
+fn mac_libraries(libraries: [Library]) -> [text]
+  let out = ["/usr/lib/libSystem.B.dylib"]
+  for l in libraries
+    let path = path_of_library(l.mac)
+    if place_of_path(out, path) < 0
+      push(out, path)
+  return out
+
+fn place_of_path(paths: [text], path: text) -> int
+  for i in 0..length(paths)
+    if paths[i] == path
+      return i
+  return -1
 
 # Where macOS looks for the libraries of a program: next to it, where Homebrew has them, and where its own ones are.
 fn places_of_libraries(libraries: [Library]) -> [text]
@@ -211,10 +227,11 @@ fn mac_names(libraries: [Library]) -> [int]
     push(out, 0)
     push(out, 144)
   let slot = before_libraries()
+  let paths = mac_libraries(libraries)
   for i in 0..length(libraries)
     # From the library with this number, and to its own place.
     push(out, 32)
-    add_leb(out, i + 2, false)
+    add_leb(out, place_of_path(paths, path_of_library(libraries[i].mac)) + 1, false)
     push(out, 114)
     add_leb(out, globals_size() + slot * 8, false)
     for name in libraries[i].functions
