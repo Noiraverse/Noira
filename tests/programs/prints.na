@@ -1,0 +1,46 @@
+# What waits before it goes to a file or another program still comes out whole, and in the right order.
+
+fn main()
+  let given = args()
+  if length(given) > 0
+    much(given[0])
+    exit(3)
+  let me = own_path()
+  let id = start(me, ["much"], "", "prints.txt")
+  print(exit_code(id))
+  let all_lines = lines(try read_file("prints.txt"))
+  print(length(all_lines))
+  print(length(all_lines[1]))
+  let right = 0
+  for i in 0..20000
+    if all_lines[i + 3] == f"line {i}"
+      right += 1
+  print(right)
+  for i in 20003..length(all_lines)
+    print(all_lines[i])
+  write("between")
+  write(" ")
+  print(try run(me, ["few"]))
+  print_error("a mistake")
+  sleep(1)
+  print("the end")
+  let list = [1]
+  print(list[length(given) + 1])
+
+fn much(what: text)
+  write("no line")
+  print("")
+  if what == "few"
+    return
+  let long = ""
+  for i in 0..9000
+    long += "0123456789"
+  # Longer than what can wait, and then many short ones.
+  print(long)
+  print("after it")
+  for i in 0..20000
+    print(f"line {i}")
+  for size in 60..70
+    print(slice(long, 0, size))
+  print_error("a mistake in between")
+  print("after the mistake")

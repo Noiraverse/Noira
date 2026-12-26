@@ -432,6 +432,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.37
+
+- **Printing many lines to a file or another program is much faster:** a million lines take 13 milliseconds instead of 218. `print` and `write` now collect up to 64 KB there before they ask the system to write. In a terminal, each line still comes at once.
+- All of it is written before the program ends, also after a mistake, and before it prints with `print_error`, waits for input, sleeps, or starts another program. What waits is only lost when something else kills the program. Programs that use libraries still write each line at once, such as games.
+
 ### 0.3.36
 
 - Programs with many small functions run a few percent faster, and the compiler itself builds 5% faster. A function that begins with something like `if n < 2` and `return n` does that before it puts anything on the stack.

@@ -86,6 +86,9 @@ fn platform_name() -> text
 fn say(file: int, what: text)
   write_all(file, what)
 
+fn can_hold() -> bool
+  return is_file_or_pipe()
+
 # In any order, and with `.` and `..`. Gives back whether it could look.
 fn add_names_in(path: text, out: [text]) -> bool
   if has_zero(path)

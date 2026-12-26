@@ -1,0 +1,71 @@
+noira 1
+# How `print` and `write` hold back what goes to a file or another program, until there are 64 KB of it. Asking the system for
+# each line takes much longer than making the line. `x64.na` adds this file, or `prints_now.na` to programs that use libraries,
+# because those can print too, or run for hours without this program knowing.
+#
+# Nothing waits in front of a person: `can_hold` is false for a terminal. And it all goes out in the right order before the
+# program ends, also with a mistake, before it prints a mistake, reads what somebody types, sleeps, starts a program or asks
+# how that one is doing.
+#
+# The address of what waits is in `globals` (120): how many bytes, and then those. 0 is before the first `print`, and 1 says
+# that nothing waits here.
+
+fn held_room() -> int
+  return 65536
+
+# Without a new line.
+fn print_part(what: text)
+  if not hold(what, 0)
+    print_slowly(what, 0)
+
+fn print_text(what: text)
+  if not hold(what, 1)
+    print_slowly(what, 1)
+
+# With `more` new lines, 0 or 1. Gives back whether there was room.
+fn hold(what: text, more: int) -> bool
+  let held = load(globals() + 120)
+  if held <= 1
+    return false
+  let used = load(held)
+  let size = length(what)
+  if used + size + more > held_room()
+    return false
+  let from = address(what) + 8
+  let to = held + 8 + used
+  if size > 64
+    copy(from, to, size)
+  else
+    # Up to 7 bytes too many, which the next line covers. The room has some more at its end.
+    let done = 0
+    while done < size
+      store(to + done, load(from + done))
+      done += 8
+  if more == 1
+    store_byte(to + size, 10)
+  store(held, used + size + more)
+  return true
+
+fn print_slowly(what: text, more: int)
+  if load(globals() + 120) == 0
+    store(globals() + 120, 1)
+    if can_hold()
+      let held = more_memory(held_room() + 64)
+      store(held, 0)
+      store(globals() + 120, held)
+  pour_out()
+  if hold(what, more)
+    return
+  if more == 1
+    say_now(what + "\n")
+  else
+    say_now(what)
+
+# Prints what waits.
+fn pour_out()
+  let held = load(globals() + 120)
+  if held > 1 and load(held) > 0
+    let size = load(held)
+    # First, because the system could need more memory for this, and end the program when there is none.
+    store(held, 0)
+    say_bytes(held + 8, size)

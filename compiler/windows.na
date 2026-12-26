@@ -39,20 +39,13 @@ fn text_of_wide(from: int) -> text
 
 fn write_to(where: int, line: text)
   let out = win_GetStdHandle(where)
-  let from = address(line) + 8
-  let left = length(line)
   let written = globals() + 24
   if not win_GetConsoleMode(out, globals() + 32)
-    while left > 0
-      store(written, 0)
-      if not win_WriteFile(out, from, smaller(left, 1073741824), written, 0) or load(written) == 0
-        return
-      from += load(written)
-      left -= load(written)
+    write_from(out, address(line) + 8, length(line))
     return
   # A console shows other letters than UTF-8 has, unless it gets wide ones. It doesn't take very many at once.
-  left = wide_size(line)
-  from = wide(line)
+  let left = wide_size(line)
+  let from = wide(line)
   while left > 0
     let now = smaller(left, 8000)
     # The first half of a letter that takes two pieces.
@@ -64,21 +57,39 @@ fn write_to(where: int, line: text)
     from += load(written) * 2
     left -= load(written)
 
-# Without a new line.
-fn print_part(what: text)
+fn write_from(out: int, start: int, size: int)
+  let written = globals() + 24
+  let from = start
+  let left = size
+  while left > 0
+    store(written, 0)
+    if not win_WriteFile(out, from, smaller(left, 1073741824), written, 0) or load(written) == 0
+      return
+    from += load(written)
+    left -= load(written)
+
+# `prints.na` calls these three.
+fn say_now(what: text)
   write_to(-11, what)
 
-fn print_text(what: text)
-  write_to(-11, what + "\n")
+fn say_bytes(from: int, size: int)
+  write_from(win_GetStdHandle(-11), from, size)
+
+# A console gets each line at once.
+fn can_hold() -> bool
+  return not win_GetConsoleMode(win_GetStdHandle(-11), globals() + 32)
 
 fn print_error_text(what: text)
+  pour_out()
   write_to(-12, what + "\n")
 
 fn quit(code: int)
+  pour_out()
   win_ExitProcess(half(code))
 
 # What `linux.na` says about it. A console gives wide text, and its lines end in two bytes, 13 and 10.
 fn read_some(into: int, room: int) -> int
+  pour_out()
   let from = win_GetStdHandle(-10)
   let got = globals() + 24
   store(got, 0)
@@ -350,6 +361,7 @@ fn full_path(path: text) -> text
 
 # With `tied`, the program ends when this one does. With `alone`, it gets nothing from this one, not even its console.
 fn launch(program: text, given: [text], folder: text, output: text, tied: bool, alone: bool) -> int
+  pour_out()
   # The group stays, so it is made before the rest.
   if tied
     group()
@@ -439,6 +451,7 @@ fn group() -> int
 fn look_for_end(started: int, wait_for_it: bool)
   if load(started + 8) == 1
     return
+  pour_out()
   let longest = 0
   if wait_for_it
     longest = 4294967295
@@ -491,6 +504,7 @@ fn microseconds() -> int
 fn rest_for(time: int)
   if time <= 0
     return
+  pour_out()
   # 2 asks for an exact timer, which Windows has since 2018. The usual one can be 15 milliseconds late.
   let timer = win_CreateWaitableTimerExW(0, 0, 2, 2031619)
   if timer == 0

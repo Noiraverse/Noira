@@ -90,6 +90,12 @@ fn compile(program: Program, system: text) -> Code
       add_runtime(program, runtime, "part.na", embed("part.na"))
       push(more, "leave:i:-")
       a.names = ["start_part"]
+  if not inside
+    # A library can print by itself or run for hours, and `part.na` says how a part ends.
+    if length(program.libraries) > 0 or program.part or system == "android"
+      add_runtime(program, runtime, "prints_now.na", embed("prints_now.na"))
+    else
+      add_runtime(program, runtime, "prints.na", embed("prints.na"))
   if program.rules >= 2
     add_runtime(program, runtime, "memory.na", embed("memory.na"))
     use_new_memory(program, runtime)

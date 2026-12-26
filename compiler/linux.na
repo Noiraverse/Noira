@@ -30,8 +30,11 @@ fn more_memory(size: int) -> int
 
 # Gives back whether everything was written.
 fn write_all(file: int, what: text) -> bool
-  let from = address(what) + 8
-  let left = length(what)
+  return write_from(file, address(what) + 8, length(what))
+
+fn write_from(file: int, start: int, size: int) -> bool
+  let from = start
+  let left = size
   while left > 0
     let done = ask(write_call(), file, from, left, 0)
     if done <= 0
@@ -40,22 +43,36 @@ fn write_all(file: int, what: text) -> bool
     left -= done
   return true
 
-# Without a new line.
-fn print_part(what: text)
+# `prints.na` calls these two.
+fn say_now(what: text)
   say(1, what)
 
-fn print_text(what: text)
-  say(1, what + "\n")
+fn say_bytes(from: int, size: int)
+  write_from(1, from, size)
+
+# Whether 1 is a usual file, or goes to another program.
+fn is_file_or_pipe() -> bool
+  let from = load(globals())
+  let end = load(globals() + 8)
+  let about = alloc(144)
+  let kind = 0
+  if ask(fstat_call(), 1, about, 0, 0) == 0
+    kind = bit_and(load(about + place_of_mode()), 61440)
+  give_back(from, end)
+  return kind == 32768 or kind == 4096
 
 fn print_error_text(what: text)
+  pour_out()
   say(2, what + "\n")
 
 fn quit(code: int)
+  pour_out()
   system(exit_group_call(), code, 0, 0, 0, 0, 0)
 
 # Puts up to `room` bytes at an address that somebody typed or another program sent. Waits for them, and gives back how many
 # there are. 0 is the end.
 fn read_some(into: int, room: int) -> int
+  pour_out()
   let got = ask(read_call(), 0, into, room, 0)
   if got < 0
     return 0
@@ -208,6 +225,7 @@ fn can_run(path: text) -> bool
 
 # With `tied`, the program ends when this one does.
 fn launch(program: text, given: [text], folder: text, output: text, tied: bool, alone: bool) -> int
+  pour_out()
   let from = load(globals())
   let end = load(globals() + 8)
   let bad = program == "" or has_zero(program) or has_zero(folder)
@@ -250,6 +268,7 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
 fn look_for_end(started: int, wait_for_it: bool)
   if load(started + 8) == 1
     return
+  pour_out()
   let how = 1
   if wait_for_it
     how = 0
@@ -303,6 +322,7 @@ fn microseconds() -> int
 fn rest_for(time: int)
   if time <= 0
     return
+  pour_out()
   # After a signal, Linux puts what is left in the same place.
   let left = alloc(16)
   store(left, time / 1000000)
