@@ -58,6 +58,7 @@ The same program and input must give the same result, to the last bit, on every 
 ## Tests
 
 - `tests/all.na` runs programs and the compiler itself, and compares what they print with the `.out` files. `--record` writes those files anew, for a new test or a changed message, so look at every change it makes. Its first lines say how to write a test.
+- Without an ARM processor, `qemu-aarch64` can run what `--for linux-arm` builds: build `compiler/main.na` and `tests/all.na` that way. It can't start itself again, so the tests `watch` and `linux` fail there, and it doesn't say how fast something is.
 - `lanes.na`, `wide.na` and what they become in `x64.na` and `arm64.na` are mostly used by games. `tests/programs/lanes.na` only looks at the searches, so after a change there, play the random games of NoirEngine with the new compiler too.
 - `FEATURES.md` lists every keyword and built-in function, and a test checks that. Add a section there for a version that changes what people can write.
 

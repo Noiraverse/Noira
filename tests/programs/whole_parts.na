@@ -1,0 +1,34 @@
+# Whole parts of numbers, and comparisons with 0. ARM processors have instructions of their own for these.
+fn main()
+  let zero = number(length(args()))
+  let list = [0.0, -0.0, 0.5, -0.5, 0.49999997, -0.49999997, 1.5, 2.5, -1.5, -2.5, 8388607.5, -8388607.5, 8388608.0, 16777217.0, -1000000000000.0, 1000000000000.0, 0.000000000001, -0.000000000001, 0.99999994, -0.99999994, zero / zero, 1.0 / zero, -1.0 / zero, 123.456, -123.456]
+  let sum = 0
+  for x in list
+    let line = f"{x} {floor(x)} {round(x)} {abs(x)} {1.0 / floor(x)} {1.0 / round(x)} {1.0 / abs(x)}"
+    if x > zero * 1.0
+      line += " a"
+    if 0.0 < x
+      line += " b"
+    if x < 0.0
+      line += " c"
+    if 0.0 <= x
+      line += " d"
+    if x <= 0.0
+      line += " e"
+    if x == 0.0
+      line += " f"
+    if 0.0 != x
+      line += " g"
+    if not (0.0 < x)
+      line += " h"
+    if not (x >= 0.0)
+      line += " i"
+    if 0.0 >= x
+      line += " j"
+    print(line)
+  let r = 1
+  for i in 0..100000
+    r = (r * 1103515245 + 12345) % 2147483648
+    let x = number(r - 1073741824) / 1000.0
+    sum = bit_xor(sum * 3 % 1000003, int(floor(x)) + int(round(x)) * 7 + int(abs(x)) % 100)
+  print(text(sum))

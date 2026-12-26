@@ -63,7 +63,13 @@ fn arm_set_int(a: Code, reg: int, n: int)
   # With 0 or with 1 everywhere to begin with, whatever is nearer.
   let usual = 0
   let first = "d2800000"
-  if n < 0
+  let nearer = 0
+  for i in 0..4
+    if bit_and(shift_right(n, i * 16), 65535) == 65535
+      nearer += 1
+    else if bit_and(shift_right(n, i * 16), 65535) == 0
+      nearer -= 1
+  if nearer > 0
     usual = 65535
     first = "92800000"
   let begun = false
@@ -73,7 +79,7 @@ fn arm_set_int(a: Code, reg: int, n: int)
       if begun
         # movk
         arm(a, "f2800000", i * 2097152 + part * 32 + reg)
-      else if n < 0
+      else if nearer > 0
         # movn
         arm(a, first, i * 2097152 + (65535 - part) * 32 + reg)
       else
@@ -173,14 +179,14 @@ fn arm_move(f: Fast, a: Code, to: int, from: int)
       arm_memory(a, 3, false, to, 31, arm_on_stack(f, from))
   else if to < 64
     if from < 64
-      # fmov
-      arm_op(a, "1e204000", to, from, 0)
+      # fmov, with 8 bytes, because two numbers can be in a register
+      arm_op(a, "1e604000", to, from, 0)
     else
-      arm_memory(a, 2, false, to, 31, arm_on_stack(f, from))
+      arm_memory(a, 1, false, to, 31, arm_on_stack(f, from))
   else if from < 32
     arm_memory(a, 3, true, from, 31, arm_on_stack(f, to))
   else if from < 64
-    arm_memory(a, 2, true, from, 31, arm_on_stack(f, to))
+    arm_memory(a, 1, true, from, 31, arm_on_stack(f, to))
   else
     arm_memory(a, 3, false, 15, 31, arm_on_stack(f, from))
     arm_memory(a, 3, true, 15, 31, arm_on_stack(f, to))
@@ -264,12 +270,27 @@ fn arm_enter(f: Fast, a: Code)
 # Registers that have to be as before go to the end of the room on the stack, and back.
 fn arm_keep(f: Fast, a: Code, write: bool)
   let at = f.out + f.slots * 8
-  for r in f.kept
-    let kind = 3
-    if r >= 32
-      kind = 1
-    arm_memory(a, kind, write, r, 31, at)
-    at += 8
+  let i = 0
+  while i < length(f.kept)
+    let r = f.kept[i]
+    if i + 1 < length(f.kept) and at <= 504 and r / 32 == f.kept[i + 1] / 32
+      # stp or ldp, for two at once
+      let which = 0
+      if r >= 32
+        which = 2
+      if not write
+        which += 1
+      let ops = ["a9000000", "a9400000", "6d000000", "6d400000"]
+      arm(a, ops[which], at / 8 * 32768 + f.kept[i + 1] % 32 * 1024 + 992 + r % 32)
+      at += 16
+      i += 2
+    else
+      let kind = 3
+      if r >= 32
+        kind = 1
+      arm_memory(a, kind, write, r, 31, at)
+      at += 8
+      i += 1
 
 fn arm_return(f: Fast, a: Code)
   arm_keep(f, a, false)
@@ -323,15 +344,30 @@ fn arm_is_zero(f: Fast, v: int) -> bool
 # Compares, and gives back the condition for when it is true. Two numbers that can't be compared are never in order.
 fn arm_compare(f: Fast, a: Code, v: int) -> int
   let o = f.ops[v]
-  if o.kind == "eq" or o.kind == "lt"
+  if o.kind == "eq" or o.kind == "lt" or o.kind == "not_eq" or o.kind == "not_lt"
     arm_compare_ints(f, a, o.args[0], o.args[1])
     if o.kind == "eq"
       return 0
+    if o.kind == "not_eq"
+      return 1
+    if o.kind == "not_lt"
+      return 10
     return 11
+  if is_compare(o) and arm_is_zero(f, o.args[0])
+    # The other way around, fcmp v, 0
+    arm_op(a, "1e202008", 0, arm_held(f, a, o.args[1], 62), 0)
+    if o.kind == "feq"
+      return 0
+    if o.kind == "flt"
+      return 12
+    return 10
   if is_compare(o)
     let left = arm_held(f, a, o.args[0], 62)
     # fcmp
-    arm_op(a, "1e202000", 0, left, arm_held(f, a, o.args[1], 63))
+    if arm_is_zero(f, o.args[1])
+      arm_op(a, "1e202008", 0, left, 0)
+    else
+      arm_op(a, "1e202000", 0, left, arm_held(f, a, o.args[1], 63))
     if o.kind == "feq"
       return 0
     if o.kind == "flt"
@@ -348,6 +384,10 @@ fn arm_compare_ints(f: Fast, a: Code, left: int, right: int)
     # cmp reg, n
     arm_op(a, "f100001f", 0, reg, 0)
     arm_later(a, o.n)
+  else if o.kind == "const" and o.n >= 0 and o.n < 16777216 and o.n % 4096 == 0
+    # The same with n * 4096.
+    arm_op(a, "f140001f", 0, reg, 0)
+    arm_later(a, o.n / 4096)
   else if o.kind == "const" and o.n < 0 and o.n > -4096
     # cmn reg, -n
     arm_op(a, "b100001f", 0, reg, 0)
@@ -429,12 +469,34 @@ fn arm_write_op(f: Fast, a: Code, v: int)
   else if kind == "call"
     arm_call(f, a, v)
     return
-  else if kind == "copy" or kind == "same_bytes" or is_lanes(o)
+  else if kind == "same_sixteen"
+    # dup v30.2d, eight; ldr q31, [at]; cmeq v30.16b, v30.16b, v31.16b; shrn v30.8b, v30.8h, 4; fmov to, d30; and to, to, 0x1111111111111111
+    arm_op(a, "4e080c1e", 0, arm_held(f, a, o.args[1], 17), 0)
+    let at = arm_held(f, a, o.args[0], 16)
+    if o.n != 0
+      arm_add(a, 16, at, o.n)
+      at = 16
+    arm_op(a, "3dc0001f", 0, at, 0)
+    arm(a, "6e3f8fde", 0)
+    arm(a, "0f0c87de", 0)
+    arm(a, "9e6603c0", to)
+    arm_op(a, "9200e000", to, to, 0)
+  else if kind == "set_two"
+    # str
+    arm_memory(a, 1, true, arm_held_two(f, a, o.args[1], 63), arm_held(f, a, o.args[0], 16), o.n)
+    return
+  else if starts_with(kind, "two_")
+    arm_two(f, a, o, to)
+  else if kind == "choose"
+    arm_choose(f, a, o, to)
+  else if kind == "copy" or kind == "same_bytes" or kind == "same_numbers" or is_lanes(o)
     write_saves(f, a, o, true)
     give_values(f, a, o.args)
     let which = length(lanes())
     if kind == "same_bytes"
       which += 1
+    else if kind == "same_numbers"
+      which += 2
     else if kind != "copy"
       which = arm_place_in(lanes(), kind)
     jump(a, "e8", a.lanes[which])
@@ -453,9 +515,18 @@ fn arm_write_op(f: Fast, a: Code, v: int)
   else if kind == "windows"
     arm_mac(f, a, o)
     to = 16
-  else if is_compare(o)
+  else if is_compare(o) or kind == "not_eq" or kind == "not_lt"
     # cset
     arm(a, "9a9f07e0", arm_opposite(arm_compare(f, a, v)) * 4096 + to)
+  else if kind == "fmin" or kind == "fmax"
+    # fcmp left, right; fcsel to, left, right, mi or gt. Those of the processor itself do something else with what isn't a number.
+    let left = arm_held(f, a, o.args[0], 62)
+    let right = arm_held(f, a, o.args[1], 63)
+    arm_op(a, "1e202000", 0, left, right)
+    if kind == "fmin"
+      arm_op(a, "1e204c00", to, left, right)
+    else
+      arm_op(a, "1e20cc00", to, left, right)
   else if o.number and length(o.args) == 2
     let ops = ["1e202800", "1e203800", "1e200800", "1e201800"]
     let left = arm_held(f, a, o.args[0], 62)
@@ -469,6 +540,57 @@ fn arm_write_op(f: Fast, a: Code, v: int)
   # Not every op with a value is needed for it.
   arm_move(f, a, o.place, to)
 
+# One of two ints, without a jump.
+fn arm_choose(f: Fast, a: Code, o: Op, to: int)
+  arm_compare_ints(f, a, o.args[0], o.args[1])
+  # Nothing here changes what the comparison said.
+  let yes = arm_or_zero(f, a, o.args[2], 16)
+  let no = arm_or_zero(f, a, o.args[3], 17)
+  # csel to, yes, no, eq or lt
+  if o.n == 1
+    arm_op(a, "9a80b000", to, yes, no)
+  else
+    arm_op(a, "9a800000", to, yes, no)
+
+# As `arm_held`, for instructions that read register 31 as 0.
+fn arm_or_zero(f: Fast, a: Code, v: int, free: int) -> int
+  if arm_is_zero(f, v)
+    return 31
+  return arm_held(f, a, v, free)
+
+# Two numbers at once, for `pairs.na`. They are in the first 8 bytes of a register.
+fn arm_two(f: Fast, a: Code, o: Op, to: int)
+  let kind = o.kind
+  if kind == "two_field"
+    # ldr
+    arm_memory(a, 1, false, to, arm_held(f, a, o.args[0], 16), o.n)
+    return
+  if kind == "two_of"
+    # zip1
+    arm_op(a, "0e803800", to, arm_held(f, a, o.args[0], 62), arm_held(f, a, o.args[1], 63))
+  else
+    let left = arm_held_two(f, a, o.args[0], 62)
+    let right = arm_held_two(f, a, o.args[1], 63)
+    # fadd, fsub, fmul or fdiv
+    let ops = ["0e20d400", "0ea0d400", "2e20dc00", "2e20fc00"]
+    arm_op(a, ops[arm_place_in(["two_add", "two_subtract", "two_multiply", "two_divide"], kind)], to, left, right)
+
+# The register that has these two numbers, or `free` after they went there. Two that never change are an int with the bits of both.
+fn arm_held_two(f: Fast, a: Code, v: int, free: int) -> int
+  let o = f.ops[v]
+  if o.kind != "const"
+    return arm_held(f, a, v, free)
+  let low = bit_and(o.n, 4294967295)
+  if shift_right(o.n, 32) == low or shift_right(o.n, 32) == low - 4294967296
+    # dup free, w14
+    arm_set_int(a, 14, low)
+    arm_op(a, "0e040c00", free, 14, 0)
+  else
+    # fmov free, x14
+    arm_set_int(a, 14, o.n)
+    arm_op(a, "9e670000", free, 14, 0)
+  return free
+
 # One that works with a row of bits, which it is told in this way.
 fn arm_bits(a: Code, what: text, to: int, from: int, turn: int, last: int)
   arm(a, what, turn * 65536 + last * 1024 + from * 32 + to)
@@ -478,6 +600,59 @@ fn arm_place_in(items: [text], item: text) -> int
     if items[i] == item
       return i
   return 0
+
+# Whether `n` is a row of ones that repeats, which can be in the instruction itself. Then this writes it.
+fn is_arm_bits(a: Code, kind: text, to: int, left: int, n: int) -> bool
+  let half = kind == "and" and n > 0 and n < 4294967296
+  let most = 64
+  if half
+    # With 32 bits, the upper half gets 0 anyway.
+    most = 32
+  let size = 2
+  while size < most and not does_repeat(n, size, most)
+    size *= 2
+  let full = -1
+  if size < 64
+    full = shift_left(1, size) - 1
+  let one = bit_and(n, full)
+  if one == 0 or one == full
+    return false
+  # Where the ones begin, or the zeros when the first bit is a one.
+  let ones_first = bit_and(one, 1) == 1
+  if ones_first
+    one = bit_and(-1 - one, full)
+  let start = 0
+  while bit_and(shift_right(one, start), 1) == 0
+    start += 1
+  let count = 0
+  while start + count < size and bit_and(shift_right(one, start + count), 1) == 1
+    count += 1
+  if start + count < size and bit_and(shift_right(one, start + count), shift_left(1, size - start - count) - 1) != 0
+    return false
+  if ones_first
+    start = (start + count) % size
+    count = size - count
+  let what = "12000000"
+  if kind == "and" and not half
+    what = "92000000"
+  else if kind == "or"
+    what = "b2000000"
+  else if kind == "xor"
+    what = "d2000000"
+  let wide = 0
+  if size == 64
+    wide = 64
+  arm_bits(a, what, to, left, wide + (size - start) % size, bit_and(64 - 2 * size, 63) + count - 1)
+  return true
+
+fn does_repeat(n: int, size: int, most: int) -> bool
+  let full = shift_left(1, size) - 1
+  let i = size
+  while i < most
+    if bit_and(shift_right(n, i), full) != bit_and(n, full)
+      return false
+    i += size
+  return true
 
 fn arm_int_op(f: Fast, a: Code, o: Op, to: int)
   let kind = o.kind
@@ -504,17 +679,8 @@ fn arm_int_op(f: Fast, a: Code, o: Op, to: int)
     if kind == "sub" and n > -4096 and n < 4096
       arm_add(a, to, left, -n)
       return
-    if kind == "and"
-      # A row of ones at the end or at the start fits in the instruction.
-      let ones = 1
-      while ones < 63 and shift_left(1, ones) - 1 != n and shift_left(-1, ones) != n
-        ones += 1
-      if ones < 63 and n > 0
-        arm_bits(a, "92400000", to, left, 0, ones - 1)
-        return
-      if ones < 63
-        arm_bits(a, "92400000", to, left, 64 - ones, 63 - ones)
-        return
+    if (kind == "and" or kind == "or" or kind == "xor") and is_arm_bits(a, kind, to, left, n)
+      return
     let power = power_of_two(n)
     if kind == "mul" and power > 0
       arm_bits(a, "d3400000", to, left, 64 - power, 63 - power)
@@ -623,6 +789,17 @@ fn arm_change(f: Fast, a: Code, o: Op, to: int)
   else if kind == "root"
     # fsqrt
     arm_op(a, "1e21c000", to, arm_held(f, a, v, 62), 0)
+  else if kind == "abs"
+    # fabs
+    arm_op(a, "1e20c000", to, arm_held(f, a, v, 62), 0)
+  else if kind == "floor"
+    # frintm
+    arm_op(a, "1e254000", to, arm_held(f, a, v, 62), 0)
+  else if kind == "round"
+    # frinta to, v; fmov s31, wzr; fadd to, to, s31, because -0 has to become 0
+    arm_op(a, "1e264000", to, arm_held(f, a, v, 62), 0)
+    arm_set_number(a, 31, 0)
+    arm_op(a, "1e202800", to, to, 31)
   else
     arm_f64(f, a, o, to)
 
@@ -632,20 +809,11 @@ fn arm_check(f: Fast, a: Code, v: int)
   let o = f.ops[v]
   let late = new_label(a)
   if is_sum_check(o)
-    let left = arm_held(f, a, o.args[0], 16)
-    let right = arm_held(f, a, o.args[1], 17)
     if o.kind == "check_mul"
-      # smulh x14, left, right; mul x17, left, right; cmp x14, x17, asr 63; b.ne late
-      arm_op(a, "9b407c00", 14, left, right)
-      arm_op(a, "9b007c00", 17, left, right)
-      arm_op(a, "eb80fc1f", 0, 14, 17)
-      arm_jump_when(a, 1, late)
+      arm_product(f, a, o.args[0], o.args[1], 17, late)
     else
-      # cmn or cmp left, right; b.vs late
-      if o.kind == "check_add"
-        arm_op(a, "ab00001f", 0, left, right)
-      else
-        arm_op(a, "eb00001f", 0, left, right)
+      arm_flags(f, a, o.kind == "check_sub", 31, o.args[0], o.args[1])
+      # b.vs late
       arm_jump_when(a, 6, late)
   else if is_in(checks_of_size(), o.kind)
     # Below 0 counts as very large here.
@@ -662,6 +830,90 @@ fn arm_check(f: Fast, a: Code, v: int)
     arm_memory(a, 3, false, 16, 28, 64)
     arm_check_calls(a, max_calls() - o.tag, late)
   push(f.late, Late(label=late, op=v))
+
+# A sum and its check with one instruction, or a product with both.
+fn arm_sum(f: Fast, a: Code, check: int, v: int)
+  let o = f.ops[v]
+  let to = arm_target(o)
+  let is_left = o.place < 32 and place_of(f, o.args[0]) == o.place
+  let is_right = o.place < 32 and place_of(f, o.args[1]) == o.place
+  let late = new_label(a)
+  let sum = -1
+  if o.kind == "mul"
+    # What says that it is too large shows both of them, so they have to stay.
+    if is_left or is_right or to == 16
+      to = 17
+    arm_product(f, a, o.args[0], o.args[1], to, late)
+  else
+    if is_right and (is_left or o.kind == "sub")
+      to = 17
+    else if is_left or is_right
+      sum = v
+    arm_flags(f, a, o.kind == "sub", to, o.args[0], o.args[1])
+    arm_jump_when(a, 6, late)
+  push(f.late, Late(label=late, op=check, sum=sum))
+  arm_move(f, a, o.place, to)
+
+# Gives back what was in the register of a sum before, for `write_late` in `x64.na`. `other` is what was added or taken away.
+fn arm_undo(f: Fast, a: Code, sum: Op, other: int)
+  let by = f.ops[other]
+  if by.kind == "const"
+    if sum.kind == "sub"
+      arm_add(a, sum.place, sum.place, by.n)
+    else
+      arm_add(a, sum.place, sum.place, -by.n)
+  else if sum.kind == "sub"
+    arm_op(a, "8b000000", sum.place, sum.place, arm_held(f, a, other, 17))
+  else
+    arm_op(a, "cb000000", sum.place, sum.place, arm_held(f, a, other, 17))
+
+# Adds, or takes away with `less`, so that the processor says whether the sum fits. Register 31 is for a sum that nobody needs.
+fn arm_flags(f: Fast, a: Code, less: bool, to: int, left: int, right: int)
+  let from = arm_held(f, a, left, 16)
+  let by = f.ops[right]
+  if by.kind == "const" and by.n > -16777216 and by.n < 16777216
+    let n = by.n
+    let down = less
+    if n < 0
+      n = -n
+      down = not less
+    if n < 4096 or n % 4096 == 0
+      # adds or subs to, from, n
+      let what = "b1000000"
+      if down
+        what = "f1000000"
+      if n >= 4096
+        n = n / 4096
+        what = "b1400000"
+        if down
+          what = "f1400000"
+      arm_op(a, what, to, from, 0)
+      arm_later(a, n)
+      return
+  if less
+    arm_op(a, "eb000000", to, from, arm_held(f, a, right, 17))
+  else
+    arm_op(a, "ab000000", to, from, arm_held(f, a, right, 17))
+
+# Multiplies, and goes to `late` when the product doesn't fit. `to` can't be one of the two.
+fn arm_product(f: Fast, a: Code, left: int, right: int, to: int, late: int)
+  let from = arm_held(f, a, left, 16)
+  let by = f.ops[right]
+  let power = -1
+  if by.kind == "const"
+    power = power_of_two(by.n)
+  if power > 0
+    # lsl to, from, power; cmp from, to, asr power
+    arm_bits(a, "d3400000", to, from, 64 - power, 63 - power)
+    arm_op(a, "eb80001f", 0, from, to)
+    arm_later(a, power)
+  else
+    let more = arm_held(f, a, right, 17)
+    # smulh x14, from, more; mul to, from, more; cmp x14, to, asr 63
+    arm_op(a, "9b407c00", 14, from, more)
+    arm_op(a, "9b007c00", to, from, more)
+    arm_op(a, "eb80fc1f", 0, 14, to)
+  arm_jump_when(a, 1, late)
 
 # Goes to `late` when x16 is above `most`.
 fn arm_check_calls(a: Code, most: int, late: int)
@@ -950,6 +1202,9 @@ fn add_arm_lanes(a: Code, labels: [int])
   fill_up(a, 64)
   set_label(a, labels[length(lanes()) + 1])
   add_arm_same_bytes(a)
+  fill_up(a, 64)
+  set_label(a, labels[length(lanes()) + 2])
+  add_arm_same_numbers(a)
 
 # First it works out the squares around x and y, like `square_of`. Then it goes through the lines of squares, in two parts
 # when they go over the end of the grid, or through everything when they go around it. The part at the end looks from
@@ -1201,3 +1456,12 @@ fn add_arm_same_bytes(a: Code)
   put(a, "42 20 00 91 02 01 00 b4 03 14 40 38 24 14 40 38 42 04 00 d1 7f 00 04 6b 60 ff ff 54 10 00 80 d2")
   # ret; mov x16, 1; ret
   put(a, "c0 03 5f d6 30 00 80 d2 c0 03 5f d6")
+
+# The same for numbers, where 0.0 is -0.0, and a number that isn't one is never the same as another.
+fn add_arm_same_numbers(a: Code)
+  # subs x2, x2, 16; b.lt 40; ldr q0, [x0], 16; ldr q1, [x1], 16; fcmeq v0.4s, v0.4s, v1.4s; uminv s0, v0.4s
+  put(a, "42 40 00 f1 2b 01 00 54 00 04 c1 3c 21 04 c1 3c 00 e4 21 4e 00 a8 b1 6e")
+  # fmov w3, s0; cbz w3, 80; subs x2, x2, 16; b.ge 8; adds x2, x2, 16; b.eq 72; ldr s0, [x0], 4; ldr s1, [x1], 4
+  put(a, "03 00 26 1e a3 01 00 34 42 40 00 f1 2a ff ff 54 42 40 00 b1 e0 00 00 54 00 44 40 bc 21 44 40 bc")
+  # fcmp s0, s1; b.ne 80; subs x2, x2, 4; b.ne 48; mov x16, 1; ret; mov x16, 0; ret
+  put(a, "00 20 21 1e a1 00 00 54 42 10 00 f1 61 ff ff 54 30 00 80 d2 c0 03 5f d6 10 00 80 d2 c0 03 5f d6")

@@ -460,6 +460,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.88
+
+- Programs for Macs and for Linux and Android on ARM processors work on eight dots of a picture at a time, as those for x64 do since 0.2.28. On a MacBook Air with an M2, Noice draws pictures without the graphics card in half the time, letters in a fifth less, and most other things a little faster.
+- The other shortcuts of the last versions work there too: choosing one of two values without a jump, searching texts 16 bytes at a time, and two numbers at once. Choices between random values are up to 3 times as fast.
+- A sum and the check that it fits are one instruction there and not two, and masks such as 16711935 are part of theirs. `floor`, `round` and `abs` are one to three instructions and no function.
+
 ### 0.3.87
 
 - **Better:** apps for Android 11 and newer hear of each movement of a finger at once. Before, Android kept it until the screen took its next picture, so some pictures came without it.

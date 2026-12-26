@@ -35,7 +35,7 @@ fn lower_dots(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
   add_variable(m, "", from)
   let end = new_join(m)
   # All of these have to be 0 or more, so one look at the highest bit of them together is enough.
-  let bad = both(m, "sub", false, read_op(m, "load", false, [pure(m, Op(kind="globals"))], 72, w.own, false), whole_number(m, 1))
+  let bad = both(m, "sub", false, is_wide_ready(w, m), whole_number(m, 1))
   let count = both(m, "sub", false, to, from)
   # With fewer, the usual loop is as fast.
   bad = also(m, bad, both(m, "sub", false, count, whole_number(m, 4)))

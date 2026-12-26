@@ -44,7 +44,7 @@ fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> in
   if ready >= 0
     go_on_if(m, call_function(w, m, p, ready, [], 0), end)
   else
-    go_on_if(m, read_op(m, "load", false, [pure(m, Op(kind="globals"))], 72, w.own, false), end)
+    go_on_if(m, is_wide_ready(w, m), end)
   for e in l.lists
     let list = steady(w, m, p, e.args[0], end)
     let tag = tag_of_list(w, e.args[0].type)
@@ -181,6 +181,12 @@ fn go_on_if(m: Maker, by: int, no: int)
 
 fn go_on_unless(m: Maker, by: int, no: int)
   go_on_if(m, one(m, "not", false, by), no)
+
+# 1 when the processor has instructions for eight values at once. All those for ARM with 64 bits do, and others say it at the start.
+fn is_wide_ready(w: Whole, m: Maker) -> int
+  if w.arm
+    return whole_number(m, 1)
+  return read_op(m, "load", false, [pure(m, Op(kind="globals"))], 72, w.own, false)
 
 fn wide_op(m: Maker, kind: text, args: [int]) -> int
   return add_op(m, Op(kind=kind, args=args, number=true, wide=true))

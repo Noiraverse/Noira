@@ -76,7 +76,8 @@ fn lower_ints(w: Whole, m: Maker, p: Place, s: Stmt, next: Stmt) -> bool
   let how = 0
   if s.op == "-="
     how = 1
-  if s.op != "+=" and s.op != "-=" or not w.stops[p.function] or from.kind != "field" or next.args[1].kind != "field"
+  # shortcut: ARM processors could do this too, but they need another way to say which of the two got too large.
+  if w.arm or s.op != "+=" and s.op != "-=" or not w.stops[p.function] or from.kind != "field" or next.args[1].kind != "field"
     return false
   let r = record_index(w, first.args[0].type)
   let field = place_in_record(w.records[r], first.name)

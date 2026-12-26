@@ -22,10 +22,10 @@ use check
 #   mul_low        the lowest 32 bits of a product, with 0 above them. `registers.na` makes these
 #   mulh           the upper 64 bits of a product, with a sign. WebAssembly has no such thing
 #   fadd, fsub, fmul, fdiv, fneg, feq, flt, fle                       numbers
-#   fmin, fmax     the first number when it is less, or more, and otherwise the second one. Only for x64
+#   fmin, fmax     the first number when it is less, or more, and otherwise the second one. Not for WebAssembly
 #   not            1 becomes 0 and 0 becomes 1
 #   choose         the third value when the first two are the same, or when the first is less if `n` is 1. Otherwise the
-#                  fourth. Only for x64
+#                  fourth. Not for WebAssembly
 #   bits, number_at, number_of, truncated, root                 as in `runtime.na`; `number_of` takes an int
 #   lowest_bit, f64_...        as in `runtime.na`
 #   globals        an address
@@ -35,7 +35,7 @@ use check
 #   wide_...       8 numbers at once, as `wide.na` says
 #   call           the function number `n`
 #   system, windows, web                         ask the system. For the last two, `n` is the number of the function
-#   same_sixteen   which of the 16 bytes at an address are the same as those of an int that has one byte 8 times. Only for x64
+#   same_sixteen   which of the 16 bytes at an address are the same as those of an int that has one byte 8 times. Not for WebAssembly
 #   more_pages     makes the memory of WebAssembly larger
 #   check_index    stops when the first value isn't below the second one, or is below 0. `n` is the place in the file
 #   check_byte     the same for texts
@@ -69,7 +69,7 @@ record Loop before=0 first=0 last=0 outer=-1 depth=1 version=0 versions=0
 # A function that is being made. `at` is the part that ops go to now, or -1 when nothing gets here. `order` is how the
 # parts follow each other. `values` has what each variable in reach holds, and `names` how it is called.
 # `used_up` has what has to be freed as soon as it was used, and what does that.
-record Maker ops:[Op] parts:[Block] order:[int] loops:[Loop] loop=-1 at=-1 values:[int] names:[text] heads:[int] version=0 used_up:[Used] joins:[Join] choose=false marks=0 puts:[PutThere] depths:[int]
+record Maker ops:[Op] parts:[Block] order:[int] loops:[Loop] loop=-1 at=-1 values:[int] names:[text] heads:[int] version=0 used_up:[Used] joins:[Join] choose=false few=false marks=0 puts:[PutThere] depths:[int]
 
 record Used value=0 by=""
 
@@ -490,7 +490,7 @@ fn choose_ways(m: Maker, j: Join) -> bool
       if cost < 0
         return false
       count += cost
-  if count > 6
+  if count > 6 or count > 2 and m.few
     return false
   let last = length(m.order)
   for side in [one_side, other]

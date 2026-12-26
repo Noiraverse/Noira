@@ -22,7 +22,7 @@ use apart
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
 # `writes` says of each function what kinds of memory it changes, itself or through others, and `written` has those that it changes. `raw` says whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]]
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false arm=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -329,7 +329,7 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     writes[tag_of_list(w, e.args[written].type) + 1] = true
   if owner
     # Only runtimes have their own memory, and only what reads it doesn't change it.
-    if not is_in(["load", "load_byte", "load_small", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right", "lowest_bit", "same_bytes", "same_sixteen", "sixteen_at_once"], e.name)
+    if not is_in(["load", "load_byte", "load_small", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right", "lowest_bit", "same_bytes", "same_sixteen", "sixteen_at_once", "sixteen_apart"], e.name)
       writes[w.own] = true
   return size + 1
 
@@ -379,6 +379,7 @@ fn gives_number(e: Expr) -> bool
 fn lower_start(w: Whole, files: [text], inside: bool, last: text) -> Maker
   let m = new_maker(w.pieces, w.table)
   m.choose = w.choose
+  m.few = w.arm
   let p = Place(function=length(w.functions) - 1)
   let begin = function_named(w, true, "begin_call")
   if begin >= 0
@@ -419,6 +420,7 @@ fn lower_start(w: Whole, files: [text], inside: bool, last: text) -> Maker
 fn lower_function(w: Whole, index: int) -> Maker
   let m = new_maker(w.pieces, w.table)
   m.choose = w.choose
+  m.few = w.arm
   let f = w.functions[index]
   let p = Place(function=index)
   add_params(w, m, p, index)
@@ -1969,6 +1971,9 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
       kind = kind_of(type)
   if name == "sqrt"
     return lower_machine(w, m, p, "root", args)
+  if w.arm and (name == "floor" or name == "round" or name == "abs" and kind != "int")
+    # Processors for x64 only have this since 2008, and not all of them.
+    return one(m, name, true, args[0])
   if name == "clamp"
     let above = call_named(w, m, p, in_runtime("max", kind), [args[0], args[1]], e)
     return call_named(w, m, p, in_runtime("min", kind), [above, args[2]], e)
@@ -2337,7 +2342,7 @@ fn lower_small(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
 # What `wide.na` does. None of these leaves its loop, because there could be calls outside.
 fn lower_wide(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
   if e.name == "wide_ready"
-    return read_op(m, "load", false, [pure(m, Op(kind="globals"))], 72, w.own, false)
+    return is_wide_ready(w, m)
   let o = Op(kind=e.name, args=args, number=true, wide=true)
   if is_in(["wide_load", "wide_flags", "wide_gather", "wide_store"], e.name)
     let type = e.args[0].type
@@ -2392,6 +2397,10 @@ fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
     return add_op(m, Op(kind="same_bytes", args=args))
   if name == "sixteen_at_once"
     return truth_of(m, w.choose)
+  if name == "sixteen_apart"
+    if w.arm
+      return whole_number(m, 2)
+    return whole_number(m, 0)
   if name == "same_sixteen"
     if not w.choose
       return whole_number(m, 0)

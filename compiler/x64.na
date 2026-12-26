@@ -109,7 +109,8 @@ fn compile(program: Program, system: text) -> Code
       runtime_mistake(program, m)
   let whole = new_whole(program, runtime)
   whole.high = true
-  whole.choose = not a.arm
+  whole.choose = true
+  whole.arm = a.arm
   if whole.frees and not program.part and program.raw == 0
     find_apart(whole)
   for f in whole.functions
@@ -145,10 +146,9 @@ fn compile(program: Program, system: text) -> Code
     push(own, new_label(a))
   # For `copy`.
   push(own, new_label(a))
-  # `same_bytes`, and on x64 `same_numbers`.
+  # `same_bytes` and `same_numbers`.
   push(own, new_label(a))
-  if not a.arm
-    push(own, new_label(a))
+  push(own, new_label(a))
   a.words = whole.words
   a.ends = whole.ends
   a.stops = stops
@@ -181,6 +181,9 @@ fn compile(program: Program, system: text) -> Code
         found = true
   if a.arm
     add_arm_lanes(a, own)
+    # As below, for `same_sixteen`.
+    add(a.fixed, 0, 8)
+    add(a.fixed, 0, 8)
     return a
   fill_up(a, 64)
   set_label(a, own[0])
@@ -623,7 +626,7 @@ fn write_code(a: Code, m: Maker, r: Registers)
           if sum >= 0
             write_op(f, a, sum, at)
           sum = -1
-          if is_sum_check(f.ops[v]) and not a.arm
+          if is_sum_check(f.ops[v])
             # The next op may be the sum itself.
             sum = v
           else
@@ -1713,6 +1716,8 @@ fn does_both(f: Fast, a: Code, check: Op, o: Op) -> bool
   if o.number or o.wide or length(o.args) != 2 or o.args[0] != check.args[0]
     return false
   let by = f.ops[o.args[1]]
+  if check.kind == "check_mul" and a.arm
+    return o.kind == "mul" and o.args[1] == check.args[1]
   if check.kind == "check_mul"
     # Those with few bits are no multiplication.
     return o.kind == "mul" and o.args[1] == check.args[1] and not (by.kind == "const" and (power_of_two(by.n) >= 0 or by.n == 3 or by.n == 5 or by.n == 9))
@@ -1723,6 +1728,9 @@ fn does_both(f: Fast, a: Code, check: Op, o: Op) -> bool
   return o.args[1] == check.args[1] and (check.kind == "check_add" and o.kind == "add" or check.kind == "check_sub" and o.kind == "sub")
 
 fn write_sum(f: Fast, a: Code, check: int, v: int)
+  if a.arm
+    arm_sum(f, a, check, v)
+    return
   let o = f.ops[v]
   let left = o.args[0]
   let right = o.args[1]
@@ -1830,7 +1838,10 @@ fn write_late(f: Fast, a: Code, v: int, sum: int)
     let other = f.ops[sum].args[1]
     if f.ops[sum].kind == "add" and place_of(f, other) == f.ops[sum].place
       other = f.ops[sum].args[0]
-    int_op(f, a, which, f.ops[sum].place, other)
+    if a.arm
+      arm_undo(f, a, f.ops[sum], other)
+    else
+      int_op(f, a, which, f.ops[sum].place, other)
   let args: [int] = []
   let place = o.n
   if o.kind == "check_index" or o.kind == "check_byte"
