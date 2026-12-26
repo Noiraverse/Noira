@@ -134,8 +134,10 @@ fn mac_file(a: Code, library: bool, libraries: [Library]) -> [int]
 fn path_of_library(name: text) -> text
   if length(name) > 10 and slice(name, length(name) - 10, length(name)) == ".framework"
     return "/System/Library/Frameworks/" + name + "/" + slice(name, 0, length(name) - 10)
-  if name == "libSystem.B.dylib"
-    return "/usr/lib/" + name
+  # These come with macOS itself.
+  for own in ["libSystem.B.dylib", "libobjc.A.dylib", "libc++.1.dylib", "libz.1.dylib", "libsqlite3.dylib", "libcurl.4.dylib", "libiconv.2.dylib"]
+    if name == own
+      return "/usr/lib/" + name
   return "@rpath/" + name
 
 # Each of them once, also when several files ask for it. The first one is what every program needs.

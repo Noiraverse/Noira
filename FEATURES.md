@@ -433,6 +433,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.59
+
+- **Better on Macs:** a program finds the libraries that macOS keeps beside that of C, such as `libobjc.A.dylib` and `libsqlite3.dylib`.
+
 ### 0.3.58
 
 - **Neighbouring ints of a record are added two at once** on x64, in lines such as `b.x += b.vx` and `b.y += b.vy`, also with `-=`. Updating 10,000 records takes 26% less time. A sum that doesn't fit still stops the program at the same line with the same message.

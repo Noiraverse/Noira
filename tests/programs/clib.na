@@ -33,6 +33,10 @@ library "ucrtbase.dll", "libm.so.6", "libSystem.B.dylib"
   fn scaled(a: number64, by: int32) -> number64 = "ldexp"
   fn rounded(a: number64) -> int = "llround"
 
+# A library that macOS has beside that of C.
+library "libobjc.A.dylib"
+  fn class_place(name: text) -> int = "objc_getClass"
+
 # Changes the list while the other values are worked out.
 fn grown(l: [number]) -> int
   l[0] = 9.0
@@ -87,6 +91,9 @@ fn main()
   lists_for_c()
   doubles_for_c(length(args()))
   values_after_eight(length(args()))
+  if platform() == "mac"
+    if class_place("NSObject") == 0 or class_place("NoSuchThing") != 0
+      print("libobjc.A.dylib doesn't answer")
   size_of("a" + from_bytes([0]))
 
 fn lists_for_c()
