@@ -84,7 +84,11 @@ fn new_list(count: int, size: int) -> int
   let list = alloc(24)
   store(list, count)
   store(list + 8, count)
-  store(list + 16, alloc(count * size))
+  # Without items there is room for none, so nothing is ever read or written there.
+  let items = list
+  if count > 0
+    items = alloc(count * size)
+  store(list + 16, items)
   return list
 
 # Stopping.

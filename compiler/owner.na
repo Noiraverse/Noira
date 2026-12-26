@@ -31,8 +31,8 @@ record Held name="" how="" type="" roots:[int] edges:[text] path:[text] exact=tr
 record Drop edge="" file=0 line=0 inside=""
 
 # What a function can free, also through others: `edges`, for each the line that does it, and the numbers of the
-# parameters that it is reached through.
-record Frees edges:[text] drops:[Drop] through:[[int]] changed=0
+# parameters that it is reached through. `heads` and `nexts` find an edge for `add_drop`.
+record Frees edges:[text] drops:[Drop] through:[[int]] changed=0 heads:[int] nexts:[int]
 
 # Which parameters each name of a function could be inside of, by their numbers. `kept` is true when nothing borrowed can
 # be inside something new, and `calls` are all calls of functions,
@@ -53,7 +53,7 @@ record Moment held:[Held] reached=true
 record Round outer=0 depth=0 ends:[Moment] nexts:[Moment]
 
 # `frees` has for each function what it can free.
-record Owner program:Program frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Finding] kinds:[text] gives="" fresh_names=0 lendings:[Lending] at=0 owning:[bool] depth=0 sets:[text] more=false
+record Owner program:Program frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Finding] kinds:[text] gives="" fresh_names=0 lendings:[Lending] at=0 owning:[bool] depth=0 sets:[text] more=false nothing:[text] nowhere:[int]
 
 # Everything that breaks the rules. `kinds` are the types that something frees, and more of them are added.
 fn check_owners(program: Program, kinds: [text]) -> [Finding]
@@ -173,7 +173,7 @@ fn begin_function(o: Owner, f: Function, sets: [text])
     if is_kind(p.type, "text") and is_in(sets, p.name)
       how = "own"
     let h = add_held(o, p.name, how, p.type)
-    push(h.roots, h.number)
+    h.roots = [h.number]
     h.fresh = how == "own"
 
 fn reversed(params: [Param]) -> [Param]
@@ -445,16 +445,26 @@ fn frees_of(o: Owner, name: text) -> Frees
 
 # True when it wasn't there.
 fn add_drop(frees: Frees, drop: Drop, through: [int]) -> bool
-  let more = add_once(frees.edges, drop.edge)
-  if more
+  let more = false
+  if length(frees.heads) == 0
+    for i in 0..64
+      push(frees.heads, -1)
+  let hash = bit_and(name_hash(drop.edge), 63)
+  let i = frees.heads[hash]
+  while i >= 0 and frees.edges[i] != drop.edge
+    i = frees.nexts[i]
+  if i < 0
+    i = length(frees.edges)
+    push(frees.edges, drop.edge)
     push(frees.drops, drop)
     push(frees.through, [])
-  for i in 0..length(frees.edges)
-    if frees.edges[i] == drop.edge
-      for p in through
-        if not has_number(frees.through[i], p)
-          push(frees.through[i], p)
-          more = true
+    push(frees.nexts, frees.heads[hash])
+    frees.heads[hash] = i
+    more = true
+  for p in through
+    if not has_number(frees.through[i], p)
+      push(frees.through[i], p)
+      more = true
   return more
 
 # What is inside `e` or of it, as `add_drop` wants it.
@@ -520,7 +530,7 @@ fn edge_of(e: Expr) -> text
 # Names.
 
 fn add_held(o: Owner, name: text, how: text, type: text) -> Held
-  let h = Held(name=name, how=how, number=o.count)
+  let h = Held(name=name, how=how, number=o.count, roots=o.nowhere, edges=o.nothing, path=o.nothing)
   h.type = type
   o.count += 1
   push(o.held, h)
@@ -534,8 +544,10 @@ fn find_held(o: Owner, name: text) -> Held?
       return o.held[i]
   return none
 
+# The lists are the same ones, because there are very many copies. So nothing may change the lists of a `Held` or a `Lent`
+# that others know already: it gets new ones instead, as in `join_moment`.
 fn copy_held(h: Held) -> Held
-  let out = Held(name=h.name, how=h.how, roots=slice(h.roots, 0, length(h.roots)), edges=copied_names(h.edges), path=copied_names(h.path), exact=h.exact, gone=h.gone, fresh=h.fresh, number=h.number, given=h.given, given_line=h.given_line)
+  let out = Held(name=h.name, how=h.how, roots=h.roots, edges=h.edges, path=h.path, exact=h.exact, gone=h.gone, fresh=h.fresh, number=h.number, given=h.given, given_line=h.given_line)
   out.type = h.type
   out.at = h.at
   out.cause = h.cause
@@ -575,10 +587,13 @@ fn join_moment(o: Owner, m: Moment) -> bool
       a.exact = false
       more = true
     for edge in b.edges
-      if add_once(a.edges, edge)
+      if not is_in(a.edges, edge)
+        a.edges = copied_names(a.edges)
+        push(a.edges, edge)
         more = true
     for root in b.roots
       if not has_number(a.roots, root)
+        a.roots = slice(a.roots, 0, length(a.roots))
         push(a.roots, root)
         more = true
   return more
@@ -612,15 +627,15 @@ fn by_number(o: Owner, number: int) -> Held?
   return none
 
 fn lent_by(h: Held) -> Lent
-  let out = Lent(roots=slice(h.roots, 0, length(h.roots)), edges=copied_names(h.edges), path=copied_names(h.path), exact=h.exact, via=[h.number])
+  let out = Lent(roots=h.roots, edges=h.edges, path=h.path, exact=h.exact, via=[h.number])
   if h.how == "own"
     out.roots = [h.number]
   return out
 
 fn borrow(h: Held, from: Lent)
-  h.roots = slice(from.roots, 0, length(from.roots))
-  h.edges = copied_names(from.edges)
-  h.path = copied_names(from.path)
+  h.roots = from.roots
+  h.edges = from.edges
+  h.path = from.path
   h.exact = from.exact
   h.gone = ""
 
@@ -1093,6 +1108,7 @@ fn still_reach(o: Owner, e: Expr, to: Lent, followers: [Held])
       if root != h.number and not has_number(roots, root)
         push(roots, root)
     other.roots = roots
+    other.edges = copied_names(other.edges)
     for edge in to.edges
       add_once(other.edges, edge)
   e.own = ""

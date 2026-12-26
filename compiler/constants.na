@@ -6,11 +6,19 @@ use parse
 use check
 
 fn find_constant(program: Program?, name: text) -> Fixed?
+  let out: Fixed? = none
   if program
-    for k in program.constants
-      if k.name == name
-        return k
-  return none
+    make_heads(program.constant_heads)
+    while length(program.constant_nexts) < length(program.constants)
+      let at = length(program.constant_nexts)
+      add_place(program.constant_heads, program.constant_nexts, program.constants[at].name)
+    let i = program.constant_heads[name_hash(name)]
+    while i >= 0
+      if program.constants[i].name == name
+        # The first one counts, which comes last here.
+        out = program.constants[i]
+      i = program.constant_nexts[i]
+  return out
 
 # What `name` stands for in this file, if it is a constant.
 fn constant_here(c: Checker, file: int, name: text) -> Fixed?

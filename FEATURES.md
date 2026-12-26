@@ -432,6 +432,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.43
+
+- **Checking and building programs with a large library, such as Noice, is faster.** `noira check` on Noice's counter takes 0.62 seconds instead of 0.93, and building it takes 1.0 seconds instead of 1.3, with 945 MB of memory instead of 1285 MB. The compiler finds records, constants and lists of owners by hash, and shares lists that it used to copy. The programs it builds stay the same.
+
 ### 0.3.42
 
 - **Small functions that call themselves** take up to a third less time, because they are put into themselves once or twice. How many calls can be inside each other stays the same.

@@ -210,6 +210,10 @@ fn is_test(f: Function) -> bool
 
 fn check_signatures(c: Checker, program: Program, starts: bool)
   let names: [text] = []
+  # Nearly always no two functions have the same name, and then nothing has to look for them.
+  let twice = false
+  for i in 0..length(program.functions)
+    twice = twice or number_of_function(program, program.functions[i].name) != i
   let others = false
   for f in program.functions
     check_small(c, f.file, f.line, f.col, "function", short_name(f.name))
@@ -223,7 +227,7 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
       mistake(c, f.file, f.line, f.col, "`main` takes nothing and gives nothing back. Use `args()` and `exit(1)`.")
     if f.fails and (f.name == "main" or is_test(f))
       mistake(c, f.file, f.line, f.col, "leave out `or mistake`. A `try` in here stops the program and says what went wrong.")
-    if is_in(names, f.name)
+    if twice and is_in(names, f.name)
       mistake(c, f.file, f.line, f.col, "there is already a function `" + f.name + "`.")
     push(names, f.name)
     if is_test(f)
@@ -231,7 +235,7 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
     if f.exported
       check_export(c, f)
       others = true
-  if starts and not others and not program.loose and not is_in(names, "main")
+  if starts and not others and not program.loose and not find_function(program, "main")
     mistake(c, 0, 1, 1, "a program starts at `fn main()`, and this one has none. To check a library, check a program that uses it, or give it a `fn test_...()`.")
 
 # Finding things by name. When there are two, the last one counts.
@@ -296,17 +300,38 @@ fn size_of_record(r: Record) -> int
   return bit_and(byte_place(r, length(r.fields)) + 7, -8)
 
 fn find_record(program: Program?, name: text) -> Record?
-  let out: Record? = none
   if program
-    for r in program.records
-      if r.name == name
-        out = r
-  return out
+    make_heads(program.record_heads)
+    while length(program.record_nexts) < length(program.records)
+      let at = length(program.record_nexts)
+      add_place(program.record_heads, program.record_nexts, program.records[at].name)
+    let i = program.record_heads[name_hash(name)]
+    while i >= 0
+      if program.records[i].name == name
+        return program.records[i]
+      i = program.record_nexts[i]
+  return none
 
-# Has to be called when functions got other names or places, because `find_function` remembers them.
+fn make_heads(heads: [int])
+  if length(heads) == 0
+    for i in 0..4096
+      push(heads, -1)
+
+# The next one has this name.
+fn add_place(heads: [int], nexts: [int], name: text)
+  let hash = name_hash(name)
+  push(nexts, heads[hash])
+  heads[hash] = length(nexts) - 1
+
+# Has to be called when something got another name or place, because `find_function`, `find_record` and `find_constant` remember
+# them.
 fn forget_places(program: Program)
   program.heads = []
   program.nexts = []
+  program.record_heads = []
+  program.record_nexts = []
+  program.constant_heads = []
+  program.constant_nexts = []
 
 fn find_function(program: Program?, name: text) -> Function?
   if program
@@ -317,15 +342,11 @@ fn find_function(program: Program?, name: text) -> Function?
 
 # Its number in `program.functions`, or -1.
 fn number_of_function(program: Program, name: text) -> int
-  if length(program.heads) == 0
-    for i in 0..4096
-      push(program.heads, -1)
+  make_heads(program.heads)
   # Functions that were added since the last time.
   while length(program.nexts) < length(program.functions)
     let at = length(program.nexts)
-    let hash = name_hash(program.functions[at].name)
-    push(program.nexts, program.heads[hash])
-    program.heads[hash] = at
+    add_place(program.heads, program.nexts, program.functions[at].name)
   let i = program.heads[name_hash(name)]
   while i >= 0
     if program.functions[i].name == name
@@ -740,7 +761,8 @@ fn unchecked_type(c: Checker, e: Expr, want: text) -> text
 # Whether something of this type belongs to a name, a field or a list, which then has to free it. Texts are counted
 # instead, so nobody has to think about them.
 fn has_owner(type: text) -> bool
-  return is_kind(type, "list") or is_kind(type, "dictionary") or is_kind(type, "record") or is_kind(type, "maybe") or is_kind(type, "bytes")
+  let kind = kind_of(type)
+  return kind == "list" or kind == "dictionary" or kind == "record" or kind == "maybe" or kind == "bytes"
 
 fn needs_none(type: text) -> text
   if kind_of(type) == "text"
@@ -1680,8 +1702,11 @@ fn warn_of_unused(c: Checker, program: Program)
     let here: [text] = []
     add_called_in(f.body, here)
     for name in here
-      if name != f.name and not is_in(called, name)
-        push(called, name)
+      # Only the first file is about these.
+      if name != f.name
+        let other = find_function(program, name)
+        if other and other.file == 0 and not is_in(called, name)
+          push(called, name)
   if not start
     return
   for f in program.functions

@@ -16,11 +16,12 @@ fn settle_names(program: Program) -> [Finding]
     r.name = full_name(program, r.file, r.name)
   for f in program.functions
     f.name = full_name(program, f.file, f.name)
-  forget_places(program)
   for r in program.enums
     r.name = full_name(program, r.file, r.name)
   for k in program.constants
     k.name = full_name(program, k.file, k.name)
+  forget_places(program)
+  for k in program.constants
     k.type = settled_type(n, k.file, k.line, k.col, k.type)
     if k.value
       settle_expr(n, k.value)
@@ -167,7 +168,12 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
 # Whether `names_in` has this name. Programs call functions far more often than anything else, so this doesn't go through all of them.
 fn is_name_in(program: Program, library: text, name: text, call: bool, open: bool) -> bool
   if not call
-    return is_in(names_in(program, library, call, open), name)
+    let r = find_record(program, library + "." + name)
+    if not r
+      r = find_enum(program, library + "." + name)
+    if r
+      return program.homes[r.file] == library and (not open or program.fronts[r.file] == 1)
+    return false
   let f = find_function(program, library + "." + name)
   if f
     return program.homes[f.file] == library and (not open or program.fronts[f.file] == 1)
