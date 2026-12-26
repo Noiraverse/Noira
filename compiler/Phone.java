@@ -1,13 +1,14 @@
 // The part of an app that Android only takes from Java: text from its keyboards, what is copied, the other apps, and sound, which needs a
 // thread that is never late. Everything else is in Noira.
 //
-// The program gets one end of four sockets, whose numbers are in the variables NOIRA_KEYS, NOIRA_COPIES, NOIRA_APPS and NOIRA_SOUNDS. A
-// message is a number for what it is, how many
-// bytes follow, and those bytes. Numbers have 32 bits, with the lowest byte first.
+// The program gets one end of five sockets, whose numbers are in the variables NOIRA_KEYS, NOIRA_COPIES, NOIRA_APPS, NOIRA_SOUNDS and
+// NOIRA_TURNS. In the first four, a message is a number for what it is, how many bytes follow, and those bytes. Numbers have 32 bits,
+// with the lowest byte first. NOIRA_RATE is how many pictures a second the screen can show at most, times 1,000.
 //
 // Rebuild `phone.dex` after a change. CONTRIBUTING.md says how.
 package noira;
 
+import android.app.ActivityOptions;
 import android.app.NativeActivity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -24,6 +25,8 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
 import android.system.OsConstants;
@@ -32,10 +35,15 @@ import android.text.InputType;
 import android.text.Selection;
 import android.util.Log;
 import android.view.ActionMode;
+import android.view.Choreographer;
+import android.view.Display;
 import android.view.KeyEvent;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.Surface;
+import android.view.SurfaceHolder;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -78,12 +86,15 @@ public class Phone extends NativeActivity implements Runnable {
     // Through the third one, with an answer in the same way: the apps that a person can open, each as "package/class", a zero, its name
     // and a zero. The icon of one, for how many dots a side has and "package/class", as red, green, blue and alpha of each dot. And
     // open one, which gives a byte back when it worked. Android only shows the others to an app that asks for them in its manifest.
-    static final int APPS = 1, ICON = 2, OPEN = 3;
+    // OPEN_FROM lets the other app grow out of a place on the screen: left, top, width and height come before "package/class".
+    static final int APPS = 1, ICON = 2, OPEN = 3, OPEN_FROM = 4;
     // Through the fourth one, with an answer too. A stream has any number, and begins when it is named first. It has 48,000 frames in
     // a second, each with a float for left and one for right. SOUND puts some at a place that is counted in frames from the start of the
     // stream, 8 bytes behind the number, and they can still be written over until they play. Where nothing is, there is silence. The
     // answer to SOUND and WHERE is the frame that plays next, in 8 bytes.
     static final int SOUND = 1, WHERE = 2, END = 3;
+    // The fifth one has no messages. For each byte from the program, 12 come back at the next turn of the screen: when that began, in
+    // microseconds of the clock that System.nanoTime reads, and how many turns there are now in 1,000 seconds.
 
     FileOutputStream to;
     DataInputStream from;
@@ -98,6 +109,7 @@ public class Phone extends NativeActivity implements Runnable {
     int picksFrom, picksTo;
     int does;
     boolean hearsBack;
+    float rate;
     final HashMap<Integer, Stream> streams = new HashMap<Integer, Stream>();
     boolean silent;
 
@@ -115,6 +127,8 @@ public class Phone extends NativeActivity implements Runnable {
         answer("NOIRA_COPIES");
         answer("NOIRA_APPS");
         answer("NOIRA_SOUNDS");
+        hurry();
+        turns();
         unpack();
         // This starts the program.
         super.onCreate(state);
@@ -171,6 +185,89 @@ public class Phone extends NativeActivity implements Runnable {
         Os.setenv(variable, "" + ParcelFileDescriptor.dup(other).detachFd(), true);
         Os.close(other);
         return own;
+    }
+
+    // Asks for the mode of the screen with the most turns a second, of those as large as the one now.
+    void hurry() {
+        Display screen = getWindowManager().getDefaultDisplay();
+        Display.Mode best = screen.getMode();
+        for (Display.Mode each : screen.getSupportedModes()) {
+            if (each.getPhysicalWidth() == best.getPhysicalWidth() && each.getPhysicalHeight() == best.getPhysicalHeight()
+                    && each.getRefreshRate() > best.getRefreshRate()) {
+                best = each;
+            }
+        }
+        WindowManager.LayoutParams wishes = getWindow().getAttributes();
+        wishes.preferredDisplayModeId = best.getModeId();
+        getWindow().setAttributes(wishes);
+        rate = best.getRefreshRate();
+        try {
+            Os.setenv("NOIRA_RATE", Integer.toString(Math.round(best.getRefreshRate() * 1000)), true);
+        } catch (Exception e) {
+            // The program takes the rate that it hears with each turn.
+        }
+    }
+
+    // Newer systems also want to hear it for what the program draws on, or they may hold that at 60.
+    @Override
+    public void surfaceCreated(SurfaceHolder holder) {
+        try {
+            Surface.class.getMethod("setFrameRate", float.class, int.class).invoke(holder.getSurface(), rate, 0);
+        } catch (Exception e) {
+            // Android before 11 doesn't have it.
+        }
+        super.surfaceCreated(holder);
+    }
+
+    // Says when the screen takes its next picture, from a thread of its own, so that nothing else holds it up.
+    void turns() {
+        final Display screen = getWindowManager().getDefaultDisplay();
+        try {
+            final FileDescriptor own = shared("NOIRA_TURNS");
+            start(new Runnable() {
+                @Override
+                public void run() {
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY);
+                    Looper.prepare();
+                    final Handler here = new Handler();
+                    final Choreographer turns = Choreographer.getInstance();
+                    final FileOutputStream answers = new FileOutputStream(own);
+                    final Choreographer.FrameCallback turn = new Choreographer.FrameCallback() {
+                        @Override
+                        public void doFrame(long time) {
+                            try {
+                                answers.write(ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).putLong(time / 1000)
+                                        .putInt(Math.round(screen.getRefreshRate() * 1000)).array());
+                            } catch (IOException e) {
+                                // The program is gone.
+                            }
+                        }
+                    };
+                    final Runnable ask = new Runnable() {
+                        @Override
+                        public void run() {
+                            turns.postFrameCallback(turn);
+                        }
+                    };
+                    start(new Runnable() {
+                        @Override
+                        public void run() {
+                            FileInputStream asked = new FileInputStream(own);
+                            try {
+                                while (asked.read() >= 0) {
+                                    here.postAtFrontOfQueue(ask);
+                                }
+                            } catch (IOException e) {
+                                // The program is gone.
+                            }
+                        }
+                    });
+                    Looper.loop();
+                }
+            });
+        } catch (Exception e) {
+            // The program goes by its own clock.
+        }
     }
 
     // Answers what comes through a new socket, from a thread of its own.
@@ -430,9 +527,16 @@ public class Phone extends NativeActivity implements Runnable {
                 put(out, i * 4, dots[i] & 0xff00ff00 | dots[i] >> 16 & 255 | (dots[i] & 255) << 16);
             }
             return out;
-        } else if (what == OPEN) {
-            opens.setComponent(ComponentName.unflattenFromString(new String(more, "UTF-8")));
-            startActivity(opens.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+        } else if (what == OPEN || what == OPEN_FROM) {
+            int from = what == OPEN ? 0 : 16;
+            Bundle how = null;
+            if (what == OPEN_FROM) {
+                ByteBuffer area = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN);
+                how = ActivityOptions.makeClipRevealAnimation(getWindow().getDecorView(), area.getInt(0), area.getInt(4), area.getInt(8),
+                        area.getInt(12)).toBundle();
+            }
+            opens.setComponent(ComponentName.unflattenFromString(new String(more, from, more.length - from, "UTF-8")));
+            startActivity(opens.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED), how);
             return new byte[1];
         }
         return new byte[0];

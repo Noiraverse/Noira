@@ -370,7 +370,8 @@ The program looks for the file next to itself first, and then where the system k
 - What the program prints goes to the log of the phone, which `adb logcat -s Noira` shows. `args()` and `environment` are empty.
 - A library for Linux in `library "libc.so.6"` is also the one for Android, where the number at the end is left out. A library that only Android has, such as `library "libandroid.so"`, is only asked for when lines under `if platform() == "android"` call it.
 - `library "libmain.so"` is the program itself. `fn own_app() -> int = "android_app"` in it gives the address of what Android said when it started the app, for libraries that open windows. `add_android_start` in `compiler/arm64.na` says what is there.
-- The keyboard of the phone, what is copied, other apps and sound need Java, so each app has a small part in it, from `compiler/Phone.java`. The variables `NOIRA_KEYS`, `NOIRA_COPIES`, `NOIRA_APPS` and `NOIRA_SOUNDS` of the C library, which `getenv` gives, are the numbers of four sockets to it, and the start of that file says what goes through them. Noice uses them.
+- The keyboard of the phone, what is copied, other apps and sound need Java, so each app has a small part in it, from `compiler/Phone.java`. The variables `NOIRA_KEYS`, `NOIRA_COPIES`, `NOIRA_APPS`, `NOIRA_SOUNDS` and `NOIRA_TURNS` of the C library, which `getenv` gives, are the numbers of five sockets to it, and the start of that file says what goes through them. Noice uses them.
+- An app asks the phone for the most pictures a second that its screen can show, such as 120 or 144. `NOIRA_RATE` is that rate times 1,000. The phone can still choose another one, for example to save the battery.
 - With `--out notes.so`, you get only the library, for an app that you put together yourself.
 - The app may use the internet. Nothing can change that yet.
 
@@ -431,6 +432,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.48
+
+- An app for Android asks for the highest rate of the phone's screen, can hear when each picture of the screen begins, and can let another app grow out of its icon. The newest Noice uses all three.
 
 ### 0.3.47
 
