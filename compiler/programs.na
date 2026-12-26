@@ -168,10 +168,56 @@ fn with_runtime_functions(paths: [text], folder: text, part: bool) -> Program
   if mixed
     program.rules = newest_rules()
   stop_made(program, settle_names(program))
+  drop_uncalled(program)
   stop_made(program, check_with(program, machine()))
   if mixed
     stop_made(program, check_owners(program, program.kinds))
   return program
+
+# Leaves out the functions that nothing can call, so that nothing has to check them or look into them. A tool gives all the files of an
+# engine for each game, and a small one needs a part of them.
+fn drop_uncalled(program: Program)
+  let called: [bool] = []
+  let waiting: [int] = []
+  for i in 0..length(program.functions)
+    let f = program.functions[i]
+    let first = f.name == "main" or f.exported or f.outside != "" or number_of_function(program, f.name) != i
+    push(called, first)
+    if first
+      push(waiting, i)
+  for fixed in program.constants
+    if fixed.value
+      find_called(program, fixed.value, called, waiting)
+  while length(waiting) > 0
+    find_called_in(program, program.functions[pop(waiting)].body, called, waiting)
+  let out: [Function] = []
+  for i in 0..length(called)
+    if called[i]
+      push(out, program.functions[i])
+  program.functions = out
+  forget_places(program)
+
+fn find_called_in(program: Program, body: [Stmt], called: [bool], waiting: [int])
+  for s in body
+    for e in s.args
+      find_called(program, e, called, waiting)
+    for arm in s.arms
+      if arm.condition
+        find_called(program, arm.condition, called, waiting)
+      find_called_in(program, arm.body, called, waiting)
+    find_called_in(program, s.body, called, waiting)
+
+fn find_called(program: Program, e: Expr, called: [bool], waiting: [int])
+  if e.name != ""
+    let at = number_of_function(program, e.name)
+    if at >= 0 and not called[at]
+      called[at] = true
+      push(waiting, at)
+  for arg in e.args
+    find_called(program, arg, called, waiting)
+  for g in e.given
+    if g.value
+      find_called(program, g.value, called, waiting)
 
 # Whatever is wrong here isn't the fault of the game.
 fn stop_made(program: Program, mistakes: [Finding])

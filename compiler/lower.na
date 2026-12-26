@@ -1355,10 +1355,22 @@ fn largest_inlined() -> int
 fn call_named(w: Whole, m: Maker, p: Place, name: text, args: [int], e: Expr) -> int
   return call_function(w, m, p, function_named(w, true, name), args, packed_place(e))
 
+# x64 has an instruction for `larger_of` and `smaller_of` of the runtime, so nothing has to guess which one it will be.
+fn larger_or_smaller(w: Whole, m: Maker, callee: int) -> text
+  let name = w.functions[callee].name
+  if not m.choose or name != "larger_of" and name != "smaller_of" or callee != function_named(w, true, name)
+    return ""
+  if name == "larger_of"
+    return "fmax"
+  return "fmin"
+
 # Calls a function, or puts what it does right here.
 fn call_function(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int) -> int
   if m.at < 0 or m.parts[m.at].gone
     return whole_number(m, 0)
+  let one_step = larger_or_smaller(w, m, callee)
+  if one_step != "" and m.ops[args[0]].number and m.ops[args[1]].number
+    return both(m, one_step, true, args[0], args[1])
   if can_inline(w, p, callee)
     return inline_call(w, m, p, callee, args, at, -1, -1)
   let f = w.functions[callee]

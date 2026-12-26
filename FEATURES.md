@@ -407,6 +407,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.17
+
+- NoirEngine gets a changed game back in about 150 ms instead of 270, because reading a program takes less time and functions of an engine that a game never calls are left out.
+- `max` and `min` of numbers are one instruction on x64, without a jump.
+- Fixed: a loop of NoirEngine or Noice that carries 8 numbers at once from one round to the next lost half of them on x64 and ARM.
+
 ### 0.3.16
 
 - Comparing a part of a text, as in `slice(line, 0, 4) == "name"`, no longer makes a new text for the part. The bytes are compared where they are.

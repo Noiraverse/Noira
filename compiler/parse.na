@@ -329,19 +329,29 @@ fn need(p: Parser, what: text)
 fn is_keyword(word: text, rules: int) -> bool
   if rules < newest_rules()
     return was_keyword(word)
-  for part in [["and", "break", "const", "continue", "else", "enum", "false", "fn", "for"], ["if", "in", "let", "match", "none", "not", "or", "record", "return", "true", "use", "while"]]
-    for keyword in part
-      if keyword == word
-        return true
-  return false
+  let size = length(word)
+  if size == 2
+    return word == "fn" or word == "if" or word == "in" or word == "or"
+  if size == 3
+    return word == "and" or word == "for" or word == "let" or word == "not" or word == "use"
+  if size == 4
+    return word == "else" or word == "enum" or word == "none" or word == "true"
+  if size == 5
+    return word == "break" or word == "const" or word == "false" or word == "match" or word == "while"
+  return word == "continue" or word == "record" or word == "return"
 
 # Older files also kept the words of games free.
 fn was_keyword(word: text) -> bool
-  for part in [["all", "and", "break", "component", "continue", "else", "false", "fn", "for"], ["if", "in", "let", "match", "noira", "none", "not", "on", "or", "record", "return"], ["spawn", "test", "true", "use", "wait", "while", "within"]]
-    for keyword in part
-      if keyword == word
-        return true
-  return false
+  let size = length(word)
+  if size == 2
+    return word == "fn" or word == "if" or word == "in" or word == "on" or word == "or"
+  if size == 3
+    return word == "all" or word == "and" or word == "for" or word == "let" or word == "not" or word == "use"
+  if size == 4
+    return word == "else" or word == "none" or word == "test" or word == "true" or word == "wait"
+  if size == 5
+    return word == "break" or word == "false" or word == "match" or word == "noira" or word == "spawn" or word == "while"
+  return word == "component" or word == "continue" or word == "record" or word == "return" or word == "within"
 
 fn read_name(p: Parser) -> Token
   let token = peek(p)
@@ -842,23 +852,24 @@ fn read_expr(p: Parser) -> Expr
   p.depth -= 1
   return out
 
-# The operators of each level, loosest first. Longer signs are tokens of their own, so the order here doesn't matter.
-fn operators(level: int) -> [text]
+# The operators of each level, loosest first.
+fn is_operator(sign: text, level: int) -> bool
   if level == 0
-    return ["or"]
+    return sign == "or"
   if level == 1
-    return ["and"]
+    return sign == "and"
   if level == 2
-    return ["==", "!=", "<=", ">=", "<", ">"]
+    return sign == "==" or sign == "!=" or sign == "<=" or sign == ">=" or sign == "<" or sign == ">"
   if level == 3
-    return ["+", "-"]
-  return ["*", "//", "/", "%"]
+    return sign == "+" or sign == "-"
+  return sign == "*" or sign == "//" or sign == "/" or sign == "%"
 
 fn eat_operator(p: Parser, level: int) -> text
-  for sign in operators(level)
-    if eat(p, sign)
-      return sign
-  return ""
+  let token = peek(p)
+  if (token.kind != "sign" and token.kind != "word") or not is_operator(token.text, level)
+    return ""
+  p.at += 1
+  return token.text
 
 fn read_binary(p: Parser, level: int) -> Expr
   if level == 5

@@ -108,6 +108,19 @@ fn arm_wide(f: Fast, a: Code, o: Op)
       arm_wide_both(a, kind, to, left, right)
     arm_wide_done(f, a, o, half, to)
 
+# Moves both halves of a value to another place. v29 is in between, because a value can wait in v30 and v31 in `move_all`.
+fn arm_move_wide(f: Fast, a: Code, to: int, from: int)
+  for half in 0..2
+    let reg = from - 32 + half
+    if from >= 64
+      reg = 29
+      arm_wide_stack(f, a, false, reg, from, half)
+    if to >= 64
+      arm_wide_stack(f, a, true, reg, to, half)
+    else
+      # mov
+      arm_op(a, "4ea01c00", to - 32 + half, reg, reg)
+
 fn arm_wide_both(a: Code, kind: text, to: int, left: int, right: int)
   if kind == "wide_min" or kind == "wide_max"
     # As on x64, this is the right one when they can't be compared or are the same. fcmgt v29; bsl v29, left, right

@@ -171,15 +171,98 @@ fn read_sign(r: Reader, token: Token, more: [text])
 fn is_in_word(c: int) -> bool
   return is_letter(c) or is_digit(c) or c == 95
 
-# Longer signs come first, so `<=` isn't read as `<`.
+# Longer signs come first, so `<=` isn't read as `<`. A file has thousands of these, so nothing here makes a list or another text.
 fn sign_at(line: text, at: int, more: [text]) -> text
-  for size in [3, 2, 1]
-    if at + size <= length(line)
-      let here = slice(line, at, at + size)
-      for signs in [more, ["//=", "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "//", ".."], ["+", "-", "*", "/", "%", "<", ">", "=", "(", ")", "[", "]", "{", "}", ",", ".", ":", "!"]]
-        for sign in signs
-          if sign == here
-            return sign
+  let c = line[at]
+  let next = 0
+  if at + 1 < length(line)
+    next = line[at + 1]
+  if c == 47 and next == 47 and at + 2 < length(line) and line[at + 2] == 61
+    return "//="
+  let out = sign_in(more, line, at, 2)
+  if out == ""
+    out = long_sign(c, next)
+  if out == ""
+    out = sign_in(more, line, at, 1)
+  if out == ""
+    out = short_sign(c)
+  return out
+
+fn sign_in(signs: [text], line: text, at: int, size: int) -> text
+  for sign in signs
+    if length(sign) == size and is_sign_at(line, at, sign)
+      return sign
+  return ""
+
+fn is_sign_at(line: text, at: int, sign: text) -> bool
+  if at + length(sign) > length(line)
+    return false
+  for i in 0..length(sign)
+    if line[at + i] != sign[i]
+      return false
+  return true
+
+fn long_sign(c: int, next: int) -> text
+  if next == 61
+    if c == 61
+      return "=="
+    if c == 33
+      return "!="
+    if c == 60
+      return "<="
+    if c == 62
+      return ">="
+    if c == 43
+      return "+="
+    if c == 45
+      return "-="
+    if c == 42
+      return "*="
+    if c == 47
+      return "/="
+  if c == 47 and next == 47
+    return "//"
+  if c == 46 and next == 46
+    return ".."
+  return ""
+
+fn short_sign(c: int) -> text
+  if c == 40
+    return "("
+  if c == 41
+    return ")"
+  if c == 44
+    return ","
+  if c == 46
+    return "."
+  if c == 61
+    return "="
+  if c == 91
+    return "["
+  if c == 93
+    return "]"
+  if c == 58
+    return ":"
+  if c == 43
+    return "+"
+  if c == 45
+    return "-"
+  if c == 42
+    return "*"
+  if c == 47
+    return "/"
+  if c == 37
+    return "%"
+  if c == 60
+    return "<"
+  if c == 62
+    return ">"
+  if c == 123
+    return "{"
+  if c == 125
+    return "}"
+  if c == 33
+    return "!"
   return ""
 
 fn read_number(r: Reader, token: Token)

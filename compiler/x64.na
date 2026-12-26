@@ -492,17 +492,25 @@ fn move_all(f: Fast, a: Code, moves: [Move])
       if m.from < 0
         bring(f, a, m.to, m.value)
       else
-        move(f, a, m.to, m.from)
+        move_one(f, a, m.to, m.from, f.ops[m.value].wide)
       left[found] = left[length(left) - 1]
       pop(left)
     else
       # They go around in a circle, so one of them waits in a free register.
       let from = left[0].from
       let free = free_place(a, f.ops[left[0].value].number)
-      move(f, a, free, from)
+      move_one(f, a, free, from, f.ops[left[0].value].wide)
       for m in left
         if m.from == from
           m.from = free
+
+fn move_one(f: Fast, a: Code, to: int, from: int, wide: bool)
+  if not wide
+    move(f, a, to, from)
+  else if a.arm
+    arm_move_wide(f, a, to, from)
+  else
+    move_wide(f, a, to, from)
 
 # Functions.
 
@@ -1176,6 +1184,10 @@ fn write_number_op(f: Fast, a: Code, o: Op)
     op = 3929
   else if o.kind == "fdiv"
     op = 3934
+  else if o.kind == "fmin"
+    op = 3933
+  else if o.kind == "fmax"
+    op = 3935
   number_op(f, a, 243, op, to, right)
   move(f, a, o.place, to)
 

@@ -168,6 +168,21 @@ fn held_wide(f: Fast, a: Code, v: int, free: int) -> int
   wide_spot(a, 1, 0, 16, free, 0, stack_spot(f, place))
   return free
 
+# Moves a wide value to another place. The register in between is never the one where a value waits in `move_all`.
+fn move_wide(f: Fast, a: Code, to: int, from: int)
+  let reg = from
+  if from >= 32
+    reg = 17
+    if to < 32
+      reg = to
+    # vmovups
+    wide_spot(a, 1, 0, 16, reg, 0, stack_spot(f, from))
+  if to >= 32
+    wide_spot(a, 1, 0, 17, reg, 0, stack_spot(f, to))
+  else if reg != to
+    # vmovaps
+    wide_reg(a, 1, 0, 40, to, 0, reg)
+
 # An instruction whose last value can be on the stack. `rest` is how many bytes come after it.
 fn wide_with(f: Fast, a: Code, map: int, pre: int, op: int, reg: int, left: int, v: int, rest: int)
   let place = f.ops[v].place
