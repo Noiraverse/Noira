@@ -387,6 +387,21 @@ The program looks for the file next to itself first, and then where the system k
 - With `--out notes.so`, you get only the library, for an app that you put together yourself.
 - The app may use the internet. Nothing can change that yet.
 
+### Apps for Macs
+
+`noira build notes.na --for mac` makes a program for Terminal. With a name that ends in `.app`, it is an app, which Finder shows with its name and icon and opens with a double click:
+
+```
+noira build notes.na --for mac --out Notes.app
+```
+
+- This works on every system, but Windows doesn't keep the mark that says a file is a program. An app from there needs `chmod +x Notes.app/Contents/MacOS/Notes` once on a Mac.
+- `app.txt` next to the program gives the app its `name`, `icon`, `version`, `id` and `files`, as [for Android](#apps-for-android). The other lines there change nothing on a Mac. Finder shows what the file is called, so `Notes.app` for an app named `Notes` fits best. Icons for Macs usually have an edge of 1,024 dots, round corners and some empty space around them, and macOS doesn't add those itself.
+- The app starts in the folder with its `files`, so `read_file("sounds/ring.ogg")` finds what `files sounds` brought. Don't write there: macOS may not start an app any more that has changed. What the person makes belongs into a folder of theirs.
+- What the program prints goes nowhere when Finder starts it.
+- You don't need an account at Apple. The Mac that built an app starts it, and so does one that got it with a USB stick or `scp`. When somebody downloads it with a browser, macOS refuses to start it until they allow it in the settings under Privacy & Security. Only apps that Apple has checked start without that, which takes a paid account, and Noira can't send them there.
+- An app with the same name is replaced. Any other folder with that name stays, and Noira says so.
+
 ### Functions for other programs
 
 Programs in other languages, such as an engine written in Rust, can call functions written in Noira. Write `export` in front of those:
@@ -444,6 +459,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.77
+
+- **New:** `noira build --for mac --out Notes.app` makes an app with a name and an icon, which come from the same `app.txt` as those of Android apps.
 
 ### 0.3.76
 

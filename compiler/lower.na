@@ -389,6 +389,8 @@ fn lower_start(w: Whole, files: [text], inside: bool, last: text) -> Maker
     leave(m, known, -1)
     land(m, known)
   let program = w.program
+  if program and program.app != ""
+    call_function(w, m, p, function_named(w, true, "enter_app"), [], 0)
   let careful = program and program.careful
   if careful
     call_function(w, m, p, function_named(w, true, "count_pieces"), [], 0)

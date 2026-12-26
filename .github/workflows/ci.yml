@@ -71,6 +71,17 @@ jobs:
           cmp build/noira-${{ matrix.system }} build/noira
       - run: build/noira build tests/all.na --out build/all
       - run: build/all build/noira build/tests
+      - name: Look at an app and start it
+        if: matrix.system == 'mac'
+        run: |
+          build/noira build tests/app/main.na --out build/One.app
+          codesign -dvvv --verbose=4 build/One.app
+          codesign --verify --deep --strict --verbose=2 build/One.app
+          plutil -lint build/One.app/Contents/Info.plist build/One.app/Contents/_CodeSignature/CodeResources
+          open -W --stdout "$PWD/build/said.txt" build/One.app
+          # `open` can't wait for one that has ended before it looks.
+          for i in 1 2 3 4 5 6 7 8 9 10; do grep -q "from inside the app" build/said.txt && break; sleep 1; done
+          grep "from inside the app" build/said.txt
 
   # A compiler could have a backdoor that it copies into every compiler it builds, and no test would see it. So a second
   # one that has nothing to do with the release has to lead to the same bytes: the last one that was written in Rust. It

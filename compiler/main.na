@@ -7,6 +7,7 @@ use shared
 use fix
 use outline
 use apk
+use macapp
 
 fn main()
   let words = args()
@@ -188,6 +189,12 @@ fn build_file(words: [text])
       how = "--runtime-window"
     if part
       how = "--runtime-part"
+  if ending_of(out) == ".app"
+    if system != "mac" or how != "--for" and how != "--window"
+      print_error("only a program for Macs can go into an app: `noira build " + file + " --for mac --out " + out + "`.")
+      exit(2)
+    build_mac_app(file, out)
+    return
   let command = ["build", file, "--out", out, how, system]
   let wishes = AppWishes()
   if system == "android"

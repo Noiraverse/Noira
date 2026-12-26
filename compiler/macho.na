@@ -16,10 +16,14 @@ fn mac_start() -> int
 
 # Every part is as far from the start of the file as it is from the start in memory.
 fn macho(program: Program, system: text) -> [int]
-  return mac_file(compile(program, system), false, program.libraries)
+  return mac_file(compile(program, system), false, program.libraries, Seal(name=program.app, hashes=program.sealed))
+
+# What else the signature is for: the id of an app, and the hashes of the rest of it as `macapp.na` makes them. Both are empty for
+# what isn't in an app.
+record Seal name="" hashes:[int]
 
 # A library gets nothing from macOS, but gives the functions in `exported`.
-fn mac_file(a: Code, library: bool, libraries: [Library]) -> [int]
+fn mac_file(a: Code, library: bool, libraries: [Library], seal: Seal) -> [int]
   let code_at = page()
   let fixed_at = code_at + round_up(length(a.code), 16)
   let data_at = round_up(fixed_at + length(a.fixed), mac_page())
@@ -37,7 +41,7 @@ fn mac_file(a: Code, library: bool, libraries: [Library]) -> [int]
   let named = length(names)
   let names_size = round_up(named, 16)
   let signed = last_at + names_size + 16
-  let whole = signed + signature_size(signed)
+  let whole = signed + signature_size(signed, seal)
   let out: [int] = []
   # 64 bits, the processor, a program with 13 commands or a library with 11. A program has more when it asks for libraries. It can be anywhere in memory.
   add(out, 4277009103, 4)
@@ -127,7 +131,7 @@ fn mac_file(a: Code, library: bool, libraries: [Library]) -> [int]
   add_all_bytes(out, a.fixed, data_at - fixed_at)
   add_zeros(out, data_size)
   add_all_bytes(out, names, names_size + 16)
-  add_signature(out, data_at, library)
+  add_signature(out, data_at, library, seal)
   return out
 
 # A framework such as `Metal.framework` has its library inside, under the same name.
@@ -285,27 +289,67 @@ fn add_high(out: [int], n: int, count: int)
   for i in 0..count
     push(out, bit_and(shift_right(n, (count - 1 - i) * 8), 255))
 
-# For a program with `size` bytes before it: 20 bytes, 88 bytes, the name, and the hashes.
-fn signature_size(size: int) -> int
-  return 114 + (size + 4095) / 4096 * 32
+# Where the hashes of the program start in the part that has them: after 88 bytes, the name, and those of the rest of an app.
+fn hashes_at(seal: Seal) -> int
+  return 88 + length(signed_name(seal)) + 1 + length(seal.hashes)
 
-fn add_signature(out: [int], code_size: int, library: bool)
+fn signed_name(seal: Seal) -> text
+  if seal.name == ""
+    return "noira"
+  return seal.name
+
+fn code_part_size(size: int, seal: Seal) -> int
+  return hashes_at(seal) + (size + 4095) / 4096 * 32
+
+# For a program with `size` bytes before it: 20 bytes and the part with the hashes. In an app, there are two more parts, which say that
+# nothing is asked for and that nobody signed it, with 8 bytes in front for each of them.
+fn signature_size(size: int, seal: Seal) -> int
+  let out = 20 + code_part_size(size, seal)
+  if seal.name != ""
+    out += 16 + 12 + 8
+  return out
+
+# What an app asks of those who run it: nothing.
+fn no_wishes() -> [int]
+  let out: [int] = []
+  add_high(out, 4208856065, 4)
+  add_high(out, 12, 4)
+  add_high(out, 0, 4)
+  return out
+
+fn add_signature(out: [int], code_size: int, library: bool, seal: Seal)
   let size = length(out)
   let hashes = (size + 4095) / 4096
-  # One part, which starts at 20.
+  let app = seal.name != ""
+  let part = code_part_size(size, seal)
+  let first = 20
+  if app
+    first = 36
   add_high(out, 4208856256, 4)
-  add_high(out, signature_size(size), 4)
-  add_high(out, 1, 4)
+  add_high(out, signature_size(size, seal), 4)
+  # How many parts there are, and for each its kind and where it starts.
+  if app
+    add_high(out, 3, 4)
+  else
+    add_high(out, 1, 4)
   add_high(out, 0, 4)
-  add_high(out, 20, 4)
-  # That part, version 2.4, made by a compiler and signed by nobody. The hashes start at 94 and the name at 88.
+  add_high(out, first, 4)
+  if app
+    add_high(out, 2, 4)
+    add_high(out, first + part, 4)
+    add_high(out, 65536, 4)
+    add_high(out, first + part + 12, 4)
+  # The part with the hashes, version 2.4 and signed by nobody. For a program alone, it also says that a compiler made it.
   add_high(out, 4208856066, 4)
-  add_high(out, signature_size(size) - 20, 4)
+  add_high(out, part, 4)
   add_high(out, 132096, 4)
-  add_high(out, 131074, 4)
-  add_high(out, 94, 4)
+  if app
+    add_high(out, 2, 4)
+  else
+    add_high(out, 131074, 4)
+  add_high(out, hashes_at(seal), 4)
   add_high(out, 88, 4)
-  add_high(out, 0, 4)
+  add_high(out, length(seal.hashes) / 32, 4)
   add_high(out, hashes, 4)
   add_high(out, size, 4)
   # SHA-256 with 32 bytes, of 2 to the power of 12 bytes each.
@@ -321,13 +365,17 @@ fn add_signature(out: [int], code_size: int, library: bool)
     add_high(out, 0, 8)
   else
     add_high(out, 1, 8)
-  let name = "noira"
-  for i in 0..length(name)
-    push(out, name[i])
-  push(out, 0)
+  add_ended(out, signed_name(seal))
+  for b in seal.hashes
+    push(out, b)
   for i in 0..hashes
     let to = i * 4096 + 4096
     if to > size
       to = size
     for b in sha256(out, i * 4096, to)
       push(out, b)
+  if app
+    for b in no_wishes()
+      push(out, b)
+    add_high(out, 4208855809, 4)
+    add_high(out, 8, 4)

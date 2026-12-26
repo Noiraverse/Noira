@@ -171,6 +171,7 @@ fn test_small(t: Tests) or mistake
     let program = try built(t, "tests/programs/" + name + ".na", name)
     try compare(t, "tests/programs/" + name + ".out", [program], t.folder)
   try test_everywhere(t)
+  try test_mac_app(t)
   try test_own_folder(t)
   # These start themselves and leave files, so each has a folder of its own. `ME` is the path of the program
   # from there, because the path that this got may count from another folder.
@@ -221,6 +222,34 @@ fn test_everywhere(t: Tests) or mistake
       t.count += 1
       if code != 0
         fail(t, join(words, " "), "", try read_file(said) + "exit " + text(code))
+
+# The same bytes on every system. `ci.yml` asks a Mac whether it takes the app and what the program in it finds.
+fn test_mac_app(t: Tests) or mistake
+  let app = t.folder + "/One.app"
+  let words = ["build", "tests/app/main.na", "--for", "mac", "--out", app]
+  # The second time, it's there already.
+  for i in 0..2
+    t.count += 1
+    let said = join(try output_of(t, t.compiler, words, "", false), "\n")
+    if said != app + "\nexit 0"
+      fail(t, join(words, " "), app + "\nexit 0", said)
+  for name in ["Info.plist", "Resources/icon.icns", "MacOS/One & Two", "Resources/words/first.txt", "_CodeSignature/CodeResources"]
+    t.count += 1
+    if not exists(app + "/Contents/" + name)
+      fail(t, "the app for Macs", name, "no such file")
+  t.count += 1
+  let about = try read_file(app + "/Contents/Info.plist")
+  if not contains(about, "<string>One &amp; Two</string>") or not contains(about, "<string>com.example.one.two</string>")
+    fail(t, "what the app for Macs says about itself", "its name and its id", about)
+  # A folder that Noira didn't make stays as it is.
+  let other = t.folder + "/Other.app"
+  try make_folder(other)
+  t.count += 1
+  words[5] = other
+  let refused = other + " is there already and isn't an app that Noira made. Move it away, or choose another name.\nexit 2"
+  let answer = join(try output_of(t, t.compiler, words, "", false), "\n")
+  if answer != refused
+    fail(t, join(words, " "), refused, answer)
 
 fn compare(t: Tests, file: text, programs: [text], folder: text) or mistake
   let lines = lines_of(try read_file(file))

@@ -80,6 +80,18 @@ fn mac_about(answer: int, at: int) -> int
   store(at + 96, rest)
   return 0
 
+# `lower.na` calls this first in an app. The files that it brings are in `Resources`, next to the folder of the program, and Finder starts
+# all apps in `/`. So this goes there.
+fn enter_app()
+  let path = path_of_this()
+  let end = length(path)
+  let left = 2
+  while end > 0 and left > 0
+    end -= 1
+    if path[end] == 47
+      left -= 1
+  mac_chdir(ended(slice(path, 0, end) + "/Resources"))
+
 fn platform_name() -> text
   return "mac"
 

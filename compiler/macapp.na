@@ -1,0 +1,146 @@
+noira 1
+# Makes an app for Macs: a folder that Finder shows as one file. The program and its files are in there, a list that says what it is called,
+# and a list of hashes, so that macOS sees when something was changed. Like all programs that Noira makes for Macs, nobody signed it.
+# https://developer.apple.com/library/archive/documentation/CoreFoundation/Conceptual/CFBundles
+use apk
+use macho
+use outside
+use programs
+use sha256
+
+# `out` ends with `.app`.
+fn build_mac_app(file: text, out: text)
+  # A mistake in there comes before the long part.
+  let wishes = wishes_for_app(file, out)
+  let program = checked_to_run(file)
+  let problem = library_problem(program, "mac")
+  if problem != ""
+    print_error(problem)
+    exit(1)
+  let inside = out + "/Contents/"
+  clear_app(out)
+  for folder in [out, out + "/Contents", inside + "MacOS", inside + "Resources", inside + "_CodeSignature"]
+    new_folder(folder)
+  let names: [text] = []
+  let files: [[int]] = []
+  if length(wishes.icon) > 0
+    push(names, "Resources/icon.icns")
+    push(files, mac_icon(wishes.icon))
+  for name in wishes.files
+    push(names, "Resources/" + name)
+    push(files, numbers_of(read_file(wishes.from + name)))
+  for i in 0..length(names)
+    make_folders(inside, names[i])
+    write_bytes(inside + names[i], files[i])
+  let about = numbers_of(about_mac_app(wishes))
+  let sealed = numbers_of(list_of_hashes(names, files))
+  write_bytes(inside + "Info.plist", about)
+  write_bytes(inside + "_CodeSignature/CodeResources", sealed)
+  # The hashes of the list of files, of what the app asks for, and of what it says about itself, in this order.
+  program.app = wishes.id
+  program.sealed = []
+  for part in [sealed, no_wishes(), about]
+    for b in sha256(part, 0, length(part))
+      push(program.sealed, b)
+  write_program(inside + "MacOS/" + name_in_app(wishes.name), program, "mac")
+  print(out)
+
+# The name of the program in it can't have a `/`.
+fn name_in_app(name: text) -> text
+  return replace(name, "/", "-")
+
+fn new_folder(folder: text)
+  if not is_folder(folder)
+    create_folder(folder)
+
+# The folders that the file `name` is in.
+fn make_folders(inside: text, name: text)
+  for i in 0..length(name)
+    if name[i] == 47
+      new_folder(inside + slice(name, 0, i))
+
+# An app from before may have files that are gone now, and macOS doesn't start one with files that aren't in the list.
+fn clear_app(out: text)
+  if not exists(out)
+    return
+  if not exists(out + "/Contents/_CodeSignature/CodeResources")
+    print_error(out + " is there already and isn't an app that Noira made. Move it away, or choose another name.")
+    exit(2)
+  clear_folder(out + "/Contents")
+
+fn clear_folder(folder: text)
+  for name in list_folder(folder)
+    if is_folder(folder + "/" + name)
+      clear_folder(folder + "/" + name)
+    else
+      delete_file(folder + "/" + name)
+
+# A file for icons with one picture. Finder makes the other sizes from it. https://en.wikipedia.org/wiki/Apple_Icon_Image_format
+fn mac_icon(png: [int]) -> [int]
+  # The width comes after the name of the first part.
+  let wide = png[16] * 16777216 + png[17] * 65536 + png[18] * 256 + png[19]
+  # For 1024, 512, 256 and 128 dots.
+  let kind = "ic10"
+  if wide <= 128
+    kind = "ic07"
+  else if wide <= 256
+    kind = "ic08"
+  else if wide <= 512
+    kind = "ic09"
+  let out = numbers_of("icns")
+  add_high(out, length(png) + 16, 4)
+  for b in numbers_of(kind)
+    push(out, b)
+  add_high(out, length(png) + 8, 4)
+  for b in png
+    push(out, b)
+  return out
+
+fn about_mac_app(w: AppWishes) -> text
+  let out = list_start()
+  let facts = [["CFBundleDevelopmentRegion", "en"], ["CFBundleDisplayName", w.name], ["CFBundleExecutable", name_in_app(w.name)], ["CFBundleIdentifier", w.id], ["CFBundleInfoDictionaryVersion", "6.0"], ["CFBundleName", w.name], ["CFBundlePackageType", "APPL"], ["CFBundleShortVersionString", w.version], ["CFBundleVersion", w.version], ["LSMinimumSystemVersion", "11.0"], ["NSPrincipalClass", "NSApplication"]]
+  if length(w.icon) > 0
+    push(facts, ["CFBundleIconFile", "icon"])
+  for pair in facts
+    out += "\t<key>" + pair[0] + "</key>\n\t<string>" + for_list(pair[1]) + "</string>\n"
+  # Its windows have as many dots as the screen.
+  out += "\t<key>NSHighResolutionCapable</key>\n\t<true/>\n"
+  return out + "</dict>\n</plist>\n"
+
+fn list_start() -> text
+  return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n"
+
+fn for_list(what: text) -> text
+  return replace(replace(replace(what, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+
+# Every file but the program, which has its own hashes, and the list about the app, whose hash is in the program. The rules say which files
+# have to be in here.
+fn list_of_hashes(names: [text], files: [[int]]) -> text
+  let out = list_start() + "\t<key>files</key>\n\t<dict/>\n\t<key>files2</key>\n\t<dict>\n"
+  for i in 0..length(names)
+    let hash = sha256(files[i], 0, length(files[i]))
+    out += "\t\t<key>" + for_list(names[i]) + "</key>\n\t\t<dict>\n\t\t\t<key>hash2</key>\n\t\t\t<data>" + in_64(hash) + "</data>\n\t\t</dict>\n"
+  out += "\t</dict>\n\t<key>rules</key>\n\t<dict>\n\t\t<key>^Resources/</key>\n\t\t<true/>\n\t</dict>\n\t<key>rules2</key>\n\t<dict>\n\t\t<key>^.*</key>\n\t\t<true/>\n"
+  for rule in ["^(.*/)?\\.DS_Store$", "^Info\\.plist$", "^PkgInfo$"]
+    out += "\t\t<key>" + rule + "</key>\n\t\t<dict>\n\t\t\t<key>omit</key>\n\t\t\t<true/>\n\t\t\t<key>weight</key>\n\t\t\t<real>2000</real>\n\t\t</dict>\n"
+  return out + "\t</dict>\n</dict>\n</plist>\n"
+
+# Base64.
+fn in_64(bytes: [int]) -> text
+  let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  let out = ""
+  let i = 0
+  while i < length(bytes)
+    let three = bytes[i] * 65536
+    if i + 1 < length(bytes)
+      three += bytes[i + 1] * 256
+    if i + 2 < length(bytes)
+      three += bytes[i + 2]
+    for k in 0..4
+      if i + k > length(bytes)
+        out += "="
+      else
+        let at = bit_and(shift_right(three, 18 - k * 6), 63)
+        out += slice(letters, at, at + 1)
+    i += 3
+  return out

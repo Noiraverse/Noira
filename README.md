@@ -105,7 +105,7 @@ fn main()
 
 A program gives memory back as soon as nobody needs it, so it can stay open for hours. [FEATURES.md](https://github.com/Noiraverse/Noira/blob/main/FEATURES.md) shows how. If a program was written for an older Noira, `noira fix` brings it up to date.
 
-`noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system, but only Windows and Linux on Intel and AMD processors and Macs with an Apple chip are tested at the moment. `--for android` makes an `.apk`, an app that phones can install.
+`noira build hello.na` makes a program to give away, and prints where it is. `--for linux`, `--for mac` and so on make it for another system, but only Windows and Linux on Intel and AMD processors and Macs with an Apple chip are tested at the moment. `--for android` makes an `.apk`, an app that phones can install, and `--for mac --out Hello.app` an app for Macs with a name and an icon.
 
 `noira run hello.na An Mai` builds the program and runs it with two names. `noira test` runs its functions whose names begin with `test_`, where `expect(add(1, 2) == 3)` says what it got when that is wrong.
 
