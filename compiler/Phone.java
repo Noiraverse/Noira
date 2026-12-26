@@ -20,6 +20,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
@@ -27,6 +28,7 @@ import android.media.AudioTrack;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Message;
 import android.os.ParcelFileDescriptor;
 import android.system.Os;
 import android.system.OsConstants;
@@ -88,7 +90,8 @@ public class Phone extends NativeActivity implements Runnable {
     // open one, which gives a byte back when it worked. Android only shows the others to an app that asks for them in its manifest.
     // OPEN_FROM lets the other app come out of a place on the screen: left, top, width and height come before "package/class", and then
     // how: 0 shows more and more of it, 1 lets it grow, and 2 has no animation. Some phones have their own animation for all apps.
-    static final int APPS = 1, ICON = 2, OPEN = 3, OPEN_FROM = 5;
+    // PLACES says where the icons of a home screen are, in place of those before: for each the same four numbers, "package/class" and a zero.
+    static final int APPS = 1, ICON = 2, OPEN = 3, OPEN_FROM = 5, PLACES = 6;
     // Through the fourth one, with an answer too. A stream has any number, and begins when it is named first. It has 48,000 frames in
     // a second, each with a float for left and one for right. SOUND puts some at a place that is counted in frames from the start of the
     // stream, 8 bytes behind the number, and they can still be written over until they play. Where nothing is, there is silence. The
@@ -110,6 +113,8 @@ public class Phone extends NativeActivity implements Runnable {
     int picksFrom, picksTo;
     int does;
     boolean hearsBack;
+    // Where icons are on the screen, by "package/class" and by the package alone.
+    volatile HashMap<String, RectF> places = new HashMap<String, RectF>();
     float rate;
     final HashMap<Integer, Stream> streams = new HashMap<Integer, Stream>();
     boolean silent;
@@ -528,6 +533,21 @@ public class Phone extends NativeActivity implements Runnable {
                 put(out, i * 4, dots[i] & 0xff00ff00 | dots[i] >> 16 & 255 | (dots[i] & 255) << 16);
             }
             return out;
+        } else if (what == PLACES) {
+            HashMap<String, RectF> now = new HashMap<String, RectF>();
+            ByteBuffer from = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN);
+            for (int i = 0; i + 16 < more.length; i++) {
+                int x = from.getInt(i), y = from.getInt(i + 4);
+                RectF place = new RectF(x, y, x + from.getInt(i + 8), y + from.getInt(i + 12));
+                int start = i + 16;
+                for (i = start; i < more.length && more[i] != 0; i++) {
+                }
+                String name = new String(more, start, i - start, "UTF-8");
+                now.put(name, place);
+                now.put(name.split("/")[0], place);
+            }
+            places = now;
+            return new byte[1];
         } else if (what == OPEN || what == OPEN_FROM) {
             int from = what == OPEN ? 0 : 20;
             Bundle how = null;
@@ -553,6 +573,36 @@ public class Phone extends NativeActivity implements Runnable {
         super.onNewIntent(opened);
         if (hearsBack && opened.hasCategory(Intent.CATEGORY_HOME)) {
             press(KeyEvent.KEYCODE_HOME, 0);
+        }
+        shrink(opened);
+    }
+
+    // When a person swipes up to go home, the system asks the home screen for the icon of the app that they leave, and lets the app shrink
+    // into it. The answer has to come at once. `GestureNavContract.java` in the launcher of Android has the names.
+    void shrink(Intent opened) {
+        try {
+            Bundle asked = opened.getBundleExtra("gesture_nav_contract_v1");
+            if (asked == null) {
+                return;
+            }
+            ComponentName app = asked.getParcelable("android.intent.extra.COMPONENT_NAME");
+            Message answer = asked.getParcelable("android.intent.extra.REMOTE_CALLBACK");
+            RectF place = places.get(app.flattenToString());
+            if (place == null) {
+                place = places.get(app.getPackageName());
+            }
+            if (place == null) {
+                return;
+            }
+            Bundle about = new Bundle();
+            about.putParcelable("gesture_nav_contract_icon_position", place);
+            Message copy = Message.obtain();
+            copy.copyFrom(answer);
+            copy.setData(about);
+            answer.replyTo.send(copy);
+        } catch (Exception e) {
+            // The app only goes away without it.
+            Log.w("Noira", "Can't say where the icon is", e);
         }
     }
 
