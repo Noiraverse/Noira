@@ -460,6 +460,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.86
+
+- **Fixed:** Android went on before an app had drawn anything on a new screen, so a home screen could be empty behind an app that shrinks. Now it waits for the first picture, for half a second at most. This needs a program that says when the picture is there, as Noice does from 0.1.98 on.
+
 ### 0.3.85
 
 - A function such as `hit(balls, from: Vec, way: Vec)` that only reads `from` and `way` gets their numbers right away. Then a record that is made only for this call needs no memory. Drawing with rays takes 12% less time.

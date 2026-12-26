@@ -89,6 +89,11 @@ public class Phone extends NativeActivity implements Runnable {
     static final int BACK = 7;
     // And it wants the app to leave the screen, as the button does without that.
     static final int LEAVE = 8;
+    // Android waits for the first picture on a new screen before it shows the app, such as the home screen behind an app that shrinks. With
+    // TELLS_SHOWN, sent once, the program promises SHOWN for the first picture after each message that the screen is empty. Without that, or
+    // when none comes in time, Android goes on.
+    static final int TELLS_SHOWN = 9, SHOWN = 10;
+    static final int LONGEST_WAIT = 500;
     // Through the other socket: copy this text, or say what was copied. Each gets one message back, with the same number. The
     // program waits for it, so it comes from a thread of its own.
     static final int COPY = 1, PASTE = 2;
@@ -134,6 +139,9 @@ public class Phone extends NativeActivity implements Runnable {
     int picksFrom, picksTo;
     int does;
     boolean hearsBack;
+    boolean tellsShown;
+    // Lets Android go on, while it waits for a picture.
+    Runnable goesOn;
     // Where icons are on the screen, by "package/class" and by the package alone.
     volatile HashMap<String, RectF> places = new HashMap<String, RectF>();
     float rate;
@@ -262,6 +270,39 @@ public class Phone extends NativeActivity implements Runnable {
             // Android before 11 doesn't have it.
         }
         super.surfaceCreated(holder);
+    }
+
+    // Android 8 brought this one, and calls it in place of `surfaceRedrawNeeded`, which would have to wait here for the program.
+    public void surfaceRedrawNeededAsync(SurfaceHolder holder, final Runnable drawn) {
+        goOn();
+        super.surfaceRedrawNeeded(holder);
+        if (!tellsShown) {
+            drawn.run();
+            return;
+        }
+        goesOn = drawn;
+        new Handler().postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (goesOn == drawn) {
+                    goOn();
+                }
+            }
+        }, LONGEST_WAIT);
+    }
+
+    @Override
+    public void surfaceDestroyed(SurfaceHolder holder) {
+        goOn();
+        super.surfaceDestroyed(holder);
+    }
+
+    void goOn() {
+        Runnable drawn = goesOn;
+        goesOn = null;
+        if (drawn != null) {
+            drawn.run();
+        }
     }
 
     // Says when the screen takes its next picture, from a thread of its own, so that nothing else holds it up.
@@ -782,6 +823,12 @@ public class Phone extends NativeActivity implements Runnable {
             return;
         } else if (what == LEAVE) {
             moveTaskToBack(true);
+            return;
+        } else if (what == TELLS_SHOWN) {
+            tellsShown = true;
+            return;
+        } else if (what == SHOWN) {
+            goOn();
             return;
         }
         closeMenu();
