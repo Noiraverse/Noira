@@ -24,6 +24,23 @@ fn arm_wide(f: Fast, a: Code, o: Op)
     arm_op(a, "ad000200", first, 0, 0)
     arm_wide_second(a, second)
     return
+  if kind == "wide_store_bytes"
+    # uzp1 v30.8h, first, second; xtn v30.8b, v30.8h; str d30, [x16]
+    let first = arm_half(f, a, o.args[2], 0, 30)
+    let second = arm_half(f, a, o.args[2], 1, 31)
+    arm_op(a, "4e401800", 30, first, second)
+    arm(a, "0e212bde", 0)
+    arm_wide_spot(f, a, o)
+    arm(a, "fd00021e", 0)
+    return
+  if kind == "wide_long_sum"
+    # add v30.2d, first, second; addp d30, v30.2d; fmov to, d30
+    arm_op(a, "4ee08400", 30, arm_half(f, a, o.args[0], 0, 30), arm_half(f, a, o.args[0], 1, 31))
+    arm(a, "5ef1bbde", 0)
+    let to = arm_target(o)
+    arm(a, "9e6603c0", to)
+    arm_move(f, a, o.place, to)
+    return
   if kind == "wide_bits"
     # ushr v30.4s, first, 31; ushr v31.4s, second, 31; uzp1 v30.8h, v30.8h, v31.8h; xtn v30.8b, v30.8h; fmov x16, d30
     arm_op(a, "6f21041e", 0, arm_half(f, a, o.args[0], 0, 30), 0)
@@ -119,6 +136,10 @@ fn arm_wide(f: Fast, a: Code, o: Op)
     else if kind == "wide_int_to"
       # scvtf
       arm_op(a, "4e21d800", to, arm_half(f, a, o.args[0], half, 30), 0)
+    else if kind == "wide_long_add"
+      # saddlp v29.2d, ints.4s; add to, sums, v29
+      arm_op(a, "4ea02800", 29, arm_half(f, a, o.args[1], half, 31), 0)
+      arm_op(a, "4ee08400", to, arm_half(f, a, o.args[0], half, 30), 29)
     else if kind == "wide_floor"
       # frintm
       arm_op(a, "4e219800", to, arm_half(f, a, o.args[0], half, 30), 0)
@@ -218,3 +239,5 @@ fn arm_wide_spot(f: Fast, a: Code, o: Op)
   if o.size == 4
     let at = length(a.code) - 3
     a.code[at] = a.code[at] + 8
+  if o.n != 0
+    arm_add(a, 16, 16, o.n)

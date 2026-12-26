@@ -26,8 +26,7 @@ fn part_bits() -> int
 
 # Adds the loop that doesn't ask, and gives back what it can leave out. The usual one comes in `no`. Without any, nothing
 # is added.
-fn sure_items(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int, writes: [bool], no: int) -> [Expr]
-  let l = Sure(name=s.name, writes=writes)
+fn sure_items(w: Whole, m: Maker, p: Place, l: Sure, s: Stmt, from: int, to: int, no: int) -> [Expr]
   if s.kind == "each"
     l.name = s.first
   if w.owners[p.function] or w.raw[p.function] or s.kind != "while" and is_const(m, from) and is_const(m, to) and m.ops[to].n - m.ops[from].n < 8

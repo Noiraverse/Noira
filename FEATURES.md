@@ -468,6 +468,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.121
+
+- **Faster:** loops that go along `bytes` or an `[int32]` run for eight places at once on PC and ARM processors, when each round adds to a sum, counts something, or writes a row worked out from others. Programs don't change for it. Blurring a picture of 2048 by 2048 dots 16 times takes 37 ms instead of 95, and adding up 16 million small ints 8 times takes 77 instead of 131, most of which is making them.
+- Every check stays. A loop only does this when it is certain in advance that all places are there and that nothing gets too large, and otherwise runs as before.
+
 ### 0.3.120
 
 - `number64` is a number with 64 bits, for variables, fields, lists, dictionaries, constants and functions. Digits in the program fit both kinds: in `x * 0.5`, the 0.5 has as many bits as `x`. It prints the shortest digits that give the same number again, as Python does. `number64(what)` reads one from a text, and `get_number64` and `put_number64` work on `bytes`.

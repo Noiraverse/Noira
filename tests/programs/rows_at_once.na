@@ -1,0 +1,81 @@
+# Loops along rows of bytes and small ints run for eight places at once where they can. `while` still takes them one at a
+# time, and both have to give the same, also when a program stops.
+
+fn soften(from: bytes, to: bytes, wide: int, y: int)
+  for x in 1..wide - 1
+    let i = y * wide + x
+    put_byte(to, i, shift_right(get_byte(from, i - 1) + get_byte(from, i) * 2 + get_byte(from, i + 1) + get_byte(from, i - wide) * 3 + get_byte(from, i + wide), 3))
+
+fn soften_slowly(from: bytes, to: bytes, wide: int, y: int)
+  let x = 1
+  while x < wide - 1
+    let i = y * wide + x
+    put_byte(to, i, shift_right(get_byte(from, i - 1) + get_byte(from, i) * 2 + get_byte(from, i + 1) + get_byte(from, i - wide) * 3 + get_byte(from, i + wide), 3))
+    x += 1
+
+fn add_up(items: [int32], more: int) -> int
+  let total = more
+  for n in items
+    total += bit_xor(n, 5)
+  return total
+
+fn count_large(items: [int32], limit: int) -> int
+  let count = 0
+  let sum = 0
+  for i, n in items
+    if n > limit
+      count += 1
+      sum += n
+    else
+      sum += items[i]
+  print(sum)
+  return count
+
+fn copy_low(from: [int32], to: [int32], count: int)
+  for i in 0..count
+    to[i] = bit_and(from[i], 255) - 100
+
+fn run_on(block: bytes, count: int)
+  # Every round needs what the one before it wrote.
+  for i in 0..count
+    put_byte(block, i + 1, bit_and(get_byte(block, i) + 1, 255))
+
+fn sum_of(block: bytes) -> int
+  let total = 0
+  for i in 0..length(block)
+    total += get_byte(block, i)
+  return total
+
+fn main()
+  let wide = 37
+  let from = bytes(wide * 5)
+  for i in 0..length(from)
+    put_byte(from, i, i * 97 % 256)
+  let a = bytes(length(from))
+  let b = bytes(length(from))
+  for y in 1..4
+    soften(from, a, wide, y)
+    soften_slowly(from, b, wide, y)
+  print(sum_of(a) == sum_of(b))
+  for i in 0..length(a)
+    if get_byte(a, i) != get_byte(b, i)
+      print("different at {i}")
+  # The same block for both, so that a round reads what others wrote.
+  soften(a, a, wide, 2)
+  soften_slowly(b, b, wide, 2)
+  print(sum_of(a) == sum_of(b))
+  let items: [int32] = []
+  for i in 0..100
+    push(items, (i - 50) * 40000000)
+  print(add_up(items, 7))
+  print(add_up(items, 9223372036854775000 - 3000000000))
+  print(count_large(items, 1999999))
+  let low: [int32] = filled(100, 0)
+  copy_low(items, low, 99)
+  print(add_up(low, 1))
+  copy_low(low, low, 100)
+  print(add_up(low, 0))
+  run_on(a, 100)
+  print(get_byte(a, 100) == bit_and(get_byte(a, 0) + 100, 255))
+  # The last place isn't there.
+  soften(from, a, wide, 4)

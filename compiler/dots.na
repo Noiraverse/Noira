@@ -12,17 +12,21 @@ use check
 use middle
 use lower
 use eights
+use sure
+use rows
 
 # A value for eight dots. `low` and `high` are the lowest and the highest that it can be. The 32 bits are the last ones of
 # it. For a condition, all bits of a dot are 1 when it's true.
 record Dot fits=false v=-1 low=0 high=0
 
 # One place in `bytes` that goes on with the loop. `parts` are the block and where it starts there, without `more`. It goes
-# on by `size` every round.
-record Row parts:[Expr] more=0 size=0 v=0 at=0
+# on by `size` every round. For `rows.na`, `off` is how far its place is from what `terms` add up to.
+record Row parts:[Expr] more=0 size=0 v=0 at=0 off=0 list=false terms:[Expr] signs:[int]
 
 # `writes` is the row that changes, and `held` what it has in this round. It is written at the end of the round.
-record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] whole:[int] wide_whole:[int] rows:[Row] writes=-1 held=-1 at=0
+# `by` and `sure` are only there for `rows.na`, `sums` are the names that every round adds
+# something to, and `places` those that only say where to read.
+record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] whole:[int] wide_whole:[int] rows:[Row] writes=-1 held=-1 at=0 by:[Sure] sure:[Expr] sums:[text] places:[text] first_sum=0 adds=0
 
 # Gives back where the usual loop starts.
 fn lower_dots(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
@@ -104,8 +108,24 @@ fn lower_dots(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
 
 fn write_dots(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int)
   if dots_of_body(w, m, l, body, mask)
-    add_op(m, Op(kind="wide_store", args=[l.rows[l.writes].at, l.at, l.held], size=4))
+    if l.writes >= 0
+      let row = l.rows[l.writes]
+      let kind = "wide_store"
+      if row.size == 1
+        kind = "wide_store_bytes"
+      add_op(m, Op(kind=kind, args=[row.at, l.at, l.held], n=bytes_off(row), size=row.size))
   changed(m, w.own)
+
+fn bytes_off(row: Row) -> int
+  if row.list
+    return row.off * 4
+  return row.off
+
+fn load_row(m: Maker, l: Dots, row: Row) -> int
+  let kind = "wide_load"
+  if row.size == 1
+    kind = "wide_bytes"
+  return add_op(m, Op(kind=kind, args=[row.at, l.at], n=bytes_off(row), number=true, wide=true, size=row.size))
 
 fn also(m: Maker, bad: int, v: int) -> int
   if is_const(m, v) and m.ops[v].n >= 0
@@ -117,19 +137,57 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
   let before = length(l.made)
   for s in body
     if s.kind == "let" and length(s.arms) == 0 and s.name != "" and s.name != l.name
-      let d = dot_of(w, m, l, s.args[0])
-      if not d.fits
-        return false
+      let d = Dot()
+      if not is_in(l.places, s.name)
+        let ones = length(l.ones)
+        d = dot_of(w, m, l, s.args[0])
+        if not d.fits
+          if length(l.by) == 0 or not is_in(l.by[0].lets, s.name)
+            return false
+          # A place in a row says where to read, so it needs no value.
+          push(l.places, s.name)
+          while length(l.ones) > ones
+            pop(l.ones)
       push(l.made, s.name)
       push(l.now, d)
-    else if s.kind == "call" and length(s.arms) == 0 and is_built_in(w, s.args[0], "put_int32")
+    else if s.kind == "set" and length(l.by) > 0 and s.args[0].kind == "name"
+      if s.op != "+=" or length(s.arms) > 0 or not is_kind(s.args[0].type, "int") or is_in(l.made, s.args[0].name)
+        return false
+      let d = dot_of(w, m, l, s.args[1])
+      if not d.fits or not has_sign(d)
+        return false
+      l.adds += 1
+      let i = 0
+      while i < length(l.sums) and l.sums[i] != s.args[0].name
+        i += 1
+      if i == length(l.sums)
+        push(l.sums, s.args[0].name)
+      if l.making
+        let v = d.v
+        if mask >= 0
+          v = wide_op(m, "wide_and", [v, mask])
+        let at = l.first_sum + i
+        m.values[at] = wide_op(m, "wide_long_add", [m.values[at], v])
+    else if puts_row(w, l, s)
       let e = s.args[0]
-      let row = row_of(l, e, 4)
+      let size = 4
+      let v = e
+      if e.kind == "call"
+        size = bytes_read(e.name)
+        v = e.args[2]
+      else
+        v = s.args[1]
+        if v.kind == "call" and v.name == "@int32"
+          v = v.args[0]
+      let row = row_of(w, l, e, size)
       if row < 0 or l.writes >= 0 and l.writes != row
         return false
       l.writes = row
-      let d = dot_of(w, m, l, e.args[2])
+      let d = dot_of(w, m, l, v)
       if not d.fits or d.low < -2147483648 or d.high > 4294967295
+        return false
+      # Whatever doesn't fit has to stop the program.
+      if size == 1 and (d.low < 0 or d.high > 255) or e.kind == "index" and not has_sign(d)
         return false
       if l.making and mask >= 0
         l.held = wide_op(m, "wide_pick", [mask, d.v, held_dots(m, l)])
@@ -162,6 +220,18 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
     pop(l.now)
   return true
 
+# Whether this line writes to a row.
+fn puts_row(w: Whole, l: Dots, s: Stmt) -> bool
+  if length(s.arms) > 0 or s.kind != "call" and s.kind != "set"
+    return false
+  let e = s.args[0]
+  if s.kind == "call"
+    return is_built_in(w, e, "put_int32") or length(l.by) > 0 and is_built_in(w, e, "put_byte")
+  return s.kind == "set" and length(l.by) > 0 and s.op == "" and s.name == "" and e.kind == "index" and is_plain(e) and is_small_list(e.args[0].type)
+
+fn is_small_list(type: text) -> bool
+  return is_kind(type, "list") and item_of(type) == "@int32"
+
 fn is_built_in(w: Whole, e: Expr, name: text) -> bool
   return e.kind == "call" and is_plain(e) and without_mark(e.name) == name and callee_of(w, false, e) < 0
 
@@ -189,7 +259,7 @@ fn whole_dots(l: Dots, n: int) -> int
 # What is in the row that changes.
 fn held_dots(m: Maker, l: Dots) -> int
   if l.held < 0 and l.making
-    l.held = add_op(m, Op(kind="wide_load", args=[l.rows[l.writes].at, l.at], number=true, wide=true, size=4))
+    l.held = load_row(m, l, l.rows[l.writes])
   return l.held
 
 # Whether this has the same value in all rounds, and is easy to work out.
@@ -197,16 +267,21 @@ fn is_steady(l: Dots, e: Expr) -> bool
   if not is_plain(e)
     return false
   if e.kind == "name"
-    return e.name != l.name and not is_in(l.made, e.name)
+    return e.name != l.name and not is_in(l.made, e.name) and (length(l.by) == 0 or not is_in(l.by[0].changed, e.name))
   return e.kind == "int" or e.kind == "field" and is_steady(l, e.args[0])
 
 fn same_steady(a: Expr, b: Expr) -> bool
   if a.kind != b.kind or a.name != b.name or a.value != b.value or length(a.args) != length(b.args)
     return false
-  return length(a.args) == 0 or same_steady(a.args[0], b.args[0])
+  for i in 0..length(a.args)
+    if not same_steady(a.args[i], b.args[i])
+      return false
+  return true
 
 # The row that `get_int32(block, base + i * 4)` or `get_byte(block, base + i)` goes along, or -1.
-fn row_of(l: Dots, e: Expr, size: int) -> int
+fn row_of(w: Whole, l: Dots, e: Expr, size: int) -> int
+  if length(l.by) > 0
+    return sure_row(w, l, e, size)
   let block = e.args[0]
   let at = e.args[1]
   if not is_steady(l, block) or not is_plain(at)
@@ -261,28 +336,32 @@ fn dot_of(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
     while i < length(l.ones) and not same_steady(l.ones[i], e)
       i += 1
     let out = Dot(fits=true, low=-2147483648, high=4294967295)
+    if length(l.by) > 0
+      out.high = 2147483647
     if l.making
       out.v = l.wide[i]
     else if i == length(l.ones)
       push(l.ones, e)
     return out
-  if is_built_in(w, e, "get_int32")
-    let row = row_of(l, e, 4)
+  if is_built_in(w, e, "get_int32") or e.kind == "index" and length(l.by) > 0 and is_small_list(e.args[0].type)
+    let row = row_of(w, l, e, 4)
     if row < 0
       return none_of_it
     let out = Dot(fits=true, low=-2147483648, high=2147483647)
     if l.making and row == l.writes
       out.v = held_dots(m, l)
     else if l.making
-      out.v = add_op(m, Op(kind="wide_load", args=[l.rows[row].at, l.at], number=true, wide=true, size=4))
+      out.v = load_row(m, l, l.rows[row])
     return out
   if is_built_in(w, e, "get_byte")
-    let row = row_of(l, e, 1)
+    let row = row_of(w, l, e, 1)
     if row < 0
       return none_of_it
     let out = Dot(fits=true, high=255)
-    if l.making
-      out.v = add_op(m, Op(kind="wide_bytes", args=[l.rows[row].at, l.at], number=true, wide=true, size=1))
+    if l.making and row == l.writes
+      out.v = held_dots(m, l)
+    else if l.making
+      out.v = load_row(m, l, l.rows[row])
     return out
   if is_built_in(w, e, "bit_and")
     return dots_and(w, m, l, e.args[0], e.args[1])
@@ -336,7 +415,12 @@ fn dot_of(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
   let two = furthest(b)
   if one > large or two > shift_left(1, 28) and one > shift_left(1, 28) or two > large
     return none_of_it
-  let out = Dot(fits=true, v=dots_op(m, l, "wide_int_mul", a.v, b.v), high=one * two)
+  let out = Dot(fits=true, high=one * two)
+  by = power_of(e.args[1])
+  if by < 0
+    out.v = dots_op(m, l, "wide_int_mul", a.v, b.v)
+  else
+    out.v = shifted(m, l, "wide_int_left", a.v, by)
   if a.low < 0 or b.low < 0
     out.low = -out.high
   return out

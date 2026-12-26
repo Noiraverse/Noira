@@ -1114,7 +1114,7 @@ fn spot_with(f: Fast, a: Code, o: Op, one: int, two: int) -> Spot
   if f.ops[o.args[0]].kind == "globals"
     return Spot(global=true, more=o.n)
   let out = Spot(base=held(f, a, o.args[0], one), more=o.n)
-  if o.kind == "item" or o.kind == "set_item" or o.kind == "set_items" or o.kind == "byte" or o.wide or o.kind == "wide_store"
+  if o.kind == "item" or o.kind == "set_item" or o.kind == "set_items" or o.kind == "byte" or o.wide or starts_with(o.kind, "wide_store")
     if o.kind != "byte" and o.size == 8
       out.scale = 3
     else if o.size == 4

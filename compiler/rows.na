@@ -1,0 +1,217 @@
+noira 1
+# Loops that go along rows of bytes or of ints with 32 bits, for eight places at once: sums, counts, and rows worked out from
+# others. `sure.na` has asked already whether every place is there, and nothing here can be too large, so the results are those
+# of the usual loop, which does the rounds that are left. `dots.na` has the values, and how large they can be.
+use lex
+use parse
+use check
+use middle
+use lower
+use eights
+use dots
+use sure
+
+# Gives back where the usual loop starts. `sure` are the indexes that need no check, and `list` is the one that `for item in list`
+# goes through, or -1.
+fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: int, by: Sure, sure: [Expr]) -> int
+  if w.owners[p.function] or w.raw[p.function] or not w.choose or m.at < 0 or m.parts[m.at].gone
+    return from
+  if function_named(w, true, "plain_wide_ready") >= 0 and not w.arm
+    return from
+  let l = Dots(name=s.name, by=[by], sure=sure)
+  if list >= 0
+    if not is_small_list(s.args[0].type) or s.op != "" or by.writes[tag_of_list(w, s.args[0].type)]
+      return from
+    l.name = by.name
+    let row = Row(parts=[s.args[0], Expr(kind="name", name=by.name, type="int")], size=4, list=true)
+    push(row.terms, row.parts[1])
+    push(row.signs, 1)
+    push(l.rows, row)
+    push(l.made, s.name)
+    push(l.now, Dot(fits=true, low=-2147483648, high=2147483647))
+  if not dots_of_body(w, m, l, s.body, -1) or l.writes < 0 and length(l.sums) == 0 or length(l.rows) == 0 or l.adds > 3
+    return from
+  for i in 0..length(l.rows)
+    if i != l.writes and l.writes >= 0 and same_steady(l.rows[i].parts[0], l.rows[l.writes].parts[0])
+      # What one round writes, a later one could read.
+      return from
+  let outer = length(m.values)
+  add_variable(m, "", from)
+  let end = new_join(m)
+  go_on_unless(m, both(m, "eq", false, is_wide_ready(w, m), whole_number(m, 0)), end)
+  if list >= 0 and length(sure) == 0
+    go_on_if(m, both(m, "lt", false, whole_number(m, 15), to), end)
+    go_on_if(m, both(m, "lt", false, to, whole_number(m, shift_left(1, part_bits()))), end)
+  for i in 0..length(l.rows)
+    let row = l.rows[i]
+    let index = row.parts[1]
+    if i == 0 and list >= 0
+      row.v = list
+    else
+      row.v = fixed_value(w, m, p, row.parts[0], end)
+    let first = i
+    for j in 0..i
+      if first == i and l.rows[j].size == row.size and same_steady(l.rows[j].parts[0], row.parts[0]) and same_terms(l.rows[j], row)
+        first = j
+    if first < i
+      row.at = l.rows[first].at
+    else
+      let start = both(m, "sub", false, value_at(w, m, p, by, index, from, end), whole_number(m, row.off))
+      let items = -1
+      if row.list
+        items = items_of(w, m, row.v, tag_of_list(w, row.parts[0].type))
+        start = both(m, "sub", false, start, from)
+      else
+        items = both(m, "add", false, row.v, whole_number(m, 8))
+        start = both(m, "sub", false, start, both(m, "mul", false, from, whole_number(m, row.size)))
+      if row.list
+        start = both(m, "mul", false, start, whole_number(m, 4))
+      row.at = both(m, "add", false, items, start)
+  for i in 0..length(l.rows)
+    if l.writes >= 0 and i != l.writes and l.rows[i].list == l.rows[l.writes].list
+      go_on_if(m, both(m, "eq", false, both(m, "eq", false, l.rows[i].v, l.rows[l.writes].v), whole_number(m, 0)), end)
+  let ones: [int] = []
+  for e in l.ones
+    let v = steady(w, m, p, e, end)
+    push(ones, one(m, "number_at", true, v))
+    let more = both(m, "add", false, v, whole_number(m, 2147483648))
+    go_on_unless(m, both(m, "lt", false, more, whole_number(m, 0)), end)
+    go_on_if(m, both(m, "lt", false, more, whole_number(m, 4294967296)), end)
+  # All rounds together add less than 2^61 for each line that adds something, so a sum can't get too large on the way.
+  let limit = shift_left(1, 61)
+  let places: [int] = []
+  for name in l.sums
+    let place = variable(m, p, name)
+    push(places, place)
+    go_on_unless(m, both(m, "lt", false, m.values[place], whole_number(m, -limit)), end)
+    go_on_if(m, both(m, "lt", false, m.values[place], whole_number(m, limit)), end)
+  if m.at >= 0 and not m.parts[m.at].gone
+    let last = both(m, "sub", false, to, whole_number(m, 7))
+    for v in ones
+      push(l.wide, wide_op(m, "wide_all", [v]))
+    for n in l.whole
+      push(l.wide_whole, wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, n))]))
+    let sets = [outer]
+    for name in l.sums
+      push(sets, length(m.values))
+      add_variable(m, "", wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, 0))]))
+    let done = new_join(m)
+    let loop = start_loop(m, sets, find_writes(w, p, s))
+    go_on_if(m, both(m, "lt", false, m.values[outer], last), done)
+    l.at = m.values[outer]
+    l.making = true
+    l.first_sum = outer + 1
+    if list >= 0
+      l.now[0].v = load_row(m, l, l.rows[0])
+    write_dots(w, m, l, s.body, -1)
+    if l.writes >= 0 and l.rows[l.writes].list
+      wrote(w, m, p, tag_of_list(w, l.rows[l.writes].parts[0].type) + 1)
+    m.values[outer] = both(m, "add", false, l.at, whole_number(m, 8))
+    end_loop(m, loop, sets)
+    land(m, done)
+    for i in 0..length(places)
+      let more = add_op(m, Op(kind="wide_long_sum", args=[m.values[outer + 1 + i]]))
+      m.values[places[i]] = both(m, "add", false, m.values[places[i]], more)
+    add_op(m, Op(kind="wide_end"))
+    for name in l.sums
+      pop(m.values)
+      pop(m.names)
+  leave(m, end, -1)
+  land(m, end)
+  let start = m.values[outer]
+  pop(m.values)
+  pop(m.names)
+  return start
+
+# The row that an index goes along, or -1.
+fn sure_row(w: Whole, l: Dots, e: Expr, size: int) -> int
+  let by = l.by[0]
+  let index = e.args[1]
+  let there = false
+  for other in l.sure
+    if other == index
+      there = true
+  let step = size
+  if e.kind == "index"
+    step = 1
+  if not there or goes_by(w, by, index) != step or not is_fixed(w, by, e.args[0], 4)
+    return -1
+  let row = Row(parts=[e.args[0], index], size=size, list=e.kind == "index")
+  row.off = take_apart(w, by, index, 1, row)
+  if row.off > 100000000 or row.off < -100000000
+    return -1
+  for i in 0..length(l.rows)
+    let other = l.rows[i]
+    if other.size == size and other.off == row.off and other.list == row.list and same_steady(other.parts[0], e.args[0]) and same_terms(other, row)
+      return i
+  push(l.rows, row)
+  return length(l.rows) - 1
+
+# How much further this is in the next round. -1 when it isn't always as much, or when it goes back.
+fn goes_by(w: Whole, by: Sure, e: Expr) -> int
+  if e.kind == "int"
+    return 0
+  if e.kind == "name" and e.name == by.name
+    return 1
+  if e.kind == "name" and is_in(by.lets, e.name)
+    return goes_by(w, by, by.values[place_of_name(by, e.name)])
+  if e.kind != "+" and e.kind != "-" and e.kind != "*"
+    return 0
+  let a = goes_by(w, by, e.args[0])
+  let b = goes_by(w, by, e.args[1])
+  if a < 0 or b < 0
+    return -1
+  if e.kind == "+"
+    return a + b
+  if e.kind == "-"
+    if b > 0
+      return -1
+    return a
+  if a == 0 and b == 0
+    return 0
+  if e.args[1].kind == "int" and e.args[1].value > 0 and e.args[1].value < 9
+    return a * e.args[1].value
+  if e.args[0].kind == "int" and e.args[0].value > 0 and e.args[0].value < 9
+    return b * e.args[0].value
+  return -1
+
+# Writes the parts of an index to `row`, and gives back the sum of its fixed numbers. Two with the same parts are always as far
+# from each other.
+fn take_apart(w: Whole, by: Sure, e: Expr, sign: int, row: Row) -> int
+  if e.kind == "int"
+    return e.value * sign
+  if e.kind == "name" and is_in(by.lets, e.name)
+    return take_apart(w, by, by.values[place_of_name(by, e.name)], sign, row)
+  if e.kind == "+"
+    return take_apart(w, by, e.args[0], sign, row) + take_apart(w, by, e.args[1], sign, row)
+  if e.kind == "-"
+    return take_apart(w, by, e.args[0], sign, row) + take_apart(w, by, e.args[1], -sign, row)
+  push(row.terms, e)
+  push(row.signs, sign)
+  return 0
+
+fn same_terms(a: Row, b: Row) -> bool
+  if length(a.terms) != length(b.terms)
+    return false
+  for i in 0..length(a.terms)
+    if a.signs[i] != b.signs[i] or not same_steady(a.terms[i], b.terms[i])
+      return false
+  return true
+
+# What an index is in the first round.
+fn value_at(w: Whole, m: Maker, p: Place, by: Sure, e: Expr, from: int, no: int) -> int
+  if e.kind == "int"
+    return whole_number(m, e.value)
+  if e.kind == "name" and e.name == by.name
+    return from
+  if e.kind == "name" and is_in(by.lets, e.name)
+    return value_at(w, m, p, by, by.values[place_of_name(by, e.name)], from, no)
+  if e.kind != "+" and e.kind != "-" and e.kind != "*"
+    return fixed_value(w, m, p, e, no)
+  let a = value_at(w, m, p, by, e.args[0], from, no)
+  let b = value_at(w, m, p, by, e.args[1], from, no)
+  if e.kind == "+"
+    return both(m, "add", false, a, b)
+  if e.kind == "-"
+    return both(m, "sub", false, a, b)
+  return both(m, "mul", false, a, b)

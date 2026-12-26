@@ -6,7 +6,10 @@ noira 1
 #
 # `wide_int_...` works with 8 ints of 32 bits, whose bits are in such a value as if they were numbers. `wide_int_of` makes
 # them from numbers, without the part after the dot, and `wide_int_to` makes numbers from them. `wide_bytes` makes them from
-# 8 bytes, and `wide_steps` is 0 to 7. `wide_one` reads one number, and has it eight times.
+# 8 bytes, `wide_store_bytes` writes ints from 0 to 255 as 8 bytes, and `wide_steps` is 0 to 7. `wide_one` reads one number, and
+# has it eight times.
+#
+# `wide_long_add` adds 8 ints to 4 sums with 64 bits, and `wide_long_sum` adds up those four.
 use lex
 use parse
 use check
@@ -24,6 +27,38 @@ fn write_wide(f: Fast, a: Code, o: Op)
     # vmovups
     let from = held_wide(f, a, o.args[2], 16)
     wide_spot(a, 1, 0, 17, from, 0, spot_of(f, a, o))
+    return
+  if kind == "wide_store_bytes"
+    let from = held_wide(f, a, o.args[2], 16)
+    # vextracti128 xmm1, from, 1; vpackusdw xmm0, from, xmm1; vpackuswb xmm0, xmm0, xmm0; vmovq [spot], xmm0
+    wide_reg(a, 3, 1, 57, from, 0, 17)
+    push(a.code, 1)
+    let at = length(a.code)
+    wide_reg(a, 2, 1, 43, 16, from, 17)
+    make_half(a, at)
+    at = length(a.code)
+    wide_reg(a, 1, 1, 103, 16, 16, 16)
+    make_half(a, at)
+    let spot = spot_of(f, a, o)
+    at = length(a.code)
+    wide_spot(a, 1, 1, 214, 16, 0, spot)
+    make_half(a, at)
+    return
+  if kind == "wide_long_sum"
+    # vextracti128 xmm1, from, 1; vpaddq xmm0, from, xmm1; vpunpckhqdq xmm1, xmm0, xmm0; vpaddq xmm0, xmm0, xmm1; vmovq to, xmm0
+    let from = held_wide(f, a, o.args[0], 16)
+    let to = target(f, a, o, -1)
+    wide_reg(a, 3, 1, 57, from, 0, 17)
+    push(a.code, 1)
+    wide_reg(a, 1, 1, 212, 16, from, 17)
+    wide_reg(a, 1, 1, 109, 17, 16, 16)
+    wide_reg(a, 1, 1, 212, 16, 16, 17)
+    let at = length(a.code)
+    wide_reg(a, 1, 1, 126, 16, 0, to)
+    make_half(a, at)
+    # The bit that says 64 bits.
+    a.code[at + 2] = a.code[at + 2] + 128
+    move(f, a, o.place, to)
     return
   if kind == "wide_bits"
     # vmovmskps
@@ -97,6 +132,15 @@ fn write_wide(f: Fast, a: Code, o: Op)
     else if kind == "wide_int_equal"
       op = 118
     wide_with(f, a, 1, 1, op, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
+  else if kind == "wide_long_add"
+    # vextracti128 xmm1, ints, 1; vpmovsxdq ymm1, xmm1; vpmovsxdq ymm0, ints; vpaddq ymm1, ymm1, ymm0; vpaddq to, ymm1, sums
+    let ints = held_wide(f, a, o.args[1], 16)
+    wide_reg(a, 3, 1, 57, ints, 0, 17)
+    push(a.code, 1)
+    wide_reg(a, 2, 1, 37, 17, 0, 17)
+    wide_reg(a, 2, 1, 37, 16, 0, ints)
+    wide_reg(a, 1, 1, 212, 17, 17, 16)
+    wide_with(f, a, 1, 1, 212, to, 17, o.args[0], 0)
   else if kind == "wide_floor"
     # vroundps
     wide_reg(a, 3, 1, 8, to, 0, held_wide(f, a, o.args[0], 16))
@@ -193,6 +237,10 @@ fn wide_with(f: Fast, a: Code, map: int, pre: int, op: int, reg: int, left: int,
     wide_reg(a, map, pre, op, reg, left, place)
   else
     wide_spot(a, map, pre, op, reg, left, stack_spot(f, place))
+
+# The instruction that starts there works with 128 bits instead of 256.
+fn make_half(a: Code, at: int)
+  a.code[at + 2] = a.code[at + 2] - 4
 
 # The start of every instruction: `map` says which group `op` is in, and `pre` stands for a byte in front of it.
 fn put_wide(a: Code, map: int, pre: int, op: int, reg: int, left: int, index: int, base: int)
