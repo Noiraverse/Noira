@@ -24,10 +24,10 @@ use x64_app
 # A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
 # how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
 # The other lists come from `middle.na` and from `registers.na`.
-record Fast ops:[Op] parts:[Block] order:[int] slots=0 kept:[int] savers:[int] saved:[int] labels:[int] room=0 out=0 late:[Late]
+record Fast ops:[Op] parts:[Block] order:[int] slots=0 kept:[int] savers:[int] saved:[int] labels:[int] room=0 out=0 late:[Late] guests:[Guest] enters:[bool] homes:[int] time=-1
 
 # When `sum` isn't -1, that op has put its value over one of its own, which the message needs.
-record Late label=0 op=0 sum=-1
+record Late label=0 op=0 sum=-1 time=-1
 
 # Memory at `base` + `index` * 2^`scale` + `more`, or `more` from the start of the globals.
 record Spot base=-1 index=-1 scale=0 more=0 global=false
@@ -563,6 +563,10 @@ fn write_code(a: Code, m: Maker, r: Registers)
   f.kept = places.kept
   f.savers = places.savers
   f.saved = places.saved
+  f.guests = places.guests
+  find_enters(f)
+  for o in f.ops
+    push(f.homes, o.place)
   for part in f.parts
     push(f.labels, new_label(a))
   for at in f.order
@@ -606,9 +610,10 @@ fn write_code(a: Code, m: Maker, r: Registers)
       fill_up(a, even[i])
       push(a.marks, Mark(kind="even", at=before, to=even[i], old=length(a.code) - before))
     set_label(a, f.labels[at])
+    host(f, f.parts[at].start)
     let sum = -1
     for v in f.parts[at].ops
-      if f.ops[v].used and not is_loose(f.ops[v])
+      if f.ops[v].used and not is_silent(f.ops[v])
         if sum >= 0 and does_both(f, a, f.ops[sum], f.ops[v])
           write_sum(f, a, sum, v)
           sum = -1
@@ -692,7 +697,7 @@ fn returns_at_once(f: Fast, at: int) -> bool
   if part.how != "return" or length(part.from) != 1
     return false
   for v in part.ops
-    if f.ops[v].used and not is_loose(f.ops[v])
+    if f.ops[v].used and not is_silent(f.ops[v])
       return false
   return true
 
@@ -762,10 +767,10 @@ fn real_part(f: Fast, part: int) -> int
   while i < 20
     i += 1
     let p = f.parts[at]
-    if p.how != "jump" or length(moves_to(f, at)) > 0
+    if p.how != "jump" or f.enters[at] or length(moves_to(f, at)) > 0
       return at
     for v in p.ops
-      if f.ops[v].used and not is_loose(f.ops[v]) and f.ops[v].kind != "phi"
+      if f.ops[v].used and not is_silent(f.ops[v]) and f.ops[v].kind != "phi"
         return at
       # A value of its own would only get its place there.
     at = p.yes
@@ -781,9 +786,10 @@ fn moves_to(f: Fast, from: int) -> [Move]
   for v in next.ops
     let o = f.ops[v]
     if o.used and o.kind == "phi"
-      let place = place_of(f, o.args[which])
-      if place != o.place
-        push(out, Move(to=o.place, from=place, value=o.args[which]))
+      # A guest is still at home too.
+      let arg = o.args[which]
+      if f.homes[arg] != f.homes[v] or is_loose(f.ops[arg])
+        push(out, Move(to=o.place, from=place_of(f, arg), value=arg))
   return out
 
 fn only_moves(f: Fast, at: int) -> bool
@@ -791,9 +797,32 @@ fn only_moves(f: Fast, at: int) -> bool
   if part.how != "jump" or length(moves_to(f, at)) > 3
     return false
   for v in part.ops
-    if f.ops[v].used and not is_loose(f.ops[v]) and f.ops[v].kind != "phi"
+    if f.ops[v].used and not is_silent(f.ops[v]) and f.ops[v].kind != "phi"
       return false
   return true
+
+# What borrows a register in this time is there, and everything else is at home.
+fn host(f: Fast, time: int)
+  f.time = time
+  for g in f.guests
+    f.ops[g.v].place = g.home
+  for g in f.guests
+    if g.from <= time and g.to >= time
+      f.ops[g.v].place = g.place
+
+# Which parts are in front of a loop with guests.
+fn find_enters(f: Fast)
+  for i in 0..length(f.parts)
+    push(f.enters, false)
+  for g in f.guests
+    for from in f.parts[g.first].from
+      if f.parts[from].start < g.from or f.parts[from].end > g.to
+        f.enters[from] = true
+
+fn bring_guests(f: Fast, a: Code, at: int)
+  for g in f.guests
+    if f.parts[at].yes == g.first and (f.parts[at].start < g.from or f.parts[at].end > g.to)
+      bring(f, a, g.place, g.v)
 
 fn write_end(f: Fast, a: Code, at: int, next: int, again: bool)
   let part = f.parts[at]
@@ -803,6 +832,8 @@ fn write_end(f: Fast, a: Code, at: int, next: int, again: bool)
     write_return(f, a)
   else if part.how == "jump"
     move_all(f, a, moves_to(f, at))
+    if f.enters[at]
+      bring_guests(f, a, at)
     let to = real_part(f, part.yes)
     if to == next
       return
@@ -854,7 +885,7 @@ fn is_short(f: Fast, part: int) -> bool
   let count = 0
   for v in f.parts[part].ops
     let o = f.ops[v]
-    if o.used and not is_loose(o) and o.kind != "phi"
+    if o.used and not is_silent(o) and o.kind != "phi"
       count += 1
       if has_effect(o)
         return false
@@ -1004,7 +1035,7 @@ fn int_op(f: Fast, a: Code, which: int, reg: int, v: int)
 # With a number in a register, on the stack or in `fixed`.
 fn number_op(f: Fast, a: Code, pre: int, op: int, reg: int, v: int)
   let o = f.ops[v]
-  if o.kind == "const"
+  if o.kind == "const" and o.place < 0
     put_op(a, pre, false, op, reg - 16, 0, 0)
     push(a.code, bit_and(reg, 7) * 8 + 5)
     fix(a, "fixed", in_pool(a, o.n))
@@ -1056,7 +1087,7 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     return
   let o = f.ops[v]
   let kind = o.kind
-  if is_loose(o) or kind == "phi" or kind == "param"
+  if is_silent(o) or kind == "phi" or kind == "param"
     return
   if starts_with(kind, "check_")
     write_check(f, a, v)
@@ -1575,7 +1606,7 @@ fn write_ints(f: Fast, a: Code, v: int)
   op_reg(a, 0, false, 133, 0, 0)
   let late = new_label(a)
   jump_when(f, a, same() + 1, late)
-  push(f.late, Late(label=late, op=v))
+  push(f.late, Late(label=late, op=v, time=f.time))
   # movdqu [to], sum
   op_spot(a, 243, false, 3967, sum - 16, to, 0)
 
@@ -1709,7 +1740,7 @@ fn write_sum(f: Fast, a: Code, check: int, v: int)
   let late = new_label(a)
   # jo late
   jump_when(f, a, 0, late)
-  push(f.late, Late(label=late, op=check, sum=sum))
+  push(f.late, Late(label=late, op=check, sum=sum, time=f.time))
   move(f, a, o.place, to)
 
 # Works out a sum or a product in `to`, so that the processor says whether it fits.
@@ -1738,7 +1769,7 @@ fn write_check(f: Fast, a: Code, v: int)
   if is_sum_check(o)
     write_flags(f, a, slice(o.kind, 6, 9), 2, o.args[0], o.args[1])
     jump_when(f, a, 0, late)
-    push(f.late, Late(label=late, op=v))
+    push(f.late, Late(label=late, op=v, time=f.time))
     return
   if is_in(checks_of_size(), o.kind)
     # Below 0 counts as very large here. cmp index, size; jae late
@@ -1756,7 +1787,7 @@ fn write_check(f: Fast, a: Code, v: int)
     # cmp r15, n; jl late
     count_calls(a, 7, o.tag)
     jump_when(f, a, less(), late)
-  push(f.late, Late(label=late, op=v))
+  push(f.late, Late(label=late, op=v, time=f.time))
 
 # These stop when the first value isn't from 0 to below the second one.
 fn checks_of_size() -> [text]
@@ -1843,6 +1874,7 @@ fn write_lates(f: Fast, a: Code)
     let from = 0
     for i in 0..length(group)
       set_label(a, group[i].label)
+      host(f, group[i].time)
       write_late(f, a, group[i].op, group[i].sum)
       if a.arm or i + 1 == length(group) or shared >= 0 and length(a.code) - from > 95
         if shared >= 0
@@ -1905,7 +1937,7 @@ fn write_call(f: Fast, a: Code, v: int)
     let late = new_label(a)
     jump_when(f, a, less(), late)
     push(f.ops, Op(kind="check_depth", version=o.version))
-    push(f.late, Late(label=late, op=length(f.ops) - 1))
+    push(f.late, Late(label=late, op=length(f.ops) - 1, time=f.time))
   give_values(f, a, o.args)
   jump(a, "e8", o.n)
   if last

@@ -460,6 +460,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.84
+
+- Numbers such as 0.016, long ints, and values that a loop needs but doesn't change are read once in front of a loop when a register is free all the time it runs. Moving particles takes 18% less time. The compiler takes 3% longer for itself.
+
 ### 0.3.83
 
 - A sum or a comparison with a field or an item reads it itself, which is one instruction less and needs no register. Game of Life takes 12% less time.

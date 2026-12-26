@@ -11,6 +11,7 @@ use middle
 use signs
 use together
 use in_place
+use guests
 
 # `ints` and `numbers` are the registers of each kind. The first `kept_from` of them can have something else after a
 # call, and the others stay as they are. The registers for numbers start at `numbers_from`. `takes_ints` and
@@ -20,15 +21,19 @@ use in_place
 record Registers pairs:[int] pairs_kept=0 ints:[int] ints_kept=0 numbers:[int] numbers_kept=0 numbers_from=0 slots_from=0 takes_ints:[int] takes_numbers:[int] in_place=false
 
 # What came out. `slots` is how many values are on the stack. `kept` are the registers that have to be as before at the
-# end of the function. `savers` are values that have to be put on the stack around a call, each in its slot.
-record Places slots=0 kept:[int] savers:[int] saved:[int]
+# end of the function. `savers` are values that have to be put on the stack around a call, each in its slot. `guests` borrow a register for a loop.
+record Places slots=0 kept:[int] savers:[int] saved:[int] guests:[Guest]
 
 record Seat order:[int] before:[number] calls:[int] active:[int] holders:[int]
 
 # An int takes no time where it is used, so it never gets a place. The same goes for addresses that never change, and for what
-# is read right where it is needed.
+# is read right where it is needed. A constant can be a guest in a register for a while.
 fn is_loose(o: Op) -> bool
-  return o.kind == "const" or o.kind == "words" or o.kind == "globals" or o.inside
+  return (o.kind == "const" or o.kind == "words" or o.kind == "globals") and o.place < 0 or o.inside
+
+# Whether nothing has to be done where this op is.
+fn is_silent(o: Op) -> bool
+  return is_loose(o) or o.kind == "const"
 
 fn has_effect(o: Op) -> bool
   let kind = o.kind
@@ -320,6 +325,19 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
       if o.place >= 0
         used[o.place] = true
   give_slots(m, r, s, c, out)
+  if r.in_place and not has_wide(m.ops)
+    let g = Guests()
+    for v in s.order
+      let o = m.ops[v]
+      if c.leader[v] == v and o.place >= 0 and o.place < r.slots_from
+        push(g.froms, o.start)
+        push(g.tos, o.end)
+        push(g.places, o.place)
+    find_guests(m, r, s, g)
+    for i in 0..r.slots_from
+      if g.taken[i]
+        used[i] = true
+    out.guests = g.list
   for i in 0..length(s.order)
     m.ops[s.order[i]].end = ends[i]
   for i in 0..length(r.ints)

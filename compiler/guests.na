@@ -1,0 +1,174 @@
+noira 1
+# Lets values borrow a register for a loop. Three kinds of them are read from memory again and again otherwise: numbers
+# that the program names, such as 0.016, ints that are too long to be a part of an instruction, and values without a
+# register, when a loop needs them but doesn't change them. Where a register has nothing else to do from the beginning
+# of a loop to its end, one of these gets it. It is brought there once, in front of the loop.
+#
+# This comes after all registers are given away, so it never takes one from something else.
+use lex
+use parse
+use check
+use middle
+use registers
+
+# While the parts from the time `from` to `to` run, op `v` is in the register `place`. `first` is the first part inside, and
+# `home` is where the value is otherwise, or -1.
+record Guest v=0 place=0 home=-1 from=0 to=0 first=0
+
+# `froms`, `tos` and `places` say when each register has something. `free_ones` are registers for ints or for numbers, and
+# `kept_from` says from which of them on calls leave them alone.
+record Guests list:[Guest] froms:[int] tos:[int] places:[int] taken:[bool] calls:[int]
+
+fn find_guests(m: Maker, r: Registers, s: Seat, g: Guests)
+  for i in 0..r.slots_from
+    push(g.taken, false)
+  let deepest = 0
+  for l in m.loops
+    if l.depth > deepest
+      deepest = l.depth
+  if deepest == 0
+    return
+  while deepest > 0
+    for l in 0..length(m.loops)
+      if m.loops[l].depth == deepest and has_one_entry(m, l)
+        invite(m, r, s, g, l)
+    deepest -= 1
+
+# Whether everything that begins this loop comes from the part in front of it.
+fn has_one_entry(m: Maker, l: int) -> bool
+  let first = m.parts[m.loops[l].first]
+  let last = m.parts[m.loops[l].last]
+  if first.gone or last.gone or first.end == 0 or last.end <= first.start
+    return false
+  let count = 0
+  for from in first.from
+    let part = m.parts[from]
+    if part.start < first.start or part.end > last.end
+      if part.how != "jump"
+        return false
+      count += 1
+  if count != 1
+    return false
+  # Nothing in between may be somewhere that is reached without going in here.
+  for at in m.order
+    if m.parts[at].start >= first.start and m.parts[at].end <= last.end and not m.parts[at].gone
+      if not above(m, m.loops[l].first, at)
+        return false
+  return true
+
+# How often each value that could be a guest is read in this loop, but not in a loop inside of it.
+fn invite(m: Maker, r: Registers, s: Seat, g: Guests, l: int)
+  let start = m.parts[m.loops[l].first].start
+  let end = m.parts[m.loops[l].last].end
+  let who: [int] = []
+  let counts: [int] = []
+  for at in m.order
+    let part = m.parts[at]
+    if part.loop == l and part.how != "stop"
+      for v in part.ops
+        let o = m.ops[v]
+        if o.used and not is_loose(o) and o.kind != "phi" and not starts_with(o.kind, "check_")
+          for i in 0..length(o.args)
+            ask(m, who, counts, o, i, start)
+      if part.by >= 0 and is_compare(m.ops[part.by]) and not m.ops[part.by].used
+        for i in 0..2
+          ask(m, who, counts, m.ops[part.by], i, start)
+  while length(who) > 0
+    let best = 0
+    for i in 0..length(who)
+      if counts[i] > counts[best]
+        best = i
+    let v = who[best]
+    if not is_guest(g, v, start, end)
+      seat_guest(m, r, s, g, l, v)
+    counts[best] = counts[length(counts) - 1]
+    who[best] = who[length(who) - 1]
+    pop(counts)
+    pop(who)
+
+fn ask(m: Maker, who: [int], counts: [int], o: Op, i: int, start: int)
+  let v = o.args[i]
+  let value = m.ops[v]
+  if value.inside
+    for j in 0..length(value.args)
+      ask(m, who, counts, value, j, start)
+    return
+  if value.wide
+    return
+  if value.kind == "const"
+    if o.kind == "call"
+      return
+    if value.number
+      # Only sums and comparisons read them from memory. A 0 is quick to make.
+      if value.n == 0 or value.n < 0 or value.n > 4294967295 or not is_in(["fadd", "fsub", "fmul", "fdiv", "fmin", "fmax", "feq", "flt", "fle"], o.kind)
+        return
+    else if can_compare(value) or o.kind == "div" or o.kind == "rem" or o.number
+      return
+  else if is_loose(value) or value.place < 32 or value.start >= start
+    return
+  for j in 0..length(who)
+    if who[j] == v
+      counts[j] += 1
+      return
+  push(who, v)
+  push(counts, 1)
+
+fn is_guest(g: Guests, v: int, start: int, end: int) -> bool
+  for one in g.list
+    if one.v == v and one.from <= start and one.to >= end
+      return true
+  return false
+
+# The outermost loop that has a register for it is best, because then it is only brought there once.
+fn seat_guest(m: Maker, r: Registers, s: Seat, g: Guests, l: int, v: int)
+  let value = m.ops[v]
+  let best = -1
+  let where = -1
+  let loop = l
+  while loop >= 0
+    let from = m.parts[m.loops[loop].first].start
+    let to = m.parts[m.loops[loop].last].end
+    if not has_one_entry(m, loop) or value.kind != "const" and value.start >= from
+      loop = -1
+    else
+      let place = free_register(r, s, g, value.number, from, to)
+      if place >= 0
+        best = place
+        where = loop
+        loop = m.loops[loop].outer
+      else
+        loop = -1
+  if best < 0
+    return
+  let first = m.loops[where].first
+  let one = Guest(v=v, place=best, home=value.place, from=m.parts[first].start, to=m.parts[m.loops[where].last].end, first=first)
+  push(g.list, one)
+  push(g.froms, one.from)
+  push(g.tos, one.to)
+  push(g.places, best)
+  g.taken[best] = true
+
+# A register that has nothing to do in this time, or -1.
+fn free_register(r: Registers, s: Seat, g: Guests, number: bool, from: int, to: int) -> int
+  let choice = r.ints
+  let kept = r.ints_kept
+  if number
+    choice = r.numbers
+    kept = r.numbers_kept
+  let busy: [bool] = []
+  for i in 0..r.slots_from
+    push(busy, false)
+  for i in 0..length(g.places)
+    if g.froms[i] <= to and g.tos[i] >= from
+      busy[g.places[i]] = true
+  let first = 0
+  if calls_before(s, to) > calls_before(s, from)
+    first = kept
+  for i in first..length(choice)
+    # Before one is used for the first time, the function has to save it.
+    if not busy[choice[i]] and (i < kept or g.taken[choice[i]])
+      return choice[i]
+  for i in first..length(choice)
+    if not busy[choice[i]]
+      return choice[i]
+  return -1
