@@ -1,0 +1,69 @@
+# Two lines that add neighbouring ints of a record are done at once where that is possible. A sum that is too large still stops the
+# program with what the first wrong line would say.
+record Body id=0 x=0 y=0 vx=0 vy=0
+
+fn main()
+  let given = args()
+  if length(given) > 0
+    stop_at(given[0], try int(given[1]))
+    return
+  let bodies: [Body] = []
+  for i in 0..20
+    push(bodies, Body(id=i, x=i * 1000, y=-i, vx=i % 7 - 3, vy=5 - i % 11))
+  for round in 0..100
+    for b in bodies
+      b.x += b.vx
+      b.y += b.vy
+    for i in 0..length(bodies)
+      bodies[i].x -= bodies[i].vx
+      bodies[i].y -= bodies[i].vy
+      let b = bodies[i]
+      let other = bodies[(i * 7 + round) % 20]
+      b.x += other.vx
+      b.y += other.vy
+      b.x -= other.vy
+      b.y -= other.id
+      # The second line needs what the first one set.
+      b.vx -= other.x
+      b.vy -= other.vx
+      b.vx = b.vx % 100
+      b.vy = b.vy % 100
+      # The same record on both sides, moved by one place.
+      if round % 9 == 0
+        b.x += b.y
+        b.y += b.vx
+        b.y += b.x
+        b.vx += b.y
+  for b in bodies
+    print(f"{b.id} {b.x} {b.y} {b.vx} {b.vy}")
+  for what in ["add", "take"]
+    for n in 0..5
+      print(what + " " + text(n) + ": " + text(try run(own_path(), [what, text(n)])))
+
+# 0 fits exactly, 1 and 2 have one that doesn't, 3 has both, and 4 is on the other side.
+fn stop_at(what: text, n: int)
+  let high = 9223372036854775807
+  let bodies: [Body] = []
+  for i in 0..12
+    push(bodies, Body(x=i, y=-i, vx=1, vy=2))
+  let last = bodies[11]
+  last.x = high - 1
+  last.y = high - 2
+  if n == 1 or n == 3
+    last.vx = 2
+  if n == 2 or n == 3
+    last.vy = 3
+  if n == 4
+    last.x = -high
+    last.vx = -2
+  if what == "take"
+    last.vx = -last.vx
+    last.vy = -last.vy
+    for b in bodies
+      b.x -= b.vx
+      b.y -= b.vy
+  else
+    for b in bodies
+      b.x += b.vx
+      b.y += b.vy
+  print(f"{last.x} {last.y}")

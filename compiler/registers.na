@@ -173,8 +173,8 @@ fn give_places(m: Maker, r: Registers) -> Places
     r.numbers = r.pairs
     r.numbers_kept = r.pairs_kept
   for o in m.ops
-    if o.kind == "wide_gather" and length(r.pairs) == 0 and length(r.numbers) == length(numbers)
-      # `write_wide` needs one more register for this.
+    if (o.kind == "wide_gather" or o.kind == "store_two") and length(r.pairs) == 0 and length(r.numbers) == length(numbers)
+      # `write_wide` and `write_ints` need one more register for this.
       r.numbers = slice(numbers, 0, length(numbers) - 1)
   let out = give_places_with(m, r, s)
   r.numbers = numbers

@@ -24,8 +24,10 @@ fn lower_pair(w: Whole, m: Maker, p: Place, body: [Stmt], at: int) -> bool
     return false
   let first = s.args[0]
   let second = next.args[0]
-  if first.kind != "field" or second.kind != "field" or not is_number(first.type) or not are_neighbours(w, first, second)
+  if first.kind != "field" or second.kind != "field" or not are_neighbours(w, first, second)
     return false
+  if not is_number(first.type)
+    return lower_ints(w, m, p, s, next)
   let pair = Pair(about=record_index(w, first.args[0].type), holder=holder_of(first.args[0]))
   pair.field = place_in_record(w.records[pair.about], first.name)
   let holder = value(w, m, p, first.args[0])
@@ -43,6 +45,34 @@ fn lower_pair(w: Whole, m: Maker, p: Place, body: [Stmt], at: int) -> bool
   add_op(m, Op(kind="set_two", args=[holder, v], n=place))
   for more in 0..2
     wrote(w, m, p, w.firsts[pair.about] + place_in_record(w.records[pair.about], [first, second][more].name))
+  return true
+
+# The same for ints, only for `b.x += b.vx` and `b.y += b.vy`, or with `-=`. One op does it all, also looking for a sum that is too large.
+# That stops the program before anything is written, with what the first line that fails would say.
+fn lower_ints(w: Whole, m: Maker, p: Place, s: Stmt, next: Stmt) -> bool
+  let first = s.args[0]
+  let from = s.args[1]
+  let how = 0
+  if s.op == "-="
+    how = 1
+  if s.op != "+=" and s.op != "-=" or not w.stops[p.function] or from.kind != "field" or next.args[1].kind != "field"
+    return false
+  let r = record_index(w, first.args[0].type)
+  let field = place_in_record(w.records[r], first.name)
+  if not are_neighbours(w, from, next.args[1]) or is_number(from.type) or reads_field(w, Pair(about=r, field=field), next.args[1])
+    return false
+  let holder = value(w, m, p, first.args[0])
+  let other = value(w, m, p, from.args[0])
+  if not can_read_pair(w, m, holder, first) or not can_read_pair(w, m, other, from)
+    return false
+  let o = Op(kind="store_two", args=[holder, other], n=byte_place(w.records[r], field))
+  let about = w.records[record_index(w, from.args[0].type)]
+  o.version = byte_place(about, place_in_record(about, from.name))
+  for e in [from, next.args[1]]
+    push(o.args, whole_number(m, packed_place(e) + shift_left(how, 20)))
+  add_op(m, o)
+  for e in [first, next.args[0]]
+    wrote(w, m, p, w.firsts[r] + place_in_record(w.records[r], e.name))
   return true
 
 fn pair_kind(op: text) -> text
@@ -65,13 +95,16 @@ fn holder_of(e: Expr) -> text
     return ""
   return list + "[" + e.args[1].name + "]"
 
-# Whether these are numbers in the same record, and the second one comes right after the first.
+# Whether these are numbers or ints in the same record, and the second one comes right after the first.
 fn are_neighbours(w: Whole, a: Expr, b: Expr) -> bool
   let holder = holder_of(a.args[0])
-  if holder == "" or holder != holder_of(b.args[0]) or not is_number(a.type) or not is_number(b.type) or not is_kind(a.args[0].type, "record")
+  if holder == "" or holder != holder_of(b.args[0]) or not is_kind(a.args[0].type, "record")
+    return false
+  let size = size_of_field(a.type)
+  if is_number(a.type) != is_number(b.type) or not is_number(a.type) and (not is_kind(a.type, "int") or not is_kind(b.type, "int") or size != 8)
     return false
   let about = w.records[record_index(w, a.args[0].type)]
-  return byte_place(about, place_in_record(about, a.name)) + 4 == byte_place(about, place_in_record(about, b.name))
+  return byte_place(about, place_in_record(about, a.name)) + size == byte_place(about, place_in_record(about, b.name))
 
 # Whether the field of `first` and the one after it can be read at once.
 fn can_read_pair(w: Whole, m: Maker, holder: int, first: Expr) -> bool
@@ -84,6 +117,7 @@ fn can_read_pair(w: Whole, m: Maker, holder: int, first: Expr) -> bool
     return false
   let about = w.records[record_index(w, first.args[0].type)]
   let place = byte_place(about, place_in_record(about, first.name))
+  let size = size_of_field(first.type)
   let begins = 0
   if m.loop >= 0
     begins = m.loops[m.loop].first
@@ -92,7 +126,7 @@ fn can_read_pair(w: Whole, m: Maker, holder: int, first: Expr) -> bool
   while i > 0 and i > last
     i -= 1
     let set = m.ops[i]
-    if set.kind == "set_field" and set.size == 4 and set.part >= begins and (set.n == place or set.n == place + 4)
+    if set.kind == "set_field" and set.size == size and set.part >= begins and (set.n == place or set.n == place + size)
       return false
   return true
 

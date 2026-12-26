@@ -986,6 +986,8 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     let to = target(f, a, o, -1)
     op_spot(a, 0, false, 4022, to, spot_of(f, a, o), 0)
     move(f, a, o.place, to)
+  else if kind == "store_two"
+    write_ints(f, a, v)
   else if kind == "set_two"
     # movsd [spot], v
     op_spot(a, 242, false, 3857, held_long(f, a, o.args[1], 17) - 16, spot_of(f, a, o), 0)
@@ -1424,6 +1426,62 @@ fn write_two(f: Fast, a: Code, o: Op)
     op_reg(a, 0, false, sum_of_longs("f64" + slice(kind, 3, length(kind))), to - 16, right - 16)
   move(f, a, o.place, to)
 
+# Adds two ints of one record to two of another one at once, or takes them away. `n` and `version` are where they are.
+fn write_ints(f: Fast, a: Code, v: int)
+  let o = f.ops[v]
+  let sum = given_away(f)
+  let to = Spot(base=held(f, a, o.args[0], 1), more=o.n)
+  # movdqu xmm0, [to]; movdqu xmm1, [from]; movaps sum, xmm0
+  op_spot(a, 243, false, 3951, 0, to, 0)
+  op_spot(a, 243, false, 3951, 1, Spot(base=held(f, a, o.args[1], 2), more=o.version), 0)
+  op_reg(a, 0, false, 3880, sum - 16, 0)
+  # A sum doesn't fit when both ints have another sign than it, and a difference when the first has another one than the rest.
+  if is_taken_away(f, o)
+    # psubq sum, xmm1; pxor xmm1, xmm0
+    op_reg(a, 102, false, 4091, sum - 16, 1)
+    op_reg(a, 102, false, 4079, 1, 0)
+  else
+    # paddq sum, xmm1; pxor xmm1, sum
+    op_reg(a, 102, false, 4052, sum - 16, 1)
+    op_reg(a, 102, false, 4079, 1, sum - 16)
+  # pxor xmm0, sum; pand xmm0, xmm1; movmskpd eax, xmm0; test eax, eax; jne late
+  op_reg(a, 102, false, 4079, 0, sum - 16)
+  op_reg(a, 102, false, 4059, 0, 1)
+  op_reg(a, 102, false, 3920, 0, 0)
+  op_reg(a, 0, false, 133, 0, 0)
+  let late = new_label(a)
+  jump_when(f, a, same() + 1, late)
+  push(f.late, Late(label=late, op=v))
+  # movdqu [to], sum
+  op_spot(a, 243, false, 3967, sum - 16, to, 0)
+
+fn is_taken_away(f: Fast, o: Op) -> bool
+  return bit_and(shift_right(f.ops[o.args[2]].n, 20), 15) == 1
+
+# Finds the first of the two that doesn't fit. rax has a bit for each.
+fn write_late_ints(f: Fast, a: Code, o: Op)
+  let left = held(f, a, o.args[0], 1)
+  let right = held(f, a, o.args[1], 2)
+  let first = new_label(a)
+  let end = new_label(a)
+  # test eax, 1; jne first
+  op_reg(a, 0, false, 247, 0, 0)
+  add(a.code, 1, 4)
+  jump_when(f, a, same() + 1, first)
+  for i in 0..2
+    let which = 1 - i
+    if which == 0
+      set_label(a, first)
+    # mov rax, [left]; mov rdx, [right]
+    op_spot(a, 0, true, 139, 0, Spot(base=left, more=o.n + which * 8), 0)
+    op_spot(a, 0, true, 139, 2, Spot(base=right, more=o.version + which * 8), 0)
+    bring(f, a, a.takes_ints[2], const_of(f, small_place(f.ops[o.args[2 + which]].n)))
+    if which == 1
+      jump(a, "e9", end)
+  set_label(a, end)
+  move(f, a, a.takes_ints[0], 0)
+  move(f, a, a.takes_ints[1], 2)
+
 # addsd, subsd, mulsd or divsd
 fn sum_of_longs(kind: text) -> int
   if kind == "f64_add"
@@ -1597,6 +1655,9 @@ fn small_place(at: int) -> int
 # Stops, because a check failed.
 fn write_late(f: Fast, a: Code, v: int, sum: int)
   let o = f.ops[v]
+  if o.kind == "store_two"
+    write_late_ints(f, a, o)
+    return
   if sum >= 0
     # The other way around, this gives back what was there.
     let which = 5
