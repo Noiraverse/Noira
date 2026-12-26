@@ -88,7 +88,7 @@ fn save(m: Mended)
 # Writes a program without mistakes the way this Noira reads it: `/` between ints becomes `//`, and the first line goes.
 fn renew(path: text, files: [Mended], divided: [text], compared: [text])
   let loaded = load_to_fix(path)
-  if length(all_mistakes(loaded)) > 0
+  if length(all_mistakes(loaded, true)) > 0
     return
   let program = loaded.program
   if not program
@@ -192,7 +192,7 @@ fn is_never_below_0(e: Expr, counts: [text]) -> bool
 fn mend(path: text, files: [Mended]) -> [text]
   while true
     let loaded = load_to_fix(path)
-    let mistakes = answer_habits(loaded, all_mistakes(loaded))
+    let mistakes = answer_habits(loaded, all_mistakes(loaded, true))
     if loaded.unreadable != ""
       print_error(loaded.unreadable)
       exit(2)

@@ -180,13 +180,14 @@ fn with_runtime_functions(paths: [text], folder: text, part: bool) -> Program
   return program
 
 # Leaves out the functions that nothing can call, so that nothing has to check them or look into them. A tool gives all the files of an
-# engine for each game, and a small one needs a part of them.
+# engine for each game, and a small one needs a part of them. Most programs need a small part of their libraries too. The program's own
+# functions all stay, because the program's author wants to know what is wrong with them.
 fn drop_uncalled(program: Program)
   let called: [bool] = []
   let waiting: [int] = []
   for i in 0..length(program.functions)
     let f = program.functions[i]
-    let first = f.name == "main" or f.exported or f.outside != "" or number_of_function(program, f.name) != i
+    let first = f.name == "main" or f.exported or f.outside != "" or program.homes[f.file] == "" and not program.runtime_functions or number_of_function(program, f.name) != i
     push(called, first)
     if first
       push(waiting, i)
@@ -250,13 +251,17 @@ fn is_game(path: text) -> bool
 fn about_games(path: text) -> text
   return path + " is the rules of a game, and NoirEngine plays those: `noir run --scene FOLDER`, with the folder of this file. A program has `fn main()`."
 
-# Reads a program, or stops with everything that is wrong with it.
+# Reads a program that gets built, or stops with everything that is wrong with it. What nothing calls in a library doesn't get into
+# the program, so only `noira check` looks at that.
 fn checked(path: text) -> Program
+  return checked_with(path, false)
+
+fn checked_with(path: text, whole: bool) -> Program
   if is_game(path)
     print_error(about_games(path))
     exit(1)
   let loaded = load(path)
-  let mistakes = answer_habits(loaded, all_mistakes(loaded))
+  let mistakes = answer_habits(loaded, all_mistakes(loaded, whole))
   let lines: [text] = []
   let fixes = 0
   for m in mistakes
@@ -310,13 +315,16 @@ fn said_once(loaded: Loaded, mistakes: [Finding]) -> [Finding]
   return out
 
 # The checker leaves out functions that couldn't be read, and only looks at a program when the rest of it could.
-fn all_mistakes(loaded: Loaded) -> [Finding]
+# `whole` is for looking at all of it. Otherwise this leaves out what the program can't reach in its libraries.
+fn all_mistakes(loaded: Loaded, whole: bool) -> [Finding]
   let program = loaded.program
   let wrong = loaded.mistakes
   if loaded.unreadable != "" or not program or program.broken
     return sorted(wrong)
   let names = settle_names(program)
   if length(names) == 0
+    if not whole
+      drop_uncalled(program)
     names = check(program)
   for m in names
     push(wrong, m)
@@ -329,6 +337,8 @@ fn all_mistakes(loaded: Loaded) -> [Finding]
     let other = load(loaded.paths[0]).program
     if other
       settle_names(other)
+      if not whole
+        drop_uncalled(other)
       check(other)
       return check_owners(other, other.kinds)
   return wrong
@@ -336,7 +346,7 @@ fn all_mistakes(loaded: Loaded) -> [Finding]
 # A program with its types, or everything that is wrong with it.
 fn typed(path: text) -> text
   let loaded = load(path)
-  let mistakes = all_mistakes(loaded)
+  let mistakes = all_mistakes(loaded, true)
   if loaded.unreadable != ""
     return "unreadable"
   let out: [text] = []

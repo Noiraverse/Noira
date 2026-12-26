@@ -439,6 +439,23 @@ fn test_library(t: Tests) or mistake
   if is_command(t, "node")
     try call_library(t, "node", "tests/calls.mjs", "web", "tests/library/calls-web.out")
   try inside_rust(t)
+  try test_unreached(t)
+
+# Building leaves out what a program can't reach in a library, and checking looks at all of it.
+fn test_unreached(t: Tests) or mistake
+  let folder = t.folder + "/unreached"
+  try make_folder(folder)
+  try make_folder(folder + "/libraries")
+  try write_file(folder + "/libraries/parts.na", "fn used(n: int) -> int\n  return n + 1\n\nfn unused() -> int\n  return \"a\"\n")
+  try write_file(folder + "/main.na", "use parts\n\nfn main()\n  print(parts.used(1))\n")
+  try write_file(folder + "/wrong.na", "use parts\n\nfn main()\n  print(parts.used(1))\n\nfn own() -> int\n  return \"a\"\n")
+  let built = try output_of(t, t.compiler, ["build", folder + "/main.na", "--out", folder + "/main"], "", false)
+  let got = try output_of(t, folder + "/main", [], "", false)
+  check_that(t, "building with a mistake that nothing reaches", join(got, "\n") == "2\nexit 0", join(built, "\n") + join(got, "\n"))
+  let said = join(try output_of(t, t.compiler, ["check", folder + "/main.na"], "", false), "\n")
+  check_that(t, "checking all of a library", says(said, "parts.na:5:") and says(said, "exit 1"), said)
+  said = join(try output_of(t, t.compiler, ["build", folder + "/wrong.na", "--out", folder + "/wrong"], "", false), "\n")
+  check_that(t, "building with a mistake in the program's own function", says(said, "wrong.na:7:") and says(said, "exit 1"), said)
 
 # A Rust program that has the code of a library inside of it.
 fn inside_rust(t: Tests) or mistake
