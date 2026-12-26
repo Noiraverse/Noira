@@ -22,7 +22,7 @@ use apart
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
 # `writes` says of each function what kinds of memory it changes, itself or through others, and `written` has those that it changes. `raw` says whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false arm=false flat_lists=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]] mixed:[int]
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false arm=false flat_lists=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]] gives:[int] mixed:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -245,11 +245,23 @@ fn flat_record(w: Whole, type: text) -> int
 # Where item `index` of such a list is.
 fn flat_item(w: Whole, m: Maker, list: int, index: int, tag: int, r: int) -> int
   let size = size_of_record(w.records[r])
+  # `heap[i * 2 + 1]` is a fixed step behind `heap[i * 2]`, and that is one multiplication.
+  let more = 0
+  let by = m.ops[index]
+  if by.kind == "add" and is_const(m, by.args[1]) and m.ops[by.args[1]].n > -1000 and m.ops[by.args[1]].n < 1000
+    more = m.ops[by.args[1]].n * size
+    index = by.args[0]
+    by = m.ops[index]
+  if by.kind == "mul" and is_const(m, by.args[1]) and m.ops[by.args[1]].n > 0 and m.ops[by.args[1]].n < 1000
+    size *= m.ops[by.args[1]].n
+    index = by.args[0]
   let from = both(m, "mul", false, index, whole_number(m, size))
-  for by in 3..7
-    if size == shift_left(1, by)
-      from = both(m, "shl", false, index, whole_number(m, by))
+  for bits in 3..12
+    if size == shift_left(1, bits)
+      from = both(m, "shl", false, index, whole_number(m, bits))
   let out = both(m, "add", false, items_of(w, m, list, tag), from)
+  if more != 0
+    out = pure(m, Op(kind="add", args=[out, whole_number(m, more)]))
   m.ops[out].flat = true
   return out
 
@@ -640,6 +652,9 @@ fn lower_return(w: Whole, m: Maker, p: Place, s: Stmt)
     return
   if out >= 0
     leave(m, out, v)
+  else if length(w.gives) > 0 and w.gives[p.function] >= 0
+    leave_fields(w, m, p, w.gives[p.function], v)
+    end_function(m, -1)
   else
     end_function(m, v)
 
@@ -762,10 +777,30 @@ fn has_few_rounds(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> 
   for callee in callees
     if can_inline(w, p, callee)
       size += w.sizes[callee]
+  let all_rounds = rounds * size - (rounds - 1) * size_for_one(w, p, s.body, s.name)
   # What isn't in another loop here mostly runs only once in a while.
   if m.loop < 0
-    return rounds * size <= 80
-  return rounds * size <= 200
+    return all_rounds <= 80
+  return all_rounds <= 200
+
+# How much of `body` is only there for one round, as behind `if way == 2`. In all others, nothing is left of it.
+fn size_for_one(w: Whole, p: Place, body: [Stmt], name: text) -> int
+  let size = 0
+  for s in body
+    for arm in s.arms
+      let condition = arm.condition
+      if condition
+        if asks_for_one(condition, name)
+          let writes: [bool] = []
+          for i in 0..w.tags
+            push(writes, false)
+          size += look_at(w, p.function, condition, writes, []) + look_at_body(w, p.function, arm.body, writes, [])
+  return size
+
+fn asks_for_one(e: Expr, name: text) -> bool
+  if e.kind == "and"
+    return asks_for_one(e.args[0], name)
+  return e.kind == "==" and e.args[0].kind == "name" and e.args[0].name == name and e.args[1].kind == "int"
 
 fn has_loop(body: [Stmt]) -> bool
   for s in body
@@ -980,7 +1015,7 @@ fn change_one_place(w: Whole, m: Maker, p: Place, condition: Expr, s: Stmt)
   if not is_sure(p, target.args[1])
     # Without items, 0 would be too far, but it doesn't matter then.
     check_item(w, m, "check_index", index, both(m, "or", false, length_of(w, m, list, tag), not_so), target.args[1])
-  let nowhere = both(m, "add", false, pure(m, Op(kind="globals")), whole_number(m, globals_size() - 8))
+  let nowhere = both(m, "add", false, pure(m, Op(kind="globals")), whole_number(m, given_place() - 8))
   let items = chosen(m, compare, first, items_of(w, m, list, tag), nowhere)
   let v = value(w, m, p, s.args[1])
   let size = size_in_list(w, target.args[0].type)
@@ -2060,6 +2095,8 @@ fn call_function(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int
     let wants = is_number(f.params[i].type)
     if w.apart[callee][i] >= 0
       give_fields(w, m, given, w.apart[callee][i], args[i])
+      if f.params[i].taken
+        call_function(w, m, p, function_named(w, true, dropping(w, f.params[i].type)), [args[i]], 0)
     else if wants and not m.ops[args[i]].number
       push(given, one(m, "number_at", true, args[i]))
     else if not wants and m.ops[args[i]].number
@@ -2077,6 +2114,8 @@ fn call_function(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int
   else
     for tag in w.written[callee]
       changed(m, tag)
+  if length(w.gives) > 0 and w.gives[callee] >= 0 and not w.ends[callee]
+    return fetch_fields(w, m, p, w.gives[callee], at)
   if w.ends[callee]
     m.parts[m.at].how = "stop"
     m.at = -1

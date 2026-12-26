@@ -20,7 +20,7 @@ fn most_given() -> int
 
 # One value of one function. `reads` says which fields the function reads itself, and `gives` are those that it hands the
 # record to.
-record Apart function=0 param=0 record_at=0 fine=true reads:[bool] gives:[int]
+record Apart function=0 param=0 record_at=0 fine=true taken=false reads:[bool] gives:[int]
 
 # Fills `w.apart`: for each function the number of the record of each value, or -1.
 fn find_apart(w: Whole)
@@ -32,13 +32,17 @@ fn find_apart(w: Whole)
     for j in 0..length(f.params)
       let one = Apart(function=i, param=j, fine=false)
       let type = f.params[j].type
-      if not w.owners[i] and not w.raw[i] and f.outside == "" and not f.exported and not f.params[j].taken and is_kind(type, "record")
+      if not w.owners[i] and not w.raw[i] and f.outside == "" and not f.exported and is_kind(type, "record")
         one.record_at = record_index(w, type)
         let r = w.records[one.record_at]
         one.fine = w.records[one.record_at].name == name_of(type) and length(r.fields) > 0 and length(r.fields) <= most_apart() and is_plain_record(r)
+        one.taken = f.params[j].taken
+        if one.taken and dropping(w, type) == ""
+          one.fine = false
         for k in 0..length(r.fields)
-          push(one.reads, false)
-          if w.writes[i][w.firsts[one.record_at] + k]
+          # What it keeps can go into a list, and then all of it is read.
+          push(one.reads, one.taken)
+          if not one.taken and w.writes[i][w.firsts[one.record_at] + k]
             one.fine = false
       push(all_of, one)
   push(firsts, length(all_of))
@@ -92,6 +96,56 @@ fn find_apart(w: Whole)
   for a in all_of
     if a.fine
       w.apart[a.function][a.param] = a.record_at
+  for i in 0..length(w.functions)
+    push(w.gives, gives_fields(w, i))
+
+# The function that frees such a record, or "" when none was needed so far.
+fn dropping(w: Whole, type: text) -> text
+  let program = w.program
+  if program
+    for i in 0..length(program.kinds)
+      if program.kinds[i] == type and function_named(w, true, "drop_" + text(i)) >= 0
+        return "drop_" + text(i)
+  return ""
+
+# A function that always gives back a new small record leaves its fields where `given_place` says, and whoever called it takes them from
+# there right away. Mostly, that needs no memory on either side then. This is the number of the record, or -1 for all other functions.
+fn gives_fields(w: Whole, i: int) -> int
+  let f = w.functions[i]
+  if w.owners[i] or w.raw[i] or f.outside != "" or f.exported or f.fails or not f.fresh or not is_kind(f.gives, "record")
+    return -1
+  let r = record_index(w, f.gives)
+  if w.records[r].name != name_of(f.gives) or not is_plain_record(w.records[r]) or size_of_record(w.records[r]) > 64 or dropping(w, f.gives) == ""
+    return -1
+  return r
+
+# The place in `globals` for that.
+fn given_place() -> int
+  return globals_size() - 64
+
+fn leave_fields(w: Whole, m: Maker, p: Place, r: int, holder: int)
+  let about = w.records[r]
+  let values: [int] = []
+  for k in 0..length(about.fields)
+    push(values, read_field(w, m, holder, r, k))
+  call_function(w, m, p, function_named(w, true, dropping(w, about.name)), [holder], 0)
+  let to = pure(m, Op(kind="globals"))
+  for k in 0..length(values)
+    add_op(m, Op(kind="set_field", args=[to, values[k]], n=given_place() + byte_place(about, k), size=size_of_field(about.fields[k].type)))
+
+fn fetch_fields(w: Whole, m: Maker, p: Place, r: int, at: int) -> int
+  let about = w.records[r]
+  let from = pure(m, Op(kind="globals"))
+  let values: [int] = []
+  for k in 0..length(about.fields)
+    let type = about.fields[k].type
+    push(values, add_op(m, Op(kind="field", number=is_number(type), args=[from], n=given_place() + byte_place(about, k), size=size_of_field(type), tag=w.own, version=version_of(m.parts[m.at], w.own))))
+  let out = call_function(w, m, p, function_named(w, true, "new_record"), [whole_number(m, size_of_record(about))], at)
+  if m.ops[out].kind == "call"
+    m.ops[out].made = size_of_record(about)
+  for k in 0..length(values)
+    set_field(w, m, r, k, out, values[k])
+  return out
 
 fn look_for_uses(w: Whole, all_of: [Apart], firsts: [int], i: int, body: [Stmt])
   for s in body
@@ -125,6 +179,12 @@ fn look_for_use(w: Whole, all_of: [Apart], firsts: [int], i: int, e: Expr)
       if a.fine
         a.reads[place_in_record(w.records[a.record_at], e.name)] = true
     return
+  if e.kind == "call" and callee_of(w, false, e) < 0 and is_in(["push", "insert"], without_mark(e.name)) and flat_record(w, e.args[0].type) >= 0
+    let last = e.args[length(e.args) - 1]
+    if last.kind == "name" and last.own != "dup" and last.after == ""
+      for k in 0..length(e.args) - 1
+        look_for_use(w, all_of, firsts, i, e.args[k])
+      return
   let callee = -1
   if e.kind == "call"
     callee = callee_of(w, false, e)
@@ -186,7 +246,8 @@ fn add_params(w: Whole, m: Maker, p: Place, index: int)
       let size = size_of_record(w.records[r])
       let holder = call_named(w, m, p, "new_record", [whole_number(m, size)], Expr(file=f.file, line=f.line, col=f.col))
       m.ops[holder].made = size
-      m.ops[holder].apart = true
+      # One that it owns can also go somewhere else as a whole, if it has to.
+      m.ops[holder].apart = not f.params[i].taken
       for k in 0..length(w.records[r].fields)
         start_field(w, m, r, k, holder, values[at])
         at += 1

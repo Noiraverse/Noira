@@ -758,10 +758,35 @@ fn chosen(m: Maker, compare: int, first_is_yes: bool, a: int, b: int) -> int
     if m.ops[yes].n == 0 and m.ops[no].n == 1
       return one(m, "not", false, compare)
   let by = m.ops[compare]
+  if by.kind == "eq" and is_const(m, by.args[1]) and m.ops[by.args[1]].n == 0 and count_tests(m, by.args[0]) < 4
+    # It says when it is 0, so the second value is the one for 1.
+    let otherwise = yes
+    return chosen_by(m, by.args[0], no, otherwise)
   let less = 0
   if by.kind == "lt"
     less = 1
   return pure(m, Op(kind="choose", args=[by.args[0], by.args[1], yes, no], n=less, address=m.ops[a].address and m.ops[b].address))
+
+# How many comparisons say together whether this is 1 or 0, or 100 when it isn't made of comparisons.
+fn count_tests(m: Maker, v: int) -> int
+  let o = m.ops[v]
+  if o.kind == "eq" or o.kind == "lt"
+    return 1
+  if o.kind != "and" and o.kind != "or"
+    return 100
+  return count_tests(m, o.args[0]) + count_tests(m, o.args[1])
+
+# One choice for each comparison takes fewer steps than first making 1 or 0 of each of them: `yes` when `by` is 1, and `no` when it's 0.
+fn chosen_by(m: Maker, by: int, yes: int, no: int) -> int
+  let o = m.ops[by]
+  if o.kind == "or"
+    return chosen_by(m, o.args[0], yes, chosen_by(m, o.args[1], yes, no))
+  if o.kind == "and"
+    return chosen_by(m, o.args[0], chosen_by(m, o.args[1], yes, no), no)
+  let less = 0
+  if o.kind == "lt"
+    less = 1
+  return pure(m, Op(kind="choose", args=[o.args[0], o.args[1], yes, no], n=less, address=m.ops[yes].address and m.ops[no].address))
 
 fn copy_values(m: Maker, values: [int])
   for i in 0..length(values)

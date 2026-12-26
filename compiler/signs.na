@@ -10,8 +10,9 @@ use middle
 
 # `moved` has the value to take instead of each one, or -1. `halved` says which sums `divide_faster` has changed, and `most`
 # how large the value can be that they divide. `steps` is how much one question may still look at. `checks` has the last check of an
-# index for each value that such an index is so much more or less than, and `older` the one before each check, or -1.
-record Signs moved:[int] halved:[bool] most:[int] zero=-1 steps=0 checks:[int] older:[int]
+# index for each value that such an index is so much more or less than, and `older` the one before each check, or -1. `asking` has the
+# variables that `most_of_phi` is still looking at.
+record Signs asking:[int] moved:[int] halved:[bool] most:[int] zero=-1 steps=0 checks:[int] older:[int]
 
 fn settle_signs(m: Maker)
   let some = false
@@ -79,19 +80,86 @@ fn settle_signs(m: Maker)
 
 # Whether a loop or an `if` around this has already found out that the index is below the length, and it can't be below 0.
 fn is_inside(m: Maker, s: Signs, o: Op, i: int) -> bool
-  let at = o.part
+  if not stays_below(m, s, Climb(), o.args[0], goes(s, o.args[1]), o.part, i)
+    return false
+  return asked(m, s, o.args[0]) >= 0 or never_below_0(m, s, o.args[0], o.part, i)
+
+# Whether what was compared or checked on the way to the op `at` in `part` makes sure that `v` is less than `limit`. For a variable of a
+# loop, that has to be so at the end of each way that it gets a value from, and the limit has to stay the same meanwhile.
+fn stays_below(m: Maker, s: Signs, c: Climb, v: int, limit: int, part: int, at: int) -> bool
+  v = goes(s, v)
+  c.steps -= 1
+  if c.steps < 0
+    return false
+  let o = m.ops[v]
+  let up = part
   let far = 0
-  while at >= 0 and far < 40
-    let part = m.parts[at]
-    if part.fact >= 0 and part.truth
-      let fact = m.ops[part.fact]
-      if fact.kind == "lt" and fact.args[0] == o.args[0] and fact.args[1] == o.args[1]
-        return asked(m, s, o.args[0]) >= 0 or never_below_0(m, s, o.args[0], o.part, i)
-    if part.above == at
-      return false
-    at = part.above
+  while up >= 0 and far < 40
+    let here = m.parts[up]
+    if here.fact >= 0
+      let fact = m.ops[here.fact]
+      if fact.kind == "lt" and here.truth and goes(s, fact.args[1]) == limit
+        let less = goes(s, fact.args[0])
+        if less == v or o.kind == "const" and is_const(m, less) and m.ops[less].n >= o.n
+          return true
+      if fact.kind == "eq" and not here.truth and o.kind == "const" and o.n == 0 and m.ops[limit].most >= 0
+        if goes(s, fact.args[0]) == limit and is_number_op(m, goes(s, fact.args[1]), 0)
+          return true
+    if here.above == up
+      up = -1
+    else
+      up = here.above
     far += 1
-  return false
+  if o.kind == "choose" and not o.number and not o.wide
+    return stays_below(m, s, c, o.args[2], limit, part, at) and stays_below(m, s, c, o.args[3], limit, part, at)
+  if o.kind != "phi" or m.ops[limit].part == o.part or not above(m, m.ops[limit].part, o.part)
+    return false
+  if is_among(c.ways, v)
+    return true
+  push(c.ways, v)
+  let from = m.parts[o.part].from
+  if length(from) != length(o.args)
+    return false
+  for i in 0..length(from)
+    if not stays_below(m, s, c, o.args[i], limit, from[i], length(m.ops))
+      return false
+  return true
+
+# The most that this can be at the end of `part`, or the highest int. A variable that gets its own value again gets no more by that.
+fn highest_at(m: Maker, s: Signs, c: Climb, v: int, part: int) -> int
+  v = goes(s, v)
+  let o = m.ops[v]
+  c.steps -= 1
+  if c.steps < 0
+    return highest_int()
+  if o.kind == "const"
+    return o.n
+  let out = compared_most(m, s, v, part)
+  if out < highest_int()
+    return out
+  if o.most >= 0
+    return o.most
+  if o.kind == "choose" and not o.number and not o.wide
+    return larger(highest_at(m, s, c, o.args[2], part), highest_at(m, s, c, o.args[3], part))
+  if o.kind != "phi" or o.number or o.wide
+    return highest_int()
+  if is_among(c.ways, v)
+    return -highest_int()
+  push(c.ways, v)
+  let from = m.parts[o.part].from
+  if length(from) != length(o.args)
+    return highest_int()
+  let most = -highest_int()
+  for i in 0..length(from)
+    most = larger(most, highest_at(m, s, c, o.args[i], from[i]))
+    if most == highest_int()
+      return most
+  return most
+
+fn larger(a: int, b: int) -> int
+  if a > b
+    return a
+  return b
 
 fn is_sum_check(o: Op) -> bool
   return o.kind == "check_add" or o.kind == "check_sub" or o.kind == "check_mul"
@@ -166,16 +234,22 @@ fn climbs(m: Maker, s: Signs, c: Climb, v: int, part: int, at: int) -> bool
     return climbs(m, s, c, o.args[2], part, at) and climbs(m, s, c, o.args[3], part, at)
   if o.kind == "add" and is_const(m, o.args[1])
     return climbs(m, s, c, o.args[0], part, at) and is_checked_sum(m, s, o.args[0], m.ops[o.args[1]].n, part, at)
+  if o.kind == "mul" and is_const(m, o.args[1]) and m.ops[o.args[1]].n >= 0
+    return was_multiplied(m, s, o.args[0], m.ops[o.args[1]].n, part, at) and climbs(m, s, c, o.args[0], part, at)
   if o.kind == "shl" and is_const(m, o.args[1]) and m.ops[o.args[1]].n < 32
     let by = shift_left(1, m.ops[o.args[1]].n)
-    let check = s.checks[base_of(m, o.args[0])]
-    while check >= 0
-      let k = m.ops[check]
-      if k.kind == "check_mul" and k.args[0] == o.args[0] and is_const(m, k.args[1]) and m.ops[k.args[1]].n == by and made_before(m, check, part, at)
-        return climbs(m, s, c, o.args[0], part, at)
-      check = s.older[check]
-    return false
+    return was_multiplied(m, s, o.args[0], by, part, at) and climbs(m, s, c, o.args[0], part, at)
   return asked(m, s, v) >= 0
+
+# Whether a check has made sure that `v * by` fits.
+fn was_multiplied(m: Maker, s: Signs, v: int, by: int, part: int, at: int) -> bool
+  let check = s.checks[base_of(m, v)]
+  while check >= 0
+    let k = m.ops[check]
+    if k.kind == "check_mul" and k.args[0] == v and is_const(m, k.args[1]) and m.ops[k.args[1]].n == by and made_before(m, check, part, at)
+      return true
+    check = s.older[check]
+  return false
 
 # Whether checks have made sure that `base + more` fits, in one step or in a few.
 fn is_checked_sum(m: Maker, s: Signs, base: int, more: int, part: int, at: int) -> bool
@@ -312,6 +386,11 @@ fn range_of(m: Maker, s: Signs, v: int, part: int) -> Range
     return with_value(with_value(a, b.low), b.high)
   if o.kind == "phi" and not o.number and not o.wide and has_small_steps(m, s, goes(s, v))
     return Range(low=-shift_left(1, 60), high=shift_left(1, 60))
+  if o.kind == "phi" and not o.number and not o.wide
+    let high = highest_at(m, s, Climb(), v, part)
+    if high >= 0 and high < shift_left(1, 60) and never_below_0(m, s, v, part, length(m.ops))
+      return Range(high=high)
+    return any_int()
   if o.kind == "shl" and is_const(m, o.args[1])
     let a = range_in(m, s, o.args[0], part)
     let by = m.ops[o.args[1]].n
@@ -491,6 +570,15 @@ fn turns_around(m: Maker, s: Signs, o: Op) -> bool
 
 # A variable where ways come together. All of the variables that it gets its value from are looked at together.
 fn most_of_phi(m: Maker, s: Signs, v: int) -> int
+  if is_among(s.asking, v)
+    # It depends on itself in a way that says nothing.
+    return -1
+  push(s.asking, v)
+  let out = most_of_ways(m, s, v)
+  pop(s.asking)
+  return out
+
+fn most_of_ways(m: Maker, s: Signs, v: int) -> int
   let ways = [v]
   let from: [int] = []
   let i = 0

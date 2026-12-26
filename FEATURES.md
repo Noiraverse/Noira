@@ -462,6 +462,13 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.95
+
+- Inside a loop, an index that every way there has compared with the length isn't checked again, and a sum that can't get too large isn't either. A heap with a list in it needs a third less time.
+- A function that takes a small record or gives a new one back hands over its fields, so mostly no memory is needed for it.
+- `if way == 2` in a short loop over fixed numbers counts once when Noira decides whether to write all rounds out.
+- A choice between two values that depends on two or three comparisons takes one step for each of them.
+
 ### 0.3.94
 
 - Lists that are sorted can have their records inside now too. Grouping 100,000 sorted records takes 3.0 ms instead of 8.6. Sorting them takes 4.6 ms instead of 3.1, because the records themselves move.

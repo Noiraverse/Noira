@@ -59,6 +59,8 @@ fn is_compare(o: Op) -> bool
 fn fold_address(m: Maker, o: Op)
   fold_scaled(m, o)
   let kind = o.kind
+  if kind == "field" or kind == "set_field"
+    fold_field(m, o)
   if kind == "and" and is_const(m, o.args[1]) and m.ops[o.args[1]].n == 4294967295 and m.ops[o.args[0]].kind == "mul"
     # A multiplication of 32 bits leaves out the others by itself.
     o.args = [m.ops[o.args[0]].args[0], m.ops[o.args[0]].args[1]]
@@ -74,6 +76,12 @@ fn fold_address(m: Maker, o: Op)
   if kind == "item" or kind == "set_item" or kind == "set_items"
     fold_into(m, o, 1, o.size)
   fold_into(m, o, 0, 1)
+
+# A field of a record in a list, where that is a fixed step behind another one.
+fn fold_field(m: Maker, o: Op)
+  let inner = m.ops[o.args[0]]
+  if inner.kind == "add" and inner.flat and is_const(m, inner.args[1]) and m.ops[inner.args[1]].n > 0
+    fold_into(m, o, 0, 1)
 
 # `load(at + i * 8)` reads item `i` of what begins at `at`, and there is one instruction for that.
 fn fold_scaled(m: Maker, o: Op)
