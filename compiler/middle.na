@@ -20,6 +20,7 @@ use check
 #   xor            the bits that are in only one of two ints
 #   turn           the lowest 32 bits, turned to the right. The others are 0 after that
 #   mul_low        the lowest 32 bits of a product, with 0 above them. `registers.na` makes these
+#   shr, udiv      the same as `sar` and `div` for ints without a sign
 #   mulh           the upper 64 bits of a product, with a sign. WebAssembly has no such thing
 #   fadd, fsub, fmul, fdiv, fneg, feq, flt, fle                       numbers
 #   fmin, fmax     the first number when it is less, or more, and otherwise the second one. Not for WebAssembly
@@ -187,7 +188,7 @@ fn can_leave(m: Maker, o: Op, part: int) -> bool
   if o.kind == "const" or o.kind == "words" or o.kind == "globals" or o.kind == "byte"
     return false
   # Nothing has looked in front of the loop whether this divides by 0.
-  if (o.kind == "div" or o.kind == "rem") and (not is_const(m, o.args[1]) or m.ops[o.args[1]].n == 0)
+  if (o.kind == "div" or o.kind == "rem" or o.kind == "udiv") and (not is_const(m, o.args[1]) or m.ops[o.args[1]].n == 0)
     return false
   if o.tag >= 0 and (not o.safe or version_of(m.parts[part], o.tag) != o.version)
     return false
@@ -217,11 +218,13 @@ fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
       return whole_number(m, shift_left(x, y))
     if kind == "sar" and y >= 0 and y < 64
       return whole_number(m, shift_right(x, y))
+    if kind == "shr" and y > 0 and y < 64
+      return whole_number(m, bit_and(shift_right(x, y), shift_right(highest_int(), y - 1)))
     if kind == "eq"
       return truth_of(m, x == y)
     if kind == "lt"
       return truth_of(m, x < y)
-  if (kind == "add" or kind == "sub" or kind == "or" or kind == "xor" or kind == "shl" or kind == "sar") and is_const(m, b) and m.ops[b].n == 0
+  if (kind == "add" or kind == "sub" or kind == "or" or kind == "xor" or kind == "shl" or kind == "sar" or kind == "shr") and is_const(m, b) and m.ops[b].n == 0
     return a
   if kind == "add" and is_const(m, a)
     return both(m, kind, number, b, a)
@@ -793,7 +796,7 @@ fn cost_of(m: Maker, o: Op) -> int
     return 0
   if kind == "add" or kind == "sub" or kind == "and" or kind == "or" or kind == "xor" or kind == "eq" or kind == "lt" or kind == "neg" or kind == "not"
     return 1
-  if (kind == "shl" or kind == "sar") and is_const(m, o.args[1])
+  if (kind == "shl" or kind == "sar" or kind == "shr") and is_const(m, o.args[1])
     return 1
   if kind == "mul"
     return 2

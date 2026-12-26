@@ -1,0 +1,36 @@
+# Ints whose 64 bits all count, without a sign.
+fn show(a: int, b: int)
+  print(f"{a} {b}: {unsigned_div(a, b)} {unsigned_rem(a, b)} {unsigned_less(a, b)}")
+
+fn by_fixed(a: int)
+  print(f"{unsigned_div(a, 1)} {unsigned_div(a, 2)} {unsigned_div(a, 3)} {unsigned_div(a, 10)} {unsigned_div(a, 1000)} {unsigned_div(a, 4096)} {unsigned_div(a, 1000000007)} {unsigned_div(a, 3000000000000000000)} {unsigned_div(a, -5)}")
+  print(f"{unsigned_rem(a, 1)} {unsigned_rem(a, 2)} {unsigned_rem(a, 3)} {unsigned_rem(a, 10)} {unsigned_rem(a, 1000)} {unsigned_rem(a, 4096)} {unsigned_rem(a, 1000000007)} {unsigned_rem(a, 3000000000000000000)} {unsigned_rem(a, -5)}")
+  print(f"{unsigned_shift_right(a, 0)} {unsigned_shift_right(a, 1)} {unsigned_shift_right(a, 33)} {unsigned_shift_right(a, 63)}")
+
+# As its digits.
+fn unsigned(n: int) -> text
+  if unsigned_less(n, 10)
+    return text(n)
+  return unsigned(unsigned_div(n, 10)) + text(unsigned_rem(n, 10))
+
+fn main()
+  let few = [0, 1, 2, 7, 10, 999, 4096, 1000000007, 9223372036854775807, -9223372036854775807 - 1, -1, -2, -5, -1000]
+  for a in few
+    for b in few
+      if b != 0
+        show(a, b)
+    by_fixed(a)
+    print(unsigned(a))
+  let x = 88172645463325252
+  let sum = 0
+  for i in 0..1000
+    x = bit_xor(x, shift_left(x, 13))
+    x = bit_xor(x, unsigned_shift_right(x, 7))
+    x = bit_xor(x, shift_left(x, 17))
+    let by = unsigned_shift_right(x, i % 64)
+    sum += unsigned_rem(x, 1000) + unsigned_rem(x, i + 1)
+    if by != 0
+      sum += unsigned_rem(unsigned_div(x, by), 977) + unsigned_rem(unsigned_rem(x, by), 977)
+  print(f"{x} {sum}")
+  print(unsigned_shift_right(-1, length(few) - 14))
+  print(unsigned_div(sum, length(few) - 14))

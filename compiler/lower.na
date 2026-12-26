@@ -2042,6 +2042,33 @@ fn divided_down(w: Whole, m: Maker, rest: bool, a: int, b: int) -> int
     return both(m, "add", false, left, both(m, "and", false, b, both(m, "sub", false, zero, less)))
   return both(m, "sub", false, out, less)
 
+# The same when all 64 bits of both count, and none of them is a sign.
+fn divided_unsigned(w: Whole, m: Maker, rest: bool, a: int, b: int) -> int
+  let by = 0
+  if is_const(m, b)
+    by = m.ops[b].n
+  if by > 0 and bit_and(by, by - 1) == 0
+    if rest
+      return both(m, "and", false, a, whole_number(m, by - 1))
+    return both(m, "shr", false, a, whole_number(m, power_of_two(by)))
+  if by <= 0 or by > shift_left(1, 61)
+    let out = pure(m, Op(kind="udiv", args=[a, b]))
+    if rest
+      return both(m, "sub", false, a, both(m, "mul", false, out, b))
+    return out
+  # First without the last bit, which leaves no sign. Then twice that and the bit, which can be `by` once more.
+  let half = both(m, "shr", false, a, whole_number(m, 1))
+  let left = both(m, "mul", false, divided_down(w, m, true, half, b), whole_number(m, 2))
+  left = both(m, "add", false, left, both(m, "and", false, a, whole_number(m, 1)))
+  if rest
+    let less = both(m, "sub", false, left, b)
+    let out = both(m, "add", false, less, both(m, "and", false, b, both(m, "sar", false, less, whole_number(m, 63))))
+    if not is_const(m, out)
+      m.ops[out].most = by - 1
+    return out
+  let twice = both(m, "mul", false, divided_down(w, m, false, half, b), whole_number(m, 2))
+  return both(m, "add", false, twice, one(m, "not", false, both(m, "lt", false, left, b)))
+
 # `a` divided by a number above 0 that the program names, or what is left. Processors take several times as long to divide
 # as to multiply, so this multiplies by 2^(63 + BITS) / BY, takes the upper half, and shifts it.
 # Granlund and Montgomery, "Division by invariant integers using multiplication", figure 5.2.
@@ -2446,12 +2473,21 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return both(m, "xor", false, args[0], args[1])
   if name == "rotate_right"
     return both(m, "turn", false, args[0], args[1])
-  if name == "shift_left" or name == "shift_right"
+  if name == "unsigned_less"
+    let turned = whole_number(m, shift_left(1, 63))
+    return both(m, "lt", false, both(m, "xor", false, args[0], turned), both(m, "xor", false, args[1], turned))
+  if name == "unsigned_div" or name == "unsigned_rem"
+    if not is_const(m, args[1]) or m.ops[args[1]].n == 0
+      pure_check(m, Op(kind="check_zero", args=[args[1], args[1]], n=packed_place(e.args[1])))
+    return divided_unsigned(w, m, name == "unsigned_rem", args[0], args[1])
+  if name == "shift_left" or name == "shift_right" or name == "unsigned_shift_right"
     let by = m.ops[args[1]]
     if by.kind != "const" or by.n < 0 or by.n > 63
       pure_check(m, Op(kind="check_shift", args=[args[1], args[1]], n=packed_place(e)))
     if name == "shift_left"
       return both(m, "shl", false, args[0], args[1])
+    if name == "unsigned_shift_right"
+      return both(m, "shr", false, args[0], args[1])
     return both(m, "sar", false, args[0], args[1])
   if is_in(["get_byte", "get_int32", "get_number", "put_byte", "put_int32", "put_number"], name)
     return lower_bytes(w, m, name, args, packed_place(e))

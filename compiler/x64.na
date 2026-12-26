@@ -1266,7 +1266,7 @@ fn write_int_op(f: Fast, a: Code, o: Op)
   let left = o.args[0]
   let right = o.args[1]
   let by = f.ops[right]
-  if kind == "div" or kind == "rem"
+  if kind == "div" or kind == "rem" or kind == "udiv"
     write_division(f, a, o)
     return
   if kind == "mulh"
@@ -1295,8 +1295,10 @@ fn write_int_op(f: Fast, a: Code, o: Op)
     op_reg(a, 0, false, 139, to, held(f, a, left, to))
     move(f, a, o.place, to)
     return
-  if kind == "shl" or kind == "sar"
+  if kind == "shl" or kind == "sar" or kind == "shr"
     let which = 4
+    if kind == "shr"
+      which = 5
     if kind == "sar"
       which = 7
     if by.kind == "const"
@@ -1419,6 +1421,13 @@ fn power_of_two(n: int) -> int
 fn write_division(f: Fast, a: Code, o: Op)
   let by = f.ops[o.args[1]]
   bring(f, a, 0, o.args[0])
+  if o.kind == "udiv"
+    let with = held(f, a, o.args[1], 1)
+    # xor edx, edx; div with
+    put(a, "31 d2")
+    op_reg(a, 0, true, 247, 6, with)
+    move(f, a, o.place, 0)
+    return
   let end = new_label(a)
   let power = -1
   if by.kind == "const"

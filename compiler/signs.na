@@ -559,6 +559,10 @@ fn most_of(m: Maker, s: Signs, v: int) -> int
     return 1
   if kind == "turn"
     return 4294967295
+  if kind == "shr"
+    if is_const(m, o.args[1]) and m.ops[o.args[1]].n > 0
+      return shift_right(highest_int(), m.ops[o.args[1]].n - 1)
+    return -1
   if kind == "phi"
     return most_of_phi(m, s, goes(s, v))
   if kind == "choose"
