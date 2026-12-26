@@ -1,0 +1,106 @@
+noira 1
+# How an app for Android starts on Intel and AMD processors. `add_android_start` in `arm64.na` says what happens here and what is in
+# the 64 bytes after the addresses of the functions of libraries.
+use code
+use pe
+
+fn add_android_x64_start(a: Code, libraries: [Library])
+  let slots = count_slots(libraries)
+  let place = globals_size() + slots * 8
+  # `android.na` puts these last: `pthread_attr_init`, `pthread_attr_setstacksize` and `pthread_create`.
+  let threads = before_libraries() + slots - 4
+  let start = new_label(a)
+  let call = new_label(a)
+  let done = new_label(a)
+  let calls: [int] = []
+  for i in 0..16
+    push(calls, new_label(a))
+  a.exports = [new_label(a), new_label(a)]
+  set_label(a, a.exports[0])
+  # push rbx; push rbp; sub rsp, 136; lea rbx, [place]
+  put(a, "53 55 48 81 ec 88 00 00 00 48 8d 1d")
+  fix(a, "global", place)
+  # mov rbp, [rbx]; mov [rbx], rdi; mov rcx, [rdi]
+  put(a, "48 8b 2b 48 89 3b 48 8b 0f")
+  for i in 0..16
+    # lea rdx, [the function]; mov [rcx + i * 8], rdx
+    put(a, "48 8d 15")
+    fix(a, "label", calls[i])
+    put(a, "48 89 51")
+    push(a.code, i * 8)
+  # When Android makes the app anew while the program runs, that is all: test rbp, rbp; jne done
+  put(a, "48 85 ed 0f 85")
+  fix(a, "label", done)
+  # For both pipes: lea rdi, [rbx + 16]; mov esi, 524288; mov eax, 293; syscall
+  put(a, "48 8d 7b 10 be 00 00 08 00 b8 25 01 00 00 0f 05 48 8d 7b 18 be 00 00 08 00 b8 25 01 00 00 0f 05")
+  # Files without a folder in their names are in the app's own one: mov rax, [rbx]; mov rdi, [rax + 32]; mov eax, 80; syscall
+  put(a, "48 8b 03 48 8b 78 20 b8 50 00 00 00 0f 05")
+  # mov qword [rbx + 32], 1; mov rdi, rsp; call pthread_attr_init
+  put(a, "48 c7 43 20 01 00 00 00 48 89 e7")
+  call_for_app(a, threads)
+  # mov rdi, rsp; mov esi, 1073741824
+  put(a, "48 89 e7 be 00 00 00 40")
+  call_for_app(a, threads + 1)
+  # lea rdi, [rbx + 8]; mov rsi, rsp
+  put(a, "48 8d 7b 08 48 89 e6")
+  start_app_thread(a, start, threads + 2)
+  # Again with the usual stack when there is no room for 1 GB: test eax, eax; je done; lea rdi, [rbx + 8]; xor esi, esi
+  put(a, "85 c0 0f 84")
+  fix(a, "label", done)
+  put(a, "48 8d 7b 08 31 f6")
+  start_app_thread(a, start, threads + 2)
+  set_label(a, done)
+  # add rsp, 136; pop rbp; pop rbx; ret
+  put(a, "48 81 c4 88 00 00 00 5d 5b c3")
+  set_label(a, a.exports[1])
+  # lea rax, [place]; ret
+  put(a, "48 8d 05")
+  fix(a, "global", place)
+  put(a, "c3")
+  set_label(a, call)
+  # sub rsp, 24; mov [rsp], rax; mov [rsp + 8], rsi
+  put(a, "48 83 ec 18 48 89 04 24 48 89 74 24 08")
+  # Number 2 asks what to keep, which is nothing: cmp eax, 2; jne over the next one; mov qword [rsi], 0
+  put(a, "83 f8 02 75 07 48 c7 06 00 00 00 00")
+  # mov edi, [place + 20]; mov rsi, rsp; mov edx, 16; mov eax, 1; syscall
+  put(a, "8b 3d")
+  fix(a, "global", place + 20)
+  put(a, "48 89 e6 ba 10 00 00 00 b8 01 00 00 00 0f 05")
+  let end = new_label(a)
+  let again = new_label(a)
+  # Numbers 5, 10, 12 and 13 wait: mov ecx, [rsp]; mov eax, 13344; bt eax, ecx; jae end
+  put(a, "8b 0c 24 b8 20 34 00 00 0f a3 c8 0f 83")
+  fix(a, "label", end)
+  set_label(a, again)
+  # mov edi, [place + 24]; mov rsi, rsp; mov edx, 1; xor eax, eax; syscall; cmp rax, -4; je again
+  put(a, "8b 3d")
+  fix(a, "global", place + 24)
+  put(a, "48 89 e6 ba 01 00 00 00 31 c0 0f 05 48 83 f8 fc 0f 84")
+  fix(a, "label", again)
+  set_label(a, end)
+  # xor eax, eax; add rsp, 24; ret
+  put(a, "31 c0 48 83 c4 18 c3")
+  for i in 0..16
+    set_label(a, calls[i])
+    # mov eax, i; jmp call
+    put_int(a, "b8", i)
+    jump(a, "e9", call)
+  # The stack is as after a call, which is what the program expects.
+  set_label(a, start)
+  # lea rax, [place + 32]; mov [globals + 40], rax
+  put(a, "48 8d 05")
+  fix(a, "global", place + 32)
+  put(a, "48 89 05")
+  fix(a, "global", 40)
+
+# call [the address of the function]
+fn call_for_app(a: Code, number: int)
+  put(a, "ff 15")
+  fix(a, "windows", number)
+
+# lea rdx, [start]; xor ecx, ecx; call pthread_create
+fn start_app_thread(a: Code, start: int, number: int)
+  put(a, "48 8d 15")
+  fix(a, "label", start)
+  put(a, "31 c9")
+  call_for_app(a, number)

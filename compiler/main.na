@@ -195,7 +195,14 @@ fn build_file(words: [text])
     wishes = wishes_for_app(file, out)
   do_command(command)
   if system == "android" and not library and ending_of(out) != ".so"
-    pack_app(out, wishes)
+    let other: [int] = []
+    if how == "--for" or how == "--window"
+      let program = checked_to_run(file)
+      program.window = how == "--window"
+      # This leaves out the lines for other systems too, and the first program had no problem.
+      library_problem(program, "android-x64")
+      other = android_program(program, "android-x64")
+    pack_app(out, wishes, other)
 
 # Where a program goes when nobody says so: into `build` next to the file. A program is named after its file, because
 # several can be in one folder.
@@ -225,4 +232,6 @@ fn usual_place(file: text, system: text, library: bool) -> text
     return program + ".wasm"
   if system == "android"
     return program + ".apk"
+  if system == "android-x64"
+    return program + ".so"
   return program

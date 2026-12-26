@@ -1,5 +1,5 @@
 noira 1
-# Writes a program for Android on ARM processors, as a library that Android loads into an app. `add_android_start` in `arm64.na`
+# Writes a program for Android, as a library that Android loads into an app. `add_android_start` in `arm64.na` and in `x64_app.na`
 # has what Android calls in it, and `apk.na` makes a file of it that a phone can install.
 use x64
 use pe
@@ -10,13 +10,14 @@ use library
 fn android_name() -> text
   return "libmain.so"
 
-fn android_program(program: Program) -> [int]
+# `system` is "android" for ARM processors, and "android-x64" for Intel and AMD.
+fn android_program(program: Program, system: text) -> [int]
   # `add_android_start` looks for these three at the end.
   let threads = Library(linux="libc.so")
   for name in ["pthread_attr_init", "pthread_attr_setstacksize", "pthread_create"]
     push(threads.functions, name)
   push(program.libraries, threads)
-  let a = compile(program, "android")
+  let a = compile(program, system)
   # This is far enough apart for every phone.
   let pages = 65536
   let code_at = pages
@@ -31,7 +32,7 @@ fn android_program(program: Program) -> [int]
   let slots: [int] = []
   let slot = 0
   for l in program.libraries
-    let file = library_file(l, "android")
+    let file = library_file(l, system)
     need_library(needed, words, asked, file)
     for name in l.functions
       # The C library of Linux has these too.
@@ -80,7 +81,11 @@ fn android_program(program: Program) -> [int]
   let addresses: [int] = []
   for i in 0..count
     add(addresses, slots_at + slots[i] * 8, 8)
-    add(addresses, 1025, 4)
+    # That it is the address of a function, which each processor has its own number for.
+    if a.arm
+      add(addresses, 1025, 4)
+    else
+      add(addresses, 6, 4)
     add(addresses, i + 1, 4)
     add(addresses, 0, 8)
   for i in 0..length(addresses)
@@ -103,7 +108,10 @@ fn android_program(program: Program) -> [int]
   add(out, 65794, 3)
   add_zeros(out, 9)
   add(out, 3, 2)
-  add(out, 183, 2)
+  if a.arm
+    add(out, 183, 2)
+  else
+    add(out, 62, 2)
   add(out, 1, 4)
   add(out, 0, 8)
   add(out, 64, 8)

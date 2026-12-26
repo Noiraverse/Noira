@@ -4,7 +4,11 @@ use load
 
 # What it can build for.
 fn systems() -> [text]
-  return ["windows", "linux", "linux-arm", "android", "mac", "web"]
+  return ["windows", "linux", "linux-arm", "android", "android-x64", "mac", "web"]
+
+# An app for Android has a program for ARM processors, and `android-x64` is the one for Intel and AMD processors in the same app.
+fn is_android(system: text) -> bool
+  return system == "android" or system == "android-x64"
 
 # The system that this compiler runs on. Only Linux has the first file, which is the compiler itself. It says for which
 # processor it is.

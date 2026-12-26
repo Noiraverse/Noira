@@ -25,17 +25,17 @@ fn say_piece(file: int, from: int, size: int)
   let memory = load(globals())
   let end = load(globals() + 8)
   # 1 is a socket on this phone, and 524290 one for whole messages, which other programs don't get.
-  let socket = ask(198, 1, 524290, 0, 0)
+  let socket = ask(socket_call(), 1, 524290, 0, 0)
   if socket >= 0
     let place = "/dev/socket/logdw"
     let where = alloc(120)
     store_byte(where, 1)
     copy(address(place) + 8, where + 2, length(place))
-    if ask(203, socket, where, 110, 0) == 0
+    if ask(connect_call(), socket, where, 110, 0) == 0
       # Which log, the thread, the time, how bad it is, and then the name of who says it and what, each with a 0 at the end.
       let out = alloc(size + 32)
       let now = alloc(16)
-      let thread = system(178, 0, 0, 0, 0, 0, 0)
+      let thread = system(gettid_call(), 0, 0, 0, 0, 0, 0)
       store_byte(out + 1, bit_and(thread, 255))
       store_byte(out + 2, bit_and(shift_right(thread, 8), 255))
       system(clock_gettime_call(), 0, now, 0, 0, 0, 0)

@@ -351,7 +351,7 @@ The program looks for the file next to itself first, and then where the system k
 
 ### Apps for Android
 
-`noira build notes.na --for android` makes `build/notes.apk`, which phones and tablets with a 64-bit ARM processor and Android 8 or newer can install. It needs neither Android Studio nor Java.
+`noira build notes.na --for android` makes `build/notes.apk`, which phones and tablets with a 64-bit ARM processor and Android 8 or newer can install. The app also runs on Android for Intel and AMD processors with 64 bits, such as a virtual phone on a PC, because it has the program for both. `--for android-x64 --out libmain.so` makes only the second one, as a library. It needs neither Android Studio nor Java.
 
 - The app is named after the file: `--out Notes.apk` makes the app `Notes`. A file `app.txt` next to the program says it better, with one thing in each line. All of them can be left out:
 
@@ -432,6 +432,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.54
+
+- Apps for Android also have the program for Intel and AMD processors, so they start on a virtual phone on a PC. This makes an app about twice as large. So far, it was only tried without a real Android around it.
 
 ### 0.3.53
 
