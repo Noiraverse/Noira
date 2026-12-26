@@ -15,8 +15,8 @@ use eights
 # `name` is the place of the loop, `from` its first value and `last` the last one. `changed` are all names that the loop
 # gives a value. `lets` are those that get one once in each round, and `values` what that is. `writes` are the kinds of
 # memory that change. `found` are the lists and texts with an index that this can ask for, and `sure` those indexes
-# and what `lets` adds to them.
-record Sure name="" from=0 last=0 changed:[text] lets:[text] values:[Expr] writes:[bool] found:[Expr] sure:[Expr] size=0 fits=true
+# and what `lets` adds to them. `line` is where a `while` changes its place.
+record Sure name="" from=0 last=0 changed:[text] lets:[text] values:[Expr] writes:[bool] found:[Expr] sure:[Expr] size=0 fits=true line=-1
 
 record Ends low=0 high=0
 
@@ -30,17 +30,34 @@ fn sure_items(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int, writes:
   let l = Sure(name=s.name, writes=writes)
   if s.kind == "each"
     l.name = s.first
-  if w.owners[p.function] or w.raw[p.function] or is_const(m, from) and is_const(m, to) and m.ops[to].n - m.ops[from].n < 8
+  if w.owners[p.function] or w.raw[p.function] or s.kind != "while" and is_const(m, from) and is_const(m, to) and m.ops[to].n - m.ops[from].n < 8
     return l.sure
   names_changed(s.body, l.changed)
-  look_for_items(w, p, l, s.body, false)
+  if s.kind == "while"
+    l.line = steps_up(w, l, s)
+    if l.line < 0
+      return l.sure
+    let before = slice(s.body, 0, l.line)
+    look_for_items(w, p, l, before, false)
+    # It only goes up, and only after everything that was looked at.
+    for i in 0..length(l.changed)
+      if l.changed[i] == l.name
+        l.changed[i] = ""
+  else
+    look_for_items(w, p, l, s.body, false)
   if not l.fits or l.size > 16 * length(l.found) or l.size > 150 or length(l.found) == 0 or is_in(l.changed, l.name)
     l.sure = []
     return l.sure
+  if s.kind == "while"
+    from = value(w, m, p, s.args[0].args[0])
+    to = value(w, m, p, s.args[0].args[1])
   # With fewer rounds, asking takes longer than it saves.
   go_on_if(m, both(m, "lt", false, whole_number(m, 7), both(m, "sub", false, to, from)), no)
   go_on_unless(m, both(m, "lt", false, from, whole_number(m, 0)), no)
   go_on_if(m, both(m, "lt", false, to, whole_number(m, shift_left(1, part_bits()))), no)
+  if s.kind == "while"
+    # With a step below 0, it would go below its first value.
+    go_on_unless(m, both(m, "lt", false, value(w, m, p, s.body[l.line].args[1]), whole_number(m, 0)), no)
   l.from = from
   l.last = both(m, "sub", false, to, whole_number(m, 1))
   for e in l.found
@@ -50,6 +67,24 @@ fn sure_items(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int, writes:
     go_on_unless(m, both(m, "lt", false, ends.low, whole_number(m, 0)), no)
     go_on_if(m, both(m, "lt", false, ends.high, size), no)
   return l.sure
+
+# Whether this is a loop such as `while i < size`, in which only one line changes `i`, with `i += step`. Gives back where that line is in
+# it, or -1. The name of `i` goes to `l`.
+fn steps_up(w: Whole, l: Sure, s: Stmt) -> int
+  let until = s.args[0]
+  if until.kind != "<" or until.args[0].kind != "name" or not is_kind(until.args[0].type, "int")
+    return -1
+  l.name = until.args[0].name
+  if count_name(l.changed, l.name) != 1 or until.args[1].kind != "int" and not is_fixed(w, l, until.args[1], 4)
+    return -1
+  for i in 0..length(s.body)
+    let line = s.body[i]
+    if line.kind == "set" and line.args[0].kind == "name" and line.args[0].name == l.name
+      let step = line.args[1]
+      if line.op == "+=" and (step.kind == "int" and step.value > 0 or step.kind == "name" and is_fixed(w, l, step, 1))
+        return i
+      return -1
+  return -1
 
 fn names_changed(body: [Stmt], out: [text])
   for s in body

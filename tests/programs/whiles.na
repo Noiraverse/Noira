@@ -1,0 +1,154 @@
+# Loops such as `while i < size` that count up. Where it is certain that nothing can go wrong, they don't look at each place and each
+# sum. They have to do the same as loops that do, and stop at the same place.
+fn main()
+  let given = args()
+  if length(given) > 0
+    stop_at(given[0], try int(given[1]))
+    return
+  print(primes(1000) + primes(3) + primes(0))
+  let list: [int] = []
+  for i in 0..50
+    push(list, i * 37 % 41)
+  print(sorted_once(copy(list)))
+  print(turned(copy(list), 45))
+  print(shorter(copy(list)))
+  print(steps(list, 1) + steps(list, 3) + steps(list, 60))
+  print(two_steps(list))
+  print(after(list))
+  for what in ["long", "below", "back", "sum", "times", "late", "start"]
+    for n in [20, 60]
+      print(what + " " + text(n) + ": " + text(try run(own_path(), [what, text(n)])))
+
+fn primes(size: int) -> int
+  let marked = filled(size, false)
+  let count = 0
+  let i = 2
+  while i < size
+    if not marked[i]
+      count += 1
+      let j = i * i
+      while j < size
+        marked[j] = true
+        j += i
+    i += 1
+  return count
+
+fn sorted_once(list: [int]) -> int
+  let last = length(list) - 1
+  let i = 0
+  while i < last
+    if list[i] > list[i + 1]
+      let old = list[i]
+      list[i] = list[i + 1]
+      list[i + 1] = old
+    i += 1
+  return hash(list)
+
+# The end changes in the loop.
+fn turned(list: [int], size: int) -> int
+  let i = 0
+  while i < size
+    size -= 1
+    let old = list[i]
+    list[i] = list[size]
+    list[size] = old
+    i += 1
+  return hash(list)
+
+# The list gets shorter in the loop, and nobody asks for what is gone.
+fn shorter(list: [int]) -> int
+  let sum = 0
+  let size = length(list)
+  let i = 0
+  while i < size
+    if i >= length(list)
+      break
+    sum += list[i]
+    pop(list)
+    i += 1
+  return sum * 100 + length(list)
+
+fn steps(list: [int], step: int) -> int
+  let sum = 0
+  let size = 50
+  let i = 0
+  while i < size
+    if list[i] == 7
+      sum += 1000
+    sum += list[i] * i
+    i += step
+  return sum
+
+fn two_steps(list: [int]) -> int
+  let sum = 0
+  let i = 0
+  while i < 40
+    sum += list[i]
+    if sum % 2 == 0
+      i += 5
+    i += 1
+  return sum
+
+# It asks again after counting.
+fn after(list: [int]) -> int
+  let sum = 0
+  let i = 0
+  while i < 49
+    sum += list[i] * 3
+    i += 1
+    sum -= list[i]
+  return sum
+
+fn hash(list: [int]) -> int
+  let out = 0
+  for n in list
+    out = (out * 31 + n) % 1000003
+  return out
+
+fn stop_at(what: text, n: int)
+  let list = filled(50, 3)
+  let sum = 0
+  if what == "long"
+    let i = 0
+    while i < n
+      sum += list[i]
+      if i % 16 == 0
+        print(i)
+      i += 1
+  else if what == "below"
+    let i = 40 - n
+    while i < 30
+      sum += list[i]
+      i += 1
+  else if what == "back"
+    let step = 40 - n
+    let i = 25
+    while i < 45
+      sum += list[i]
+      i += step
+      if sum > 100
+        break
+  else if what == "sum"
+    # Much larger than any list, so the sum gets too large at some point.
+    let end = 9223372036854775807 - n + 40
+    let i = 9223372036854775000
+    while i < end
+      sum += 1
+      i += 100
+  else if what == "times"
+    let i = 3000000000
+    while i < 4000000000 * n
+      sum = i * i
+      i += 1000000000
+  else if what == "late"
+    let i = 0
+    while i < 50
+      sum += list[i]
+      i += 1
+      sum += list[i + n - 21]
+  else
+    let i = 9223372036854775807
+    while i < n
+      i += 1
+    i += n - 20
+  print(sum)

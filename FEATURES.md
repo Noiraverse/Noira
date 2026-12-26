@@ -433,6 +433,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.52
+
+- Loops such as `while i < size` with `i += 1` or `i += step` in them look once in front whether all places are in the list, as `for` loops do since 0.3.38. When that isn't certain, they look each time, and stop at the same place with the same message. Such loops take about 14% less time.
+
 ### 0.3.51
 
 - In a loop such as `while j < 2000000`, `j += i` isn't looked at for being too large when neither `j` nor `i` can be large enough for that. The sieve takes another 7% less time. All other sums are checked as before.

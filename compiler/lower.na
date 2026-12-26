@@ -594,7 +594,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   if s.kind != "while"
     first = m.values[outer]
   let writes = find_writes(w, p, s)
-  if s.kind == "range" or s.kind == "each" and s.first != "" and s.op == "" and not writes[tag_of_list(w, s.args[0].type)]
+  if s.kind == "range" or s.kind == "while" or s.kind == "each" and s.first != "" and s.op == "" and not writes[tag_of_list(w, s.args[0].type)]
     let usual = new_join(m)
     let most = to
     if s.kind == "each"
