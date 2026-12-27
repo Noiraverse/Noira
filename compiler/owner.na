@@ -1953,7 +1953,7 @@ fn write_same_dictionary(out: [text], kinds: [text], i: int, type: text)
   push(out, "  if count_entries(a) != count_entries(b)")
   push(out, "    return false")
   push(out, "  for i in 0..load(a)")
-  push(out, "    if load(load(a + 24) + i * 16) != 0")
+  push(out, "    if has_place(a, i)")
   push(out, "      let k = same_place(a, i, b, " + yes_or_no(has_text_keys(type)) + ")")
   push(out, "      if k < 0")
   push(out, "        return false")
@@ -2108,7 +2108,7 @@ fn add_owner_functions(program: Program, runtime: Program, more: [text]) -> [Fin
   if program.rules >= 2
     called = ["next_to_drop::i", "drop_items:ii:-", "drop_items_in:iii:-", "has_none:i:b", "new_list:ii:i", "list_slice:iiiii:i", "free:ii:-", "free_class:ii:-", "new_record:i:i", "wait_to_drop:ii:b", "drop_text:i:-", "dup_text:i:i", "copy_bytes:i:i"]
   if is_in(program.extras, "dictionary.na")
-    for name in ["count_entries:i:i", "copy_dictionary:ib:i", "drop_dictionary:i:-", "drop_keys:i:-", "same_place:iiib:i", "value_in:ii:i"]
+    for name in ["count_entries:i:i", "copy_dictionary:ib:i", "drop_dictionary:i:-", "drop_keys:i:-", "same_place:iiib:i", "value_in:ii:i", "has_place:ii:b"]
       push(called, name)
   if compares
     push(called, "same_text:ii:b")

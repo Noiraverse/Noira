@@ -1,0 +1,62 @@
+# Entries that are removed leave places behind, and later additions use them again. Loops, copies and comparisons have to skip them.
+fn show(d: {int: int}) -> text
+  let out = f"{length(d)}:"
+  for k, v in d
+    out += f" {k}={v}"
+  return out
+
+fn main()
+  let small: {int: int} = {}
+  for i in 0..8
+    small[i - 3] = i
+  remove(small, -3)
+  remove(small, 0)
+  remove(small, 4)
+  print(show(small))
+  small[0] = 100
+  small[9] = 9
+  print(show(small))
+
+  # Round and round with few entries at a time.
+  let window: {int: int} = {}
+  for i in 0..100000
+    window[i * 7] = i
+    if i >= 70
+      remove(window, (i - 70) * 7)
+  let sum = 0
+  for k, v in window
+    sum += k + v
+  print(f"{length(window)} {sum} {contains(window, 699993)} {contains(window, 7)}")
+
+  # The same entries with other places in between.
+  let a: {int: int} = {}
+  let b: {int: int} = {}
+  for i in 0..200
+    a[i] = i * i
+  for i in 0..200
+    b[199 - i] = (199 - i) * (199 - i)
+  for i in 0..200
+    if i % 3 != 0
+      remove(a, i)
+      remove(b, i)
+  print(a == b)
+  let c = copy(a)
+  remove(c, 63)
+  print(f"{a == c} {length(a)} {length(c)} {contains(a, 63)} {contains(c, 63)}")
+  c[63] = 63 * 63
+  print(a == c)
+  clear(a)
+  a[5] = 1
+  a[64] = 2
+  print(show(a))
+
+  let names: {text: int} = {}
+  for i in 0..5000
+    names[f"n{i}"] = i
+    if i >= 40
+      remove(names, f"n{i - 40}")
+  let first = ""
+  for k, v in names
+    if first == ""
+      first = k
+  print(f"{length(names)} {first} {names["n4999"]}")

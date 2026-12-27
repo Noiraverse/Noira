@@ -468,6 +468,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.124
+
+- Dictionaries with int keys keep only the key for each entry, 8 bytes instead of 16. When many entries were removed, the others move together where they are, so that no second copy is needed. A cache with many additions and removals takes 120 MB instead of 136, and is about 7% faster.
+
 ### 0.3.123
 
 - **Faster:** a list made with `filled(n, value)` is known to have `n` items until something changes its length, so an index that was checked for one such list needs no check for the others. This also works when the list has a name of its own in the function.

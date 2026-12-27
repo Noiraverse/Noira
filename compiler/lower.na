@@ -1545,7 +1545,10 @@ fn nothing_of(w: Whole, m: Maker, p: Place, type: text, e: Expr) -> int
   return whole_number(m, 0)
 
 fn empty_dictionary(w: Whole, m: Maker, p: Place, type: text, e: Expr) -> int
-  return call_named(w, m, p, "new_dictionary", [whole_number(m, size_in_list(w, type))], e)
+  let wide = 8
+  if key_kind(type) == "text"
+    wide = 16
+  return call_named(w, m, p, "new_dictionary", [whole_number(m, size_in_list(w, type)), whole_number(m, wide)], e)
 
 fn lower_dictionary(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let type = e.type

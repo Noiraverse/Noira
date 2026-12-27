@@ -4,22 +4,41 @@ noira 1
 #
 # To the rest of the compiler, a dictionary is a list of its values with more behind it. So its first three words are those
 # of a list: how many places are used (0), how many there are (8), and where the values are (16). Then come:
-#   24  the entries: for each place 16 bytes with the hash of the key and the key itself
+#   24  the entries: for each place 16 bytes with the hash of a text and the text itself, or 8 bytes with an int
 #   32  the table that finds them, or 0 while there are at most 8 places
 #   40  how many entries there are
 #   48  how often one was added or removed, so that a loop notices
 #   56  how many bytes a value takes
 #   64  how far a hash goes to the right to become a place in the table
-# Entries are in the order in which they were added. A hash is never 0, and a place whose entry was removed has a 0 there.
+#   72  how many bytes an entry takes, so 16 for texts and 8 for ints
+# Entries are in the order in which they were added. A hash is never 0, and a place whose entry was removed has a 0 there. Behind the
+# entries of ints there is a bit for each place instead, which is 1 when its entry was removed.
 # The table has an int32 for each of its places: the place of an entry and 1 more, 0 for nothing, and -1 where one was
 # removed. It has twice as many places as there are for entries, so a search always comes to an end.
 
-fn new_dictionary(size: int) -> int
-  let out = piece(72)
+fn new_dictionary(size: int, wide: int) -> int
+  let out = piece(80)
   for i in 0..9
     store(out + i * 8, 0)
   store(out + 56, size)
+  store(out + 72, wide)
   return out
+
+# How many bytes the entries take when there are so many places.
+fn size_of_entries(room: int, wide: int) -> int
+  if wide == 16
+    return room * 16
+  return room * 8 + shift_left(shift_right(room + 63, 6), 3)
+
+# Where the bits begin that say which ints were removed.
+fn gone_from(at: int) -> int
+  return load(at + 24) + load(at + 8) * 8
+
+# Whether the entry at a place is still there.
+fn has_place(at: int, place: int) -> bool
+  if load(at + 72) == 16
+    return load(load(at + 24) + place * 16) != 0
+  return load(at + 40) == load(at) or bit_and(shift_right(load(gone_from(at) + shift_left(shift_right(place, 6), 3)), bit_and(place, 63)), 1) == 0
 
 # Hashes. They only have to be quick and spread well, because nothing that a program can see depends on them.
 
@@ -108,7 +127,7 @@ fn few_text_keys(at: int, hash: int, key: int, size: int) -> int
 fn few_int_keys(at: int, key: int) -> int
   let entries = load(at + 24)
   for i in 0..load(at)
-    if load(entries + i * 16 + 8) == key and load(entries + i * 16) != 0
+    if load(entries + i * 8) == key and has_place(at, i)
       return i
   return -1
 
@@ -137,7 +156,7 @@ fn find_int_key(at: int, hash: int, key: int) -> int
     let found = load_small(table + next * 4)
     if found == 0
       return -1
-    if found > 0 and load(entries + found * 16 - 8) == key
+    if found > 0 and load(entries + found * 8 - 8) == key
       return found - 1
     step += 1
     next = bit_and(next + step, last)
@@ -273,9 +292,12 @@ fn add_entry(at: int, hash: int, key: int) -> int
   if place == load(at + 8)
     make_entries(at)
     place = load(at)
-  let entry = load(at + 24) + place * 16
-  store(entry, hash)
-  store(entry + 8, key)
+  if load(at + 72) == 16
+    let entry = load(at + 24) + place * 16
+    store(entry, hash)
+    store(entry + 8, key)
+  else
+    store(load(at + 24) + place * 8, key)
   set_value_in(at, place, 0)
   store(at, place + 1)
   store(at + 40, load(at + 40) + 1)
@@ -293,56 +315,85 @@ fn put_in_table(at: int, table: int, last: int, hash: int, place: int)
     next = bit_and(next + step, last)
   store_small(table + next * 4, place + 1)
 
-# Twice as many places, or as many as now when more than a quarter of them only wait for this. The entries move together.
+# Twice as many places. When more than a quarter of them only wait for this, the entries move together instead, and there are
+# as many places as now.
 fn make_entries(at: int)
   let used = load(at)
   let room = load(at + 8)
   let count = load(at + 40)
+  if count < used
+    move_together(at)
+  if room > 0 and count * 4 <= room * 3
+    if load(at + 32) != 0
+      fill_table(at)
+    return
+  let wide = load(at + 72)
   let size = load(at + 56)
-  let entries = load(at + 24)
-  let values = load(at + 16)
-  let table = load(at + 32)
-  let more = room
-  if room == 0
-    more = 4
-  else if count * 4 > room * 3
+  let more = 4
+  if room > 0
     more = room * 2
-  let new_entries = piece(more * 16)
+  let new_entries = piece(size_of_entries(more, wide))
   let new_values = piece(more * size)
-  if count == used
-    copy(entries, new_entries, used * 16)
-    copy(values, new_values, used * size)
-  else
-    let to = 0
-    for i in 0..used
-      if load(entries + i * 16) != 0
-        store(new_entries + to * 16, load(entries + i * 16))
-        store(new_entries + to * 16 + 8, load(entries + i * 16 + 8))
-        copy(values + i * size, new_values + to * size, size)
-        to += 1
+  copy(load(at + 24), new_entries, count * wide)
+  copy(load(at + 16), new_values, count * size)
   free_places(at)
-  store(at, count)
   store(at + 8, more)
   store(at + 16, new_values)
   store(at + 24, new_entries)
+  if wide == 8
+    fill_with_0(new_entries + more * 8, size_of_entries(more, 8) - more * 8)
   if more <= 8
     return
-  table = piece(more * 8)
-  store(at + 32, table)
-  fill_with_0(table, more * 8)
+  store(at + 32, piece(more * 8))
   let far = 63
   while shift_right(more, 64 - far) > 0
     far -= 1
   store(at + 64, far)
-  for i in 0..count
-    put_in_table(at, table, more * 2 - 1, load(new_entries + i * 16), i)
+  fill_table(at)
+
+# Leaves out the places whose entries were removed.
+fn move_together(at: int)
+  let wide = load(at + 72)
+  let size = load(at + 56)
+  let entries = load(at + 24)
+  let values = load(at + 16)
+  let to = 0
+  for i in 0..load(at)
+    if has_place(at, i)
+      store(entries + to * wide, load(entries + i * wide))
+      if wide == 16
+        store(entries + to * 16 + 8, load(entries + i * 16 + 8))
+      if size == 8
+        store(values + to * 8, load(values + i * 8))
+      else if size == 4
+        store_small(values + to * 4, load_small(values + i * 4))
+      else
+        store_byte(values + to, load_byte(values + i))
+      to += 1
+  store(at, to)
+  if wide == 8
+    let room = load(at + 8)
+    fill_with_0(entries + room * 8, size_of_entries(room, 8) - room * 8)
+
+# Writes the table again for the entries that are there, of which none may have been removed.
+fn fill_table(at: int)
+  let entries = load(at + 24)
+  let table = load(at + 32)
+  let room = load(at + 8)
+  fill_with_0(table, room * 8)
+  if load(at + 72) == 16
+    for i in 0..load(at)
+      put_in_table(at, table, room * 2 - 1, load(entries + i * 16), i)
+  else
+    for i in 0..load(at)
+      put_in_table(at, table, room * 2 - 1, hash_of_int(load(entries + i * 8)), i)
 
 fn free_places(at: int)
   let room = load(at + 8)
   if room == 0
     return
   free(load(at + 16), room * load(at + 56))
-  free(load(at + 24), room * 16)
+  free(load(at + 24), size_of_entries(room, load(at + 72)))
   if load(at + 32) != 0
     free(load(at + 32), room * 8)
   store(at + 32, 0)
@@ -354,18 +405,26 @@ fn forget_text_entry(at: int, place: int)
   forget_entry(at, place)
 
 fn forget_entry(at: int, place: int)
-  let entry = load(at + 24) + place * 16
+  let wide = load(at + 72)
+  let entry = load(at + 24) + place * wide
+  let hash = load(entry)
+  if wide == 8
+    hash = hash_of_int(hash)
   let table = load(at + 32)
   if table != 0
     let last = load(at + 8) * 2 - 1
-    let next = first_place(at, load(entry), last)
+    let next = first_place(at, hash, last)
     let step = 0
     while load_small(table + next * 4) != place + 1
       step += 1
       next = bit_and(next + step, last)
     store_small(table + next * 4, -1)
-  store(entry, 0)
-  store(entry + 8, 0)
+  if wide == 16
+    store(entry, 0)
+    store(entry + 8, 0)
+  else
+    let bits = gone_from(at) + shift_left(shift_right(place, 6), 3)
+    store(bits, bit_or(load(bits), shift_left(1, bit_and(place, 63))))
   store(at + 40, load(at + 40) - 1)
   store(at + 48, load(at + 48) + 1)
 
@@ -373,6 +432,8 @@ fn clear_entries(at: int)
   let table = load(at + 32)
   if table != 0
     fill_with_0(table, load(at + 8) * 8)
+  if load(at + 72) == 8 and load(at + 8) > 0
+    fill_with_0(gone_from(at), size_of_entries(load(at + 8), 8) - load(at + 8) * 8)
   store(at, 0)
   store(at + 40, 0)
   store(at + 48, load(at + 48) + 1)
@@ -384,22 +445,25 @@ fn drop_keys(at: int)
 
 fn drop_dictionary(at: int)
   free_places(at)
-  free(at, 72)
+  free(at, 80)
 
 # With the same values, so whoever calls this makes their own ones of those that need it.
 fn copy_dictionary(from: int, texts: bool) -> int
-  let out = new_dictionary(load(from + 56))
+  let wide = load(from + 72)
+  let out = new_dictionary(load(from + 56), wide)
   let used = load(from)
   let room = load(from + 8)
   if room == 0
     return out
   for i in [0, 8, 40, 64]
     store(out + i, load(from + i))
-  let entries = piece(room * 16)
+  let entries = piece(size_of_entries(room, wide))
   let values = piece(room * load(from + 56))
   store(out + 16, values)
   store(out + 24, entries)
-  copy(load(from + 24), entries, used * 16)
+  copy(load(from + 24), entries, used * wide)
+  if wide == 8
+    copy(gone_from(from), entries + room * 8, size_of_entries(room, 8) - room * 8)
   copy(load(from + 16), values, used * load(from + 56))
   if load(from + 32) != 0
     let table = piece(room * 8)
@@ -413,10 +477,11 @@ fn copy_dictionary(from: int, texts: bool) -> int
 
 # Where `b` has the entry that `a` has at `place`.
 fn same_place(a: int, place: int, b: int, texts: bool) -> int
-  let entry = load(a + 24) + place * 16
   if texts
+    let entry = load(a + 24) + place * 16
     return find_text_key(b, load(entry), load(entry + 8))
-  return find_int_key(b, load(entry), load(entry + 8))
+  let key = load(load(a + 24) + place * 8)
+  return find_int_key(b, hash_of_int(key), key)
 
 # Loops.
 
@@ -434,10 +499,11 @@ fn changes_of(at: int) -> int
 fn is_entry(at: int, place: int, changes: int, line: int) -> bool
   if load(at + 48) != changes
     stop(line, "this loop goes through a dictionary, and something was added or removed on the way. Collect the keys in a list, and do that after the loop.")
-  return place < load(at) and load(load(at + 24) + place * 16) != 0
+  return place < load(at) and has_place(at, place)
 
 fn key_at(at: int, place: int) -> int
-  return load(load(at + 24) + place * 16 + 8)
+  let wide = load(at + 72)
+  return load(load(at + 24) + (place + 1) * wide - 8)
 
 # The value for a key, or 0 for `none`.
 fn entry_by_text(at: int, key: int) -> int
