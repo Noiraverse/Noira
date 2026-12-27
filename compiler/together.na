@@ -22,11 +22,11 @@ use middle
 # ops the parts where they are needed, each with the time until then. The uses of an op begin at `heads` and go on in
 # `nexts`, with the part and the time of each in `use_parts` and `use_times`. `homes` are the parts of the ops. `marks` and
 # `untils` are for one op at a time.
-record Company leader:[int] members:[[int]] needed:[[int]] heads:[int] nexts:[int] use_parts:[int] use_times:[int] homes:[int] marks:[int] untils:[int] whole=false
+record Company leader:[int] members:[[int]] needed:[[int]] heads:[int] nexts:[int] use_parts:[int] use_times:[int] homes:[int] marks:[int] untils:[int] whole=false alone:[int]
 
-# `able` says which ops get a place at all. With `whole`, it also finds out where those are needed that nothing comes together with.
-fn find_company(m: Maker, able: [bool], whole: bool) -> Company
-  let c = Company()
+# `able` says which ops get a place at all, and those in `alone` share it with nothing. With `whole`, it also finds out where those are needed that nothing comes together with.
+fn find_company(m: Maker, able: [bool], whole: bool, alone: [int]) -> Company
+  let c = Company(alone=alone)
   for i in 0..length(m.ops)
     push(c.leader, i)
   let deepest = -1
@@ -74,7 +74,7 @@ fn gather(c: Company, m: Maker, able: [bool], depth: int, older: bool)
       for v in m.parts[at].ops
         if m.ops[v].kind == "phi" and able[v]
           for arg in m.ops[v].args
-            if able[arg] and arg != v and (m.ops[arg].kind == "phi") == older and m.ops[arg].number == m.ops[v].number and m.ops[arg].long == m.ops[v].long
+            if able[arg] and arg != v and not has_int_in(c.alone, arg) and (m.ops[arg].kind == "phi") == older and m.ops[arg].number == m.ops[v].number and m.ops[arg].long == m.ops[v].long
               put_together(c, m, v, arg)
 
 fn larger_depth(a: int, b: int) -> int

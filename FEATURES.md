@@ -481,6 +481,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.139
+
+- **Faster recursion:** when a function calls itself and always passes on the same list or other value, that value now stays in one register. Before, every call saved it and read it back, and the processor had to wait for that. Building many small trees takes 98 ms instead of 114, and searching trees about 57 instead of 67. It works for up to two such values, and not for functions that call each other in turns.
+
 ### 0.3.138
 
 - **Android:** the Java part of an app tells the program at once when an app comes, goes, changes or is paused, so a home screen can show it right away. Noice 0.1.114 has it in `window.changed_apps`.

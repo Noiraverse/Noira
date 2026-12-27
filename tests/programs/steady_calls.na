@@ -1,0 +1,88 @@
+record Node left=0 right=0 value=0
+
+fn build(pool: [Node], depth: int, value: int) -> int
+  if depth == 0
+    return -1
+  let left = build(pool, depth - 1, value * 2)
+  let right = build(pool, depth - 1, value * 2 + 1)
+  push(pool, Node(left=left, right=right, value=value))
+  return length(pool) - 1
+
+fn total(pool: [Node], at: int) -> int
+  if at < 0
+    return 0
+  return pool[at].value + total(pool, pool[at].left) + total(pool, pool[at].right)
+
+# The second list goes where the first one was, so only `last` stays the same.
+fn turn(depth: int, first: [int], last: [int]) -> int
+  if depth == 0
+    return first[0] * 100 + last[0]
+  let a = turn(depth - 1, last, last)
+  return a + turn(depth - 1, first, last)
+
+# Three stay the same, which is more than there are registers for.
+fn many(depth: int, a: [int], b: [int], c: [int], by: number) -> number
+  if depth == 0
+    return number(a[0] + b[0] * 2 + c[0] * 3) * by
+  let out = many(depth - 1, a, b, c, by * 0.5)
+  a[0] += 1
+  b[0] += c[0]
+  return out + many(depth - 1, a, b, c, by) + number(length(a) + length(b) + length(c))
+
+# A loop changes `step` in one of them.
+fn walk(names: [text], at: int, step: int, out: [text])
+  if at >= length(names)
+    return
+  let by = step
+  while by > 2
+    by -= 1
+  push(out, names[at])
+  walk(names, at + by, step, out)
+  if at == 0
+    push(out, "again")
+    walk(names, 1, step, out)
+    push(out, text(length(names)))
+
+# These call each other, and one of them also itself.
+fn even(list: [int], n: int) -> int
+  if n <= 0
+    return list[0]
+  return odd(list, n - 1) + even(list, n - 2)
+
+fn odd(list: [int], n: int) -> int
+  if n <= 0
+    return list[1]
+  return even(list, n - 1)
+
+# A loop around the calls, and what comes back goes into the same list.
+fn places(board: [int], row: int, size: int) -> int
+  if row == size
+    return 1
+  let found = 0
+  for i in 0..size
+    let free = true
+    for j in 0..row
+      free = free and board[j] != i and board[j] - i != row - j and i - board[j] != row - j
+    if free
+      board[row] = i
+      found += places(board, row + 1, size)
+  return found
+
+fn too_far(list: [int], at: int) -> int
+  if at > 3000
+    return list[at]
+  let more = too_far(list, at + 1)
+  return more + list[0]
+
+fn main()
+  let pool: [Node] = []
+  let root = build(pool, 12, 1)
+  print(f"{length(pool)} {total(pool, root)}")
+  print(turn(5, [3], [4]))
+  print(many(6, [1], [2], [3], 2.0))
+  let out: [text] = []
+  walk(["a", "b", "c", "d", "e"], 0, 7, out)
+  print(join(out, " "))
+  print(even([1, 10], 20))
+  print(places([0, 0, 0, 0, 0, 0, 0], 0, 7))
+  print(too_far([5], 0))

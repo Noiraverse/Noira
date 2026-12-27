@@ -496,7 +496,7 @@ fn arm_write_op(f: Fast, a: Code, v: int)
     arm_choose(f, a, o, to)
   else if kind == "copy" or kind == "same_bytes" or kind == "same_numbers" or is_lanes(o)
     write_saves(f, a, o, true)
-    give_values(f, a, o.args)
+    give_values(f, a, o.args, false)
     let which = length(lanes())
     if kind == "same_bytes"
       which += 1
@@ -962,8 +962,8 @@ fn arm_call(f: Fast, a: Code, v: int)
     arm_check_calls(a, max_calls(), late)
     push(f.ops, Op(kind="check_depth", version=o.version))
     push(f.late, Late(label=late, op=length(f.ops) - 1, time=f.time))
-  give_values(f, a, o.args)
-  jump(a, "e8", o.n)
+  give_values(f, a, o.args, is_inner(f, o))
+  jump(a, "e8", inner_label(f, o))
   if last
     return
   if o.tag >= 0

@@ -22,8 +22,8 @@ use steps
 record Registers pairs:[int] pairs_kept=0 ints:[int] ints_kept=0 numbers:[int] numbers_kept=0 numbers_from=0 slots_from=0 takes_ints:[int] takes_numbers:[int] in_place=false
 
 # What came out. `slots` is how many values are on the stack. `kept` are the registers that have to be as before at the
-# end of the function. `savers` are values that have to be put on the stack around a call, each in its slot, when the call is between `saved_from` and `saved_to`. `guests` borrow a register for a loop. `times` says when each value is needed, for the one that is its `leader`.
-record Places slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] guests:[Guest] times:Seat leader:[int]
+# end of the function. `savers` are values that have to be put on the stack around a call, each in its slot, when the call is between `saved_from` and `saved_to`. `guests` borrow a register for a loop. `times` says when each value is needed, for the one that is its `leader`. `steady` is for `find_steady`.
+record Places slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] guests:[Guest] times:Seat leader:[int] steady:[int]
 
 # A value isn't needed all the time between its first and its last use, because only one side of an `if` may ask for it. So
 # `spans` has the times when it is, one after the other, each as `from * long_time() + to`. Those of op `v` begin at
@@ -244,7 +244,9 @@ fn give_places(m: Maker, r: Registers) -> Places
     if (o.kind == "wide_gather" or o.kind == "store_two") and length(r.pairs) == 0 and length(r.numbers) == length(numbers)
       # `write_wide` and `write_ints` need one more register for this.
       r.numbers = slice(numbers, 0, length(numbers) - 1)
+  let ints = r.ints
   let out = give_places_with(m, r, s)
+  r.ints = ints
   r.numbers = numbers
   r.numbers_kept = kept
   return out
@@ -327,6 +329,7 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
       for arg in m.ops[v].args
         wishes[arg] = v
   let hands = find_hands(m, r, s)
+  out.steady = find_steady(m, r, s)
   let able: [bool] = []
   for i in 0..length(m.ops)
     push(able, false)
@@ -334,7 +337,7 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
     let o = m.ops[v]
     able[v] = is_sat(o) and o.end > o.start and not o.wide
   # When everything has a register and nothing is called, it doesn't matter when exactly each value is needed.
-  let c = find_company(m, able, length(s.calls) > 0 or length(s.order) > 30)
+  let c = find_company(m, able, length(s.calls) > 0 or length(s.order) > 30, out.steady)
   # The first one of those that share a place stands for all of them. Afterwards, it is itself again.
   let ends: [int] = []
   for v in s.order
@@ -349,10 +352,11 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
     push(s.spans_at, 0)
     push(s.spans_of, 0)
     push(s.calls_in, 0.0)
+  take_steady(m, r, s, c, out)
   for v in s.order
     let o = m.ops[v]
     # What a call gives back isn't always needed.
-    if is_sat(o) and o.end > o.start and c.leader[v] == v
+    if not has_int_in(out.steady, v) and is_sat(o) and o.end > o.start and c.leader[v] == v
       find_spans(m, s, c, v)
       let places: [int] = []
       for member in members_of(c, v)
@@ -392,6 +396,56 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
     if i >= r.numbers_kept and used[r.numbers[i]]
       push(out.kept, r.numbers[i])
   return out
+
+# A function that calls itself often gives itself the same list or text again, and needs it after that call too. Every call
+# would save a register for it and read it back, and a processor can take long for that. So the value stays in one register that
+# nothing else in the function gets. Calls from outside go through `enter_outside`, which saves that register once for all
+# of them. This finds such parameters.
+fn find_steady(m: Maker, r: Registers, s: Seat) -> [int]
+  let out: [int] = []
+  if m.own < 0
+    return out
+  let params: [int] = []
+  for v in m.parts[0].ops
+    if m.ops[v].kind == "param"
+      push(params, v)
+      if param_place(m, r, v) >= r.slots_from
+        return out
+  let same: [bool] = []
+  for v in params
+    let o = m.ops[v]
+    push(same, o.used and not o.number and calls_before(s, o.end) > calls_before(s, o.start))
+  let found = false
+  for at in m.order
+    for v in m.parts[at].ops
+      let o = m.ops[v]
+      if o.used and o.kind == "call" and o.n == m.own
+        if length(o.args) != length(params)
+          return out
+        found = true
+        for i in 0..length(params)
+          if o.args[i] != params[i]
+            same[i] = false
+  for i in 0..length(params)
+    if found and same[i]
+      push(out, params[i])
+  return out
+
+# Gives those parameters their registers, when they are needed after a call.
+fn take_steady(m: Maker, r: Registers, s: Seat, c: Company, out: Places)
+  let found = out.steady
+  out.steady = []
+  for v in found
+    let o = m.ops[v]
+    if o.end > o.start and length(out.steady) < 2
+      find_spans(m, s, c, v)
+      s.calls_in[v] = calls_within(s, v)
+      if s.calls_in[v] > 0.0
+        let last = length(r.ints) - 1
+        o.place = r.ints[last]
+        r.ints = slice(r.ints, 0, last)
+        push(s.holders[o.place], v)
+        push(out.steady, v)
 
 # The registers where calls take their values. A value that is already there needs no move.
 fn find_hands(m: Maker, r: Registers, s: Seat) -> [int]

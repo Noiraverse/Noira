@@ -24,7 +24,7 @@ use x64_app
 # A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
 # how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
 # The other lists come from `middle.na` and from `registers.na`.
-record Fast ops:[Op] parts:[Block] order:[int] slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] labels:[int] room=0 out=0 late:[Late] guests:[Guest] enters:[bool] homes:[int] bare:[int] times:Seat leader:[int] time=-1
+record Fast ops:[Op] parts:[Block] order:[int] slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] labels:[int] room=0 out=0 late:[Late] guests:[Guest] enters:[bool] homes:[int] bare:[int] times:Seat leader:[int] time=-1 steady:[int] steady_at:[int] own=-1 inner=-1
 
 # When `sum` isn't -1, that op has put its value over one of its own, which the message needs.
 record Late label=0 op=0 sum=-1 time=-1
@@ -177,7 +177,10 @@ fn compile(program: Program, system: text) -> Code
         # A processor reads code in blocks, and a short function that lies in two of them can take a third longer.
         fill_up(a, 16)
         set_label(a, i)
-        write_code(a, lower_function(whole, i), r)
+        let m = lower_function(whole, i)
+        if only_calls_itself(whole, i)
+          m.own = i
+        write_code(a, m, r)
         found = true
   if a.arm
     add_arm_lanes(a, own)
@@ -595,6 +598,16 @@ fn write_code(a: Code, m: Maker, r: Registers)
         f.out = larger_of(f.out, larger_of(4, length(o.args)) * 8)
         if is_from_library(a, o)
           f.out = larger_of(f.out, places_outside(a, f, o).stack * 8 + 64)
+  f.steady = places.steady
+  if length(f.steady) > 0
+    f.own = m.own
+    let at = 0
+    for v in f.parts[0].ops
+      if f.ops[v].kind == "param"
+        if has_int_in(f.steady, v)
+          push(f.steady_at, at)
+        at += 1
+    enter_outside(f, a, m, r)
   let bare = find_bare(f, a, m, r)
   let then = f.order[0]
   if length(bare) > 0
@@ -651,6 +664,51 @@ fn write_ops(f: Fast, a: Code, at: int)
   if sum >= 0
     write_op(f, a, sum, at)
 
+# Where calls from outside come in when the function has something in registers that its own calls leave there, as `find_steady`
+# says.
+fn enter_outside(f: Fast, a: Code, m: Maker, r: Registers)
+  f.inner = new_label(a)
+  let count = length(f.steady)
+  # The room on the stack has to be a multiple of 16 bytes, with the address to go back to.
+  if a.arm
+    arm_add(a, 31, 31, -32)
+    arm_memory(a, 3, true, 30, 31, 16)
+  for i in 0..count
+    let place = f.ops[f.steady[i]].place
+    if a.arm
+      arm_memory(a, 3, true, place, 31, i * 8)
+    else
+      # push
+      put_op(a, 0, false, 80 + bit_and(place, 7), 0, 0, place)
+  if not a.arm and count % 2 == 0
+    move_stack(a, 5, 8)
+  let moves: [Move] = []
+  for v in f.steady
+    push(moves, Move(to=f.ops[v].place, from=param_place(m, r, v), value=v))
+  move_all(f, a, moves)
+  jump(a, "e8", f.inner)
+  if a.arm
+    for i in 0..count
+      arm_memory(a, 3, false, f.ops[f.steady[i]].place, 31, i * 8)
+    arm_memory(a, 3, false, 30, 31, 16)
+    arm_add(a, 31, 31, 32)
+    # ret
+    arm(a, "d65f03c0", 0)
+  else
+    if count % 2 == 0
+      move_stack(a, 0, 8)
+    let i = count
+    while i > 0
+      i -= 1
+      let place = f.ops[f.steady[i]].place
+      # pop
+      put_op(a, 0, false, 88 + bit_and(place, 7), 0, 0, place)
+    put(a, "c3")
+  let before = length(a.code)
+  fill_up(a, 16)
+  push(a.marks, Mark(kind="even", at=before, to=16, old=length(a.code) - before))
+  set_label(a, f.inner)
+
 fn write_enter(f: Fast, a: Code)
   if a.arm
     arm_enter(f, a)
@@ -662,7 +720,7 @@ fn bring_params(f: Fast, a: Code, m: Maker, r: Registers)
   let moves: [Move] = []
   for v in f.parts[0].ops
     let o = f.ops[v]
-    if o.kind == "param" and o.used
+    if o.kind == "param" and o.used and not has_int_in(f.steady, v)
       let from = param_place(m, r, v)
       if from >= r.slots_from
         from += given_from() - r.slots_from
@@ -1423,7 +1481,7 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
       move(f, a, o.place, 0)
   else if is_lanes(o)
     write_saves(f, a, o, true)
-    give_values(f, a, o.args)
+    give_values(f, a, o.args, false)
     let which = 0
     while lanes()[which] != kind
       which += 1
@@ -2186,7 +2244,7 @@ fn write_late(f: Fast, a: Code, v: int, sum: int)
   else if o.kind != "check_zero"
     place = o.version
   push(args, const_of(f, small_place(place)))
-  give_values(f, a, args)
+  give_values(f, a, args, false)
 
 # Which of `stops_of_checks` says what is wrong when this check fails.
 fn stop_of(o: Op) -> int
@@ -2226,12 +2284,38 @@ fn write_lates(f: Fast, a: Code)
         jump(a, "e9", shared)
 
 # Puts values where the next function gets them.
-fn give_values(f: Fast, a: Code, args: [int])
+# Whether the function calls itself here, and has something that stays in its register then.
+fn is_inner(f: Fast, o: Op) -> bool
+  return o.kind == "call" and f.own >= 0 and o.n == f.own
+
+fn inner_label(f: Fast, o: Op) -> int
+  if is_inner(f, o)
+    return f.inner
+  return o.n
+
+# Whether a function calls itself, and nothing else that it calls leads back to it.
+fn only_calls_itself(w: Whole, index: int) -> bool
+  if not has_int_in(w.callees[index], index)
+    return false
+  let seen = [index]
+  let i = 0
+  while i < length(seen)
+    for callee in w.callees[seen[i]]
+      if callee == index
+        if i > 0
+          return false
+      else if not has_int_in(seen, callee)
+        push(seen, callee)
+    i += 1
+  return true
+
+fn give_values(f: Fast, a: Code, args: [int], inner: bool)
   let ints = 0
   let numbers = 0
   let more = 0
   let moves: [Move] = []
-  for v in args
+  for i in 0..length(args)
+    let v = args[i]
     let to = given_to() + more
     if is_short_number(f.ops[v]) and numbers < length(a.takes_numbers)
       to = a.takes_numbers[numbers]
@@ -2241,7 +2325,8 @@ fn give_values(f: Fast, a: Code, args: [int])
       ints += 1
     else
       more += 1
-    push(moves, new_move(f, to, v))
+    if not inner or not has_int_in(f.steady_at, i)
+      push(moves, new_move(f, to, v))
   move_all(f, a, moves)
 
 # How many of its values don't fit in registers.
@@ -2276,8 +2361,8 @@ fn write_call(f: Fast, a: Code, v: int)
     jump_when(f, a, less(), late)
     push(f.ops, Op(kind="check_depth", version=o.version))
     push(f.late, Late(label=late, op=length(f.ops) - 1, time=f.time))
-  give_values(f, a, o.args)
-  jump(a, "e8", o.n)
+  give_values(f, a, o.args, is_inner(f, o))
+  jump(a, "e8", inner_label(f, o))
   if last
     return
   if o.tag >= 0
