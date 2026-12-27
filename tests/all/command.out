@@ -3,7 +3,7 @@ usage: noira check [main.na]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
-       noira outline [main.na|FOLDER] [NAME]
+       noira outline [main.na|FOLDER...] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
@@ -11,10 +11,10 @@ usage: noira check [main.na]
 `noira help` says what they do.
 exit 2
 $ noira help
-lines 42 hash 7067c83c1c74a995
+lines 42 hash dfcc35cd96caa53b
 exit 0
 $ noira frobnicate
-lines 10 hash c4222048fbdefbc1
+lines 10 hash 5511750474269015
 exit 2
 $ noira check
 There is no main.na in this folder. Say which file to use.
@@ -38,10 +38,10 @@ exit 2
 |  if player.x == 4
 |    let a = [1][1]
 $ noira check main.na main.noi
-lines 10 hash c4222048fbdefbc1
+lines 10 hash 5511750474269015
 exit 2
 $ noira check -x
-lines 10 hash c4222048fbdefbc1
+lines 10 hash 5511750474269015
 exit 2
 $ noira check gone.na
 can't read gone.na
@@ -50,10 +50,10 @@ $ noira run gone.na --frames 1
 can't read gone.na
 exit 2
 $ noira build --out
-lines 10 hash c4222048fbdefbc1
+lines 10 hash 5511750474269015
 exit 2
 $ noira build main.na --for toaster
-lines 10 hash c4222048fbdefbc1
+lines 10 hash 5511750474269015
 exit 2
 $ noira build gone.na
 can't read gone.na
@@ -222,7 +222,7 @@ usage: noira check [main.na]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
-       noira outline [main.na|FOLDER] [NAME]
+       noira outline [main.na|FOLDER...] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
@@ -240,7 +240,7 @@ fix    Brings a program that was written for an older Noira up to date, and prin
 outline  Shows what is in a program, so that you don't have to read all of it. Without a name it lists the files, and with
          a file the functions and records in it. With the name of a function, a record or a field such as `Task.done`, it
          shows every line that uses it and what a change to it can reach. With a folder in place of the file, as in
-         `noira outline . save`, it looks at every program in there.
+         `noira outline . save`, it looks at every program in there. There can be several folders.
 
 build  Makes a program in `build` next to the file, and prints where it is.
 
@@ -374,7 +374,7 @@ usage: noira check [main.na]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
-       noira outline [main.na|FOLDER] [NAME]
+       noira outline [main.na|FOLDER...] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version

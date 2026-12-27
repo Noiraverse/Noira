@@ -5,7 +5,10 @@ use parse
 
 # `paths` says where each file is, and `program.files` how it is called. `unreadable` says which file can't be read.
 # `texts` are those of the first files, if something has read them already. `mistake` is what `find_used` found, until `load` adds it to the others.
-record Loaded program:Program paths:[text] texts:[text] mistake:Finding mistakes:[Finding] unreadable=""
+# `known` are the files, by `place_of_file`, whose functions somebody has read already, so that only their first lines
+# are needed. `briefs` has what those files are without the rest, once it was asked for.
+# `asked` has one `use` line for each file that was looked for, because asking the system takes long.
+record Loaded program:Program paths:[text] texts:[text] mistake:Finding mistakes:[Finding] asked:[Use] known:[text] briefs:[text] unreadable=""
 
 fn load(path: text) -> Loaded
   return load_any(path, is_older_part(folder_of(path)))
@@ -40,7 +43,7 @@ fn load_all(out: Loaded, program: Program)
     if i < length(out.texts)
       source = out.texts[i]
     else
-      source = read_file(file)
+      source = source_of(out, file)
     let lexed = lex(source)
     let begins = length(out.mistakes)
     for m in lexed.mistakes
@@ -57,6 +60,53 @@ fn load_all(out: Loaded, program: Program)
         keep_found(out, out.mistake)
         out.mistake = none
 
+# The same library can be in several programs, each with a copy, so for its files only the path from `libraries` on counts.
+fn place_of_file(path: text) -> text
+  let i = length(path) - 10
+  while i >= 0
+    if slice(path, i, i + 9) == "libraries" and is_slash(path[i + 9]) and (i == 0 or is_slash(path[i - 1]))
+      return slice(path, i, length(path))
+    i -= 1
+  return path
+
+fn source_of(out: Loaded, file: text) -> text
+  if length(out.known) > 0
+    let place = place_of_file(file)
+    for i in 0..length(out.known)
+      if out.known[i] == place
+        while length(out.briefs) <= i
+          push(out.briefs, "")
+        if out.briefs[i] == ""
+          out.briefs[i] = without_bodies(read_file(file))
+        return out.briefs[i]
+  return read_file(file)
+
+# Every function does nothing, and everything stays on its line.
+fn without_bodies(source: text) -> text
+  let out: [text] = []
+  let inside = false
+  # Whether the line before began a function, so that this one is the first in its block.
+  let first = false
+  let start = 0
+  for i in 0..length(source) + 1
+    if i < length(source) and source[i] != 10
+      continue
+    let line = slice(source, start, i)
+    start = i + 1
+    let begins = starts_with(line, "fn ") or starts_with(line, "export fn ")
+    if begins
+      inside = true
+    else if line != "" and line[0] != 32 and line[0] != 35 and line[0] != 13
+      inside = false
+    if begins or not inside
+      push(out, line)
+    else if first
+      push(out, "  return")
+    else
+      push(out, "")
+    first = begins
+  return join(out, "\n")
+
 fn keep_found(out: Loaded, mistake: Finding?)
   let program = out.program
   if mistake and program
@@ -71,6 +121,10 @@ fn find_used(out: Loaded, program: Program, u: Use)
   let own = folder_of(file) + u.name + ".na"
   let there = ""
   let home = program.homes[u.file]
+  for other in out.asked
+    if other.name == u.name and program.homes[other.file] == home and folder_of(out.paths[other.file]) == folder_of(file)
+      u.library = other.library
+      return
   # The file is a library that is a single file.
   let alone = is_same_path(folder_of(file), libraries)
   for ending in [".na"]
@@ -91,6 +145,7 @@ fn find_used(out: Loaded, program: Program, u: Use)
   if u.library
     used = there
     home = u.name
+  push(out.asked, u)
   if has(out.paths, used)
     return
   push(out.paths, used)

@@ -7,11 +7,18 @@ use running
 use habits
 use graph
 
-# `words` are what comes after `noira outline`: `[file or folder] [name]`. Gives back the exit code.
+# `words` are what comes after `noira outline`: `[file] [name]`, `folder` or
+# `folder... name`. Gives back the exit code.
 fn outline(words: [text]) -> int
   let file = ""
   let name = ""
   let named = false
+  if length(words) > 0 and is_folder(words[0])
+    let folders = slice(words, 0, 1)
+    if length(words) > 1
+      folders = slice(words, 0, length(words) - 1)
+      name = words[length(words) - 1]
+    return outline_folders(folders, name)
   for word in words
     if file == "" and name == "" and (exists(word) or ending_of(word) == ".na")
       file = word
@@ -26,19 +33,6 @@ fn outline(words: [text]) -> int
     file = main_file()
     if file == ""
       return 2
-  if is_folder(file)
-    let g = graph_of_folder(file, asks_for_types(name))
-    if length(g.paths) == 0
-      print_error("there are no Noira files in " + file)
-      return 2
-    if name == ""
-      outline_files(g)
-      print("\n`noira outline FILE` shows what is in a file, and `noira outline " + file + " NAME` who uses something in any of them.")
-      return 0
-    let code = outline_name(g, name)
-    if g.unread
-      print_error("Some lines in there can't be read, so something may be missing here.")
-    return code
   if not can_read(file)
     print_error("can't read " + file)
     return 2
@@ -66,6 +60,28 @@ fn outline(words: [text]) -> int
   if length(loaded.mistakes) > 0
     print_error("Some lines can't be read, so something may be missing here. `noira check " + file + "` says which.")
   return 0
+
+fn outline_folders(folders: [text], name: text) -> int
+  if starts_with(name, "-")
+    return -1
+  for folder in folders
+    if not is_folder(folder)
+      print_error("there is no folder " + folder + ". The last word is what to look for, and all before it are folders.")
+      return 2
+  let g = graph_of_folders(folders, asks_for_types(name))
+  if length(g.paths) == 0
+    print_error("there are no Noira files in " + join(folders, ", "))
+    return 2
+  if name == ""
+    outline_files(g)
+    print("\n`noira outline FILE` shows what is in a file, and `noira outline " + folders[0] + " NAME` who uses something in any of them.")
+    return 0
+  let code = outline_name(g, name)
+  if length(g.others) > 0
+    print_error("Another version of a library is here too, such as in " + g.others[0] + ". What uses something inside of that isn't listed.")
+  if g.unread
+    print_error("Some lines in there can't be read, so something may be missing here.")
+  return code
 
 fn outline_files(g: Graph)
   for path in g.paths

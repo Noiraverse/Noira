@@ -597,7 +597,7 @@ usage: noira check [main.na]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
-       noira outline [main.na|FOLDER] [NAME]
+       noira outline [main.na|FOLDER...] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
@@ -1516,12 +1516,62 @@ map/tasks.na:1 record Task name=""
     map/tasks.na:4 line_of: return task.name + unknown.name
 Some lines in there can't be read, so something may be missing here.
 exit 0
+@ one/libraries/shapes.na
+|record Shape side=1
+|
+|fn area(shape: Shape) -> int
+|# Not indented, but still inside.
+|  let side = shape.side
+|  return side * side
+|
+|fn twice(shape: Shape) -> int
+|  return area(shape) * 2
+@ one/main.na
+|use shapes
+|fn main()
+|  print(shapes.area(shapes.Shape()))
+@ one/other.na
+|use shapes
+|fn main()
+|  print(shapes.twice(shapes.Shape(side=2)))
+@ two/libraries/shapes.na
+|record Shape side=1
+|
+|fn area(shape: Shape) -> int
+|  return shape.side
+@ two/main.na
+|use shapes
+|fn main()
+|  let shape = shapes.Shape()
+|  shape.side = 3
+|  print(shapes.area(shape))
+$ noira outline one two shapes.area
+one/libraries/shapes.na:3 fn area(shape: Shape) -> int
+  used in
+    one/main.na:3 main: print(shapes.area(shapes.Shape()))
+    one/libraries/shapes.na:9 shapes.twice: return area(shape) * 2
+    two/main.na:5 main: print(shapes.area(shape))
+  through those, a change can reach 1 more: main
+Another version of a library is here too, such as in two/libraries/shapes.na. What uses something inside of that isn't listed.
+exit 0
+$ noira outline one two shapes.Shape.side
+one/libraries/shapes.na:1 record Shape side=1
+  used in
+    one/libraries/shapes.na:5 shapes.area: let side = shape.side
+    one/other.na:3 main: print(shapes.twice(shapes.Shape(side=2)))
+    two/main.na:4 main: shape.side = 3
+  through those, a change can reach 2 more: main, shapes.twice
+Another version of a library is here too, such as in two/libraries/shapes.na. What uses something inside of that isn't listed.
+exit 0
+$ noira outline one nothere shapes.area
+there is no folder nothere. The last word is what to look for, and all before it are folders.
+exit 2
 $ noira outline a b c
 usage: noira check [main.na]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
-       noira outline [main.na|FOLDER] [NAME]
+       noira outline [main.na|FOLDER...] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
@@ -1533,7 +1583,7 @@ usage: noira check [main.na]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
-       noira outline [main.na|FOLDER] [NAME]
+       noira outline [main.na|FOLDER...] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
@@ -1644,11 +1694,11 @@ exit 1
 |fn main()
 |  print(which() + " " + text(only_there()))
 $ noira build main.na --out one --for linux
-one
-exit 0
+programs.na:111:7: can't write `one`, because it's a folder.
+exit 1
 $ noira build main.na --out one --for windows
-one
-exit 0
+programs.na:117:5: can't write `one`, because it's a folder.
+exit 1
 @ main.na
 |library "kernel32.dll"
 |  fn set_mode(what: int32) -> int32 = "SetConsoleOutputCP"

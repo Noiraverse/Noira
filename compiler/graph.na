@@ -16,7 +16,8 @@ record Link from=0 to=-1 name="" path="" line=0 how="uses"
 # `places` all of them by where they are. `last` is the last thing with each name. `users` has the links to each thing.
 # `whole` is for a single program, where a name that it doesn't have is a mistake. In a folder it can belong to a file that
 # the compiler puts next to this one, as it does with `runtime.na`. `unread` says that some lines can't be read.
-record Graph paths:[text] things:[Thing] links:[Link] users:[[int]] known:Table places:Table last:Table seen:Table built_in:Table whole=false unread=false
+# `others` are files of a library that is in `paths` in another version, and `briefs` is for `load`.
+record Graph paths:[text] things:[Thing] links:[Link] users:[[int]] known:Table places:Table last:Table seen:Table built_in:Table others:[text] briefs:[text] whole=false unread=false
 
 # An int for each name. The last one counts.
 record Table heads:[int] nexts:[int] names:[text] values:[int]
@@ -55,25 +56,42 @@ fn asks_for_types(name: text) -> bool
       from = i + 1
   return false
 
-fn graph_of_folder(folder: text, types: bool) -> Graph
+fn graph_of_folders(folders: [text], types: bool) -> Graph
   let g = new_graph()
   for b in builtins()
     keep(g.built_in, b.name, 1)
   let first: [text] = []
   let others: [text] = []
-  find_files(folder, first, others)
+  for folder in folders
+    find_files(folder, first, others)
   # A program knows whose names its files use, and one of those files alone doesn't.
   for path in others
     push(first, path)
   for path in first
-    if kept(g.seen, path) >= 0 or is_game(path)
+    let before = kept(g.seen, place_of_file(path))
+    if before >= 0
+      if g.paths[before] != path and read_file(g.paths[before]) != read_file(path)
+        push(g.others, path)
       continue
-    let loaded = load(path)
+    if is_game(path)
+      continue
+    let loaded = load_new(path, g.seen, g.briefs)
     if length(loaded.mistakes) > 0 or loaded.unreadable != ""
       g.unread = true
     add_program(g, loaded, types)
   settle_links(g)
   return g
+
+# `load`, but without what is in the functions of files that were read before.
+fn load_new(path: text, seen: Table?, briefs: [text]) -> Loaded
+  let folder = home_of(folder_of(path))
+  let program = Program(folder=folder, older=is_older_part(folder_of(path)), homes=[""], fronts=[0])
+  let out = Loaded(program=program, paths=[path])
+  if seen
+    out.known = seen.names
+    out.briefs = briefs
+  load_all(out, program)
+  return out
 
 # The Noira files in a folder and those inside it, with programs in `first`. What is built isn't written by anybody.
 fn find_files(folder: text, first: [text], others: [text])
@@ -105,9 +123,9 @@ fn add_program(g: Graph, loaded: Loaded, types: bool)
   let fresh: [bool] = []
   for i in 0..length(program.files)
     let path = loaded.paths[i]
-    push(fresh, kept(g.seen, path) < 0)
+    push(fresh, kept(g.seen, place_of_file(path)) < 0)
     if fresh[i]
-      keep(g.seen, path, 1)
+      keep(g.seen, place_of_file(path), length(g.paths))
       push(g.paths, path)
   g.known = new_table()
   for r in program.records
@@ -136,7 +154,7 @@ fn add_with_fields(g: Graph, loaded: Loaded, kind: text, r: Record)
 
 fn add_thing(g: Graph, loaded: Loaded, kind: text, name: text, short: text, file: int, line: int) -> int
   let path = loaded.paths[file]
-  let place = path + ":" + text(line) + ":" + short
+  let place = place_of_file(path) + ":" + short
   let at = kept(g.places, place)
   if at < 0
     at = length(g.things)

@@ -250,6 +250,7 @@ Files used to begin with `noira 1` or `noira 2`, and that line is how `noira fix
 - `noira outline save` shows one function, record, enum or constant, what it calls, every line that uses it, and what else a change to it can reach through those lines. For a library, the name is `physics.load`.
 - `noira outline Task.done` does the same for a field of a record or a choice of an enum. It goes by the type, so a `done` of another record isn't in the list. Where a mistake in the program hides the type, the line comes under "maybe used in".
 - `noira outline . save` looks at every program in a folder and the folders inside it, except those named `build` and those that begin with a dot. `noira outline .` lists all their files.
+- `noira outline ../Noice ../Notes noice.button` looks at several folders, so it finds who uses a library in other projects. Projects have their own copies of a library, and those count as one. The first folder's copy is the one that is shown, so name the library's own folder first. Noira says so when another copy is a different version.
 
 ```
 manager.na:48 fn save(m: Manager) or mistake
@@ -485,6 +486,12 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.143
+
+- **New:** `noira outline` takes several folders, and counts the copies of a library in them as one. So it can say who uses a function of Noice in every other project.
+- **Faster:** `noira outline FOLDER NAME` reads each library only once. In Noice, that takes 1.6 seconds instead of 11.
+- **Faster:** Noira looks for each file of a library only once, so checking a program with Noice takes about 0.04 seconds less.
 
 ### 0.3.142
 
