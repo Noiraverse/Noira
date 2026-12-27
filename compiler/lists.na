@@ -226,12 +226,14 @@ fn sort_int32s(list: int)
   let items = load(list + 16)
   let count = load(list)
   let whole = alloc(count * 8)
+  # Before `sort_places` takes more, because that can come from another place.
+  let end = load(globals() + 8)
   for i in 0..count
     store(whole + i * 8, load_small(items + i * 4))
   sort_places(whole, count, 0)
   for i in 0..count
     store_small(items + i * 4, load(whole + i * 8))
-  give_back(whole, load(globals() + 8))
+  give_back(whole, end)
 
 fn sort_texts(items: [text])
   sort_places(load(address(items) + 16), length(items), 1)
@@ -247,6 +249,8 @@ fn sort_flat(list: int, by: int, way: int, size: int)
   let count = load(list)
   let items = load(list + 16)
   let places = alloc(count * (size + 8))
+  # Before `sort_places` takes more, because that can come from another place.
+  let end = load(globals() + 8)
   for i in 0..count
     store(places + i * 8, items + i * size)
   sort_places(places, count, by * 8 + 8 + way)
@@ -259,7 +263,7 @@ fn sort_flat(list: int, by: int, way: int, size: int)
       store(to + at, load(from + at))
       at += 8
   copy(sorted, items, count * size)
-  give_back(places, load(globals() + 8))
+  give_back(places, end)
 
 # As ints in the same order: -0 comes before 0, and what isn't a number at the end.
 fn sort_numbers(items: [number])

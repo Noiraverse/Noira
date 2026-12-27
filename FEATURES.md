@@ -481,6 +481,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.132
+
+- **Fixed:** sorting a list of many records, or of many ints with 32 bits, could crash on Windows, since 0.3.94 for records and 0.3.114 for such ints. Sorting takes memory for itself twice. When the second part came from a new place, the first was given back as if it were there too, and that wrote outside of it. On other systems the same mistake was possible but far less likely.
+
 ### 0.3.131
 
 - **New in programs:** `mask_of` and `mask_between` compare 64 letters of a text at once and give the answer as the bits of an int. `first_one`, `count_ones` and `eight_bytes` help to use it. Places outside the text count as 0, so nothing can go wrong at the end.
