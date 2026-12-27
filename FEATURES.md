@@ -416,6 +416,8 @@ The program looks for the file next to itself first, and then where the system k
 
   Some things of Android only work from Java, such as a service of the system. An app can bring its own Java part for them, but `noira build` doesn't put that into the `.apk`. Build the app, take `classes.dex` and `lib/` out of it, and make your own `.apk` with them, your manifest and your classes as `classes2.dex`. The libraries have to stay uncompressed and aligned to 16 KB, or the manifest needs `extractNativeLibs="true"`. The activity in the manifest is a class that extends `noira.Phone`. In it, `askedByProgram` answers what the program asks with `noice.ask_java`, and `tellProgram` sends a text to `window.java_says`. `lend` gives the program a `HardwareBuffer`, which it shows without copying it. When that activity is destroyed, the program ends and takes the whole process with it, also a service in the same process.
 
+  A Java part can also let the program draw over other apps, for a bar, a panel or the like. `Phone.startOver(service, Bars.class)` starts the program without a screen of its own, so the app in front goes on. `Bars` is the class that extends `noira.Phone`, and the manifest needs it as an activity too. `new noira.Pane(phone, place, content)` makes a window, where `place` is a `WindowManager.LayoutParams` of Android with the size, the place and the type of the window. `show`, `hide`, `move` and `close` do what they say, and `use` picks the pane that the program draws into and gets fingers from. There can be several, and what the program drew into the others stays there. `content` is a `View` for screen readers, or null. Android needs a permission for each type of such a window. One process runs one program: with several, give each activity its own process, and name its library with `android.app.lib_name` in the manifest.
+
   `owner` is for an app that controls a whole phone, such as one that pauses all other apps for a while. The line alone changes nothing. Someone has to connect a computer to a phone without any accounts and run this once:
 
   ```
@@ -505,6 +507,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.150
+
+- **New:** an Android app with a Java part of its own can draw over other apps, such as its own status bar. `Phone.startOver` starts the program without a screen, and a `noira.Pane` is a window for it. It ran on a virtual phone with Android 17, and not on a real one yet.
 
 ### 0.3.149
 

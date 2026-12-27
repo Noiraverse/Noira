@@ -10,6 +10,8 @@
 package noira;
 
 import android.app.ActivityOptions;
+import android.app.Application;
+import android.app.Instrumentation;
 import android.app.NativeActivity;
 import android.app.WallpaperManager;
 import android.app.admin.DevicePolicyManager;
@@ -20,6 +22,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.TypedArray;
@@ -189,6 +192,27 @@ public class Phone extends NativeActivity implements Runnable {
     boolean wasShown;
     volatile boolean stopped;
     final ArrayList<byte[]> later = new ArrayList<byte[]>();
+    // For a program that lies over other apps: whether this one does, the window that it draws into now, and the one whose
+    // fingers it gets.
+    boolean over;
+    Pane pane, hears;
+
+    // Starts the program without a screen of its own, so that it can draw into a `Pane` over other apps. The app in front goes on, which it
+    // wouldn't below an activity. `which` has to be in the manifest like any activity, and `c` is usually a service of the app. Android needs a
+    // permission for such windows, and what it asks of a service that goes on without the person. Only call it once for each process, and in
+    // its main thread. It waits until `use` of a pane gives the program its first window.
+    public static <T extends Phone> T startOver(Context c, Class<T> which) throws Exception {
+        ComponentName name = new ComponentName(c, which);
+        ActivityInfo about = c.getPackageManager().getActivityInfo(name, 0);
+        Instrumentation makes = new Instrumentation();
+        // Android has this for tests of activities. The activity works, but nobody but us knows of it.
+        T made = which.cast(makes.newActivity(which, c, null, (Application) c.getApplicationContext(), new Intent().setComponent(name), about, "",
+                null, null, null));
+        ((Phone) made).over = true;
+        makes.callActivityOnCreate(made, null);
+        makes.callActivityOnStart(made);
+        return made;
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -234,7 +258,7 @@ public class Phone extends NativeActivity implements Runnable {
     // Whether the wallpaper is behind the window, which the theme in the manifest says. The program hears it too.
     boolean isClear() {
         TypedArray theme = obtainStyledAttributes(new int[] {android.R.attr.windowShowWallpaper});
-        boolean clear = theme.getBoolean(0, false);
+        boolean clear = over || theme.getBoolean(0, false);
         theme.recycle();
         try {
             Os.setenv("NOIRA_WALLPAPER", clear ? "1" : "0", true);
