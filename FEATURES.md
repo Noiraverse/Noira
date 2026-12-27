@@ -481,6 +481,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.133
+
+- **New:** an Android app can get the icons of other apps without the shape that the phone cuts them into. In Noice, `whole_app_icon` does that. No phone has run it yet.
+
 ### 0.3.132
 
 - **Fixed:** sorting a list of many records, or of many ints with 32 bits, could crash on Windows, since 0.3.94 for records and 0.3.114 for such ints. Sorting takes memory for itself twice. When the second part came from a new place, the first was given back as if it were there too, and that wrote outside of it. On other systems the same mistake was possible but far less likely.

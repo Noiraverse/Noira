@@ -109,8 +109,9 @@ public class Phone extends NativeActivity implements Runnable {
     // program waits for it, so it comes from a thread of its own.
     static final int COPY = 1, PASTE = 2;
     // Through the third one, with an answer in the same way: the apps that a person can open, each as "package/class", a zero, its name
-    // and a zero. The icon of one, for how many dots a side has and "package/class", as red, green, blue and alpha of each dot. And
-    // open one, which gives a byte back when it worked. Android only shows the others to an app that asks for them in its manifest.
+    // and a zero. The icon of one, for how many dots a side has and "package/class", as red, green, blue and alpha of each dot. With
+    // 65536 more, it comes without the shape that the phone gives to icons. And open
+    // one, which gives a byte back when it worked. Android only shows the others to an app that asks for them in its manifest.
     // OPEN_FROM lets the other app come out of a place on the screen: left, top, width and height come before "package/class", and then
     // how: 0 shows more and more of it, 1 lets it grow, and 2 has no animation. Some phones have their own animation for all apps.
     // PLACES says where the icons of a home screen are, in place of those before: for each the same four numbers, "package/class" and a zero.
@@ -655,6 +656,33 @@ public class Phone extends NativeActivity implements Runnable {
         }
     }
 
+    // From Android 8 on, most icons have two layers, which the phone cuts into its own shape. This draws them without cutting. Each layer
+    // is half as wide again as what can be seen of it. False when the icon has no layers.
+    // https://developer.android.com/reference/android/graphics/drawable/AdaptiveIconDrawable
+    static boolean drawWhole(Drawable icon, Bitmap picture) {
+        try {
+            Class<?> layered = Class.forName("android.graphics.drawable.AdaptiveIconDrawable");
+            if (!layered.isInstance(icon)) {
+                return false;
+            }
+            int side = picture.getWidth(), more = side / 4;
+            Canvas canvas = new Canvas(picture);
+            boolean drew = false;
+            for (String part : new String[] {"getBackground", "getForeground"}) {
+                Drawable layer = (Drawable) layered.getMethod(part).invoke(icon);
+                if (layer != null) {
+                    layer.setBounds(-more, -more, side + more, side + more);
+                    layer.draw(canvas);
+                    drew = true;
+                }
+            }
+            return drew;
+        } catch (Exception e) {
+            Log.w("Noira", "Can't draw the layers of an icon", e);
+            return false;
+        }
+    }
+
     // How wide and how high a picture is, and red, green, blue and alpha of each dot.
     static byte[] dots_of(Bitmap picture) {
         int w = picture.getWidth(), h = picture.getHeight();
@@ -717,13 +745,17 @@ public class Phone extends NativeActivity implements Runnable {
             return out.toString().getBytes("UTF-8");
         } else if (what == ICON) {
             int side = ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN).getInt(0);
+            boolean whole = side >> 16 == 1;
+            side &= 0xffff;
             if (side < 1 || side > 1024) {
                 return new byte[0];
             }
             Drawable icon = all.getActivityIcon(ComponentName.unflattenFromString(new String(more, 4, more.length - 4, "UTF-8")));
             Bitmap picture = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
-            icon.setBounds(0, 0, side, side);
-            icon.draw(new Canvas(picture));
+            if (!whole || !drawWhole(icon, picture)) {
+                icon.setBounds(0, 0, side, side);
+                icon.draw(new Canvas(picture));
+            }
             byte[] out = dots_of(picture);
             return Arrays.copyOfRange(out, 8, out.length);
         } else if (what == PLACES) {
