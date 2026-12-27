@@ -21,6 +21,11 @@ fn do_command(words: [text])
   if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--careful" and has(systems(), words[5])
     let program = checked_to_run(words[1])
     program.careful = true
+    # This also settles what `uses` says.
+    let problem = library_problem(program, words[5])
+    if problem != ""
+      print_error(problem)
+      exit(1)
     write_program(words[3], program, words[5])
     return
   if length(words) == 6 and words[0] == "build" and words[2] == "--out" and words[4] == "--tests" and has(systems(), words[5])

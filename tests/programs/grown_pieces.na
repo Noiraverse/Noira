@@ -1,0 +1,41 @@
+# Texts and lists that get longer where they are, with small ones made right behind them. When the long one goes, the small ones stay
+# as they were.
+
+record Long what="" items:[int]
+
+fn grow(long: Long, size: int, letter: text)
+  long.what = ""
+  while length(long.what) < size
+    long.what += letter
+
+fn grow_items(long: Long, size: int, value: int)
+  long.items = []
+  for i in 0..size
+    push(long.items, value)
+
+fn main()
+  let whole = "0123456789"
+  while length(whole) < 2000
+    whole += whole
+  let long = Long()
+  let kept: [text] = []
+  let lists: [[int]] = []
+  for size in [1000, 9000, 20000, 30000, 33000, 40000, 50000, 70000, 100000, 300000, 700000]
+    for small in [60, 268, 540, 550, 560, 570, 1000]
+      grow(long, size, "abcdefg")
+      push(kept, slice(whole, 0, small))
+      long.what = ""
+      grow(long, size, "hijklmn")
+      grow_items(long, size // 8, small)
+      push(lists, filled(small // 8, small))
+      long.items = []
+      grow_items(long, size // 8, -1)
+  let wrong = 0
+  for t in kept
+    if t != slice(whole, 0, length(t))
+      wrong += 1
+  for l in lists
+    for n in l
+      if n // 8 != length(l)
+        wrong += 1
+  print(f"{length(kept)} {length(lists)} {wrong}")
