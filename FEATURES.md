@@ -468,6 +468,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.127
+
+- A single letter goes behind a text without a call when there is room and nobody else has that text. Making 2 million words letter by letter takes 139 ms instead of 209.
+- `unsigned_div` and `unsigned_rem` by an even constant take about half the steps.
+- Fixed: `unsigned_div` by 2147483648 or a larger power of 2 stopped the compiler.
+
 ### 0.3.126
 
 - An int32 that comes from another int32 field isn't checked for its size any more, because it always fits. That saves about 6% of the instructions in a cache of linked records.

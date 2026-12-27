@@ -1,0 +1,40 @@
+# Letters go behind a text where it is as long as nobody else has it. Here somebody often does.
+const letters = "abcdefghijklmnopqrstuvwxyz"
+
+record Box said=""
+
+fn letter(n: int) -> text
+  let at = unsigned_rem(n, 26)
+  return slice(letters, at, at + 1)
+
+fn main()
+  let out = ""
+  let kept: [text] = []
+  for i in 0..40
+    out += letter(i * 7)
+    if i % 5 == 0
+      push(kept, out)
+      out += "-"
+    if i % 11 == 10
+      let other = out
+      other += "!"
+      out += "?"
+      push(kept, other)
+  for k in kept
+    print(k)
+  print(out)
+
+  let box = Box(said="x")
+  let before = box.said
+  for i in 0..20
+    box.said += text(i % 10)
+    box.said += slice(box.said, 0, 1)
+  print(f"{before} {box.said}")
+
+  let long = ""
+  for i in 0..70000
+    long += letter(i)
+  print(f"{length(long)} {slice(long, 69990, 70000)} {slice(long, 1000, 1010)}")
+
+  for n in [-1, -5, 77, 9223372036854775807, -9223372036854775807]
+    print(f"{unsigned_rem(n, 26)} {unsigned_div(n, 26)} {unsigned_rem(n, 10)} {unsigned_div(n, 1000000)} {unsigned_div(n, 1099511627776)} {unsigned_rem(n, 7)}")

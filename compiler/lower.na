@@ -1837,6 +1837,8 @@ fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr], adds: Stm
       let r = record_index(w, target.args[0].type)
       old = read_field(w, m, holder, r, place_in_record(w.records[r], target.name))
     let before = pure(m, Op(kind="field", args=[old]))
+    if m.at >= 0 and length(pieces) == 1 and is_const(m, size) and m.ops[size].n == 1
+      return add_letter(w, m, p, e, old, before, last_byte(w, m, pieces[0], values[0]))
     out = call_named(w, m, p, "room_behind", [old, size], e)
     to = both(m, "add", false, both(m, "add", false, out, before), whole_number(m, 8))
   else
@@ -1862,10 +1864,53 @@ fn lower_pieces(w: Whole, m: Maker, p: Place, e: Expr, pieces: [Expr], adds: Stm
     else
       call_named(w, m, p, "put_text_piece", [to, values[i], sizes[i]], piece)
     to = both(m, "add", false, to, sizes[i])
-  if old >= 0
+  if old >= 0 and m.at >= 0
     # Only now, because a piece can be the old text.
-    call_named(w, m, p, "ends_here", [old, out, to], e)
+    let here = new_join(m)
+    let away = new_join(m)
+    let done = new_join(m)
+    split(m, both(m, "eq", false, out, old), here, away)
+    land(m, here)
+    if m.at >= 0
+      add_op(m, Op(kind="store", args=[out, both(m, "sub", false, both(m, "sub", false, to, out), whole_number(m, 8))]))
+      leave(m, done, -1)
+    land(m, away)
+    if m.at >= 0
+      call_named(w, m, p, "ends_here", [old, out, to], e)
+      leave(m, done, -1)
+    land_value(m, done)
   return out
+
+# The only byte of a piece that has one.
+fn last_byte(w: Whole, m: Maker, piece: Expr, v: int) -> int
+  if is_int_piece(piece)
+    return both(m, "add", false, v, whole_number(m, 48))
+  if is_short_word(piece)
+    return whole_number(m, piece.name[0])
+  return read_op(m, "load_byte", false, [both(m, "add", false, v, whole_number(m, 8))], 0, w.own, false)
+
+# Texts are often made one letter at a time. A text takes 16 bytes more than its letters, and always a multiple of 16. So when its size
+# isn't such a multiple, there is room for one more, and it goes there when nobody else has this text.
+fn add_letter(w: Whole, m: Maker, p: Place, e: Expr, old: int, before: int, letter: int) -> int
+  let end = both(m, "add", false, both(m, "add", false, old, before), whole_number(m, 8))
+  let used = add_op(m, Op(kind="load", args=[both(m, "sub", false, old, whole_number(m, 8))]))
+  let alone = both(m, "eq", false, both(m, "shl", false, used, whole_number(m, 16)), whole_number(m, 65536))
+  let ask = new_join(m)
+  let here = new_join(m)
+  let away = new_join(m)
+  let done = new_join(m)
+  split(m, both(m, "eq", false, both(m, "and", false, before, whole_number(m, 15)), whole_number(m, 0)), away, ask)
+  land(m, ask)
+  split(m, alone, here, away)
+  land(m, here)
+  if m.at >= 0
+    add_op(m, Op(kind="store_byte", args=[end, letter]))
+    add_op(m, Op(kind="store", args=[old, both(m, "add", false, before, whole_number(m, 1))]))
+    leave(m, done, old)
+  land(m, away)
+  if m.at >= 0
+    leave(m, done, call_named(w, m, p, "with_letter", [old, letter], e))
+  return land_value(m, done)
 
 # Where that part begins, 8 bytes further on. The last of `parts` becomes how long it is.
 fn lower_part(w: Whole, m: Maker, p: Place, e: Expr, parts: [int]) -> int
@@ -1903,14 +1948,23 @@ fn part_giver(w: Whole, p: Place, e: Expr) -> int
 fn is_plain_value(type: text) -> bool
   return is_kind(type, "int") or is_kind(type, "number") or is_kind(type, "number64") or is_kind(type, "bool")
 
+fn size_of_text(w: Whole, m: Maker, what: int) -> int
+  if m.ops[what].kind == "words"
+    return whole_number(m, length(w.words[m.ops[what].n]))
+  return pure(m, Op(kind="field", args=[what]))
+
 # How long the part from `from` to `to` is, once it is sure that `what` has it.
 fn part_size(w: Whole, m: Maker, p: Place, e: Expr, what: int, from: int, to: int) -> int
   if m.at < 0
     return whole_number(m, 0)
-  let there = pure(m, Op(kind="field", args=[what]))
+  let there = size_of_text(w, m, what)
+  let o = m.ops[to]
+  if is_const(m, there) and m.ops[from].most >= 0 and o.kind == "add" and o.args[0] == from and is_const(m, o.args[1])
+    let more = m.ops[o.args[1]].n
+    if more >= 0 and more <= m.ops[there].n and m.ops[from].most <= m.ops[there].n - more
+      return o.args[1]
   let wrong = both(m, "lt", false, there, to)
   let size = -1
-  let o = m.ops[to]
   if o.kind == "add" and o.args[0] == from and is_const(m, o.args[1]) and m.ops[o.args[1]].n >= 0
     size = o.args[1]
   else
@@ -2111,6 +2165,18 @@ fn divided_unsigned(w: Whole, m: Maker, rest: bool, a: int, b: int) -> int
     let out = pure(m, Op(kind="udiv", args=[a, b]))
     if rest
       return both(m, "sub", false, a, both(m, "mul", false, out, b))
+    return out
+  if bit_and(by, 1) == 0
+    # The last bits make no difference for how often it goes in, and without them there is no sign.
+    let bits = 1
+    while bit_and(shift_right(by, bits), 1) == 0
+      bits += 1
+    let times = divided_down(w, m, false, both(m, "shr", false, a, whole_number(m, bits)), whole_number(m, shift_right(by, bits)))
+    if not rest
+      return times
+    let out = both(m, "sub", false, a, both(m, "mul", false, times, b))
+    if not is_const(m, out)
+      m.ops[out].most = by - 1
     return out
   # First without the last bit, which leaves no sign. Then twice that and the bit, which can be `by` once more.
   let half = both(m, "shr", false, a, whole_number(m, 1))

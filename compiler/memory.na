@@ -385,6 +385,14 @@ fn room_behind(a: int, more: int) -> int
     return a
   return longer_text(a, size, size + more + 8)
 
+# For one more letter, when `lower.na` hasn't found room for it.
+fn with_letter(a: int, letter: int) -> int
+  let size = load(a)
+  let out = room_behind(a, 1)
+  store_byte(out + 8 + size, letter)
+  ends_here(a, out, out + 9 + size)
+  return out
+
 fn longer_text(a: int, size: int, room: int) -> int
   if room > 256
     room += shift_right(room, 1)
