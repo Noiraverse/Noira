@@ -52,7 +52,7 @@ fn rule_out_name(p: Private, name: text)
 
 # Only lists of ints, numbers and bools. Whatever is in others could be somewhere else too.
 fn is_simple_list(type: text) -> bool
-  return unmarked(type) == "[int]" or unmarked(type) == "[number]" or unmarked(type) == "[bool]" or unmarked(type) == "[@int32]"
+  return unmarked(type) == "[int]" or unmarked(type) == "[number]" or unmarked(type) == "[bool]" or unmarked(type) == "[@int32]" or unmarked(type) == "[number64]"
 
 fn note_private(p: Private, body: [Stmt])
   for s in body
@@ -124,7 +124,7 @@ fn give_types(p: Private, body: [Stmt])
   for s in body
     for e in s.args
       give_type(p, e)
-    if s.kind == "let" and s.args[0].kind == "list"
+    if s.kind == "let" and (s.args[0].kind == "list" or s.args[0].kind == "call" and without_mark(s.args[0].name) == "filled" and not is_own_function(p, "filled"))
       let i = private_place(p, s.name)
       if i >= 0
         s.args[0].type = p.types[i]

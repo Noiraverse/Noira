@@ -1,0 +1,54 @@
+# Checks that take fewer steps than one would write down: single bits, small ints, and lists from `filled`.
+
+fn has_bit(bits: int, at: int) -> bool
+  return bit_and(bits, shift_left(1, at)) != 0
+
+fn count_bits(bits: int, other: int) -> int
+  let count = 0
+  for i in 0..64
+    if bit_and(shift_left(1, i), bits) == 0
+      count += 1
+    if has_bit(other, i)
+      count += 100
+  if bit_and(bits, other) == 0
+    count += 100000
+  return count
+
+fn grow(n: int) -> int
+  let a = filled(n, 1)
+  let b = filled(n, 2)
+  let total = 0
+  for i in 0..n
+    total += a[i] * b[i]
+  push(a, 7)
+  total += a[n]
+  if pop(a) == 7 and n > 3
+    pop(b)
+    pop(b)
+    print(length(b))
+    # There were enough items before.
+    total += b[n - 1]
+  return total
+
+fn put(items: [int32], at: int, n: int)
+  items[at] += n
+
+fn main()
+  print(count_bits(5, 6))
+  print(count_bits(-1, 0))
+  print(count_bits(shift_left(1, 63), shift_left(1, 63)))
+  print(grow(3))
+  let small: [int32] = [2147483000, -2147483000]
+  put(small, 0, 647)
+  put(small, 1, -648)
+  print(small[0])
+  print(small[1])
+  let way = args()
+  if length(way) == 0
+    print(grow(4))
+  else if way[0] == "high"
+    put(small, 0, 1)
+  else if way[0] == "low"
+    put(small, 1, -1)
+  else
+    print(has_bit(1, 64))

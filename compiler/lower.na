@@ -2646,6 +2646,9 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let out = call_named(w, m, p, twin, args, e)
   if scratch and m.at >= 0
     call_named(w, m, p, "give_back", [from, end], e)
+  if name == "filled"
+    # As long as nothing changes a list of its kind, it has as many items.
+    note_written(m, out, noted_length(), tag_of_list(w, e.type), args[0])
   if name == "sort" or name == "reverse"
     wrote_flat(w, m, p, e.args[0].type)
     wrote(w, m, p, tag_of_list(w, e.args[0].type) + 1)

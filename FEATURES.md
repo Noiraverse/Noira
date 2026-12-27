@@ -468,6 +468,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.123
+
+- **Faster:** a list made with `filled(n, value)` is known to have `n` items until something changes its length, so an index that was checked for one such list needs no check for the others. This also works when the list has a name of its own in the function.
+- Asking whether one bit is set, as in `bit_and(bits, shift_left(1, i)) != 0`, is one instruction on PC processors. Making sure that an int fits in 32 bits takes two instead of four, and `i += 1` in `while i < n` needs no check.
+- A program that counts how to place 15 queens takes 3.35 seconds instead of 3.83.
+
 ### 0.3.122
 
 - **Faster:** loops over `[number64]` such as `row[j] += much * from[j]` work with four numbers at once on PC and ARM processors, as those over `[number]` do with eight. The results are the same to the last bit. Multiplying two tables of 1500 by 1500 takes 1.02 seconds instead of 1.40.

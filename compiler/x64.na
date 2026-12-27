@@ -1010,7 +1010,18 @@ fn write_compare(f: Fast, a: Code, v: int) -> int
   let o = f.ops[v]
   if is_in(["eq", "lt", "not_eq", "not_lt"], o.kind)
     let by = f.ops[o.args[1]]
-    if o.bits
+    if o.bits and o.n == 1
+      # bt value, place
+      let value = held(f, a, o.args[0], 0)
+      op_reg(a, 0, true, 4003, held(f, a, o.args[1], 1), value)
+      if o.kind == "eq"
+        return below() + 1
+      return below()
+    if o.bits and by.kind != "const"
+      # test
+      let left = held(f, a, o.args[0], 0)
+      op_reg(a, 0, true, 133, held(f, a, o.args[1], 1), left)
+    else if o.bits
       test_bits(f, a, held(f, a, o.args[0], 0), by.n)
     else if f.ops[o.args[0]].inside and by.kind == "const"
       # cmp [spot], n
@@ -1883,7 +1894,13 @@ fn write_check(f: Fast, a: Code, v: int)
     jump_when(f, a, 0, late)
     push(f.late, Late(label=late, op=v, time=f.time))
     return
-  if is_in(checks_of_size(), o.kind)
+  if o.kind == "check_fits" and o.bits
+    # movsxd ecx, value; cmp rcx, value; jne late
+    let one = held(f, a, o.args[0], 0)
+    op_reg(a, 0, true, 99, 1, one)
+    op_reg(a, 0, true, 59, 1, one)
+    jump_when(f, a, same() + 1, late)
+  else if is_in(checks_of_size(), o.kind)
     # Below 0 counts as very large here. cmp index, size; jae late
     int_op(f, a, 7, held(f, a, o.args[0], 0), o.args[1])
     jump_when(f, a, below() + 1, late)

@@ -77,6 +77,20 @@ fn fold_address(m: Maker, o: Op)
       o.args[0] = of.args[0]
       o.args[1] = of.args[1]
       o.bits = true
+    else if of.kind == "and" and kind == "eq" and not is_const(m, of.args[1])
+      o.args[0] = of.args[0]
+      o.args[1] = of.args[1]
+      o.bits = true
+      for i in 0..2
+        let one = m.ops[o.args[i]]
+        if o.n == 0 and one.kind == "shl" and is_const(m, one.args[0]) and m.ops[one.args[0]].n == 1 and not is_const(m, one.args[1])
+          # Only one bit, and there is an instruction for that too.
+          o.args = [o.args[1 - i], one.args[1]]
+          o.n = 1
+  if m.choose and kind == "check_fits" and o.size == 4 and is_const(m, o.args[1]) and m.ops[o.args[1]].n == 4294967296
+    # An int fits when its lowest 32 bits say the same.
+    o.args = [o.args[2], o.args[2], o.args[2]]
+    o.bits = true
   if m.choose and kind == "not"
     # The processor can also say right away that two ints aren't the same.
     let of = m.ops[o.args[0]]
@@ -84,6 +98,7 @@ fn fold_address(m: Maker, o: Op)
       o.args = [of.args[0], of.args[1]]
       o.kind = "not_" + of.kind
       o.bits = of.bits
+      o.n = of.n
   if not (kind == "load" or kind == "load_byte" or kind == "store" or kind == "store_byte" or kind == "item" or kind == "set_item" or kind == "set_items")
     return
   if kind == "item" or kind == "set_item" or kind == "set_items"

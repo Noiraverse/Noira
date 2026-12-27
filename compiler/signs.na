@@ -333,6 +333,11 @@ fn compare_with_ints(m: Maker, s: Signs, r: Range, v: int, part: int)
           r.high = n
         if here.truth and n >= r.low and n < highest_int()
           r.low = n + 1
+      # What is less than something isn't the highest int, so 1 more always fits.
+      else if a == v and here.truth and r.high == highest_int()
+        r.high = highest_int() - 1
+      else if b == v and here.truth and r.low < -highest_int()
+        r.low = -highest_int()
     if here.above == part
       return
     part = here.above
