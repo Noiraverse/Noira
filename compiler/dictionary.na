@@ -332,24 +332,37 @@ fn make_entries(at: int)
   let more = 4
   if room > 0
     more = room * 2
-  let new_entries = piece(size_of_entries(more, wide))
-  let new_values = piece(more * size)
-  copy(load(at + 24), new_entries, count * wide)
-  copy(load(at + 16), new_values, count * size)
-  free_places(at)
+  store(at + 24, longer_piece(load(at + 24), size_of_entries(room, wide), size_of_entries(more, wide), count * wide))
+  store(at + 16, longer_piece(load(at + 16), room * size, more * size, count * size))
   store(at + 8, more)
-  store(at + 16, new_values)
-  store(at + 24, new_entries)
   if wide == 8
-    fill_with_0(new_entries + more * 8, size_of_entries(more, 8) - more * 8)
+    fill_with_0(load(at + 24) + more * 8, size_of_entries(more, 8) - more * 8)
   if more <= 8
     return
-  store(at + 32, piece(more * 8))
+  # Nothing of the old table is needed, because it is written again.
+  if load(at + 32) == 0
+    store(at + 32, piece(more * 8))
+  else
+    store(at + 32, longer_piece(load(at + 32), room * 8, more * 8, 0))
   let far = 63
   while shift_right(more, 64 - far) > 0
     far -= 1
   store(at + 64, far)
   fill_table(at)
+
+# A piece with `more` bytes instead of `size`, which has the first `used` bytes of the old one. A large one mostly stays where it is.
+fn longer_piece(old: int, size: int, more: int, used: int) -> int
+  if size == 0
+    return piece(more)
+  if grows_in_place(old, class_of(size), class_of(more))
+    return old
+  if used == 0
+    free(old, size)
+    return piece(more)
+  let out = piece(more)
+  copy(old, out, used)
+  free(old, size)
+  return out
 
 # Leaves out the places whose entries were removed.
 fn move_together(at: int)
