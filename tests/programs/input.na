@@ -7,6 +7,7 @@ fn main()
   try write_file("typed.txt", "Mai\n\nđể tôi" + from_bytes([13]) + "\nend")
   try pipe("typed.txt", "lines")
   try pipe("typed.txt", "both")
+  try pipe("typed.txt", "between")
   try write_file("typed.txt", "")
   try pipe("typed.txt", "both")
   # More than comes at once.
@@ -19,6 +20,14 @@ fn main()
 fn read(how: text)
   if how == "both"
     print("[" + trim(read_line()) + "] [" + replace(replace(read_input(), from_bytes([13]), "R"), "\n", "N") + "] [" + read_line() + read_input() + "]")
+    return
+  if how == "between"
+    # Asking the system for something needs memory for a moment, before and after the first line.
+    let there = exists("typed.txt")
+    while there
+      let line = read_line()
+      there = line != "" and exists(join(filled(40, "./"), "") + "typed.txt")
+      print("<" + trim(line) + ">")
     return
   let count = 0
   let size = 0

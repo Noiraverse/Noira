@@ -11,7 +11,8 @@ fn input_room() -> int
 fn kept_input() -> int
   let kept = load(globals() + 88)
   if kept == 0
-    kept = alloc(input_room() + 24)
+    # This stays, and what `alloc` gives ends with the call of a program that it was for.
+    kept = more_memory(input_room() + 24)
     store(kept, kept + 24)
     store(kept + 8, kept + 24)
     store(kept + 16, 0)

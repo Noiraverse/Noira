@@ -487,6 +487,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.144
+
+- **Fixed:** `read_line` and `read_input` could lose what comes after the first line, or give back something else. That happened when a program had used about a megabyte of memory or asked the system for something before it read, such as whether a file exists, and more than one line came at once. Versions 0.1.30 to 0.3.143 have this mistake.
+
 ### 0.3.143
 
 - **New:** `noira outline` takes several folders, and counts the copies of a library in them as one. So it can say who uses a function of Noice in every other project.
