@@ -1,0 +1,53 @@
+# Many letters at once, as the bits of an int. Each answer is checked against one that looks at one letter after the other.
+fn plain_mask(what: text, at: int, low: int, high: int) -> int
+  let out = 0
+  for i in 0..64
+    let place = at + i
+    if place >= 0 and place < length(what) and what[place] >= low and what[place] <= high
+      out = bit_or(out, shift_left(1, i))
+  return out
+
+fn plain_eight(what: text, at: int) -> int
+  let out = 0
+  for i in 0..8
+    if at >= 0 and at + i < length(what)
+      out = bit_or(out, shift_left(what[at + i], i * 8))
+  return out
+
+fn plain_count(mask: int) -> int
+  let out = 0
+  for i in 0..64
+    out += bit_and(shift_right(mask, i), 1)
+  return out
+
+fn plain_first(mask: int) -> int
+  for i in 0..64
+    if bit_and(shift_right(mask, i), 1) == 1
+      return i
+  return 64
+
+fn look(what: text) -> int
+  let sum = 0
+  for at in -66..length(what) + 3
+    for pair in [[59, 59], [48, 57], [0, 255], [128, 255], [97, 200], [0, 10], [-5, 40], [250, 300], [9, 3], [300, 400], [-9, -1], [127, 128]]
+      let mask = mask_between(what, at, pair[0], pair[1])
+      expect(mask == plain_mask(what, at, pair[0], pair[1]))
+      expect(count_ones(mask) == plain_count(mask))
+      expect(first_one(mask) == plain_first(mask))
+      sum += count_ones(mask)
+    expect(mask_of(what, at, 101) == plain_mask(what, at, 101, 101))
+    expect(eight_bytes(what, at) == plain_eight(what, at))
+  return sum
+
+fn main()
+  print(look(""))
+  print(look("a"))
+  print(look("Hanoi;23.4\nHuế;-1.0\n"))
+  print(look("Đà Nẵng;12.9;0123456789 and 64 letters or more in a row, so that it takes the short way \n~\t{e}"))
+  let all: [int] = []
+  for i in 0..300
+    push(all, i * 37 % 255 + 1)
+  print(look(from_bytes(all)))
+  print(mask_of("a;b;c", 0, 59))
+  print(first_one(mask_of("no such letter", 0, 59)))
+  print(mask_of("abc", 9223372036854775807, 97) + mask_of("abc", -9223372036854775807, 97))

@@ -423,7 +423,7 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     writes[tag_of_list(w, e.args[written].type) + 1] = true
   if owner
     # Only runtimes have their own memory, and only what reads it doesn't change it.
-    if not is_in(["load", "load_byte", "load_small", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right", "lowest_bit", "same_bytes", "same_sixteen", "sixteen_at_once", "sixteen_apart"], e.name)
+    if not is_in(["load", "load_byte", "load_small", "globals", "bits", "number_at", "address", "text_at", "length", "bit_and", "bit_or", "bit_xor", "shift_left", "shift_right", "lowest_bit", "same_bytes", "same_sixteen", "between_sixteen", "sixteen_at_once", "sixteen_apart"], e.name)
       writes[w.own] = true
   return size + 1
 
@@ -1912,6 +1912,36 @@ fn add_letter(w: Whole, m: Maker, p: Place, e: Expr, old: int, before: int, lett
     leave(m, done, call_named(w, m, p, "with_letter", [old, letter], e))
   return land_value(m, done)
 
+# Which of 64 letters are the same as one, or between two. When all of them are there, nothing has to be called for it.
+fn lower_mask(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
+  let far = without_mark(e.name) + "_text"
+  let low = m.ops[args[2]]
+  let high = m.ops[args[length(args) - 1]]
+  if low.kind != "const" or high.kind != "const" or low.n < 0 or high.n > 255 or low.n > high.n
+    return call_named(w, m, p, far, args, e)
+  let more = new_join(m)
+  let near = new_join(m)
+  let away = new_join(m)
+  let done = new_join(m)
+  let last = both(m, "sub", false, pure(m, Op(kind="field", args=[args[0]])), whole_number(m, 64))
+  split(m, both(m, "lt", false, last, args[1]), away, more)
+  land(m, more)
+  if m.at >= 0
+    split(m, both(m, "lt", false, args[1], whole_number(m, 0)), away, near)
+  land(m, near)
+  if m.at >= 0
+    let from = both(m, "add", false, both(m, "add", false, args[0], args[1]), whole_number(m, 8))
+    let eight = whole_number(m, low.n * 72340172838076673)
+    if low.n == high.n
+      leave(m, done, call_named(w, m, p, "near_mask", [from, eight], e))
+    else
+      let rest = whole_number(m, (high.n - low.n) * 72340172838076673)
+      leave(m, done, call_named(w, m, p, "near_mask_between", [from, eight, rest], e))
+  land(m, away)
+  if m.at >= 0
+    leave(m, done, call_named(w, m, p, far, args, e))
+  return land_value(m, done)
+
 # Where that part begins, 8 bytes further on. The last of `parts` becomes how long it is.
 fn lower_part(w: Whole, m: Maker, p: Place, e: Expr, parts: [int]) -> int
   let what = value(w, m, p, e.args[0])
@@ -2610,6 +2640,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     let type = e.args[0].type
     if type != ""
       kind = kind_of(type)
+  if name == "mask_of" or name == "mask_between"
+    return lower_mask(w, m, p, e, args)
   if name == "sqrt" and kind == "number64"
     return one(m, "f64_root", false, args[0])
   if name == "sqrt"
@@ -3144,6 +3176,10 @@ fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
     if not w.choose
       return whole_number(m, 0)
     return read_op(m, "same_sixteen", false, args, 0, w.own, false)
+  if name == "between_sixteen"
+    if not w.choose or w.arm
+      return whole_number(m, 0)
+    return read_op(m, "between_sixteen", false, args, 0, w.own, false)
   if name == "same_numbers"
     if not w.choose
       return whole_number(m, 0)

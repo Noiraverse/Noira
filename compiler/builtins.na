@@ -62,7 +62,7 @@ fn web() -> [text]
 # The other functions that only the runtime has.
 fn machine() -> [text]
   let out = ["address:s:i", "bits:n:i", "copy:iii:-", "globals::i", "load:i:i", "load_byte:i:i", "load_small:i:i", "number_at:i:n", "store_small:ii:-"]
-  for f in ["root:n:n", "same_bytes:iii:b", "same_numbers:iii:b", "same_sixteen:ii:i", "sixteen_at_once::b", "sixteen_apart::i", "store:ii:-", "store_byte:ii:-", "text_at:i:t", "truncated:n:i", "bits64:N:i", "number64_at:i:N"]
+  for f in ["root:n:n", "same_bytes:iii:b", "same_numbers:iii:b", "same_sixteen:ii:i", "between_sixteen:iii:i", "sixteen_at_once::b", "sixteen_apart::i", "store:ii:-", "store_byte:ii:-", "text_at:i:t", "truncated:n:i", "bits64:N:i", "number64_at:i:N"]
     push(out, f)
   for f in ["f64_add:ii:i", "f64_divide:ii:i", "f64_less:ii:b", "f64_multiply:ii:i", "f64_same:ii:b", "f64_subtract:ii:i", "f64_up_to:ii:b", "f64_root:i:i"]
     push(out, f)
@@ -163,8 +163,10 @@ fn text_in_runtime(name: text, kind: text) -> text
     return "plain_text"
   if name == "lower" or name == "upper"
     return name + "_text"
-  if name == "is_int" or name == "is_number"
+  if name == "is_int" or name == "is_number" or name == "mask_of" or name == "mask_between"
     return name + "_text"
+  if name == "count_ones" or name == "first_one" or name == "eight_bytes"
+    return name + "_of"
   return ""
 
 # The functions that keep the mistake instead of stopping the program.

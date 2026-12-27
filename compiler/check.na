@@ -79,6 +79,9 @@ fn for_texts() -> [text]
   let out = ["contains:Se:b", "ends_with:tt:b", "find:Se:i", "is_int:t:b", "is_number:t:b", "lines:t:T", "lower:t:t"]
   for f in ["replace:ttt:t", "split:tt:T", "starts_with:tt:b", "trim:t:t", "upper:t:t", "without_accents:t:t"]
     push(out, f)
+  # Many letters at once, as the bits of an int.
+  for f in ["count_ones:i:i", "eight_bytes:ti:i", "first_one:i:i", "mask_between:tiii:i", "mask_of:tii:i"]
+    push(out, f)
   return out
 
 # The file of the runtime that a built-in function needs, or "" when every program has it. `kind` is that of its first value.

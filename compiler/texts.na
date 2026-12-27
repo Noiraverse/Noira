@@ -776,3 +776,109 @@ fn try_int_of_part(what: text, from: int, to: int, at: int) -> int
 fn is_int_part(what: text, from: int, to: int, at: int) -> bool
   check_slice(from, to, length(what), at)
   return quick_int_at(address(what) + 8 + from, to - from) != no_quick_int() or is_int_text(slice(what, from, to))
+
+# Masks: up to 64 letters at once, as the bits of an int. The lowest bit is for the letter at `at`. Places where the text has no
+# letter count as 0, so nothing here can go wrong.
+
+fn mask_of_text(what: text, at: int, letter: int) -> int
+  return mask_between_text(what, at, letter, letter)
+
+fn mask_between_text(what: text, at: int, low: int, high: int) -> int
+  let size = length(what)
+  if at < 0 or low < 0 or high > 255 or low > high
+    return odd_mask(what, at, low, high)
+  if at >= size
+    return 0
+  let from = address(what) + 8 + at
+  let left = size - at
+  let first = eight_times(low)
+  let more = eight_times(high - low)
+  if left >= 64
+    return near_mask_between(from, first, more)
+  let out = 0
+  let i = 0
+  while i < left
+    if sixteen_apart() == 0 and sixteen_at_once()
+      out = bit_or(out, shift_left(between_sixteen(from + i, first, more), i))
+      i += 16
+    else
+      out = bit_or(out, shift_left(between_eight(from + i, first, more), i))
+      i += 8
+  return bit_and(out, shift_left(1, left) - 1)
+
+# The same for 64 bytes that are all there. `first` has the lowest one 8 times, and `more` how much larger the highest one is.
+fn near_mask_between(from: int, first: int, more: int) -> int
+  if sixteen_apart() == 0 and sixteen_at_once()
+    let one = bit_or(between_sixteen(from, first, more), shift_left(between_sixteen(from + 16, first, more), 16))
+    let two = bit_or(between_sixteen(from + 32, first, more), shift_left(between_sixteen(from + 48, first, more), 16))
+    return bit_or(one, shift_left(two, 32))
+  let out = 0
+  let i = 0
+  while i < 64
+    out = bit_or(out, shift_left(between_eight(from + i, first, more), i))
+    i += 8
+  return out
+
+fn near_mask(from: int, eight: int) -> int
+  if sixteen_apart() == 0 and sixteen_at_once()
+    let one = bit_or(same_sixteen(from, eight), shift_left(same_sixteen(from + 16, eight), 16))
+    let two = bit_or(same_sixteen(from + 32, eight), shift_left(same_sixteen(from + 48, eight), 16))
+    return bit_or(one, shift_left(two, 32))
+  let out = 0
+  let i = 0
+  while i < 64
+    out = bit_or(out, shift_left(gathered(mask_of_same(load(from + i), eight)), i))
+    i += 8
+  return out
+
+fn between_eight(from: int, first: int, more: int) -> int
+  let bytes = load(from)
+  return gathered(bit_and(mask_from(bytes, first), mask_from(first + more, bytes)))
+
+# The highest bit of each of 8 bytes, next to each other.
+fn gathered(found: int) -> int
+  return bit_and(shift_right(shift_right(found, 7) * 72624976668147840, 56), 255)
+
+# The highest bit of each byte that is at least as large as the one in `than`.
+fn mask_from(bytes: int, than: int) -> int
+  let near = bit_or(bytes, high_bits()) - bit_and(than, 9187201950435737471)
+  let other = bit_xor(than, -1)
+  return bit_and(bit_or(bit_and(bytes, other), bit_and(bit_or(bytes, other), near)), high_bits())
+
+# For a place in front of the text, and letters that no text can have.
+fn odd_mask(what: text, at: int, low: int, high: int) -> int
+  let from = low
+  if from < 0
+    from = 0
+  let to = high
+  if to > 255
+    to = 255
+  if from > to
+    return 0
+  if at >= 0
+    return mask_between_text(what, at, from, to)
+  if at <= -64
+    return 0
+  return shift_left(mask_between_text(what, 0, from, to), -at)
+
+# The place of the lowest bit that is 1, or 64 when there is none.
+fn first_one_of(mask: int) -> int
+  if mask == 0
+    return 64
+  return lowest_bit(mask)
+
+fn count_ones_of(mask: int) -> int
+  let x = mask - bit_and(shift_right(mask, 1), 6148914691236517205)
+  x = bit_and(x, 3689348814741910323) + bit_and(shift_right(x, 2), 3689348814741910323)
+  x = bit_and(x + shift_right(x, 4), 1085102592571150095)
+  return bit_and(shift_right(x * 72340172838076673, 56), 255)
+
+# 8 letters as one int, with the first one lowest. Where the text has none, it is 0.
+fn eight_bytes_of(what: text, at: int) -> int
+  let left = length(what) - at
+  if at < 0 or left <= 0
+    return 0
+  let bytes = load(address(what) + 8 + at)
+  if left >= 8
+    return bytes
+  return bit_and(bytes, shift_left(1, left * 8) - 1)

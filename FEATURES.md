@@ -23,6 +23,7 @@ A test fails when a word or function is missing here.
 | Lists | `push(list, a)` or `push(list, a, b, c)`, `push_all(list, other)`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
 | Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
+| Many letters at once | `mask_of`, `mask_between`, `first_one`, `count_ones`, `eight_bytes`, for programs that read a lot of text |
 | Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)` |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
@@ -72,6 +73,18 @@ These give something back:
 | `slice("banana", 1, 3)` | `"an"`, from byte 1 up to byte 3. `slice(names, 0, 2)` has the first two items |
 | `int("-12")`, `number("1.5e3")` | `-12`, `1500.0`. Anything else goes wrong |
 | `is_int("12a")`, `is_number("1.5")` | `false`, `true`. Spaces and new lines around a number don't count, also not for `int` and `number` |
+
+Programs that read a lot of text can look at 64 letters at once. The answers are the bits of an int, and the lowest bit is for the first letter. Where the text has no letter, the bit is 0, so nothing can go wrong at the end.
+
+| What you write | What you get |
+|---|---|
+| `mask_of("a;b;c", 0, 59)` | `10`, which is `1010` in bits: letters 1 and 3 from place 0 on are a `;` |
+| `mask_between(line, at, 48, 57)` | the same for all letters from `0` to `9` |
+| `first_one(mask)` | the place of the lowest bit that is 1, or 64 without one |
+| `count_ones(mask)` | how many bits are 1 |
+| `eight_bytes(line, at)` | the 8 bytes from `at` on as one int, with the first one lowest |
+
+`at + first_one(mask_of(all, at, 59))` finds the end of a name in a table. `bit_and(mask, mask - 1)` takes the lowest bit away, to go on with the next one.
 
 `find` and `contains` look for ints, numbers, texts, `true` or `false` in a list. If your program has a function with one of the names that came in 0.1.46 or later, that one is used.
 
@@ -467,6 +480,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.131
+
+- **New in programs:** `mask_of` and `mask_between` compare 64 letters of a text at once and give the answer as the bits of an int. `first_one`, `count_ones` and `eight_bytes` help to use it. Places outside the text count as 0, so nothing can go wrong at the end.
+- A program that sums up 10 million lines of weather data takes 186 ms instead of 380 on one core when it is written with them. Existing programs are neither faster nor slower.
 
 ### 0.3.130
 

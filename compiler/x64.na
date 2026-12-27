@@ -1354,6 +1354,20 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     op_reg(a, 102, false, 3956, 0, 1)
     op_reg(a, 102, false, 4055, to, 0)
     move(f, a, o.place, to)
+  else if kind == "between_sixteen"
+    # movdqu xmm1, [at]; movq xmm0, low; punpcklqdq xmm0, xmm0; psubb xmm1, xmm0; movq xmm0, more; punpcklqdq xmm0, xmm0
+    # pminub xmm0, xmm1; pcmpeqb xmm0, xmm1; pmovmskb to, xmm0
+    let to = target(f, a, o, -1)
+    op_spot(a, 243, false, 3951, 1, spot_of(f, a, o), 0)
+    op_reg(a, 102, true, 3950, 0, held(f, a, o.args[1], 0))
+    op_reg(a, 102, false, 3948, 0, 0)
+    op_reg(a, 102, false, 4088, 1, 0)
+    op_reg(a, 102, true, 3950, 0, held(f, a, o.args[2], 0))
+    op_reg(a, 102, false, 3948, 0, 0)
+    op_reg(a, 102, false, 4058, 0, 1)
+    op_reg(a, 102, false, 3956, 0, 1)
+    op_reg(a, 102, false, 4055, to, 0)
+    move(f, a, o.place, to)
   else if kind == "byte" or kind == "load_byte"
     let to = target(f, a, o, -1)
     op_spot(a, 0, false, 4022, to, spot_of(f, a, o), 0)
