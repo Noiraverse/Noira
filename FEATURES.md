@@ -468,6 +468,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.128
+
+- A field with an enum takes 4 bytes instead of 8. A program with 4 million events takes 124 MB instead of 206.
+- `push(list, Thing(...))` writes the new record right into a list that has its records inside, instead of making one that is copied and freed. Together, the two make that program 16% faster and a parser 9%.
+
 ### 0.3.127
 
 - A single letter goes behind a text without a call when there is room and nobody else has that text. Making 2 million words letter by letter takes 139 ms instead of 209.

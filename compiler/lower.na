@@ -2287,6 +2287,20 @@ fn make_record(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let places: [int] = []
   let values: [int] = []
   let held: [int] = []
+  first_values(w, m, p, e, places, values, held)
+  let out = call_named(w, m, p, maker, [whole_number(m, whole_size(r))], e)
+  if is_plain_record(r) and m.ops[out].kind == "call"
+    m.ops[out].made = size_of_record(r)
+  for i in 0..length(places)
+    start_field(w, m, index, places[i], out, values[i])
+  for i in held
+    set_field(w, m, index, i, out, held_list(m, r, i, out))
+  return out
+
+# What a new record begins with: `values` has what goes to `places`, and `held` are the lists that it holds itself. The other fields
+# are 0.
+fn first_values(w: Whole, m: Maker, p: Place, e: Expr, places: [int], values: [int], held: [int])
+  let r = w.records[record_index(w, e.type)]
   for i in 0..length(r.fields)
     let f = r.fields[i]
     let default = f.default
@@ -2309,14 +2323,20 @@ fn make_record(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if v
       push(places, place_in_record(r, g.name))
       push(values, value(w, m, p, v))
-  let out = call_named(w, m, p, maker, [whole_number(m, whole_size(r))], e)
-  if is_plain_record(r) and m.ops[out].kind == "call"
-    m.ops[out].made = size_of_record(r)
-  for i in 0..length(places)
-    start_field(w, m, index, places[i], out, values[i])
-  for i in held
-    set_field(w, m, index, i, out, held_list(m, r, i, out))
-  return out
+
+# Writes a new record right where it goes, instead of making one that is copied and freed.
+fn write_new(w: Whole, m: Maker, p: Place, r: int, places: [int], values: [int], to: int)
+  let about = w.records[r]
+  for i in 0..length(about.fields)
+    let v = -1
+    for k in 0..length(places)
+      if places[k] == i
+        v = values[k]
+    if v < 0
+      v = whole_number(m, 0)
+    set_field(w, m, r, i, to, v)
+  for i in 0..length(about.fields)
+    wrote(w, m, p, w.firsts[r] + i)
 
 # Only the lists of the program itself. Runtimes have their own ways.
 fn holds_lists(w: Whole, p: Place, r: Record) -> bool
@@ -2543,6 +2563,17 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return out
   if callee < 0 and not owner and is_in(["push_all", "put_bytes", "put_numbers"], without_mark(e.name))
     return lower_block(w, m, p, e, without_mark(e.name))
+  if callee < 0 and without_mark(e.name) == "push" and is_new_flat(w, e)
+    let list = value(w, m, p, e.args[0])
+    let places: [int] = []
+    let values: [int] = []
+    first_values(w, m, p, e.args[1], places, values, [])
+    let room = place_behind(w, m, p, list, 1, e)
+    let r = flat_record(w, e.args[0].type)
+    let tag = tag_of_list(w, e.args[0].type)
+    write_new(w, m, p, r, places, values, flat_item(w, m, list, room, tag, r))
+    now_longer(w, m, p, list, room, 1, e)
+    return whole_number(m, 0)
   let sure = callee < 0 and length(p.sure) > 0 and bytes_read(e.name) > 0 and is_sure(p, e.args[1])
   let args: [int] = []
   if sure
@@ -2856,9 +2887,36 @@ fn numbers_at_once(w: Whole, m: Maker, args: [int], at: int) -> int
     return 2
   return 1
 
+# `push(list, Thing(...))` for a list that has its records inside.
+fn is_new_flat(w: Whole, e: Expr) -> bool
+  return length(e.args) == 2 and e.args[1].kind == "new" and e.args[1].own == "" and e.args[1].after == "" and flat_record(w, e.args[0].type) >= 0
+
 fn lower_push(w: Whole, m: Maker, p: Place, args: [int], e: Expr)
   let list = args[0]
   let more = length(args) - 1
+  let tag = tag_of_list(w, e.args[0].type)
+  let size = size_in_list(w, e.args[0].type)
+  let count = place_behind(w, m, p, list, more, e)
+  let items = items_of(w, m, list, tag)
+  let i = 0
+  let flat = flat_record(w, e.args[0].type)
+  if flat >= 0
+    move_record(w, m, p, flat, args[1], flat_item(w, m, list, count, tag, flat))
+    i = more
+  while i < more
+    let place = both(m, "add", false, count, whole_number(m, i))
+    let at_once = numbers_at_once(w, m, args, i + 1)
+    if at_once == 4
+      add_op(m, Op(kind="set_items", args=[items, place, two_numbers(m, args[i + 1], args[i + 2]), two_numbers(m, args[i + 3], args[i + 4])], size=size))
+    else if at_once == 2
+      add_op(m, Op(kind="set_items", args=[items, place, two_numbers(m, args[i + 1], args[i + 2])], size=size))
+    else
+      add_op(m, Op(kind="set_item", args=[items, place, args[i + 1]], size=size))
+    i += at_once
+  now_longer(w, m, p, list, count, more, e)
+
+# How many items the list has, once there is room for `more` behind them.
+fn place_behind(w: Whole, m: Maker, p: Place, list: int, more: int, e: Expr) -> int
   let tag = tag_of_list(w, e.args[0].type)
   let size = size_in_list(w, e.args[0].type)
   let count = length_of(w, m, list, tag)
@@ -2878,22 +2936,12 @@ fn lower_push(w: Whole, m: Maker, p: Place, args: [int], e: Expr)
     wrote(w, m, p, tag)
   leave(m, fine, -1)
   land(m, fine)
+  return count
+
+# The same list after that. What it has behind its first `count` items has been written.
+fn now_longer(w: Whole, m: Maker, p: Place, list: int, count: int, more: int, e: Expr)
+  let tag = tag_of_list(w, e.args[0].type)
   let items = items_of(w, m, list, tag)
-  let i = 0
-  let flat = flat_record(w, e.args[0].type)
-  if flat >= 0
-    move_record(w, m, p, flat, args[1], flat_item(w, m, list, count, tag, flat))
-    i = more
-  while i < more
-    let place = both(m, "add", false, count, whole_number(m, i))
-    let at_once = numbers_at_once(w, m, args, i + 1)
-    if at_once == 4
-      add_op(m, Op(kind="set_items", args=[items, place, two_numbers(m, args[i + 1], args[i + 2]), two_numbers(m, args[i + 3], args[i + 4])], size=size))
-    else if at_once == 2
-      add_op(m, Op(kind="set_items", args=[items, place, two_numbers(m, args[i + 1], args[i + 2])], size=size))
-    else
-      add_op(m, Op(kind="set_item", args=[items, place, args[i + 1]], size=size))
-    i += at_once
   wrote(w, m, p, tag + 1)
   let now = both(m, "add", false, count, whole_number(m, more))
   add_op(m, Op(kind="set_field", args=[list, now]))

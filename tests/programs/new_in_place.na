@@ -1,0 +1,52 @@
+# New records that go straight into a list, and fields with a choice of an enum.
+enum Kind small middle large
+
+record Thing kind=Kind.middle name="" count=0 share=0.5 near:int32=-1 fine=true
+record Owner things:[Thing] made=0
+
+fn grow(o: Owner) -> int
+  # The list moves while a new record for it is being worked out.
+  for i in 0..20
+    push(o.things, Thing(name=f"grown {i}", count=i))
+  o.made += 1
+  return o.made
+
+fn show(t: Thing) -> text
+  return f"{t.kind} {t.name} {t.count} {t.share} {t.near} {t.fine}"
+
+fn main()
+  let o = Owner()
+  push(o.things, Thing())
+  push(o.things, Thing(kind=Kind.large, count=grow(o), name="after"))
+  push(o.things, Thing(name=o.things[0].name + "x", near=length(o.things), fine=false))
+  push(o.things, Thing(name=o.things[21].name, kind=o.things[21].kind, share=-1.5))
+  for i in [0, 1, 20, 21, 22, 23]
+    print(show(o.things[i]))
+  print(length(o.things))
+
+  let first = Thing(kind=Kind.small, name="same")
+  let second = Thing(name="same", kind=Kind.small)
+  print(first == second)
+  second.kind = Kind.large
+  print(first == second)
+  let copied = copy(second)
+  print(f"{copied.kind} {copied == second}")
+
+  let mixed: [Thing] = []
+  for i in 0..9
+    let kind = Kind.small
+    if i % 3 == 0
+      kind = Kind.large
+    else if i % 3 == 1
+      kind = Kind.middle
+    push(mixed, Thing(kind=kind, name=text(i)))
+  sort(mixed, by=kind)
+  for t in mixed
+    match t.kind
+      Kind.small
+        print("small " + t.name)
+      Kind.middle
+        print("middle " + t.name)
+      Kind.large
+        print("large " + t.name)
+  push(mixed, Thing(count=mixed[100].count))

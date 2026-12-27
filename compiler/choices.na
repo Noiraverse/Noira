@@ -214,7 +214,11 @@ fn take_choices_out(program: Program)
     return
   for r in program.records
     for f in r.fields
-      f.type = made_int(f.type)
+      if kind_of(f.type) == "enum"
+        # No program has more choices than that.
+        f.type = "@int32"
+      else
+        f.type = made_int(f.type)
       let default = f.default
       if default
         make_ints_in(default)
