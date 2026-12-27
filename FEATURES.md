@@ -468,6 +468,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.126
+
+- An int32 that comes from another int32 field isn't checked for its size any more, because it always fits. That saves about 6% of the instructions in a cache of linked records.
+
 ### 0.3.125
 
 - Large dictionaries grow where they are, as lists do, instead of moving to a new place. A cache with a million entries takes 82 MB, and 136 two versions ago.

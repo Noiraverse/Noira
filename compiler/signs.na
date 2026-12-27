@@ -382,7 +382,7 @@ fn range_of(m: Maker, s: Signs, v: int, part: int) -> Range
     return Range(high=most)
   if s.steps < 0
     return any_int()
-  if o.kind == "item" and o.size == 4
+  if (o.kind == "item" or o.kind == "field") and o.size == 4 and not o.number
     return Range(low=-2147483648, high=2147483647)
   if o.kind == "sar" and is_const(m, o.args[1])
     let a = range_in(m, s, o.args[0], part)

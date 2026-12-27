@@ -2733,7 +2733,7 @@ fn check_fits(m: Maker, v: int, part: int, end: int, size: int, at: int)
   if o.kind == "const" and o.n >= 0 and o.n < end
     return
   let from = m.ops[v]
-  if from.kind == "item" and from.size <= size or from.kind == "byte" or from.kind == "load_byte"
+  if (from.kind == "item" or from.kind == "field" and not from.number) and from.size <= size or from.kind == "byte" or from.kind == "load_byte"
     return
   if from.kind == "and" and is_const(m, from.args[1]) and m.ops[from.args[1]].n >= 0 and m.ops[from.args[1]].n < shift_left(1, size * 8)
     return
