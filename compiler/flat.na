@@ -50,7 +50,7 @@ fn find_flat(program: Program)
     let from = program.functions[i]
     if from.outside != ""
       for param in from.params
-        rule_out(f, param.type)
+        rule_out(f, param.type, from.file, from.line, "gives it to a function of a library")
   f.more = true
   while f.more
     f.more = false
@@ -92,14 +92,22 @@ fn flat_list(f: Flats, type: text) -> int
     return -1
   return flat_kind(f, item_of(type))
 
-fn rule_out(f: Flats, type: text)
+# The first reason is enough. `noira check --speed` shows it.
+fn keep_out(f: Flats, kind: int, file: int, line: int, why: text)
+  if f.bad[kind]
+    return
+  f.bad[kind] = true
+  let r = f.records[f.kinds[kind]]
+  r.why = Slow(file=file, line=line, why=why)
+
+fn rule_out(f: Flats, type: text, file: int, line: int, why: text)
   let inner = type
   while kind_of(inner) == "list" or kind_of(inner) == "dictionary"
     if flat_list(f, inner) >= 0
-      f.bad[flat_list(f, inner)] = true
+      keep_out(f, flat_list(f, inner), file, line, why)
     inner = item_of(inner)
   if flat_kind(f, inner) >= 0
-    f.bad[flat_kind(f, inner)] = true
+    keep_out(f, flat_kind(f, inner), file, line, why)
 
 fn plain_name(name: text) -> text
   if starts_with(name, "@")
@@ -171,7 +179,7 @@ fn follow(f: Flats, body: [Stmt])
         if s.kind == "each"
           let of = flat_list(f, s.args[0].type)
           if of >= 0 and s.op != ""
-            f.bad[of] = true
+            keep_out(f, of, s.file, s.line, "takes the items out of their list")
           add_seen(f, s.first, "int", true)
           add_seen(f, s.name, item_of(s.args[0].type), false)
         else
@@ -205,13 +213,13 @@ fn follow_set(f: Flats, s: Stmt)
     to = flat_list(f, target.args[0].type)
   if to >= 0
     if s.op != "="
-      f.bad[to] = true
+      keep_out(f, to, s.file, s.line, "changes a whole item")
     follow_given(f, s.args[1], to)
   else
     follow_all(f, slice(s.args, 1, length(s.args)), "")
   for i in 0..length(f.kinds)
     if f.grown[i] != before[i] and has_place_of(f, target, i)
-      f.bad[i] = true
+      keep_out(f, i, s.file, s.line, "sets something in one while its list gets more items or another order")
 
 fn copy_counts(from: [int]) -> [int]
   let out: [int] = []
@@ -246,7 +254,7 @@ fn follow_all(f: Flats, args: [Expr], how: text)
       push(since, f.grown[kind])
   for i in 0..length(held)
     if f.grown[held[i]] != since[i]
-      f.bad[held[i]] = true
+      keep_out(f, held[i], args[0].file, args[0].line, "still needs one while its list gets more items or another order")
 
 # A value that becomes an item of a list of the kind `to`. It is copied into the list, and what it was in is freed. So it has to
 # be something new, or a name that isn't used afterwards.
@@ -258,12 +266,12 @@ fn follow_given(f: Flats, e: Expr, to: int)
       i -= 1
       if f.seen[i].name == e.name
         if not f.seen[i].boxed
-          f.bad[to] = true
+          keep_out(f, to, e.file, e.line, "puts `" + plain_name(e.name) + "` into a list, which may be a record from somewhere else")
         f.seen[i].moved = true
         return
-    f.bad[to] = true
+    keep_out(f, to, e.file, e.line, "puts a record from somewhere else into a list")
   else if not makes_new(e) or e.kind == "take" and e.args[0].kind != "field"
-    f.bad[to] = true
+    keep_out(f, to, e.file, e.line, "puts a record that isn't new into a list")
 
 fn follow_in(f: Flats, e: Expr, how: text)
   if e.kind == "name"
@@ -273,7 +281,10 @@ fn follow_in(f: Flats, e: Expr, how: text)
       let s = f.seen[i]
       if s.name == e.name
         if s.kind >= 0 and (s.moved or s.stale and not s.boxed)
-          f.bad[s.kind] = true
+          let why = "uses `" + plain_name(e.name) + "` after its list may have moved it"
+          if s.moved
+            why = "uses `" + plain_name(e.name) + "` after a list got it"
+          keep_out(f, s.kind, e.file, e.line, why)
         return
     return
   if e.kind == "list" and flat_list(f, e.type) >= 0
@@ -281,11 +292,11 @@ fn follow_in(f: Flats, e: Expr, how: text)
       follow_given(f, arg, flat_list(f, e.type))
     return
   if e.kind == "take" and e.args[0].kind == "index" and flat_list(f, e.args[0].args[0].type) >= 0
-    rule_out(f, e.args[0].args[0].type)
+    rule_out(f, e.args[0].args[0].type, e.file, e.line, "takes one out of its place in a list")
   if (e.kind == "==" or e.kind == "!=") and e.args[1].kind != "none"
     # Comparing everything in two lists goes through functions that expect addresses.
     if kind_of(e.args[0].type) != "record" or flat_kind(f, e.args[0].type) < 0
-      rule_out_all_in(f, e.args[0].type)
+      rule_out_all_in(f, e)
   if e.kind != "call"
     follow_all(f, e.args, "")
     let values: [Expr] = []
@@ -318,23 +329,23 @@ fn follow_in(f: Flats, e: Expr, how: text)
   let known = is_in(["pop", "remove", "clear", "length", "reverse", "sort"], name) or starts_with(name, "copy_") or starts_with(name, "slice_") or starts_with(name, "drop_")
   if not known
     # Other functions don't know such lists.
-    rule_out(f, e.type)
+    rule_out(f, e.type, e.file, e.line, "calls `" + name + "`, which expects each record on its own")
     for arg in e.args
       if kind_of(arg.type) != "record" and kind_of(arg.type) != "maybe"
-        rule_out(f, arg.type)
+        rule_out(f, arg.type, e.file, e.line, "calls `" + name + "`, which expects each record on its own")
   if into >= 0 and is_moving(name)
     note_moved(f, into)
   if into >= 0 and (name == "remove" or name == "insert" or name == "reverse") and size_of_record(f.records[f.kinds[into]]) > 32
     # Moving addresses is quicker then.
-    f.bad[into] = true
+    keep_out(f, into, e.file, e.line, "calls `" + name + "`, which is quicker with records of more than 32 bytes when each is on its own")
 
-fn rule_out_all_in(f: Flats, type: text)
-  let kind = kind_of(type)
+fn rule_out_all_in(f: Flats, e: Expr)
+  let kind = kind_of(e.args[0].type)
   if kind == "int" or kind == "number" or kind == "number64" or kind == "bool" or kind == "enum" or kind == "text" or kind == "bytes" or kind == "nothing"
     return
   # shortcut: whatever else is compared could have any of them inside.
   for i in 0..length(f.bad)
-    f.bad[i] = true
+    keep_out(f, i, e.file, e.line, "compares whole lists or dictionaries, and that expects each record on its own")
 
 fn note_moved(f: Flats, kind: int)
   f.grown[kind] += 1

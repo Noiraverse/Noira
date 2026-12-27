@@ -14,6 +14,7 @@ use lower
 use eights
 use sure
 use rows
+use slow
 
 # A value for eight dots. `low` and `high` are the lowest and the highest that it can be. The 32 bits are the last ones of
 # it. For a condition, all bits of a dot are 1 when it's true.
@@ -152,6 +153,7 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
             return false
           # A place in a row says where to read, so it needs no value.
           push(l.places, s.name)
+          forgive(w, pass_of(l))
           l.large = large
           while length(l.ones) > ones
             pop(l.ones)
@@ -159,10 +161,10 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
       push(l.now, d)
     else if s.kind == "set" and length(l.by) > 0 and s.args[0].kind == "name"
       if s.op != "+=" or length(s.arms) > 0 or not is_kind(s.args[0].type, "int") or is_in(l.made, s.args[0].name)
-        return false
+        return blame_line(w, pass_of(l), s)
       let d = dot_of(w, m, l, s.args[1])
       if not d.fits or not has_sign(d)
-        return false
+        return blame(w, pass_of(l), s.line, "adds something to " + quoted(s.args[0]) + " that could need more than 32 bits")
       l.adds += 1
       l.large = true
       let i = 0
@@ -190,15 +192,17 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
       if size != 1
         l.large = true
       let row = row_of(w, l, e, size)
-      if row < 0 or l.writes >= 0 and l.writes != row
-        return false
+      if row < 0
+        return blame(w, pass_of(l), s.line, "writes to " + quoted(e) + ", whose place doesn't go on by one in each round or isn't known to be there")
+      if l.writes >= 0 and l.writes != row
+        return blame(w, pass_of(l), s.line, "sets a second row, and only one can be set several places at once")
       l.writes = row
       let d = dot_of(w, m, l, v)
       if not d.fits or d.low < -2147483648 or d.high > 4294967295
-        return false
+        return blame(w, pass_of(l), s.line, "could need more than 32 bits for one value")
       # Whatever doesn't fit has to stop the program.
       if size == 1 and (d.low < 0 or d.high > 255) or e.kind == "index" and not has_sign(d)
-        return false
+        return blame(w, pass_of(l), s.line, "sets " + quoted(e) + " to something that may not fit in there")
       if l.making and mask >= 0
         l.held = wide_op(m, "wide_pick", [mask, d.v, held_dots(m, l)])
       else
@@ -212,7 +216,7 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
         if by
           let d = condition_of(w, m, l, by)
           if not d.fits
-            return false
+            return blame(w, pass_of(l), by.line, "asks for something other than ints with up to 32 bits")
           let here = d.v
           if l.making and left >= 0
             here = wide_op(m, "wide_and", [d.v, left])
@@ -225,7 +229,7 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
         else if not dots_of_body(w, m, l, arm.body, left)
           return false
     else
-      return false
+      return blame_line(w, pass_of(l), s)
   while length(l.made) > before
     pop(l.made)
     pop(l.now)
@@ -336,8 +340,16 @@ fn is_round(l: Dots, e: Expr, size: int) -> bool
     return e.kind == "name" and e.name == l.name
   return e.kind == "*" and is_round(l, e.args[0], 1) and e.args[1].kind == "int" and e.args[1].value == size
 
+# For `slow.na`. `rows.na` asks again for what the loops here can't do, so only its reasons count.
+fn pass_of(l: Dots) -> text
+  if length(l.by) > 0
+    return "rows"
+  return ""
+
 fn dot_of(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
   let out = any_dot(w, m, l, e)
+  if not out.fits
+    blame_int(w, pass_of(l), e)
   if out.low < 0 or out.high > 65535
     l.large = true
   return out

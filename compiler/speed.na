@@ -1,0 +1,237 @@
+noira 1
+# `noira check --speed` says which loops and records of a program don't get the fast treatment, and why. It builds the program and
+# throws the result away, so it is about what the compiler really does. `slow.na` collects the reasons on the way.
+use lex
+use types
+use parse
+use check
+use commands
+use programs
+use systems
+use outside
+use exports
+use x64
+use flat
+use slow
+
+# `words` are what comes after `noira check`: `[file] --speed [library]`.
+fn check_speed(words: [text])
+  let file = ""
+  let library = ""
+  let there = false
+  for word in words
+    if word == "--speed" and not there
+      there = true
+    else if starts_with(word, "-") or library != ""
+      wrong_words()
+    else if there
+      library = word
+    else if file == ""
+      file = word
+    else
+      wrong_words()
+  if file == ""
+    file = named_file([])
+  let program = checked(file)
+  let system = this_system()
+  if not find_function(program, "main")
+    if length(exports_of(program)) == 0
+      # This says what is missing.
+      checked_to_run(file)
+    program = program_to_call(file)
+    system = library_kind(system)
+  let problem = library_problem(program, system)
+  if problem != ""
+    print_error(problem)
+    exit(1)
+  if library != "" and not is_in(program.homes, library)
+    print_error(file + " uses no library `" + library + "`.")
+    exit(1)
+  let r = Report()
+  program.report = r
+  compile(program, system)
+  show_records(program, r, library)
+  show_loops(program, r, library)
+
+fn file_line(program: Program, file: int, line: int) -> text
+  return program.files[file] + ":" + text(line) + " "
+
+fn is_shown(program: Program, file: int, library: text) -> bool
+  return file < length(program.homes) and program.homes[file] == library
+
+fn show_records(program: Program, r: Report, library: text)
+  for about in program.records
+    if is_shown(program, about.file, library) and not about.flat
+      let listed = false
+      for type in r.lists
+        # A digit behind it says which part of the program such a list belongs to.
+        listed = listed or type == about.name or slice(type, 0, length(type) - 1) == about.name and is_digit_at(type, length(type) - 1)
+      if listed
+        print(file_line(program, about.file, about.line) + about.name + ": not inside its lists, because " + why_apart(program, about))
+  for y in r.pairs
+    if is_shown(program, y.file, library)
+      print(file_line(program, y.file, y.line) + y.pass + ": " + y.why)
+
+fn is_digit_at(word: text, at: int) -> bool
+  return word[at] >= 48 and word[at] <= 57
+
+fn why_apart(program: Program, about: Record) -> text
+  for field in about.fields
+    let kind = kind_of(field.type)
+    if not is_in(["int", "number", "number64", "bool", "enum", "text"], kind)
+      return "`" + field.name + "` is " + described(field.type)
+  if size_of_record(about) > most_flat()
+    return "it has " + text(size_of_record(about)) + " bytes, and the most is " + text(most_flat())
+  let y = about.why
+  if y
+    return file_line(program, y.file, y.line) + y.why
+  for rules in program.newer
+    if rules < 2
+      return "a file begins with `noira 1`, and `noira fix` can change that"
+  return "a library with `export fn` keeps every record on its own"
+
+# A loop can be built several times, once for each place where its function is inside another one. The slowest counts.
+fn show_loops(program: Program, r: Report, library: text)
+  let lines: [text] = []
+  let seen: [Stmt] = []
+  let wide = 0
+  let once = 0
+  let short = 0
+  let slow = 0
+  for l in r.loops
+    let s = l.s[0]
+    if is_shown(program, s.file, library) and not is_among_loops(seen, s)
+      push(seen, s)
+      let worst = l
+      for other in r.loops
+        if other.s[0] == s and other.how == ""
+          if worst.how != "" or worst.once and not other.once
+            worst = other
+      if worst.how == "wide"
+        wide += 1
+      else if worst.how == "short"
+        short += 1
+      else
+        let reasons: [text] = []
+        let why = why_not_wide(worst)
+        if why != ""
+          push(reasons, "one place at a time: " + why)
+        for why_checked in why_checks(worst)
+          push(reasons, why_checked)
+        if length(reasons) > 0
+          slow += 1
+          push(lines, file_line(program, s.file, s.line) + without_mark(l.name) + ": " + join(reasons, "; "))
+        else if worst.once
+          once += 1
+  for line in lines
+    print(line)
+  print("Loops: " + text(length(seen)) + ". Several places at once: " + text(wide) + ". Places checked once in front: " + text(once) + ". Few rounds, written out: " + text(short) + ". Listed above: " + text(slow) + ". Nothing to do faster this way: " + text(length(seen) - wide - once - short - slow) + ".")
+
+# Why a loop doesn't work on several places at once, or "" when it does nothing that could.
+fn why_not_wide(l: Looked) -> text
+  let s = l.s[0]
+  if starts_with(s.name, "@") or s.kind == "while" and has_made_name(s.args[0])
+    # `loops.na` and `dictionaries.na` wrote this one.
+    return ""
+  if has_loop_in(s.body)
+    if s.kind == "range" and adds_up_inside(s.body)
+      return reason_of(l, "columns")
+    return ""
+  if not works_with(s, s.body, false)
+    return ""
+  let numbers = works_with(s, s.body, true)
+  if s.kind == "range"
+    if numbers
+      return reason_of(l, "numbers")
+    return reason_of(l, "rows")
+  let sum = number_sum(s.body)
+  if length(sum) > 0
+    return "line " + text(sum[0].line) + " " + why_line(sum[0])
+  if s.kind == "while" and reason_of(l, "checks") != ""
+    # It doesn't count evenly, so it can't be written as another loop.
+    return ""
+  if s.kind == "while"
+    return "only `for i in a..b` can do several places at once"
+  let item = item_of(s.args[0].type)
+  if is_kind(item, "number") or is_kind(item, "number64")
+    return "goes through " + quoted(s.args[0]) + ". Only `for i in a..b` with `list[i]` can do several places at once"
+  if item == "@int32"
+    return reason_of(l, "rows")
+  if is_kind(item, "record")
+    return "goes through records, and only items of `[number]`, `[number64]`, `[int32]` or `bytes` can be done several at once"
+  if is_kind(item, "int")
+    return "goes through " + quoted(s.args[0]) + " with 64 bits for each int. An `[int32]` could be read several at once"
+  return ""
+
+# The first line that adds up numbers under a name, if there is one.
+fn number_sum(body: [Stmt]) -> [Stmt]
+  for s in body
+    if s.kind == "set" and s.op != "=" and s.args[0].kind == "name" and (is_kind(s.args[0].type, "number") or is_kind(s.args[0].type, "number64"))
+      return [s]
+    for arm in s.arms
+      let found = number_sum(arm.body)
+      if length(found) > 0
+        return found
+  return []
+
+fn has_made_name(e: Expr) -> bool
+  if e.kind == "name" and starts_with(e.name, "@")
+    return true
+  for arg in e.args
+    if has_made_name(arg)
+      return true
+  return false
+
+fn has_loop_in(body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "range" or s.kind == "each" or s.kind == "while" or has_loop_in(s.body)
+      return true
+    for arm in s.arms
+      if has_loop_in(arm.body)
+        return true
+  return false
+
+# Whether a loop in here adds up numbers with 32 bits.
+fn adds_up_inside(body: [Stmt]) -> bool
+  for s in body
+    for inner in s.body
+      if inner.kind == "set" and inner.op != "=" and inner.args[0].kind == "name" and is_kind(inner.args[0].type, "number")
+        return true
+    if adds_up_inside(s.body)
+      return true
+  return false
+
+# Whether this puts sums into a list of numbers or ints, or adds something up. With `numbers`, only numbers count.
+fn works_with(loop: Stmt, body: [Stmt], numbers: bool) -> bool
+  for s in body
+    if s.kind == "set"
+      let to = s.args[0]
+      let number = is_kind(to.type, "number") or is_kind(to.type, "number64")
+      if number or is_kind(to.type, "int") and not numbers
+        if to.kind == "index" or to.kind == "name" and s.op != "=" and not (loop.kind == "while" and has_name(loop.args[0], to.name))
+          return true
+    if s.kind == "call" and is_in(["put_byte", "put_int32", "put_number", "put_number64"], without_mark(s.args[0].name)) and not numbers
+      return true
+    for arm in s.arms
+      if works_with(loop, arm.body, numbers)
+        return true
+  return false
+
+fn has_name(e: Expr, name: text) -> bool
+  if e.kind == "name" and e.name == name
+    return true
+  for arg in e.args
+    if has_name(arg, name)
+      return true
+  return false
+
+# Why some places are checked in every round.
+fn why_checks(l: Looked) -> [text]
+  let out: [text] = []
+  # With texts and lists to make, the checks make no difference.
+  if has_loop_in(l.s[0].body) or reason_of(l, "long") != ""
+    return out
+  let places = places_of(l)
+  if reason_of(l, "checks") != "" and (length(places) > 0 or reason_of(l, "found") != "")
+    return ["checks each place in every round: " + reason_of(l, "checks")]
+  return places

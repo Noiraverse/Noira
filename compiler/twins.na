@@ -26,6 +26,7 @@ use parse
 use check
 use middle
 use registers
+use slow
 
 # `at` is the part, `ops` its old ops, and `spots` the place of each op of the function in there, or -1. `after` are the new ops
 # behind each old one, and `front` is the last place where only those can be that every part begins with. `lows`, `highs` and `made` are
@@ -51,6 +52,8 @@ fn find_twins(m: Maker)
       for v in m.parts[at].ops
         if is_set(m.ops[v])
           push(t.alone, v)
+      if m.report
+        blame_calls(m, m.parts[at].ops)
   for at in m.order
     if can_have_twins(m, m.parts[at])
       look_for_twins(t, m, at)
@@ -66,6 +69,19 @@ fn can_have_twins(m: Maker, part: Block) -> bool
     if is_set(m.ops[v])
       count += 1
   return count > 1
+
+# For `noira check --speed`: neighbours that would be set together without a call in the same part.
+fn blame_calls(m: Maker, ops: [int])
+  let call = false
+  for v in ops
+    call = call or is_call(m.ops[v])
+  for v in ops
+    let o = m.ops[v]
+    if call and is_set(o) and is_long_sum(m.ops[o.args[1]])
+      for other in ops
+        let b = m.ops[other]
+        if is_set(b) and b.args[0] == o.args[0] and b.n == o.n + 8 and is_long_sum(m.ops[b.args[1]])
+          blame_twin(m, o, b, "there is a call among these lines")
 
 fn note_mates(t: Twins, m: Maker, ops: [int])
   for i in 0..length(ops)
@@ -164,8 +180,11 @@ fn look_for_twins(t: Twins, m: Maker, at: int)
 fn set_both(t: Twins, m: Maker, i: int, j: int) -> bool
   let first = m.ops[t.ops[i]]
   let second = m.ops[t.ops[j]]
-  if first.tag < 0 or second.tag < 0 or not is_left_alone(t, m, i, j, first.tag)
+  if first.tag < 0 or second.tag < 0
     return false
+  let sums = is_long_sum(m.ops[first.args[1]]) and is_long_sum(m.ops[second.args[1]])
+  if not is_left_alone(t, m, i, j, first.tag)
+    return sums and blame_twin(m, first, second, "something in between reads or sets such a field")
   let low = first
   let high = second
   if low.n > high.n

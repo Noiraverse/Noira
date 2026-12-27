@@ -593,7 +593,7 @@ $ noira check library.na
 library.na:1:9: expected the name of a file that ends with `.dll`, `.so` or `.dylib`, such as `library "SDL3.dll"`, not `"a.so.b"`.
 exit 1
 $ noira build library.na --window --library
-usage: noira check [main.na]
+usage: noira check [main.na] [--speed [LIBRARY]]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
@@ -1567,7 +1567,7 @@ $ noira outline mine nothere shapes.area
 there is no folder nothere. The last word is what to look for, and all before it are folders.
 exit 2
 $ noira outline a b c
-usage: noira check [main.na]
+usage: noira check [main.na] [--speed [LIBRARY]]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
@@ -1579,7 +1579,7 @@ usage: noira check [main.na]
 `noira help` says what they do.
 exit 2
 $ noira outline --all
-usage: noira check [main.na]
+usage: noira check [main.na] [--speed [LIBRARY]]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
@@ -2806,3 +2806,97 @@ exit 1
 $ noira run blocks.na
 blocks.na:2:21: a slice from 5 to 9 doesn't fit in 8.
 exit 1
+@ main.na
+|use physics
+|
+|record Body x=0.0 y=0.0 vx=0.0 vy=0.0 name=""
+|record Far x=0.0 gap=0.0 y=0.0 tags:[int]
+|
+|fn total(xs: [number]) -> number
+|  let sum = 0.0
+|  for i in 0..length(xs)
+|    sum += xs[i]
+|  return sum
+|
+|fn scale(xs: [number], ys: [number], by: number)
+|  for i in 0..length(xs)
+|    xs[i] = ys[i] * by
+|
+|fn curve(xs: [number], ys: [number])
+|  for i in 0..length(xs)
+|    if ys[i] > 0.0
+|      xs[i] = sin(ys[i])
+|
+|fn count(cells: [int], small: [int32], n: int) -> int
+|  let out = 0
+|  for i in 0..n
+|    out += cells[i]
+|  for i in 0..n
+|    out += small[i]
+|  return out
+|
+|fn pick(cells: [int32], places: [int], n: int) -> int
+|  let out = 0
+|  for i in 0..n
+|    out += cells[places[i]]
+|  return out
+|
+|fn step(bodies: [Body], far: [Far], time: number)
+|  for b in bodies
+|    b.x += b.vx * time
+|    b.y += b.vy * time
+|  for b in far
+|    b.x += time
+|    b.y += time
+|
+|fn keep(bodies: [Body]) -> int
+|  let first = bodies[0]
+|  push(bodies, Body(name="late"))
+|  return length(first.name)
+|
+|fn main()
+|  let n = length(args()) + 20
+|  let xs = filled(n, 1.0)
+|  let ys = filled(n, 2.0)
+|  scale(xs, ys, 3.0)
+|  curve(xs, ys)
+|  let small: [int32] = filled(n, 1)
+|  let bodies = [Body(), Body(name="b")]
+|  step(bodies, [Far(), Far()], 0.5)
+|  print(text(total(xs)) + text(count(filled(n, 1), small, n)) + text(pick(small, filled(n, 2), n)))
+|  print(text(keep(bodies)) + text(physics.load(xs)))
+@ libraries/physics.na
+|fn load(all: [number]) -> number
+|  let sum = 0.0
+|  for one in all
+|    sum += one
+|  return sum
+$ noira check main.na --speed
+main.na:3 Body: not inside its lists, because main.na:46 uses `first` after its list may have moved it
+main.na:4 Far: not inside its lists, because `tags` is a list `[int]`
+main.na:40 step: sets `b.x` and `b.y` one after the other, because the second one doesn't come right behind the first one in the record
+main.na:17 curve: one place at a time: line 18 has an `if`
+main.na:8 total: one place at a time: line 9 adds up `sum` in the order of the rounds, and another order would round differently
+main.na:23 count: one place at a time: line 24 reads `cells[...]` with 64 bits for each int. An `[int32]` could be read several at once
+main.na:31 pick: one place at a time: line 32 reads `cells[...]`, whose place doesn't go on by one in each round or isn't known to be there; line 32 checks `cells[...]`, because its place isn't only made of the loop's place, `+`, `-`, `*` and what stays the same
+Loops: 8. Several places at once: 2. Places checked once in front: 0. Few rounds, written out: 0. Listed above: 4. Nothing to do faster this way: 2.
+exit 0
+$ noira check --speed physics
+libraries/physics.na:3 physics.load: one place at a time: line 4 adds up `sum` in the order of the rounds, and another order would round differently
+Loops: 1. Several places at once: 0. Places checked once in front: 0. Few rounds, written out: 0. Listed above: 1. Nothing to do faster this way: 0.
+exit 0
+$ noira check main.na --speed music
+main.na uses no library `music`.
+exit 1
+$ noira check --speed main.na more
+usage: noira check [main.na] [--speed [LIBRARY]]
+       noira run [main.na] [WORDS FOR THE PROGRAM]
+       noira test [main.na] [PART OF A NAME]
+       noira fix [main.na]
+       noira outline [main.na|FOLDER...] [NAME]
+       noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
+       noira guide
+       noira version
+
+`noira help` says what they do.
+exit 2

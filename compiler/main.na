@@ -6,6 +6,7 @@ use running
 use shared
 use fix
 use outline
+use speed
 use apk
 use macapp
 
@@ -24,6 +25,8 @@ fn main()
     print(usage())
   else if what == "run"
     exit(run_file(slice(words, 1, length(words))))
+  else if what == "check" and has(words, "--speed")
+    check_speed(slice(words, 1, length(words)))
   else if what == "check" and length(words) < 3
     do_command(["check", named_file(slice(words, 1, length(words)))])
   else if what == "fix" and length(words) < 3

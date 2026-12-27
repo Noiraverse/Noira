@@ -1,5 +1,5 @@
 $ noira
-usage: noira check [main.na]
+usage: noira check [main.na] [--speed [LIBRARY]]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
@@ -11,10 +11,10 @@ usage: noira check [main.na]
 `noira help` says what they do.
 exit 2
 $ noira help
-lines 42 hash dfcc35cd96caa53b
+lines 44 hash fd816d1196acdfac
 exit 0
 $ noira frobnicate
-lines 10 hash 5511750474269015
+lines 10 hash ff15cc0f8c4c79e1
 exit 2
 $ noira check
 There is no main.na in this folder. Say which file to use.
@@ -38,10 +38,10 @@ exit 2
 |  if player.x == 4
 |    let a = [1][1]
 $ noira check main.na main.noi
-lines 10 hash 5511750474269015
+lines 10 hash ff15cc0f8c4c79e1
 exit 2
 $ noira check -x
-lines 10 hash 5511750474269015
+lines 10 hash ff15cc0f8c4c79e1
 exit 2
 $ noira check gone.na
 can't read gone.na
@@ -50,10 +50,10 @@ $ noira run gone.na --frames 1
 can't read gone.na
 exit 2
 $ noira build --out
-lines 10 hash 5511750474269015
+lines 10 hash ff15cc0f8c4c79e1
 exit 2
 $ noira build main.na --for toaster
-lines 10 hash 5511750474269015
+lines 10 hash ff15cc0f8c4c79e1
 exit 2
 $ noira build gone.na
 can't read gone.na
@@ -218,7 +218,7 @@ $ noira test tests.na all
 1 test passed.
 exit 0
 $ noira test --help
-usage: noira check [main.na]
+usage: noira check [main.na] [--speed [LIBRARY]]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
@@ -228,6 +228,8 @@ usage: noira check [main.na]
        noira version
 
 check  Looks for mistakes in a program and the files it uses.
+       With `--speed` it says which loops and records don't get the fast treatment, and which line is the reason. With the
+       name of a library after it, it does that for the library, as far as this program uses it.
 
 run    Builds a program and runs it.
 
@@ -370,7 +372,7 @@ $ noira fix old/nothing.na
 can't read old/nothing.na
 exit 2
 $ noira fix a b
-usage: noira check [main.na]
+usage: noira check [main.na] [--speed [LIBRARY]]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]

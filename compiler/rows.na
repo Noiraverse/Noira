@@ -10,6 +10,7 @@ use lower
 use eights
 use dots
 use sure
+use slow
 
 # Gives back where the usual loop starts. `sure` are the indexes that need no check, and `list` is the one that `for item in list`
 # goes through, or -1.
@@ -21,6 +22,7 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
   let l = Dots(name=s.name, by=[by], sure=sure)
   if list >= 0
     if not is_small_list(s.args[0].type) or s.op != "" or by.writes[tag_of_list(w, s.args[0].type)]
+      blame(w, "rows", s.line, "goes through " + quoted(s.args[0]) + ", and only an `[int32]` that stays as long as it is can be read several at once")
       return from
     l.name = by.name
     let row = Row(parts=[s.args[0], Expr(kind="name", name=by.name, type="int")], size=4, list=true)
@@ -30,11 +32,16 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
     push(l.made, s.name)
     push(l.now, Dot(fits=true, low=-2147483648, high=2147483647))
     l.large = true
-  if not dots_of_body(w, m, l, s.body, -1) or l.writes < 0 and length(l.sums) == 0 or length(l.rows) == 0 or l.adds > 3
+  if not dots_of_body(w, m, l, s.body, -1)
+    return from
+  if l.writes < 0 and length(l.sums) == 0 or length(l.rows) == 0 or l.adds > 3
+    if l.adds > 3
+      blame(w, "rows", s.line, "adds something up at more than three places")
     return from
   for i in 0..length(l.rows)
     if i != l.writes and l.writes >= 0 and same_steady(l.rows[i].parts[0], l.rows[l.writes].parts[0])
       # What one round writes, a later one could read.
+      blame(w, "rows", s.line, "reads " + quoted(l.rows[i].parts[0]) + " at another place than the one that it sets, so a round could need what an earlier one set")
       return from
   let outer = length(m.values)
   add_variable(m, "", from)

@@ -265,6 +265,23 @@ When there are more than 40 of those, it only counts them for each file. It can'
 
 It starts at `main.na`. For another program, its file comes first: `noira outline tools.na save`. A program with mistakes works too.
 
+### Finding out why a program is slow
+
+`noira check main.na --speed` builds a program without keeping it, and lists what the compiler couldn't make fast:
+
+```
+main.na:3 Body: not inside its lists, because main.na:62 uses `first` after its list may have moved it
+main.na:45 step: sets `b.x` and `b.y` one after the other, because the second one doesn't come right behind the first one in the record
+main.na:7 total: one place at a time: line 8 adds up `sum` in the order of the rounds, and another order would round differently
+main.na:26 count: one place at a time: line 27 reads `cells[...]` with 64 bits for each int. An `[int32]` could be read several at once
+```
+
+- Each line has the place of the loop or record and the name of the function. Loops that work on several places at once, or that have nothing to gain from it, are only counted at the end.
+- `noira check main.na --speed noice` does the same for a library, for the functions that this program uses.
+- It is about the system that Noira runs on. Processors for ARM don't have all of the same instructions, so the list can differ there.
+- A loop that isn't in the list can still take its usual way at run time, such as with fewer than 8 rounds or on a processor without AVX2.
+- It doesn't measure anything, so it can't say which of the loops matter.
+
 ### What somebody types
 
 `read_line()` waits for a line and gives it back with the `\n` at its end. At the end of the input it gives `""`, so an empty line isn't mistaken for it. `trim` takes the `\n` off, and the `\r` that files from Windows have. `read_input()` gives everything up to the end, for a program that another one sends something, as in `type notes.txt | count.exe`.
@@ -488,6 +505,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.147
+
+- **New:** `noira check main.na --speed` says which loops and records of a program don't get the fast treatment, and which line is the reason. Building a program takes as long as before.
 
 ### 0.3.145
 

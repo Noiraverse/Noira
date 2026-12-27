@@ -11,6 +11,7 @@ use dots
 use columns
 use sure
 use rows
+use slow
 use loose
 use pairs
 use pushes
@@ -520,6 +521,7 @@ fn lower_function(w: Whole, index: int) -> Maker
   m.few = w.arm
   let f = w.functions[index]
   let p = Place(function=index)
+  function_begins(w, m, index)
   add_params(w, m, p, index)
   lower_body(w, m, p, f.body)
   end_function(m, -1)
@@ -631,7 +633,9 @@ fn lower_stmt(w: Whole, m: Maker, p: Place, s: Stmt)
     add_op(m, Op(kind="set_field", args=[value(w, m, p, list), whole_number(m, 0)]))
     wrote(w, m, p, tag_of_list(w, list.type))
   else if kind == "while" or kind == "each" or kind == "range"
+    loop_begins(w, p, s)
     lower_loop(w, m, p, s)
+    loop_ends(w)
   else if kind == "call"
     let outer = length(m.used_up)
     value(w, m, p, s.args[0])
@@ -723,6 +727,8 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
       start = lower_letters(w, m, p, s, lower_columns(w, m, p, s, lower_dots(w, m, p, s, lower_eights(w, m, p, s, from, to), to), to), to)
       if start == from
         start = -1
+      else
+        loop_is_wide(w)
       if start < 0
         add_variable(m, "", from)
       else
@@ -738,6 +744,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   if s.kind != "while"
     first = m.values[outer]
   if s.kind == "range" and has_few_rounds(w, m, p, s, first, to)
+    loop_is_short(w)
     for n in m.ops[first].n..m.ops[to].n
       write_round(w, m, p, s, n, end)
     leave(m, end, -1)
@@ -751,8 +758,11 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     let by = Sure(name=s.name, writes=writes)
     let sure = sure_items(w, m, p, by, s, first, most, usual)
     if length(sure) > 0
+      loop_asks_once(w)
       if s.kind != "while" and start < 0
         m.values[outer] = lower_rows(w, m, p, s, list, first, most, by, sure)
+        if m.values[outer] != first
+          loop_is_wide(w)
       p.sure = sure
       write_loop(w, m, p, s, sets, writes, outer, list, to, end)
       p.sure = []
@@ -762,6 +772,8 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     let by = Sure(name="@place", writes=writes)
     names_changed(s.body, by.changed)
     m.values[outer] = lower_rows(w, m, p, s, list, first, length_of(w, m, list, tag_of_list(w, s.args[0].type)), by, [])
+    if m.values[outer] != first
+      loop_is_wide(w)
   if m.at >= 0
     write_loop(w, m, p, s, sets, writes, outer, list, to, end)
   land(m, end)

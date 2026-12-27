@@ -11,6 +11,7 @@ use check
 use middle
 use lower
 use eights
+use slow
 
 # `name` is the place of the loop, `from` its first value and `last` the last one. `changed` are all names that the loop
 # gives a value. `lets` are those that get one once in each round, and `values` what that is. `writes` are the kinds of
@@ -35,6 +36,7 @@ fn sure_items(w: Whole, m: Maker, p: Place, l: Sure, s: Stmt, from: int, to: int
   if s.kind == "while"
     l.line = steps_up(w, l, s)
     if l.line < 0
+      blame(w, "checks", s.line, "isn't a `while i < end` with one line `i += step`, where `end` and `step` stay the same")
       return l.sure
     let before = slice(s.body, 0, l.line)
     look_for_items(w, p, l, before, false)
@@ -45,6 +47,9 @@ fn sure_items(w: Whole, m: Maker, p: Place, l: Sure, s: Stmt, from: int, to: int
   else
     look_for_items(w, p, l, s.body, false)
   if not l.fits or l.size > 16 * length(l.found) or l.size > 150 or length(l.found) == 0 or is_in(l.changed, l.name)
+    if length(l.found) > 0
+      blame(w, "found", 0, "has places that are there")
+      blame(w, "checks", s.line, "is too large to be there twice, once with these checks and once without")
     l.sure = []
     return l.sure
   if s.kind == "while"
@@ -109,6 +114,7 @@ fn look_for_items(w: Whole, p: Place, l: Sure, body: [Stmt], sometimes: bool)
   for s in body
     if s.kind == "each" or s.kind == "range" or s.kind == "while" or length(s.body) > 0
       l.fits = false
+      blame_line(w, "checks", s)
     for e in s.args
       look_for_items_in(w, p, l, e, later)
     if s.kind == "let" and not later and count_name(l.changed, s.name) == 1 and index_reach(w, l, s.args[0]) >= 0
@@ -144,14 +150,17 @@ fn look_for_items_in(w: Whole, p: Place, l: Sure, e: Expr, sometimes: bool)
   # These take so long that asking makes no difference.
   if e.kind == "entry" or e.kind == "dictionary" or e.kind == "new" or e.kind == "list" or e.kind == "take" or e.own != "" or e.after != ""
     l.fits = false
+    blame(w, "long", e.line, "makes or frees something, which takes longer than the checks")
   if e.kind == "+" and is_kind(e.type, "text")
     l.fits = false
+    blame(w, "long", e.line, "makes a text, which takes longer than the checks")
   if e.kind == "call"
     let callee = callee_of(w, false, e)
     if callee >= 0
       l.size += w.sizes[callee]
       if not can_inline(w, p, callee)
         l.fits = false
+        blame(w, "checks", e.line, "calls " + quoted(e) + ", which is too large to go inside of the loop")
   for i in 0..length(e.args)
     look_for_items_in(w, p, l, e.args[i], sometimes or i > 0 and (e.kind == "and" or e.kind == "or"))
   let in_block = e.kind == "call" and bytes_read(e.name) > 0 and callee_of(w, false, e) < 0
@@ -160,11 +169,18 @@ fn look_for_items_in(w: Whole, p: Place, l: Sure, e: Expr, sometimes: bool)
   let type = e.args[0].type
   # A block never gets longer or shorter.
   if not in_block and not is_kind(type, "text") and (not is_kind(type, "list") or l.writes[tag_of_list(w, type)])
+    if is_kind(type, "list")
+      blame_place(w, e, "checks " + quoted(e) + ", because a list of this type can get longer or shorter in the loop")
     return
-  if not is_fixed(w, l, e.args[0], 4) or index_reach(w, l, e.args[1]) < 0
+  if not is_fixed(w, l, e.args[0], 4)
+    blame_place(w, e, "checks " + quoted(e) + ", because it may be about something else in each round")
+    return
+  if index_reach(w, l, e.args[1]) < 0
+    blame_place(w, e, "checks " + quoted(e) + ", because its place isn't only made of the loop's place, `+`, `-`, `*` and what stays the same")
     return
   # What an `if` is about is often that one of its places isn't in the list.
   if sometimes and has_whole_number(l, e.args[1])
+    blame_place(w, e, "checks " + quoted(e) + ", because not every round gets there and the place next to it may not exist")
     return
   push(l.found, e)
   note_sure(l, e.args[1])

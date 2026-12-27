@@ -20,6 +20,7 @@ use middle
 use lower
 use eights
 use dots
+use slow
 
 # `n` times all `factors`, and times the place of a loop when `loop` isn't -1: 0 is the outer one, and the others are in `Columns.loops`.
 record Term n=0 factors:[Expr] loop=-1
@@ -47,7 +48,10 @@ fn lower_columns(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> i
   if not inside
     return from
   let l = Columns(name=s.name)
-  if not fits_columns(w, l, s.body) or not spots_apart(l)
+  if not fits_columns(w, l, s.body)
+    return from
+  if not spots_apart(l)
+    blame(w, "columns", s.line, "sets a list at a place that another round could read")
     return from
   let outer = length(m.values)
   add_variable(m, "", from)
@@ -314,11 +318,11 @@ fn fits_columns(w: Whole, l: Columns, body: [Stmt]) -> bool
   let named = length(l.named)
   for s in body
     if length(s.arms) > 0
-      return false
+      return blame_line(w, "columns", s)
     if s.kind == "let"
       let e = s.args[0]
       if s.name == "" or s.name == l.name or is_in(l.made, s.name) or length(l.spots) > 12
-        return false
+        return blame_line(w, "columns", s)
       if gives_number(e) and is_number(e.type)
         if not fits_column(w, l, e)
           return false
@@ -326,11 +330,11 @@ fn fits_columns(w: Whole, l: Columns, body: [Stmt]) -> bool
       else
         let terms: [Term] = []
         if not is_kind(e.type, "int") or not find_terms(l, e, terms)
-          return false
+          return blame_line(w, "columns", s)
         push(l.named, Named(name=s.name, terms=terms))
     else if s.kind == "range"
       if s.name == "" or s.name == l.name or length(l.loops) >= 4 or not is_small_steady(l, s.args[0]) or not is_small_steady(l, s.args[1])
-        return false
+        return blame(w, "columns", s.line, "has a loop whose ends aren't plain ints that stay the same")
       push(l.loops, Inner(s=[s]))
       push(l.open, length(l.loops) - 1)
       let good = fits_columns(w, l, s.body)
@@ -343,20 +347,20 @@ fn fits_columns(w: Whole, l: Columns, body: [Stmt]) -> bool
         return false
       if target.kind == "name"
         if not is_in(l.made, target.name)
-          return false
+          return blame_line(w, "columns", s)
         l.sums += 1
       else
         if target.kind != "index" or not fits_column(w, l, target)
-          return false
+          return blame_line(w, "columns", s)
         let spot = l.spots[length(l.spots) - 1]
         if spot.e[0] != target or not spot.along
-          return false
+          return blame_line(w, "columns", s)
         for t in spot.terms
           if t.loop > 0
-            return false
+            return blame_line(w, "columns", s)
         spot.written = true
     else
-      return false
+      return blame_line(w, "columns", s)
   while length(l.made) > before
     pop(l.made)
   while length(l.named) > named
@@ -365,7 +369,7 @@ fn fits_columns(w: Whole, l: Columns, body: [Stmt]) -> bool
 
 fn fits_column(w: Whole, l: Columns, e: Expr) -> bool
   if not is_plain(e) or not gives_number(e)
-    return false
+    return blame_number(w, "columns", e, false)
   if e.kind == "name" and is_in(l.made, e.name)
     return true
   if is_steady_here(l, e)
@@ -374,20 +378,22 @@ fn fits_column(w: Whole, l: Columns, e: Expr) -> bool
   if e.kind == "index"
     let terms: [Term] = []
     if not is_number(e.type) or not is_steady_here(l, e.args[0]) or not find_terms(l, e.args[1], terms)
-      return false
+      return blame_number(w, "columns", e, false)
     let spot = Spots(e=[e], terms=terms)
     for t in terms
       if t.loop == 0
         if spot.along or t.n != 1 or length(t.factors) > 0
-          return false
+          return blame(w, "columns", e.line, "reads " + quoted(e) + ", which doesn't go on by one with the loop here")
         spot.along = true
       if t.loop > 0 and t.n < 0
-        return false
+        return blame(w, "columns", e.line, "goes through " + quoted(e) + " backwards")
     push(l.spots, spot)
     return true
   if e.kind == "+" or e.kind == "-" or e.kind == "*" or e.kind == "/"
     return fits_column(w, l, e.args[0]) and fits_column(w, l, e.args[1])
-  return e.kind == "call" and without_mark(e.name) == "sqrt" and callee_of(w, false, e) < 0 and fits_column(w, l, e.args[0])
+  if e.kind != "call" or without_mark(e.name) != "sqrt" or callee_of(w, false, e) >= 0
+    return blame_number(w, "columns", e, false)
+  return fits_column(w, l, e.args[0])
 
 # As `stays_same`, but for all loops in here.
 fn is_steady_here(l: Columns, e: Expr) -> bool

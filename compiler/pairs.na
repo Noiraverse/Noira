@@ -10,6 +10,7 @@ use parse
 use check
 use middle
 use lower
+use slow
 
 # `gain` is about how many instructions two at once save. The first line sets `field` of record
 # number `about`, which `holder` names.
@@ -25,7 +26,11 @@ fn lower_pair(w: Whole, m: Maker, p: Place, body: [Stmt], at: int) -> bool
     return false
   let first = s.args[0]
   let second = next.args[0]
-  if first.kind != "field" or second.kind != "field" or not are_neighbours(w, first, second)
+  if first.kind != "field" or second.kind != "field"
+    return false
+  if not are_neighbours(w, first, second)
+    if is_worth_a_pair(s, next) and is_number(first.type) and is_number(second.type) and holder_of(first.args[0]) != "" and holder_of(first.args[0]) == holder_of(second.args[0]) and first.name != second.name
+      blame_pair(w, p, s, next, "the second one doesn't come right behind the first one in the record")
     return false
   if not is_number(first.type)
     return not read_soon(w, body, at, first) and lower_ints(w, m, p, s, next)
@@ -35,10 +40,17 @@ fn lower_pair(w: Whole, m: Maker, p: Place, body: [Stmt], at: int) -> bool
   let kind = pair_kind(slice(s.op, 0, length(s.op) - 1))
   if s.op != "="
     if kind == "" or not can_read_pair(w, m, holder, first)
-      return false
+      return blame_pair(w, p, s, next, just_set())
     pair.gain += 2
-  if reads_field(w, pair, next.args[1]) or not can_pair(w, m, p, pair, s.args[1], next.args[1]) or pair.gain < 2 or read_soon(w, body, at, first)
+  let worth = is_worth_a_pair(s, next)
+  if reads_field(w, pair, next.args[1])
+    return worth and blame_pair(w, p, s, next, "the second line reads what the first one sets")
+  if not can_pair(w, m, p, pair, s.args[1], next.args[1])
+    return worth and blame_pair(w, p, s, next, "their values take more than names, fields, `+`, `-`, `*` and `/`")
+  if pair.gain < 2
     return false
+  if read_soon(w, body, at, first)
+    return worth and blame_pair(w, p, s, next, "one of the next lines reads one of them alone")
   let v = pair_of(w, m, p, s.args[1], next.args[1])
   let place = byte_place(w.records[pair.about], pair.field)
   if s.op != "="
@@ -47,6 +59,13 @@ fn lower_pair(w: Whole, m: Maker, p: Place, body: [Stmt], at: int) -> bool
   for more in 0..2
     wrote(w, m, p, w.firsts[pair.about] + place_in_record(w.records[pair.about], [first, second][more].name))
   return true
+
+# Only sums can be worked out together, so nobody has to know about other lines.
+fn is_worth_a_pair(s: Stmt, next: Stmt) -> bool
+  return s.op != "=" or pair_kind(s.args[1].kind) != "" and pair_kind(next.args[1].kind) != ""
+
+fn just_set() -> text
+  return "something may have set one of them alone just before, or the record is new or the same in every round"
 
 # Whether one of the next lines reads one of the two fields.
 fn read_soon(w: Whole, body: [Stmt], at: int, first: Expr) -> bool

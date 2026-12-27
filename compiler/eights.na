@@ -10,6 +10,7 @@ use parse
 use check
 use middle
 use lower
+use slow
 
 # What a loop needs. `made` are its own names, and `now` their values in this round. `lists` are the lists that it reads
 # with its place, and `ones` what stays the same in all rounds. `items` and `wide` are what was worked out for those. `at`
@@ -39,6 +40,7 @@ fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> in
       push(l.written, true)
       writes = true
     else
+      blame_line(w, "numbers", inner)
       return from
   if not writes
     return from
@@ -266,7 +268,7 @@ fn stays_same(l: Eights, e: Expr, far: int) -> bool
 # Whether this can be worked out for eight at once. Writes down what it needs, in the order of `eight_value`.
 fn fits_wide(w: Whole, l: Eights, e: Expr) -> bool
   if not is_plain(e) or l.long and not is_kind(e.type, "number64") and e.kind != "number64" or not l.long and not gives_number(e)
-    return false
+    return blame_number(w, "numbers", e, l.long)
   if e.kind == "name" and is_in(l.made, e.name)
     return true
   if is_own_item(l, e)
@@ -278,7 +280,9 @@ fn fits_wide(w: Whole, l: Eights, e: Expr) -> bool
     return true
   if e.kind == "+" or e.kind == "-" or e.kind == "*" or e.kind == "/"
     return fits_wide(w, l, e.args[0]) and fits_wide(w, l, e.args[1])
-  return e.kind == "call" and without_mark(e.name) == "sqrt" and callee_of(w, false, e) < 0 and fits_wide(w, l, e.args[0])
+  if e.kind != "call" or without_mark(e.name) != "sqrt" or callee_of(w, false, e) >= 0
+    return blame_number(w, "numbers", e, l.long)
+  return fits_wide(w, l, e.args[0])
 
 fn eight_value(w: Whole, m: Maker, l: Eights, e: Expr) -> int
   # These come first, because a line further down may make a name that is also there outside.

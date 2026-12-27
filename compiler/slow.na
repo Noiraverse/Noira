@@ -1,0 +1,260 @@
+noira 1
+# What `noira check --speed` knows. While a program is built, `eights.na`, `columns.na`, `dots.na`, `rows.na`, `sure.na`, `pairs.na`,
+# `twins.na` and `flat.na` say here why they left something as it is. So the reasons are never about anything but what the compiler
+# really did. Without `--speed` there is no `Report`, and nothing here does anything.
+use lex
+use types
+use parse
+use check
+use lower
+
+fn report_of(w: Whole) -> Report?
+  let program = w.program
+  if program
+    return program.report
+  return none
+
+fn open_loop(w: Whole) -> Looked?
+  let r = report_of(w)
+  if r and length(r.open) > 0
+    let at = r.open[length(r.open) - 1]
+    if at >= 0
+      return r.loops[at]
+  return none
+
+fn loop_begins(w: Whole, p: Place, s: Stmt)
+  let r = report_of(w)
+  if r
+    # The runtime has files of its own, and what is in a loop that already runs for several places at once needs no reason.
+    if w.owners[p.function] or is_among_loops(r.done, s)
+      push(r.open, -1)
+      return
+    push(r.open, length(r.loops))
+    push(r.loops, Looked(s=[s], name=w.functions[p.function].name))
+
+fn loop_ends(w: Whole)
+  let r = report_of(w)
+  if r
+    pop(r.open)
+
+fn is_among_loops(loops: [Stmt], s: Stmt) -> bool
+  for other in loops
+    if other == s
+      return true
+  return false
+
+# The loop at hand runs for several places at once, and so does all that is in it.
+fn loop_is_wide(w: Whole)
+  let l = open_loop(w)
+  let r = report_of(w)
+  if l and r
+    l.how = "wide"
+    note_done(r, l.s[0].body)
+
+fn loop_is_short(w: Whole)
+  let l = open_loop(w)
+  if l
+    l.how = "short"
+
+fn note_done(r: Report, body: [Stmt])
+  for s in body
+    if length(s.body) > 0
+      push(r.done, s)
+      note_done(r, s.body)
+    for arm in s.arms
+      note_done(r, arm.body)
+
+fn loop_asks_once(w: Whole)
+  let l = open_loop(w)
+  if l
+    l.once = true
+
+# Says why `pass` can't do the loop at hand. Only the first reason counts, because that is where it gave up. Always gives back false.
+fn blame(w: Whole, pass: text, line: int, why: text) -> bool
+  let l = open_loop(w)
+  if l and pass != ""
+    if reason_of(l, pass) == ""
+      push(l.whys, Slow(pass=pass, line=line, why=why))
+  return false
+
+fn reason_of(l: Looked, pass: text) -> text
+  for y in l.whys
+    if y.pass == pass
+      return said_of(l, y)
+  return ""
+
+fn said_of(l: Looked, y: Slow) -> text
+  if y.line == 0 or y.line == l.s[0].line
+    return y.why
+  return "line " + text(y.line) + " " + y.why
+
+# Those of several lines with the same reason.
+fn places_of(l: Looked) -> [text]
+  let out: [text] = []
+  let whys: [text] = []
+  for y in l.whys
+    if y.pass == "place" and not is_in(whys, y.why)
+      push(whys, y.why)
+  for why in whys
+    let lines = ""
+    let count = 0
+    for y in l.whys
+      if y.pass == "place" and y.why == why
+        if count > 0
+          lines += ", "
+        lines += text(y.line)
+        count += 1
+    if count > 1
+      push(out, "lines " + lines + " each: " + why)
+    else
+      push(out, "line " + lines + " " + why)
+  return out
+
+# What went wrong before turned out not to matter.
+fn forgive(w: Whole, pass: text)
+  let l = open_loop(w)
+  if l
+    let left: [Slow] = []
+    for y in l.whys
+      if y.pass != pass
+        push(left, y)
+    l.whys = left
+
+# A place that every round has to look at. There can be several.
+fn blame_place(w: Whole, e: Expr, why: text)
+  let l = open_loop(w)
+  if l
+    for y in l.whys
+      if y.pass == "place" and y.line == e.line and y.why == why
+        return
+    push(l.whys, Slow(pass="place", line=e.line, why=why))
+
+# How a value is called in a reason.
+fn named_as(e: Expr) -> text
+  if e.kind == "index"
+    return named_as(e.args[0]) + "[...]"
+  if e.kind == "field"
+    return named_as(e.args[0]) + "." + e.name
+  if e.kind == "name" or e.kind == "call"
+    let name = without_mark(e.name)
+    if e.kind == "name" and starts_with(e.name, "@")
+      return "..."
+    if e.kind == "call"
+      return name + "(...)"
+    return name
+  return "..."
+
+fn quoted(e: Expr) -> text
+  return "`" + named_as(e) + "`"
+
+# Why a line can't be done for several places at once, whatever is in it.
+fn blame_line(w: Whole, pass: text, s: Stmt) -> bool
+  return blame(w, pass, s.line, why_line(s))
+
+fn why_line(s: Stmt) -> text
+  if s.kind == "set" and s.args[0].kind == "name"
+    if s.op != "=" and not is_kind(s.args[0].type, "int")
+      return "adds up " + quoted(s.args[0]) + " in the order of the rounds, and another order would round differently"
+    return "sets " + quoted(s.args[0]) + ", which the next round goes on with"
+  if s.kind == "set" and s.args[0].kind == "field"
+    return "sets " + quoted(s.args[0]) + ", and only items of lists can be set several at once"
+  if s.kind == "set"
+    return "sets " + quoted(s.args[0]) + ", which isn't at the place of the loop or a fixed distance from it"
+  if s.kind == "if"
+    return "has an `if`"
+  if s.kind == "call"
+    return "calls " + quoted(s.args[0])
+  if s.kind == "let"
+    return "makes `" + s.name + "`, which can't be worked out for several places at once"
+  if s.kind == "range" or s.kind == "each" or s.kind == "while"
+    return "has a loop"
+  return "can end the round or the loop early"
+
+# Why eight numbers of this can't be worked out at once. `long` is for numbers with 64 bits.
+fn blame_number(w: Whole, pass: text, e: Expr, long: bool) -> bool
+  return blame(w, pass, e.line, why_number(e, long))
+
+fn why_number(e: Expr, long: bool) -> text
+  if e.kind == "call"
+    return "calls " + quoted(e) + ", and only `sqrt` works for several numbers at once"
+  let right = is_kind(e.type, "number")
+  if long
+    right = is_kind(e.type, "number64")
+  if not right and e.kind != "number" and e.kind != "neg"
+    if is_kind(e.type, "int")
+      return "works with an int"
+    return "mixes numbers with 32 and 64 bits, or has something else in between"
+  if e.kind == "index"
+    return "reads " + quoted(e) + ", which isn't at the place of the loop or a fixed distance from it"
+  if e.kind == "field"
+    return "reads " + quoted(e) + ", which is another field in each round, and only items of a list of numbers can be read several at once"
+  if e.kind == "name"
+    return "reads " + quoted(e) + ", which changes in the loop"
+  if e.kind == "neg"
+    return "has a `-` in front of a value. `0.0 - x` isn't the same for 0.0, but `x * -1.0` is"
+  return "has something other than `+`, `-`, `*`, `/` and `sqrt`"
+
+fn blame_int(w: Whole, pass: text, e: Expr) -> bool
+  return blame(w, pass, e.line, why_int(w, e))
+
+fn why_int(w: Whole, e: Expr) -> text
+  if e.kind == "index" and is_kind(e.type, "int")
+    if is_kind(e.args[0].type, "list") and item_of(e.args[0].type) != "@int32"
+      return "reads " + quoted(e) + " with 64 bits for each int. An `[int32]` could be read several at once"
+    if is_kind(e.args[0].type, "text")
+      return "reads a letter of " + quoted(e.args[0]) + ", and only `bytes` and `[int32]` can be read several at once"
+    return "reads " + quoted(e) + ", whose place doesn't go on by one in each round or isn't known to be there"
+  if not is_kind(e.type, "int")
+    return "works with something other than ints"
+  if e.kind == "call"
+    if bytes_of_call(e.name)
+      return "reads " + quoted(e) + ", whose place doesn't go on evenly or isn't known to be there"
+    if callee_of(w, false, e) < 0 and is_in(["bit_and", "bit_or", "bit_xor", "shift_left", "shift_right"], without_mark(e.name))
+      return "has " + quoted(e) + ", which could need more than 32 bits"
+    return "calls " + quoted(e)
+  if e.kind == "name" or e.kind == "field"
+    return "reads " + quoted(e) + ", which isn't the same in all rounds"
+  if e.kind == "over" or e.kind == "//" or e.kind == "mod"
+    return "divides by something other than a power of 2 that is written there"
+  if e.kind == "+" or e.kind == "-" or e.kind == "*" or e.kind == "int"
+    return "could need more than 32 bits for one value"
+  return "has something that can't be worked out for several ints at once"
+
+fn bytes_of_call(name: text) -> bool
+  return name == "get_byte" or name == "get_int32"
+
+# Two lines that set neighbouring fields, but one after the other.
+fn blame_pair(w: Whole, p: Place, s: Stmt, next: Stmt, why: text) -> bool
+  let r = report_of(w)
+  if r and not w.owners[p.function]
+    note_once(r, Slow(file=s.file, line=s.line, pass=w.functions[p.function].name, why="sets " + quoted(s.args[0]) + " and " + quoted(next.args[0]) + " one after the other, because " + why))
+  return false
+
+fn note_once(r: Report, y: Slow)
+  for other in r.pairs
+    if other.file == y.file and other.line == y.line and other.why == y.why
+      return
+  push(r.pairs, y)
+
+# The same for `twins.na`, which only knows the kinds of memory. `tags` has the field of each.
+fn function_begins(w: Whole, m: Maker, index: int)
+  let r = report_of(w)
+  if r
+    m.report = r
+    r.function = Slow()
+    if not w.owners[index]
+      r.function = Slow(file=w.functions[index].file, line=w.functions[index].line, pass=w.functions[index].name)
+    if length(r.tags) == 0
+      # More get into this one while the program is built.
+      r.lists = w.lists
+      for about in w.records
+        for field in about.fields
+          push(r.tags, about.name + "." + field.name)
+
+fn blame_twin(m: Maker, one: Op, two: Op, why: text) -> bool
+  let r = m.report
+  if r
+    let at = r.function
+    if at and at.line > 0 and one.tag >= 0 and two.tag >= 0 and one.tag < length(r.tags) and two.tag < length(r.tags)
+      note_once(r, Slow(file=at.file, line=at.line, pass=at.pass, why="sets `" + r.tags[one.tag] + "` and `" + r.tags[two.tag] + "` one after the other, because " + why))
+  return false
