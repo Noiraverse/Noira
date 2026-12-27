@@ -174,7 +174,7 @@ fn check_with(program: Program, more: [text]) -> [Finding]
     check_steady(c, program)
   warn_of_unused(c, program)
   sorted(program.warnings)
-  if length(c.mistakes) == 0
+  if length(c.mistakes) == 0 and not program.only_types
     take_constants_out(program)
     take_choices_out(program)
     take_dictionaries_out(program)

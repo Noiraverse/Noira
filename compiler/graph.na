@@ -1,0 +1,346 @@
+noira 1
+# Who uses what in a program, or in every program of a folder. `noira outline NAME` asks this.
+use programs
+use running
+use habits
+
+# Something with a name: a function, record, enum or const, or with the kind `field` a field or a choice. `open` is for a
+# function that other programs can call, and `next` is the thing before this one that has the same name.
+record Thing kind="" name="" short="" path="" line=0 open=false next=-1
+
+# A line where `from` uses `to`. While `to` is -1, only its name is known. `how` is `uses`, `type` for a field that only has
+# this type, `ask` for `uses(play)`, `text` for a text with this name, and `unsure` for a field of who knows what.
+record Link from=0 to=-1 name="" path="" line=0 how="uses"
+
+# `paths` has every file that was read. `known` has the things of the program that is read now, by their full names, and
+# `places` all of them by where they are. `last` is the last thing with each name. `users` has the links to each thing.
+# `whole` is for a single program, where a name that it doesn't have is a mistake. In a folder it can belong to a file that
+# the compiler puts next to this one, as it does with `runtime.na`. `unread` says that some lines can't be read.
+record Graph paths:[text] things:[Thing] links:[Link] users:[[int]] known:Table places:Table last:Table seen:Table built_in:Table whole=false unread=false
+
+# An int for each name. The last one counts.
+record Table heads:[int] nexts:[int] names:[text] values:[int]
+
+fn new_table() -> Table
+  let t = Table()
+  make_heads(t.heads)
+  return t
+
+fn keep(t: Table?, name: text, value: int)
+  if t
+    add_place(t.heads, t.nexts, name)
+    push(t.names, name)
+    push(t.values, value)
+
+# -1 when it isn't there.
+fn kept(t: Table?, name: text) -> int
+  if t
+    let at = t.heads[name_hash(name)]
+    while at >= 0
+      if t.names[at] == name
+        return t.values[at]
+      at = t.nexts[at]
+  return -1
+
+fn new_graph() -> Graph
+  return Graph(known=new_table(), places=new_table(), last=new_table(), seen=new_table(), built_in=new_table())
+
+# Only fields and records need types, and finding those takes the checker.
+fn asks_for_types(name: text) -> bool
+  let from = 0
+  for i in 0..length(name) + 1
+    if i == length(name) or name[i] == 46
+      if is_capital(slice(name, from, i) + " ")
+        return true
+      from = i + 1
+  return false
+
+fn graph_of_folder(folder: text, types: bool) -> Graph
+  let g = new_graph()
+  for b in builtins()
+    keep(g.built_in, b.name, 1)
+  let first: [text] = []
+  let others: [text] = []
+  find_files(folder, first, others)
+  # A program knows whose names its files use, and one of those files alone doesn't.
+  for path in others
+    push(first, path)
+  for path in first
+    if kept(g.seen, path) >= 0 or is_game(path)
+      continue
+    let loaded = load(path)
+    if length(loaded.mistakes) > 0 or loaded.unreadable != ""
+      g.unread = true
+    add_program(g, loaded, types)
+  settle_links(g)
+  return g
+
+# The Noira files in a folder and those inside it, with programs in `first`. What is built isn't written by anybody.
+fn find_files(folder: text, first: [text], others: [text])
+  let names = list_folder(folder)
+  sort(names)
+  let start = folder
+  if not is_slash(folder[length(folder) - 1])
+    start += "/"
+  if start == "./"
+    start = ""
+  for name in names
+    let path = start + name
+    if ending_of(name) == ".na" and can_read(path)
+      let source = "\n" + read_file(path)
+      if find(source, "\nfn main(") >= 0
+        push(first, path)
+      else
+        push(others, path)
+    else if name != "build" and not starts_with(name, ".") and is_folder(path)
+      find_files(path, first, others)
+
+fn add_program(g: Graph, loaded: Loaded, types: bool)
+  let program = loaded.program
+  if not program
+    return
+  # Mistakes in the names are for `noira check`.
+  settle_names(program)
+  # Another program may have had some of the files.
+  let fresh: [bool] = []
+  for i in 0..length(program.files)
+    let path = loaded.paths[i]
+    push(fresh, kept(g.seen, path) < 0)
+    if fresh[i]
+      keep(g.seen, path, 1)
+      push(g.paths, path)
+  g.known = new_table()
+  for r in program.records
+    add_with_fields(g, loaded, "record", r)
+  for r in program.enums
+    add_with_fields(g, loaded, "enum", r)
+  for k in program.constants
+    add_thing(g, loaded, "const", k.name, short_name(k.name), k.file, k.line)
+  for f in program.functions
+    let at = add_thing(g, loaded, "function", f.name, short_name(f.name), f.file, f.line)
+    g.things[at].open = f.exported
+  let w = Walk(graph=g, program=program, paths=loaded.paths)
+  walk_program(w, fresh)
+  if types
+    # Without the checker, nobody knows whose a field is, and each line with one of that name counts as `unsure`.
+    if not program.broken
+      program.only_types = true
+      check(program)
+    w.types = true
+    walk_program(w, fresh)
+
+fn add_with_fields(g: Graph, loaded: Loaded, kind: text, r: Record)
+  add_thing(g, loaded, kind, r.name, short_name(r.name), r.file, r.line)
+  for f in r.fields
+    add_thing(g, loaded, "field", r.name + "." + f.name, short_name(r.name) + "." + f.name, f.file, f.line)
+
+fn add_thing(g: Graph, loaded: Loaded, kind: text, name: text, short: text, file: int, line: int) -> int
+  let path = loaded.paths[file]
+  let place = path + ":" + text(line) + ":" + short
+  let at = kept(g.places, place)
+  if at < 0
+    at = length(g.things)
+    keep(g.places, place, at)
+    push(g.things, Thing(kind=kind, name=name, short=short, path=path, line=line, next=kept(g.last, name)))
+    push(g.users, [])
+    keep(g.last, name, at)
+  keep(g.known, name, at)
+  return at
+
+# Reads one program. `from` is the thing whose lines are read. First come the names, and then with `types` the fields, once
+# the checker found out whose they are.
+record Walk graph:Graph program:Program paths:[text] from=0 types=false
+
+fn walk_program(w: Walk, fresh: [bool])
+  let program = w.program
+  let g = w.graph
+  if not program or not g
+    return
+  # The checker adds a record and an enum of Noira's own, which have no line.
+  for r in program.records
+    if r.line > 0 and fresh[r.file]
+      w.from = kept(g.known, r.name)
+      for f in r.fields
+        walk_type(w, f.type, f.file, f.line, "type")
+        let default = f.default
+        if default
+          note_value(w, default)
+  for k in program.constants
+    if fresh[k.file]
+      w.from = kept(g.known, k.name)
+      walk_type(w, k.type, k.file, k.line, "uses")
+      if k.value
+        note_value(w, k.value)
+  for f in program.functions
+    if fresh[f.file]
+      w.from = kept(g.known, f.name)
+      walk_type(w, f.gives, f.file, f.line, "uses")
+      for p in f.params
+        walk_type(w, p.type, p.file, p.line, "uses")
+      walk_body(w, f.body)
+
+fn walk_body(w: Walk, body: [Stmt])
+  for s in body
+    walk_type(w, s.type, s.file, s.line, "uses")
+    for e in s.args
+      note_value(w, e)
+    for arm in s.arms
+      if arm.condition
+        note_value(w, arm.condition)
+      walk_body(w, arm.body)
+    walk_body(w, s.body)
+
+fn walk_type(w: Walk, type: text, file: int, line: int, how: text)
+  if type == "" or w.types
+    return
+  let name = name_of(type)
+  if name != ""
+    note(w, name, file, line, how)
+  walk_type(w, item_of(type), file, line, how)
+  walk_type(w, key_of(type), file, line, how)
+
+fn note_value(w: Walk, e: Expr)
+  if w.types
+    note_fields(w, e)
+  else
+    note_names(w, e)
+  for arg in e.args
+    note_value(w, arg)
+  for given in e.given
+    if given.value
+      note_value(w, given.value)
+
+fn note_names(w: Walk, e: Expr)
+  if e.kind == "call" or e.kind == "new" or e.kind == "convert"
+    note(w, e.name, e.file, e.line, "uses")
+    if e.kind == "new"
+      for given in e.given
+        note(w, e.name + "." + given.name, given.file, given.line, "uses")
+  else if e.kind == "choice"
+    note(w, slice(e.name, 0, length(e.name) - length(short_name(e.name)) - 1), e.file, e.line, "uses")
+    note(w, e.name, e.file, e.line, "uses")
+  else if e.kind == "used"
+    note(w, e.name, e.file, e.line, "ask")
+  else if e.kind == "text"
+    note(w, e.name, e.file, e.line, "text")
+  else if e.kind == "name" and w.program
+    note_constant(w, full_name(w.program, e.file, e.name), e)
+  else if e.kind == "field" and e.args[0].kind == "name"
+    note_constant(w, e.args[0].name + "." + e.name, e)
+
+fn note_constant(w: Walk, name: text, e: Expr)
+  if is_constant(w, name)
+    note(w, name, e.file, e.line, "uses")
+
+fn is_constant(w: Walk, name: text) -> bool
+  let g = w.graph
+  if not g
+    return false
+  let at = kept(g.known, name)
+  return at >= 0 and g.things[at].kind == "const"
+
+fn note_fields(w: Walk, e: Expr)
+  if e.kind == "field"
+    let type = e.args[0].type
+    if type != ""
+      note(w, name_of(type) + "." + e.name, e.file, e.line, "uses")
+    else if e.args[0].kind != "name" or not is_constant(w, e.args[0].name + "." + e.name)
+      note(w, e.name, e.file, e.line, "unsure")
+  else if e.kind == "call" and length(e.given) == 1
+    # `sort(tasks, by=name)`.
+    note(w, name_of(item_of(e.args[0].type)) + "." + e.given[0].name, e.file, e.line, "uses")
+
+fn note(w: Walk, name: text, file: int, line: int, how: text)
+  let g = w.graph
+  if not g
+    return
+  let to = -1
+  if how == "text"
+    # In a program, a text such as "save" is hardly ever about the function.
+    if g.whole
+      return
+  else if how != "unsure"
+    to = kept(g.known, name)
+    if to < 0 and (g.whole or kept(g.built_in, name) >= 0)
+      return
+  push(g.links, Link(from=w.from, to=to, name=name, path=w.paths[file], line=line, how=how))
+
+# Sorts the links by what they lead to. A name that its own program doesn't have can be any with this name.
+fn settle_links(g: Graph)
+  # Fields by the part after the dot, for the lines where nothing says whose they are.
+  let by_field = new_table()
+  let nexts: [int] = []
+  for i in 0..length(g.things)
+    let thing = g.things[i]
+    push(nexts, -1)
+    if thing.kind == "field"
+      let own = short_name(thing.name)
+      nexts[i] = kept(by_field, own)
+      keep(by_field, own, i)
+  for i in 0..length(g.links)
+    let link = g.links[i]
+    if link.how == "unsure"
+      let at = kept(by_field, link.name)
+      while at >= 0
+        push(g.users[at], i)
+        at = nexts[at]
+    else if link.to >= 0
+      push(g.users[link.to], i)
+    else
+      let at = kept(g.last, link.name)
+      while at >= 0
+        if link.how != "text" or g.things[at].kind == "function"
+          push(g.users[at], i)
+        at = g.things[at].next
+
+# The functions that this one calls, each once.
+fn calls_of(g: Graph, at: int) -> [text]
+  let out: [text] = []
+  if g.things[at].kind != "function"
+    return out
+  let seen = new_table()
+  for link in g.links
+    if link.from == at and link.how == "uses" and kept(seen, link.name) < 0 and is_function(g, link)
+      keep(seen, link.name, 1)
+      push(out, link.name)
+  return out
+
+fn is_function(g: Graph, link: Link) -> bool
+  let to = link.to
+  if to < 0
+    to = kept(g.last, link.name)
+  return to >= 0 and g.things[to].kind == "function"
+
+# Everything that a change to this can reach through what uses it directly, without those. With a record, that starts at
+# every line with one of its fields too.
+fn reached_from(g: Graph, at: int) -> [int]
+  let seen: [bool] = filled(length(g.things), false)
+  let waiting = [at]
+  seen[at] = true
+  let thing = g.things[at]
+  if thing.kind == "record"
+    for i in 0..length(g.things)
+      let other = g.things[i]
+      if other.kind == "field" and other.path == thing.path and starts_with(other.name, thing.name + ".")
+        seen[i] = true
+        push(waiting, i)
+  let direct = filled(length(g.things), false)
+  for i in g.users[at]
+    if leads_on(g.links[i])
+      direct[g.links[i].from] = true
+  let out: [int] = []
+  let i = 0
+  # Those that are found on the way are added to the end.
+  while i < length(waiting)
+    for l in g.users[waiting[i]]
+      let from = g.links[l].from
+      if leads_on(g.links[l]) and not seen[from]
+        seen[from] = true
+        push(waiting, from)
+        if not direct[from]
+          push(out, from)
+    i += 1
+  return out
+
+fn leads_on(link: Link) -> bool
+  return link.how == "uses" or link.how == "unsure"

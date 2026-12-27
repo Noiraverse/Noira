@@ -597,7 +597,7 @@ usage: noira check [main.na]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
-       noira outline [main.na] [NAME]
+       noira outline [main.na|FOLDER] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
@@ -1332,7 +1332,7 @@ main.na, 14 lines  # Keeps a list of tasks.
 store.na, 12 lines
 libraries/physics.na, 5 lines
 
-`noira outline FILE` shows what is in a file, and `noira outline NAME` who uses a function or record.
+`noira outline FILE` shows what is in a file, and `noira outline NAME` who uses something and what a change to it can reach.
 exit 0
 $ noira outline main.na
 7 record Task name="" next:Task  # One thing to do.
@@ -1353,6 +1353,7 @@ store.na:3 fn save(task: Task)  # Puts a task into its file. It is a text file.
 libraries/physics.na:4 fn save(a: int) -> int
   used in
     libraries/physics.na:3 physics.load: return save(a)
+  through those, a change can reach 1 more: main
 exit 0
 $ noira outline physics.load
 libraries/physics.na:2 fn load(a: int) -> int  # Falls.
@@ -1376,7 +1377,7 @@ store.na:11 fn unused()
   nothing uses it
 exit 0
 $ noira outline saev
-this program has no function, record, enum or constant `saev`. Did you mean `save`?
+there is no function, record, enum or constant `saev` here. Did you mean `save`?
 exit 1
 $ noira outline push
 `push` belongs to Noira itself. `noira guide` has it.
@@ -1386,13 +1387,141 @@ store.na:7 fn keeps(task: Task) -> bool
   used in
     main.na:12 main: if keeps(task) and keeps(task)
     store.na:4 save: if not keeps(task)
+  through those, a change can reach 1 more: unused
+exit 0
+@ map/main.na
+|use tasks
+|
+|const most = 3
+|
+|fn main()
+|  let tasks = [Task(name="a", minutes=2), Task(state=State.done)]
+|  sort(tasks, by=minutes)
+|  if waits(tasks[0]) and length(tasks) < most
+|    show(tasks[0])
+@ map/tasks.na
+|enum State open done
+|
+|record Task name="" minutes=0 state=State.open
+|record Other name=""
+|
+|fn waits(task: Task) -> bool
+|  match task.state
+|    State.open
+|      return true
+|    State.done
+|      return false
+|
+|fn show(task: Task)
+|  print(line_of(task))
+|
+|fn line_of(task: Task) -> text
+|  return task.name + Other(name="b").name
+|
+|export fn shown(at: int) -> int
+|  return at
+@ map/more/second.na
+|fn main()
+|  print(line_of())
+|fn line_of() -> text
+|  return "line_of"
+$ noira outline map/main.na line_of
+map/tasks.na:16 fn line_of(task: Task) -> text
+  used in
+    map/tasks.na:14 show: print(line_of(task))
+  through those, a change can reach 1 more: main
+exit 0
+$ noira outline map/main.na Task.name
+map/tasks.na:3 record Task name="" minutes=0 state=State.open
+  used in
+    map/main.na:6 main: let tasks = [Task(name="a", minutes=2), Task(state=State.done)]
+    map/tasks.na:17 line_of: return task.name + Other(name="b").name
+  through those, a change can reach 1 more: show
+exit 0
+$ noira outline map/main.na Task.minutes
+map/tasks.na:3 record Task name="" minutes=0 state=State.open
+  used in
+    map/main.na:6 main: let tasks = [Task(name="a", minutes=2), Task(state=State.done)]
+    map/main.na:7 main: sort(tasks, by=minutes)
+exit 0
+$ noira outline map/main.na State.done
+map/tasks.na:1 enum State open done
+  used in
+    map/main.na:6 main: let tasks = [Task(name="a", minutes=2), Task(state=State.done)]
+    map/tasks.na:10 waits: State.done
+exit 0
+$ noira outline map/main.na State
+map/tasks.na:1 enum State open done
+  used in
+    map/tasks.na:3 record Task name="" minutes=0 state=State.open
+    map/main.na:6 main: let tasks = [Task(name="a", minutes=2), Task(state=State.done)]
+    map/tasks.na:8 waits: State.open
+    map/tasks.na:10 waits: State.done
+  through those, a change can reach 2 more: show, line_of
+exit 0
+$ noira outline map/main.na most
+map/main.na:3 const most = 3
+  used in
+    map/main.na:8 main: if waits(tasks[0]) and length(tasks) < most
+exit 0
+$ noira outline map/main.na shown
+map/tasks.na:19 export fn shown(at: int) -> int
+  other programs can call it
+  nothing uses it
+exit 0
+$ noira outline map/main.na Task.nam
+there is no function, record, enum or constant `Task.nam` here. Did you mean `Task.name`?
+exit 1
+$ noira outline map
+map/main.na, 9 lines
+map/tasks.na, 20 lines
+map/more/second.na, 4 lines
+
+`noira outline FILE` shows what is in a file, and `noira outline map NAME` who uses something in any of them.
+exit 0
+$ noira outline map line_of
+map/tasks.na:16 fn line_of(task: Task) -> text
+  used in
+    map/tasks.na:14 show: print(line_of(task))
+  its name is a text in
+    map/more/second.na:4 line_of: return "line_of"
+  through those, a change can reach 1 more: main
+map/more/second.na:3 fn line_of() -> text
+  used in
+    map/more/second.na:2 main: print(line_of())
+  its name is a text in
+    map/more/second.na:4 line_of: return "line_of"
+exit 0
+@ map/tasks.na
+|record Task name=""
+|record Other name=""
+|fn line_of(task: Task) -> text
+|  return task.name + unknown.name
+$ noira outline map/main.na Task.name
+map/tasks.na:1 record Task name=""
+  used in
+    map/main.na:6 main: let tasks = [Task(name="a", minutes=2), Task(state=State.done)]
+    map/tasks.na:4 line_of: return task.name + unknown.name
+  maybe used in, where the type isn't known
+    map/tasks.na:4 line_of: return task.name + unknown.name
+exit 0
+@ map/more/broken.na
+|fn main(
+$ noira outline map Task.name
+map/tasks.na:1 record Task name=""
+  used in
+    map/main.na:6 main: let tasks = [Task(name="a", minutes=2), Task(state=State.done)]
+    map/tasks.na:4 line_of: return task.name + unknown.name
+  maybe used in, where the type isn't known
+    map/tasks.na:4 line_of: return task.name + unknown.name
+Some lines in there can't be read, so something may be missing here.
 exit 0
 $ noira outline a b c
 usage: noira check [main.na]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
-       noira outline [main.na] [NAME]
+       noira outline [main.na|FOLDER] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
@@ -1404,7 +1533,7 @@ usage: noira check [main.na]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
-       noira outline [main.na] [NAME]
+       noira outline [main.na|FOLDER] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
@@ -1959,17 +2088,20 @@ $ noira outline main.na space
 main.na:4 const space = ui.space * 2
   used in
     main.na:6 record Box color=ui.cream side=ui.side space=space
+  through those, a change can reach 1 more: main
 libraries/ui.na:4 const space = 8
   used in
     libraries/ui.na:14 record Mark x=space
     main.na:4 const space = ui.space * 2
     libraries/ui.na:12 ui.both: return cream + space
+  through those, a change can reach 2 more: Box, main
 exit 0
 $ noira outline main.na cream
 libraries/ui.na:2 const cream = rgb(244, 240, 228)
   used in
     main.na:6 record Box color=ui.cream side=ui.side space=space
     libraries/ui.na:12 ui.both: return cream + space
+  through those, a change can reach 1 more: main
 exit 0
 @ main.na
 |use ui

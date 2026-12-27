@@ -247,7 +247,9 @@ Files used to begin with `noira 1` or `noira 2`, and that line is how `noira fix
 
 - `noira outline` lists its files, each with the first sentence of the comment at its top.
 - `noira outline manager.na` lists the functions and records in a file, each with its line and the first sentence of the comment above it.
-- `noira outline save` shows one function or record, what it calls, and every line that uses it. For a library, the name is `physics.load`.
+- `noira outline save` shows one function, record, enum or constant, what it calls, every line that uses it, and what else a change to it can reach through those lines. For a library, the name is `physics.load`.
+- `noira outline Task.done` does the same for a field of a record or a choice of an enum. It goes by the type, so a `done` of another record isn't in the list. Where a mistake in the program hides the type, the line comes under "maybe used in".
+- `noira outline . save` looks at every program in a folder and the folders inside it, except those named `build` and those that begin with a dot. `noira outline .` lists all their files.
 
 ```
 manager.na:48 fn save(m: Manager) or mistake
@@ -255,7 +257,10 @@ manager.na:48 fn save(m: Manager) or mistake
   used in
     manager.na:180 add: try save(m)
     manager.na:257 remove: try save(m)
+  through those, a change can reach 1 more: main
 ```
+
+When there are more than 40 of those, it only counts them for each file. It can't see what other programs do with an `export fn`, so it says that they can call it.
 
 It starts at `main.na`. For another program, its file comes first: `noira outline tools.na save`. A program with mistakes works too.
 
@@ -480,6 +485,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.142
+
+- **New:** `noira outline NAME` also says what else a change can reach through the lines that use something, takes a field or a choice such as `Task.done`, and says when other programs can call a function.
+- **New:** `noira outline FOLDER NAME` looks at every program in a folder. For the whole repository of Noira, that takes about 0.4 seconds.
 
 ### 0.3.140
 

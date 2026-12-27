@@ -2,7 +2,7 @@ usage: noira check [main.na]
        noira run [main.na] [WORDS FOR THE PROGRAM]
        noira test [main.na] [PART OF A NAME]
        noira fix [main.na]
-       noira outline [main.na] [NAME]
+       noira outline [main.na|FOLDER] [NAME]
        noira build [main.na] [--out FILE] [--for windows|linux|linux-arm|android|mac|web] [--library] [--window]
        noira guide
        noira version
@@ -18,7 +18,9 @@ fix    Brings a program that was written for an older Noira up to date, and prin
        can't put right by itself, it lists. Libraries stay as they are.
 
 outline  Shows what is in a program, so that you don't have to read all of it. Without a name it lists the files, and with
-         a file the functions and records in it. With the name of a function or record, it shows every line that uses it.
+         a file the functions and records in it. With the name of a function, a record or a field such as `Task.done`, it
+         shows every line that uses it and what a change to it can reach. With a folder in place of the file, as in
+         `noira outline . save`, it looks at every program in there.
 
 build  Makes a program in `build` next to the file, and prints where it is.
 
