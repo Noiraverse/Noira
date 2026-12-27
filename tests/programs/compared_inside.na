@@ -1,0 +1,62 @@
+# Comparing lists, records and dictionaries, next to records that are in their list. Only the records that can be inside of what
+# is compared have to be on their own.
+
+record Spot x=0 name=""
+record Mark at=0 name=""
+record Leaf n=0 name=""
+record Pin n=0 name=""
+record Knot n=0 name=""
+record Branch leaves:[Leaf] pin:Pin more:[Branch]
+record Free n=0 name=""
+
+fn spots(count: int) -> [Spot]
+  let out: [Spot] = []
+  for i in 0..count
+    push(out, Spot(x=i, name=f"s{i}"))
+  return out
+
+fn marks(count: int) -> [[Mark]]
+  let out: [[Mark]] = []
+  for i in 0..count
+    push(out, [Mark(at=i, name=f"m{i}"), Mark(at=i * 2)])
+  return out
+
+fn branch(depth: int, last: text) -> Branch
+  let b = Branch(leaves=[Leaf(n=depth, name="leaf"), Leaf(n=2, name=last)], pin=Pin(n=depth, name="pin"))
+  if depth > 0
+    push(b.more, branch(depth - 1, last))
+  return b
+
+fn knots(last: text) -> {text: [Knot]}
+  let out: {text: [Knot]} = {}
+  out["a"] = [Knot(n=1, name="one")]
+  out["b"] = [Knot(n=2, name="two"), Knot(n=3, name=last)]
+  return out
+
+fn main()
+  # Lists of ints, numbers and texts have no records inside.
+  let a = [1, 2, 3]
+  print(text(a == [1, 2, 3]) + text(a == [1, 2, 4]) + text(a != [1, 2]) + text([1.5] == [1.5]) + text(["a", "b"] == ["a", "c"]))
+  print(text([[1], [2, 3]] == [[1], [2, 3]]) + text([[1], [2, 3]] == [[1], [2, 4]]))
+  let free: [Free] = []
+  for i in 0..40
+    push(free, Free(n=i, name=f"f{i}"))
+  free[7].name = "seven"
+  remove(free, 3)
+  let sum = 0
+  for one in free
+    sum += one.n * length(one.name)
+  print(text(sum) + " " + free[6].name)
+  let few = spots(3)
+  print(text(few == spots(3)) + text(few == spots(4)))
+  few[2].name = "other"
+  print(text(few == spots(3)) + text(few != spots(3)))
+  print(text(marks(3) == marks(3)) + text(marks(3) == marks(2)))
+  let deep = marks(3)
+  deep[2][1].name = "x"
+  print(text(deep == marks(3)))
+  print(text(branch(3, "end") == branch(3, "end")) + text(branch(3, "end") == branch(3, "enc")) + text(branch(3, "end") == branch(2, "end")))
+  let pins = [Pin(n=1), Pin(n=2)]
+  push(pins, Pin(n=3, name="last"))
+  print(text(length(pins)) + pins[2].name)
+  print(text(knots("three") == knots("three")) + text(knots("three") == knots("four")))

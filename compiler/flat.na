@@ -339,13 +339,28 @@ fn follow_in(f: Flats, e: Expr, how: text)
     # Moving addresses is quicker then.
     keep_out(f, into, e.file, e.line, "calls `" + name + "`, which is quicker with records of more than 32 bytes when each is on its own")
 
+# Only what can be inside of the two values counts, through all their items and fields.
 fn rule_out_all_in(f: Flats, e: Expr)
-  let kind = kind_of(e.args[0].type)
-  if kind == "int" or kind == "number" or kind == "number64" or kind == "bool" or kind == "enum" or kind == "text" or kind == "bytes" or kind == "nothing"
+  let types = [e.args[0].type]
+  if types[0] == ""
+    # Nobody knows what this is.
+    for i in 0..length(f.bad)
+      keep_out(f, i, e.file, e.line, "compares something that could have such records inside")
     return
-  # shortcut: whatever else is compared could have any of them inside.
-  for i in 0..length(f.bad)
-    keep_out(f, i, e.file, e.line, "compares whole lists or dictionaries, and that expects each record on its own")
+  let i = 0
+  while i < length(types)
+    let type = types[i]
+    let kind = kind_of(type)
+    if flat_kind(f, type) >= 0
+      keep_out(f, flat_kind(f, type), e.file, e.line, "compares something with such records inside, and that expects each one on its own")
+    if kind == "list" or kind == "dictionary"
+      add_once(types, item_of(type))
+    else if kind == "record" or kind == "maybe"
+      for r in f.records
+        if r.name == name_of(type)
+          for field in r.fields
+            add_once(types, field.type)
+    i += 1
 
 fn note_moved(f: Flats, kind: int)
   f.grown[kind] += 1

@@ -506,6 +506,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.149
+
+- **Faster:** comparing two lists, dictionaries or records with `==` or `!=` no longer keeps every record of the program out of its lists, only the ones that can be inside of what is compared. A small program that goes through a list of 200,000 records and compares two lists of ints elsewhere takes 35 ms instead of 50. Noice doesn't get faster: six more of its records are inside their lists now, five of the six scenes measured take about as long as before, and one part of the sixth takes 4% longer.
+
 ### 0.3.148
 
 - **Fixed:** `noira outline FOLDER` left out much of a program when one of its files wasn't there, such as a library that isn't downloaded yet, and nearly everything in files for an older Noira. It finds who uses a library that no program next to it has, too.
