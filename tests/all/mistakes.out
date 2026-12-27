@@ -12,3 +12,13 @@ exit 1
 $ noira check later.na
 later.na:1:1: files don't begin with a number any more, so leave out this line.
 exit 1
+@ values.na
+|record Leaf n=0 name=""
+|record Pin n=0 name=""
+|fn main()
+|  let a: {text: [Leaf]} = {"a": [Leaf(n=1)]}
+|  let b: {text: [Pin]} = {"a": [Pin(n=1)]}
+|  print(text(a == b))
+$ noira check values.na
+values.na:6:19: can't compare a dictionary `{text: [Leaf]}` with a dictionary `{text: [Pin]}`.
+exit 1

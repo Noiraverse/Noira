@@ -508,6 +508,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.152
+
+- **Fixed:** `==` and `!=` between two dictionaries whose values have different types is a mistake now, as it is for lists. It passed the check before, and the program could crash.
+
 ### 0.3.151
 
 - **Fixed:** on phones from realme and OPPO, `switches_phone` gave a brightness that was far too low, because their system counts it differently for itself than for apps.

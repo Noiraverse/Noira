@@ -1071,6 +1071,8 @@ fn type_of_equal(c: Checker, e: Expr) -> text
   let same = kind_of(left) == kind_of(right) and kind_of(left) != "list" and kind_of(left) != "empty" and kind_of(left) != "bytes"
   if kind_of(left) == "list"
     same = same_type(left, right) and list_layout(left) >= 0
+  if kind_of(left) == "dictionary" and kind_of(right) == "dictionary"
+    same = same_type(left, right)
   if is_newest(c, e.file) and kind_of(left) == kind_of(right) and same_type(left, right) and holds_more(left)
     same = true
   if a and b
