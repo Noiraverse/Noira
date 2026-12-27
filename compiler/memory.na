@@ -21,10 +21,15 @@ fn pieces() -> int
 
 # Apart, so that `pieces` stays short.
 fn first_pieces() -> int
-  let at = more_memory(at_once())
+  # With room behind it, a list that gets very long doesn't have to move.
+  let room = shift_left(1, 30)
+  let at = large_memory(room, 4194304)
+  if at == 0
+    room = at_once()
+    at = more_memory(room)
   store(globals() + 80, at)
   store(at, at + 2816)
-  store(at + 8, at + at_once() - 64)
+  store(at + 8, at + room - 64)
   return at
 
 # Up to 1024 bytes in steps of 16, and then in four steps until it is twice as much.
@@ -88,7 +93,7 @@ fn new_piece(class: int) -> int
     let bits = bit_and(at, 4080)
     # Where memory that nobody uses costs nothing, there is room behind this piece for a list that gets longer.
     let large = room * 4
-    at = large_memory(large)
+    at = large_memory(large, 0)
     if at != 0
       room = large
     else
@@ -117,7 +122,7 @@ fn piece_alone(all_pieces: int, need: int) -> int
   let count = load(all_pieces + 2048)
   if count >= 46 or is_careful()
     return 0
-  let at = large_memory(need * 32)
+  let at = large_memory(need * 32, 0)
   if at == 0
     return 0
   # Not all at the same place in a page, for the reason below.
@@ -346,6 +351,9 @@ fn make_room(list: int, size: int)
     return
   let items = piece(room * size)
   copy(load(list + 16), items, count * size)
+  # Hardly any other list needs a piece that long.
+  if count * size >= 1048576
+    lend_memory(load(list + 16), count * size)
   free(load(list + 16), load(list + 8) * size)
   store(list + 8, room)
   store(list + 16, items)

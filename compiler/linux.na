@@ -28,8 +28,9 @@ fn more_memory(size: int) -> int
   return at
 
 # A lot of memory for a program that already uses much, or 0. Linux only gives a program what it really uses, so most of this can stay
-# unused. In pages of 2 MB, which the processor finds sooner than those of 4 KB.
-fn large_memory(size: int) -> int
+# unused. After the first `usual` bytes it is in pages of 2 MB, which the processor finds sooner than those of 4 KB. The first 16 bytes can
+# be anything.
+fn large_memory(size: int, usual: int) -> int
   # MAP_NORESERVE
   let at = system(mmap_call(), 0, size, 3, 16418, -1, 0)
   if at < 0 and at > -4096
@@ -39,9 +40,17 @@ fn large_memory(size: int) -> int
     system(munmap_call(), at, size, 0, 0, 0, 0)
     return 0
   # MADV_HUGEPAGE, from the first whole page on.
-  let from = bit_and(at + 2097151, -2097152)
+  let from = bit_and(at + usual + 2097151, -2097152)
   system(madvise_call(), from, bit_and(at + size - from, -2097152), 14, 0, 0, 0)
   return at
+
+# The system can use this memory until a program writes there again. Until then it is all 0.
+fn lend_memory(at: int, size: int)
+  let from = bit_and(at + 4095, -4096)
+  let end = bit_and(at + size, -4096)
+  if from < end
+    # MADV_DONTNEED
+    system(madvise_call(), from, end - from, 4, 0, 0, 0)
 
 # Output.
 

@@ -481,6 +481,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.137
+
+- **Less memory and faster on Linux and Android:** a program begins with room for lists that get very long, so those hardly ever move, and memory from 4 MB on is in larger pages. When a long list does move, the system gets its old place back. Reading and writing a lot of JSON takes 38 and 0.6 ms instead of 44 and 1.0, and a program that reads nested lists needs 210 MB instead of 258.
+- A program that needs between 4 and 8 MB may take up to 4 MB more than before, because larger pages are 2 MB each. Every program takes about 0.016 ms longer to start.
+
 ### 0.3.136
 
 - **Less memory and faster:** a list can have its records inside also when a program makes a new record, fills it in with a function that adds to the same list, and then adds it too, as programs that build trees do. Working out a tree of sums and products takes 10.7 ms instead of 12.4 and needs 4 MB instead of 10.
