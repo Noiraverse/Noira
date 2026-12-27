@@ -246,7 +246,11 @@ fn note_names(w: Walk, e: Expr)
     note(w, slice(e.name, 0, length(e.name) - length(short_name(e.name)) - 1), e.file, e.line, "uses")
     note(w, e.name, e.file, e.line, "uses")
   else if e.kind == "used"
-    note(w, e.name, e.file, e.line, "ask")
+    if e.value == 2
+      # Whoever gets its address calls it.
+      note(w, e.name, e.file, e.line, "uses")
+    else
+      note(w, e.name, e.file, e.line, "ask")
   else if e.kind == "text"
     note(w, e.name, e.file, e.line, "text")
   else if e.kind == "name" and w.program

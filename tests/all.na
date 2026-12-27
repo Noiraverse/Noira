@@ -182,6 +182,7 @@ fn test_small(t: Tests) or mistake
       let program = try built(t, "tests/programs/" + name + ".na", name + "/" + name)
       try compare(t, "tests/programs/" + name + ".out", [program], folder)
   try compare(t, "tests/programs/clib.out", [built(t, "tests/programs/clib.na", "clib")], t.folder)
+  try compare(t, "tests/programs/callbacks.out", [built(t, "tests/programs/callbacks.na", "callbacks")], t.folder)
   if not exists("/proc/self/exe") and not exists("/usr/lib/dyld")
     # What only Windows has, with more values than fit in registers.
     try compare(t, "tests/programs/outside.out", [built(t, "tests/programs/outside.na", "outside")], t.folder)

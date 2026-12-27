@@ -2588,6 +2588,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let owner = w.owners[p.function]
   if e.name == "@int32"
     return small_int(m, value(w, m, p, e.args[0]), packed_place(e))
+  if without_mark(e.name) == "address_of" and not owner and callee_of(w, owner, e) < 0
+    return pure(m, Op(kind="function", n=function_named(w, owner, e.args[0].name)))
   if e.name == "embed"
     let program = w.program
     if program

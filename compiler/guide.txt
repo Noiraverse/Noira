@@ -89,4 +89,6 @@ If a program is too slow, `noira check main.na --speed` lists the loops and reco
 
 In a program you don't know, start with `noira outline`, then `noira outline FILE` or `NAME`. Before you change something, `noira outline . NAME` lists who uses it in any program of the folder and what the change can reach. `NAME` can be a field: `Task.name`.
 
+A C library is called through `library "user32.dll"` with lines such as `  fn beep(kind: int32) -> int32 = "MessageBeep"` below it. For one that calls back, write `callback fn done(id: int, code: int32) -> int32` and give it `address_of(done)`.
+
 There are no functions as values, classes, network or threads.

@@ -614,3 +614,94 @@ exit 0
 $ noira test room.na
 1 test passed.
 exit 0
+@ libraries/bells.na
+|library "libc.so.6"
+|  fn sort_with(items: bytes, count: int, size: int, order: int) = "qsort"
+|callback fn by_first(a: int, b: int) -> int32
+|  return 0
+|fn ring()
+|  if platform() == "linux"
+|    sort_with(bytes(8), 2, 4, address_of(by_first))
+|fn plain() -> int
+|  return 1
+@ room.na
+|use bells
+|fn main()
+|  bells.ring()
+|  print(text(address_of(bells.by_first) == address_of(bells.by_first)))
+$ noira run room.na
+true
+exit 0
+@ room.na
+|use bells
+|fn main()
+|  bells.ring()
+$ noira build room.na --for web
+build/room.wasm
+exit 0
+$ noira build room.na --for windows
+build/room.exe
+exit 0
+@ room.na
+|use bells
+|callback fn go(a: int)
+|  return
+|fn main()
+|  print(text(address_of(go) != 0))
+$ noira build room.na --for web
+room.na:2:1: nothing in a browser can call a function with `callback`. Put `address_of` under `if platform() == ...` for the systems that need it.
+exit 1
+@ room.na
+|use bells
+|callback fn one(a: text, b: number, take c: [int]) -> text
+|  return a
+|callback fn two(a: int, b: int, c: int, d: int, e: int, f: int, g: int) or mistake
+|  fail "x"
+|callback fn three(a: int32, b: bool) -> bool
+|  let word = read_file("x")
+|  try write_file("x", word)
+|  return a > 1 and b
+|callback fn test_it()
+|  return
+|callback fn main()
+|  print(text(address_of("x")))
+|  print(text(address_of(3)))
+|  print(text(address_of(nope)))
+|  print(text(address_of(bells.plain)))
+|  print(text(address_of(one, two)))
+|  address_of(three)
+$ noira check room.na
+room.na:2:1: a function with `callback` can give back int, int32 and bool, and not text.
+room.na:2:17: a function with `callback` can take int, int32 and bool, and not text.
+room.na:2:26: a function with `callback` can take int, int32 and bool, and not number.
+room.na:2:42: whoever calls this keeps `c`, so leave out `take`.
+room.na:2:42: a function with `callback` can take int, int32 and bool, and not [int].
+room.na:4:1: a function with `callback` can take 6 values, and this one takes 7. Leave out the last ones, because a library doesn't notice.
+room.na:4:1: whoever calls a function with `callback` gets no mistakes. Leave out `or mistake`, and use `else` in it.
+room.na:7:14: `read_file` can go wrong, and whoever calls a function with `callback` gets no mistakes. Write `else` and what to do then at the end of the line.
+room.na:8:3: whoever calls a function with `callback` gets no mistakes, so use `else` here instead of `try`.
+room.na:10:1: `test_it` can't have `callback`, because Noira itself calls it.
+room.na:12:1: `main` can't have `callback`, because Noira itself calls it.
+room.na:13:25: `address_of` needs the name of a function with `callback`, such as `address_of(window_closed)`. The same: line 14.
+room.na:15:25: there is no function `nope`. `address_of` needs one with `callback`.
+room.na:16:31: a library can only call functions with `callback`. Write `callback fn plain` where it begins.
+room.na:17:14: `address_of` takes 1 value, but this gives it 2.
+room.na:18:3: `address_of` only gives something back, and this line does nothing with it.
+exit 1
+@ room.na
+|callback fn quiet()
+|  return
+|export fn go() -> int
+|  return 1
+$ noira build room.na --library
+room.na:1:1: only programs can have `callback`, because a library can't ask for another library.
+exit 1
+@ room.na
+|fn address_of(a: int) -> int
+|  return a + 1
+|fn main()
+|  let b = 3
+|  print(text(address_of(b)))
+$ noira run room.na
+4
+exit 0

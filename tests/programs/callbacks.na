@@ -1,0 +1,119 @@
+# Gives a library functions of this program to call. `qsort` and `bsearch` of C do that on every system.
+library "ucrtbase.dll", "libc.so.6", "libSystem.B.dylib"
+  fn sort_with(items: bytes, count: int, size: int, order: int) = "qsort"
+  fn copy_from(to: bytes, from: int, size: int) -> int = "memcpy"
+  fn copy_to(to: int, from: bytes, size: int) -> int = "memcpy"
+  fn take_memory(size: int) -> int = "malloc"
+  fn search_with(what: int, items: bytes, count: int, size: int, order: int) -> int = "bsearch"
+
+library "kernel32.dll"
+  fn start_thread(safety: int, stack: int, start: int, given: int, flags: int32, id: int) -> int = "CreateThread"
+  fn wait_for(thread: int, time: int32) -> int32 = "WaitForSingleObject"
+
+library "libc.so.6", "libSystem.B.dylib"
+  fn new_thread(out: bytes, about: int, start: int, given: int) -> int32 = "pthread_create"
+  fn join_thread(thread: int, out: int) -> int32 = "pthread_join"
+
+record Seen name="" calls=0
+
+fn int_at(place: int) -> int
+  let block = bytes(4)
+  copy_from(block, place, 4)
+  return get_int32(block, 0)
+
+callback fn by_size(a: int, b: int) -> int32
+  return sign(int_at(a) - int_at(b))
+
+# Makes texts and records, sorts something itself, and calls C while C waits for it.
+callback fn by_last_digit(a: int, b: int) -> int32
+  let seen = [Seen(name=f"{int_at(a)}"), Seen(name=f"{int_at(b)}")]
+  for s in seen
+    s.name = slice(s.name, length(s.name) - 1, length(s.name))
+    s.calls += 1
+  let inner = filled_block([3, 1, 2])
+  sort_with(inner, 3, 4, address_of(by_size))
+  if get_int32(inner, 0) != 1 or get_int32(inner, 8) != 3
+    print("the inner one is wrong")
+  let order = int(seen[0].name) else 0
+  order -= int(seen[1].name) else 0
+  if order == 0
+    return sign(int_at(a) - int_at(b))
+  return order
+
+# What it gives back goes through all of the 32 bits.
+callback fn never_there(key: int, item: int) -> int32
+  let count = bytes(4)
+  copy_from(count, key, 4)
+  put_int32(count, 0, get_int32(count, 0) + 1)
+  copy_to(key, count, 4)
+  return -2147483648
+
+callback fn sees_small(key: int32, item: bool) -> int32
+  # `bsearch` gives an address for both, so only the lowest part gets here.
+  if key < -2147483648 or key > 2147483647
+    print("too many bits")
+  return 0
+
+fn filled_block(items: [int]) -> bytes
+  let block = bytes(length(items) * 4)
+  for i, item in items
+    put_int32(block, i * 4, item)
+  return block
+
+fn shown(block: bytes) -> text
+  let out: [text] = []
+  for i in 0..length(block) // 4
+    push(out, text(get_int32(block, i * 4)))
+  return join(out, " ")
+
+fn main()
+  let block = filled_block([52, 7, -13, 41, 90, 18, 33, 27])
+  # Values that have to stay as they are while C runs.
+  let start = length(args())
+  let a = 0.5 + number(start)
+  let b = 1.5 + number(start)
+  let c = 11 + start
+  let d = 13 + start
+  sort_with(block, 8, 4, address_of(by_size))
+  print(shown(block))
+  sort_with(block, 8, 4, address_of(by_last_digit))
+  print(f"{shown(block)} {a} {b} {c} {d}")
+  let key = take_memory(8)
+  copy_to(key, bytes(8), 8)
+  print(text(search_with(key, block, 8, 4, address_of(never_there))))
+  # How often depends on the library.
+  print(text(int_at(key) > 1))
+  print(text(search_with(key, block, 8, 4, address_of(sees_small)) != 0))
+  # The program can call them too, and memory doesn't grow.
+  print(text(by_size(key, key)))
+  let large: [int] = []
+  for i in 0..3000
+    push(large, i * 7919 % 3001)
+  let many = filled_block(large)
+  for i in 0..20
+    sort_with(many, 3000, 4, address_of(by_last_digit))
+  print(f"{get_int32(many, 0)} {get_int32(many, 11996)}")
+  if start == 2
+    sort_with(block, 8, 4, address_of(again))
+  if start == 3
+    sort_with(block, 8, 4, address_of(too_large))
+  if start == 4 and platform() == "windows"
+    wait_for(start_thread(0, 0, address_of(elsewhere), 0, 0, 0), -1)
+  else if start == 4 and platform() != "windows"
+    let thread = bytes(8)
+    new_thread(thread, 0, address_of(elsewhere), 0)
+    join_thread(bit_and(get_int32(thread, 0), 4294967295) + shift_left(get_int32(thread, 4), 32), 0)
+
+# Another thread can't have this program's memory.
+callback fn elsewhere(given: int) -> int
+  print("this never runs")
+  return 0
+
+callback fn too_large(a: int, b: int) -> int32
+  return 5000000000 + int_at(b) - int_at(b)
+
+# Each one waits for the next, until there are too many.
+callback fn again(a: int, b: int) -> int32
+  let block = filled_block([2, 1])
+  sort_with(block, 2, 4, address_of(again))
+  return 0

@@ -11,6 +11,7 @@ A test fails when a word or function is missing here.
 | Files | Their names end in `.na`. `use lex` adds the file `lex.na` from the same folder |
 | Libraries of Noira | `use physics` also finds `libraries/physics.na`, and then its names are `physics.load()` and `physics.Body` |
 | Libraries in C | `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`, or `library "Metal.framework"` for one of macOS, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use |
+| Functions that a C library calls | `callback fn closed(window: int, code: int32) -> int32`, and `address_of(closed)`. "Libraries in C" below says how |
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)`. The fields can also stand on lines of their own below, indented |
 | Choices | `enum Page list new import`, used as `Page.list`, and `match`. "Choices" below says how |
@@ -27,7 +28,7 @@ A test fails when a word or function is missing here.
 | Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)` |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
+| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
 | Can't be names | The words in this table that begin a line or stand between values |
@@ -387,6 +388,36 @@ The program looks for the file next to itself first, and then where the system k
 - On Macs with an ARM processor, what comes after the first 8 numbers and the first 8 other values can't be a `number`, an `int32` or a `bool`, but `number64` and `int` work. Functions such as `printf`, which take any number of values, look for those only after the first 8. So zeros have to fill the places before them. Programs for browsers can't use these libraries.
 - `noira build main.na --window` makes a program that opens no console next to its window.
 
+Some libraries call a function of the program, such as `qsort` of C when it compares two items, or Windows when something happens to a window. Write `callback` in front of such a function, and `address_of` gives the library its address as an `int`:
+
+```
+library "ucrtbase.dll", "libc.so.6", "libSystem.B.dylib"
+  fn sort_with(items: bytes, count: int, size: int, order: int) = "qsort"
+  fn copy_from(to: bytes, from: int, size: int) -> int = "memcpy"
+
+fn int_at(place: int) -> int
+  let block = bytes(4)
+  copy_from(block, place, 4)
+  return get_int32(block, 0)
+
+callback fn by_size(a: int, b: int) -> int32
+  return sign(int_at(a) - int_at(b))
+
+fn main()
+  let block = bytes(12)
+  for i in 0..3
+    put_int32(block, i * 4, 3 - i)
+  sort_with(block, 3, 4, address_of(by_size))
+  print(text(get_int32(block, 0)))
+```
+
+- Such a function takes up to six values, which are `int`, `int32` or `bool`, and gives back one of those or nothing. When a library gives more than six, leave out the last ones.
+- It gets no lists or records of the program, because the library couldn't keep them alive. What the program wants to know later goes into memory at an address that the library hands over, or that the program got from the system.
+- Inside, everything works as usual: it can make texts, lists and records, and call the library again. Calls inside each other count together, also across the library.
+- A mistake stops the program, as anywhere else. Nobody could handle one with `try`, so it can't have `or mistake`.
+- Only the thread that runs `main` can call it. When a library calls it from another one, the program stops and says so.
+- In a program for browsers, `address_of` has to be under `if platform() == ...`, because nothing there could call the function.
+
 ### Apps for Android
 
 `noira build notes.na --for android` makes `build/notes.apk`, which phones and tablets with a 64-bit ARM processor and Android 8 or newer can install. The app also runs on Android for Intel and AMD processors with 64 bits, such as a virtual phone on a PC, because it has the program for both. `--for android-x64 --out libmain.so` makes only the second one, as a library. It needs neither Android Studio nor Java.
@@ -507,6 +538,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.157
+
+- **New:** `callback fn` is a function that a C library can call, and `address_of` gives its address. With it, a program can use what reports back by calling something, such as windows and web views. "Libraries in C" above says how. It works on Windows, Linux and Macs, and in apps for Android.
 
 ### 0.3.156
 

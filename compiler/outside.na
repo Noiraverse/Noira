@@ -13,6 +13,10 @@ fn library_problem(program: Program, system: text) -> text
     let place = program.folder + program.files[l.file] + ":" + text(l.line) + ":" + text(l.col) + ": "
     if system == "web"
       return place + "programs for browsers can't use libraries like this one."
+  if system == "web"
+    for f in program.functions
+      if f.callback
+        return program.folder + program.files[f.file] + ":" + text(f.line) + ":" + text(f.col) + ": nothing in a browser can call a function with `callback`. Put `address_of` under `if platform() == ...` for the systems that need it."
   if system == "mac"
     for f in program.functions
       if f.outside != "" and needs_stack(f)
@@ -41,7 +45,10 @@ record Called name="" file=0 line=0 col=0
 # says. What is left out goes from the program, and so does a library that nothing calls. Gives back what is wrong, with the place.
 fn leave_out_missing(program: Program, system: text) -> text
   let asks = asks_for_uses(program)
-  if length(program.libraries) == 0 and not asks
+  let callbacks = false
+  for f in program.functions
+    callbacks = callbacks or f.callback
+  if length(program.libraries) == 0 and not asks and not callbacks
     return ""
   # What is under a `uses` can call more functions, which can be what another `uses` waits for.
   while asks
@@ -250,6 +257,9 @@ fn add_calls_for(program: Program, body: [Stmt], system: text, out: [Called])
 fn add_calls_of(e: Expr, out: [Called])
   if e.kind == "call"
     push(out, Called(name=e.name, file=e.file, line=e.line, col=e.col))
+    if without_mark(e.name) == "address_of" and length(e.args) == 1
+      # Whoever gets the address can call it.
+      push(out, Called(name=e.args[0].name, file=e.file, line=e.line, col=e.col))
   for arg in e.args
     add_calls_of(arg, out)
   for g in e.given

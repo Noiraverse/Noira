@@ -60,7 +60,7 @@ fn groups() -> [text]
 
 fn newer(group: text) -> [text]
   if group == "files"
-    return ["is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
+    return ["address_of:t:i", "is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
   if group == "texts"
     return for_texts()
   if group == "lists"
@@ -241,6 +241,8 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
     push(names, f.name)
     if is_test(f)
       others = true
+    if f.callback
+      check_callback(c, f)
     if f.exported
       check_export(c, f)
       others = true
@@ -1327,6 +1329,9 @@ fn note_risk(c: Checker, e: Expr, own: bool, covered: bool)
   if c.constant
     mistake(c, e.file, e.line, e.col, "`" + name + "` can go wrong, and a constant can't do anything about that. Call it with `let` in a function.")
     return
+  if not covered and inside and inside.callback
+    mistake(c, e.file, e.line, e.col, "`" + name + "` can go wrong, and whoever calls a function with `callback` gets no mistakes. Write `else` and what to do then at the end of the line.")
+    return
   if not covered and inside and inside.exported
     mistake(c, e.file, e.line, e.col, "`" + name + "` can go wrong, and whoever calls a function with `export` gets no mistakes. Write `else` and what to do then at the end of the line.")
     return
@@ -1371,6 +1376,9 @@ fn type_of_try(c: Checker, e: Expr, want: text) -> text
 fn check_leaves(c: Checker, file: int, line: int, col: int, word: text)
   let f = function_inside(c)
   if not f or f.fails or f.name == "main" or is_test(f)
+    return
+  if f.callback
+    mistake(c, file, line, col, "whoever calls a function with `callback` gets no mistakes, so use `else` here instead of `" + word + "`.")
     return
   if f.exported
     mistake(c, file, line, col, "whoever calls a function with `export` gets no mistakes, so use `else` here instead of `" + word + "`.")
@@ -1458,6 +1466,25 @@ fn type_of_uses(c: Checker, e: Expr) -> text
   what.type = plain("text")
   return plain("bool")
 
+# The same for `address_of`. `lower.na` finds the function.
+fn type_of_address(c: Checker, e: Expr) -> text
+  if not has_count(c, e, 1)
+    return ""
+  let what = e.args[0]
+  if what.kind == "text" and what.value == 1
+    return plain("int")
+  if what.kind != "used"
+    return wrong_value(c, what, "`address_of` needs the name of a function with `callback`, such as `address_of(window_closed)`.")
+  let f = find_function(c.program, what.name)
+  if not f
+    return wrong_value(c, what, "there is no function `" + what.name + "`. `address_of` needs one with `callback`.")
+  if not f.callback
+    return wrong_value(c, what, "a library can only call functions with `callback`. Write `callback fn " + short_name(f.name) + "` where it begins.")
+  what.kind = "text"
+  what.value = 1
+  what.type = plain("text")
+  return plain("int")
+
 fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
   if b.name == "split" and length(e.args) == 1
     # At spaces.
@@ -1480,6 +1507,8 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
     let program = c.program
     if program and not exists(embedded(program, file))
       return wrong_value(c, file, "can't read `" + file.name + "`.")
+  if b.name == "address_of"
+    return type_of_address(c, e)
   if b.name == "uses"
     return type_of_uses(c, e)
   if b.name == "expect"
@@ -1905,6 +1934,8 @@ fn add_called_in(body: [Stmt], out: [text])
 fn add_called(e: Expr, out: [text])
   if e.kind == "call" and not is_in(out, e.name)
     push(out, e.name)
+  if e.kind == "call" and without_mark(e.name) == "address_of" and length(e.args) == 1
+    push(out, e.args[0].name)
   for arg in e.args
     add_called(arg, out)
   for g in e.given
@@ -1916,7 +1947,7 @@ fn only_gives(c: Checker, name: text) -> bool
   let b = find_builtin(c, name)
   if b and b.group != "" and b.group != "files"
     return b.group == "math" or b.group == "texts"
-  for f in ["@count_entries", "@get_entry", "@has_entry", "@int32", "@same slice", "@same slices", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
+  for f in ["@count_entries", "@get_entry", "@has_entry", "@int32", "@same slice", "@same slices", "address_of", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
     if f == name
       return true
   return false
@@ -2161,6 +2192,12 @@ fn check_if(c: Checker, s: Stmt)
     if everywhere
       push(c.checked, path)
 
+fn calls_back(c: Checker) -> bool
+  let f = function_inside(c)
+  if f
+    return f.callback
+  return false
+
 fn check_return(c: Checker, s: Stmt)
   let gives = c.gives
   if gives == ""
@@ -2171,6 +2208,10 @@ fn check_return(c: Checker, s: Stmt)
   else if kind_of(gives) == "nothing"
     let message = "this function gives nothing back. Write `-> int` or another type after its `)`."
     mistake(c, s.file, s.line, s.col, message)
+  else if calls_back(c)
+    # What an `export fn` gives back is looked at in `exported.na`, but a library gets this right away.
+    if wanted_there(c, s.args[0], gives) != ""
+      check_other(c, s, gives)
   else if wanted(c, s.args[0], gives) != ""
     check_other(c, s, gives)
 
@@ -2201,6 +2242,22 @@ fn has_break(body: [Stmt]) -> bool
   return false
 
 # What a function with `export` can take and give.
+# What a library can call. It gives six values at most, because those are in registers or at a known place on every system.
+fn check_callback(c: Checker, f: Function)
+  if f.name == "main" or is_test(f)
+    mistake(c, f.file, f.line, f.col, "`" + f.name + "` can't have `callback`, because Noira itself calls it.")
+  if length(f.params) > 6
+    mistake(c, f.file, f.line, f.col, "a function with `callback` can take 6 values, and this one takes " + text(length(f.params)) + ". Leave out the last ones, because a library doesn't notice.")
+  for p in f.params
+    if p.taken
+      mistake(c, p.file, p.line, p.col, "whoever calls this keeps `" + p.name + "`, so leave out `take`.")
+    if p.type != "" and not is_in(["int", "bool"], kind_of(p.type))
+      mistake(c, p.file, p.line, p.col, "a function with `callback` can take int, int32 and bool, and not " + written(p.type) + ".")
+  if f.fails
+    mistake(c, f.file, f.line, f.col, "whoever calls a function with `callback` gets no mistakes. Leave out `or mistake`, and use `else` in it.")
+  if f.gives != "" and not is_in(["int", "bool", "nothing"], kind_of(f.gives))
+    mistake(c, f.file, f.line, f.col, "a function with `callback` can give back int, int32 and bool, and not " + written(f.gives) + ".")
+
 fn check_export(c: Checker, f: Function)
   let program = c.program
   if program and program.homes[f.file] != ""

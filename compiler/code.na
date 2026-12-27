@@ -10,8 +10,12 @@ use check
 #
 # The rest is what every function needs. `words` and `ends` come from `lower.na`, and `takes_ints` and `takes_numbers` from
 # `registers.na`. `stops` are the functions in `stops_of_checks`. `pool` has the numbers in `fixed`, and `pool_at` where.
-# `lanes` are the labels of the functions in `lanes.na`.
-record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false windows=false leave=-1 exports:[int] names:[text] counted=false words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] pool:[int] pool_at:[int] heads:[int] marks:[Mark]
+# `lanes` are the labels of the functions in `lanes.na`. `callbacks` are what a library can call, `thread` is the instruction that
+# asks which thread this is, and `saves_depth` says that a call of a library could lead back into the program.
+record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false windows=false leave=-1 exports:[int] names:[text] counted=false words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] pool:[int] pool_at:[int] heads:[int] marks:[Mark] callbacks:[Entry] thread="" saves_depth=false
+
+# Where a library comes in to call the function with this number. `written` is whether its code is there already.
+record Entry function=0 label=0 written=false
 
 # The 4 bytes at `at` become the distance to a label, or to a place in `fixed`, among the addresses of the functions of
 # Windows, or among the globals.
@@ -63,6 +67,14 @@ fn fix(a: Code, kind: text, to: int)
 fn new_label(a: Code) -> int
   push(a.labels, -1)
   return length(a.labels) - 1
+
+fn entry_of(a: Code, function: int) -> int
+  for e in a.callbacks
+    if e.function == function
+      return e.label
+  let label = new_label(a)
+  push(a.callbacks, Entry(function=function, label=label))
+  return label
 
 fn set_label(a: Code, label: int)
   a.labels[label] = length(a.code)

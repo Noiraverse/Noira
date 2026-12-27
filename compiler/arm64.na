@@ -507,6 +507,11 @@ fn arm_write_op(f: Fast, a: Code, v: int)
     jump(a, "e8", a.lanes[which])
     write_saves(f, a, o, false)
     to = 16
+  else if kind == "function"
+    if a.thread != ""
+      put(a, a.thread)
+      arm_memory(a, 3, true, 17, 28, 128)
+    arm_place(a, to, "label", entry_of(a, o.n))
   else if kind == "leave"
     arm_leave(f, a, o)
   else if kind == "system"
@@ -1194,6 +1199,46 @@ fn add_arm_library_start(a: Code)
   # ldp d14, d15, [sp, 144]; ldp x29, x30, [sp], 160; ret
   put(a, "ee 3f 49 6d fd 7b ca a8 c0 03 5f d6")
   set_label(a, go)
+
+# The same as `write_entry` in `x64.na`. The first values are where a function of the program wants them.
+fn write_arm_entry(a: Code, e: Entry, f: Function, place: int, elsewhere: int, deep: int)
+  # As in `add_arm_library_start`.
+  put(a, "fd 7b b6 a9 f3 53 01 a9 f5 5b 02 a9 f7 63 03 a9 f9 6b 04 a9")
+  put(a, "fb 73 05 a9 e8 27 06 6d ea 2f 07 6d ec 37 08 6d ee 3f 09 6d")
+  arm_place(a, 28, "global", 0)
+  if a.thread != ""
+    put(a, a.thread)
+    arm_memory(a, 3, false, 16, 28, 128)
+    # cmp x17, x16; b.ne elsewhere
+    arm_op(a, "eb00001f", 0, 17, 16)
+    arm_jump_when(a, 1, elsewhere)
+  arm_memory(a, 3, false, 16, 28, 64)
+  arm_add(a, 16, 16, 1)
+  arm_memory(a, 3, true, 16, 28, 64)
+  arm_check_calls(a, max_calls(), deep)
+  for i in 0..length(f.params)
+    if f.params[i].type == "@int32"
+      # sxtw
+      arm_op(a, "93407c00", i, i, 0)
+    else if is_kind(f.params[i].type, "bool")
+      # and w, w, 255
+      arm_op(a, "12001c00", i, i, 0)
+  jump(a, "e8", e.function)
+  arm_memory(a, 3, false, 17, 28, 64)
+  arm_add(a, 17, 17, -1)
+  arm_memory(a, 3, true, 17, 28, 64)
+  # mov x0, x16
+  put(a, "e0 03 10 aa")
+  put(a, "f3 53 41 a9 f5 5b 42 a9 f7 63 43 a9")
+  put(a, "f9 6b 44 a9 fb 73 45 a9 e8 27 46 6d ea 2f 47 6d ec 37 48 6d")
+  put(a, "ee 3f 49 6d fd 7b ca a8 c0 03 5f d6")
+  set_label(a, deep)
+  arm_set_int(a, 0, place)
+  jump(a, "e8", a.stops[9])
+  if a.thread != ""
+    set_label(a, elsewhere)
+    arm_set_int(a, 0, place)
+    jump(a, "e8", a.stops[10])
 
 # Back to the engine, however many calls are around this.
 fn arm_leave(f: Fast, a: Code, o: Op)

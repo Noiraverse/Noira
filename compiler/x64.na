@@ -139,6 +139,10 @@ fn compile(program: Program, system: text) -> Code
   let stops: [int] = []
   for name in stops_of_checks()
     push(stops, function_named(whole, true, name))
+  for f in program.functions
+    a.saves_depth = a.saves_depth or f.callback
+  if a.saves_depth and length(program.libraries) > 0
+    a.thread = thread_of(system)
   let r = registers()
   if a.arm
     r = arm_registers()
@@ -182,6 +186,11 @@ fn compile(program: Program, system: text) -> Code
         if only_calls_itself(whole, i)
           m.own = i
         write_code(a, m, r)
+        found = true
+    for e in a.callbacks
+      if not e.written
+        e.written = true
+        write_entry(a, e, whole.functions[e.function])
         found = true
   if a.arm
     add_arm_lanes(a, own)
@@ -307,6 +316,113 @@ fn add_library_start(a: Code, windows: bool, stack: bool)
 fn write_leave(f: Fast, a: Code, o: Op)
   bring(f, a, 0, o.args[0])
   jump(a, "e9", a.leave)
+
+# Which thread this is, in rax or x17. Each system keeps an address or a number for that in a register of its own.
+fn thread_of(system: text) -> text
+  if system == "windows"
+    # mov rax, gs:[72]
+    return "65 48 8b 04 25 48 00 00 00"
+  if system == "mac"
+    # mrs x17, tpidrro_el0; and x17, x17, -8, because the lowest bits can be the number of the processor
+    return "71 d0 3b d5 31 f2 7d 92"
+  if system == "linux-arm" or system == "android"
+    # mrs x17, tpidr_el0
+    return "51 d0 3b d5"
+  # mov rax, fs:[0]
+  return "64 48 8b 04 25 00 00 00 00"
+
+# Where a library comes in to call function `f`, as C calls it on this system. This keeps every register that belongs to the
+# library, and goes on with as many calls inside each other as there were when the program called the library.
+fn write_entry(a: Code, e: Entry, f: Function)
+  let place = small_place(shift_left(f.file + 1, 48) + shift_left(f.line, 24) + f.col)
+  let elsewhere = new_label(a)
+  let deep = new_label(a)
+  fill_up(a, 16)
+  set_label(a, e.label)
+  if a.arm
+    write_arm_entry(a, e, f, place, elsewhere, deep)
+    return
+  # push rbx, rbp, r12, r13, r14, r15, rdi, rsi
+  put(a, "53 55 41 54 41 55 41 56 41 57 57 56")
+  if a.windows
+    # sub rsp, 168; movups [rsp + i * 16], xmm6 to xmm15
+    put(a, "48 81 ec a8 00 00 00")
+    for i in 0..10
+      op_spot(a, 0, false, 3857, 6 + i, Spot(base=4, more=i * 16), 0)
+  else
+    # sub rsp, 8
+    put(a, "48 83 ec 08")
+  if a.thread != ""
+    # cmp rax, [globals + 128]; jne elsewhere
+    put(a, a.thread)
+    put(a, "48 3b 05")
+    fix(a, "global", 128)
+    put(a, "0f 85")
+    fix(a, "label", elsewhere)
+  # mov r15, [globals + 64]; push r15, r15; sub r15, 1; jl deep
+  put(a, "4c 8b 3d")
+  fix(a, "global", 64)
+  put(a, "41 57 41 57 49 83 ef 01 0f 8c")
+  fix(a, "label", deep)
+  for i in 0..length(f.params)
+    take_from_library(a, i, f.params[i].type)
+  if not a.windows and length(f.params) > 1
+    # xchg rsi, rdi; mov r8, rdx; mov r9, rcx
+    put(a, "48 87 fe 49 89 d0 49 89 c9")
+  else if not a.windows
+    # mov rsi, rdi
+    put(a, "48 89 fe")
+  jump(a, "e8", e.function)
+  # pop rcx, rcx; mov [globals + 64], rcx
+  put(a, "59 59 48 89 0d")
+  fix(a, "global", 64)
+  if a.windows
+    for i in 0..10
+      op_spot(a, 0, false, 3856, 6 + i, Spot(base=4, more=i * 16), 0)
+    put(a, "48 81 c4 a8 00 00 00")
+  else
+    put(a, "48 83 c4 08")
+  # pop rsi, rdi, r15, r14, r13, r12, rbp, rbx; ret
+  put(a, "5e 5f 41 5f 41 5e 41 5d 41 5c 5d 5b c3")
+  set_label(a, deep)
+  set_int(a, 6, place)
+  put_int(a, "41 bf", max_calls())
+  jump(a, "e8", a.stops[9])
+  if a.thread != ""
+    set_label(a, elsewhere)
+    set_int(a, 6, place)
+    put_int(a, "41 bf", max_calls())
+    jump(a, "e8", a.stops[10])
+
+# Puts the value with this number where the function wants it: rsi, rdi and r8 to r11. Only the lowest part of an int32 or a
+# bool counts. Windows gives rcx, rdx, r8 and r9, and the others above the address to go back to. Linux gives rdi and rsi, which
+# change places later, and then rdx, rcx, r8 and r9.
+fn take_from_library(a: Code, i: int, type: text)
+  let to = [6, 7, 8, 9, 10, 11]
+  let from = [1, 2, 8, 9]
+  let op = 139
+  let wide = true
+  if type == "@int32"
+    # movsxd
+    op = 99
+  else if is_kind(type, "bool")
+    # movzx
+    op = 4022
+    wide = false
+  if a.windows
+    if i < 4
+      op_reg(a, 0, wide, op, to[i], from[i])
+    else
+      # 8 registers, 168 bytes, two places, and the address to go back to, before the room that Windows has for the first four.
+      op_spot(a, 0, wide, op, to[i], Spot(base=4, more=64 + 168 + 16 + 8 + i * 8), 0)
+    return
+  if i < 2
+    op_reg(a, 0, wide, op, 7 - i, 7 - i)
+  else if i < 4
+    # r8 and r9 may still be needed, so these wait in rdx and rcx.
+    op_reg(a, 0, wide, op, 4 - i, 4 - i)
+  else
+    op_reg(a, 0, wide, op, to[i], from[i - 2])
 
 # Instructions. `pre` is a byte in front or 0, and `op` one byte, or two when it is above 255. `wide` ones work with 8
 # bytes. https://www.felixcloutier.com/x86/
@@ -1388,6 +1504,18 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     write_check(f, a, v)
   else if starts_with(kind, "wide_")
     write_wide(f, a, o)
+  else if kind == "function"
+    if a.thread != ""
+      # mov [globals + 128], rax
+      put(a, a.thread)
+      put(a, "48 89 05")
+      fix(a, "global", 128)
+    let to = target(f, a, o, -1)
+    # lea to, [entry]
+    put_op(a, 0, true, 141, to, 0, 0)
+    push(a.code, bit_and(to, 7) * 8 + 5)
+    fix(a, "label", entry_of(a, o.n))
+    move(f, a, o.place, to)
   else if kind == "field" or kind == "item" or kind == "load"
     let to = target(f, a, o, -1)
     let spot = spot_of(f, a, o)
@@ -2257,7 +2385,7 @@ fn checks_of_size() -> [text]
 
 # The functions of the runtime that say what is wrong.
 fn stops_of_checks() -> [text]
-  return ["stop", "bad_item", "bad_byte", "bad_shift", "bad_part", "bad_fit", "bad_sum", "product_fits", "bad_zero", "too_deep"]
+  return ["stop", "bad_item", "bad_byte", "bad_shift", "bad_part", "bad_fit", "bad_sum", "product_fits", "bad_zero", "too_deep", "called_elsewhere"]
 
 fn whole_zero(f: Fast) -> int
   return const_of(f, 0)
@@ -2536,6 +2664,7 @@ fn write_outside(f: Fast, a: Code, o: Op)
       double_register(a, places.at[i] - 32)
   # mov eax, how many numbers there are, because functions such as `printf` look there. call [name]
   put_int(a, "b8", places.numbers)
+  save_depth(a)
   put(a, "ff 15")
   fix(a, "windows", o.n)
   for i in 0..8
@@ -2548,6 +2677,13 @@ fn write_outside(f: Fast, a: Code, o: Op)
     move(f, a, o.place, 16)
   else
     move(f, a, o.place, 0)
+
+# A library that calls a function of the program goes on from here.
+fn save_depth(a: Code)
+  if a.saves_depth
+    # mov [globals + 64], r15
+    put(a, "4c 89 3d")
+    fix(a, "global", 64)
 
 # Windows wants the first four values in rcx, rdx, r8 and r9, and the others on the stack, above room for those four.
 fn write_windows(f: Fast, a: Code, o: Op)
@@ -2572,6 +2708,8 @@ fn write_windows(f: Fast, a: Code, o: Op)
       double_register(a, i)
     else if is_double(o, i)
       double_on_stack(a, i, 5)
+  if o.n > length(windows())
+    save_depth(a)
   # call [name]
   put(a, "ff 15")
   fix(a, "windows", o.n)

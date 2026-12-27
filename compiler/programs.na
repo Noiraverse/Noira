@@ -43,6 +43,10 @@ fn program_to_call(path: text) -> Program
   for l in program.libraries
     print_error(program.folder + program.files[l.file] + ":" + text(l.line) + ":" + text(l.col) + ": only programs can have `library` so far, so this can't be a library itself.")
     exit(1)
+  for f in program.functions
+    if f.callback
+      print_error(program.folder + program.files[f.file] + ":" + text(f.line) + ":" + text(f.col) + ": only programs can have `callback`, because a library can't ask for another library.")
+      exit(1)
   let again = read_again(path)
   stop_with_start(again, add_start(again, changed_bytes(program)), export_builtins())
   return again
