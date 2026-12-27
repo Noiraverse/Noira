@@ -468,6 +468,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.130
+
+- Comparisons such as `9 < x` no longer load the 9 into a register first
+- More functions can give back an early result before they touch the stack, because registers are shared by time there. A program that walks through nested lists takes 3% less time
+
 ### 0.3.129
 
 - Two values can share a register when they are needed on different sides of an `if`. Programs with trees and texts take 5 to 9% less time. Building takes about 6% longer

@@ -22,8 +22,8 @@ use steps
 record Registers pairs:[int] pairs_kept=0 ints:[int] ints_kept=0 numbers:[int] numbers_kept=0 numbers_from=0 slots_from=0 takes_ints:[int] takes_numbers:[int] in_place=false
 
 # What came out. `slots` is how many values are on the stack. `kept` are the registers that have to be as before at the
-# end of the function. `savers` are values that have to be put on the stack around a call, each in its slot, when the call is between `saved_from` and `saved_to`. `guests` borrow a register for a loop.
-record Places slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] guests:[Guest]
+# end of the function. `savers` are values that have to be put on the stack around a call, each in its slot, when the call is between `saved_from` and `saved_to`. `guests` borrow a register for a loop. `times` says when each value is needed, for the one that is its `leader`.
+record Places slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] guests:[Guest] times:Seat leader:[int]
 
 # A value isn't needed all the time between its first and its last use, because only one side of an `if` may ask for it. So
 # `spans` has the times when it is, one after the other, each as `from * long_time() + to`. Those of op `v` begin at
@@ -316,7 +316,7 @@ fn calls_before(s: Seat, time: int) -> int
   return low
 
 fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
-  let out = Places()
+  let out = Places(times=s)
   for i in 0..r.slots_from
     push(s.holders, [])
   let wishes: [int] = []
@@ -367,6 +367,7 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
     if s.spans_of[v] > 0 and m.ops[v].place >= 0
       used[m.ops[v].place] = true
   give_slots(m, r, s, c, out)
+  out.leader = c.leader
   if r.in_place and not has_wide(m.ops)
     let g = Guests()
     for v in s.order

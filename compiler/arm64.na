@@ -300,7 +300,7 @@ fn arm_return(f: Fast, a: Code)
   arm(a, "d65f03c0", 0)
 
 # Conditions, as the processor numbers them. An odd one is the opposite of the one before it.
-#   0 same, 1 other, 2 not below, 3 below, 4 less (numbers), 8 above, 9 not above (numbers), 10 not less, 11 less
+#   0 same, 1 other, 2 not below, 3 below, 4 less (numbers), 8 above, 9 not above (numbers), 10 not less, 11 less, 12 more, 13 not more
 
 fn arm_opposite(condition: int) -> int
   if condition % 2 == 0
@@ -345,6 +345,11 @@ fn arm_is_zero(f: Fast, v: int) -> bool
 fn arm_compare(f: Fast, a: Code, v: int) -> int
   let o = f.ops[v]
   if o.kind == "eq" or o.kind == "lt" or o.kind == "not_eq" or o.kind == "not_lt"
+    if is_turned(f, o)
+      arm_compare_ints(f, a, o.args[1], o.args[0])
+      if o.kind == "not_lt"
+        return 13
+      return 12
     arm_compare_ints(f, a, o.args[0], o.args[1])
     if o.kind == "eq"
       return 0
@@ -542,12 +547,18 @@ fn arm_write_op(f: Fast, a: Code, v: int)
 
 # One of two ints, without a jump.
 fn arm_choose(f: Fast, a: Code, o: Op, to: int)
-  arm_compare_ints(f, a, o.args[0], o.args[1])
+  let turned = is_turned(f, o)
+  if turned
+    arm_compare_ints(f, a, o.args[1], o.args[0])
+  else
+    arm_compare_ints(f, a, o.args[0], o.args[1])
   # Nothing here changes what the comparison said.
   let yes = arm_or_zero(f, a, o.args[2], 16)
   let no = arm_or_zero(f, a, o.args[3], 17)
-  # csel to, yes, no, eq or lt
-  if o.n == 1
+  # csel to, yes, no, eq, lt or gt
+  if turned
+    arm_op(a, "9a80c000", to, yes, no)
+  else if o.n == 1
     arm_op(a, "9a80b000", to, yes, no)
   else
     arm_op(a, "9a800000", to, yes, no)

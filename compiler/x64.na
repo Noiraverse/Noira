@@ -24,7 +24,7 @@ use x64_app
 # A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
 # how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
 # The other lists come from `middle.na` and from `registers.na`.
-record Fast ops:[Op] parts:[Block] order:[int] slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] labels:[int] room=0 out=0 late:[Late] guests:[Guest] enters:[bool] homes:[int] bare:[int] time=-1
+record Fast ops:[Op] parts:[Block] order:[int] slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] labels:[int] room=0 out=0 late:[Late] guests:[Guest] enters:[bool] homes:[int] bare:[int] times:Seat leader:[int] time=-1
 
 # When `sum` isn't -1, that op has put its value over one of its own, which the message needs.
 record Late label=0 op=0 sum=-1 time=-1
@@ -579,6 +579,8 @@ fn write_code(a: Code, m: Maker, r: Registers)
   f.saved_from = places.saved_from
   f.saved_to = places.saved_to
   f.guests = places.guests
+  f.times = places.times
+  f.leader = places.leader
   find_enters(f)
   for o in f.ops
     push(f.homes, o.place)
@@ -727,43 +729,49 @@ fn simple_ops() -> [text]
 # What has its place on the stack or in a register that has to be as before gets another register for these parts, as a
 # guest without a loop. Gives back whether there are enough of them.
 fn find_loose(f: Fast, m: Maker, r: Registers, bare: [int]) -> bool
-  let taken: [bool] = []
+  # When each register has something in these parts.
+  let busy: [[int]] = []
   for i in 0..r.slots_from
-    push(taken, false)
+    push(busy, [])
   let homes: [int] = []
-  let places: [int] = []
+  let needs: [[int]] = []
   let numbers: [bool] = []
+  let seen: [int] = []
   for at in bare
     for v in f.parts[at].ops
       let o = f.ops[v]
-      if o.used and o.place >= 0
+      if o.used and o.place >= 0 and not has_int_in(seen, f.leader[v])
+        push(seen, f.leader[v])
         if o.place < r.slots_from and not has_int_in(f.kept, o.place)
-          taken[o.place] = true
-        else if not has_int_in(homes, o.place)
-          push(homes, o.place)
-          push(places, -1)
-          push(numbers, o.number)
-  # Where the function gets something is best, because then nothing has to move.
-  for v in f.parts[0].ops
-    let o = f.ops[v]
-    if o.kind == "param" and o.used
-      let i = where_in(homes, o.place)
-      let place = param_place(m, r, v)
-      if i >= 0 and places[i] < 0 and not taken[place]
-        places[i] = place
-        taken[place] = true
+          add_times(f, bare, f.leader[v], busy[o.place])
+        else
+          if not has_int_in(homes, o.place)
+            push(homes, o.place)
+            push(needs, [])
+            push(numbers, o.number)
+          add_times(f, bare, f.leader[v], needs[where_in(homes, o.place)])
+  let places: [int] = []
   for i in 0..length(homes)
     let choice = r.ints
     let kept = r.ints_kept
     if numbers[i]
       choice = r.numbers
       kept = r.numbers_kept
+    let best = -1
+    # Where the function gets something is best, because then nothing has to move.
+    for v in f.parts[0].ops
+      if f.ops[v].kind == "param" and f.ops[v].used and f.ops[v].place == homes[i]
+        let place = param_place(m, r, v)
+        if not meet_in_time(busy[place], needs[i])
+          best = place
     for j in 0..kept
-      if places[i] < 0 and not taken[choice[j]]
-        places[i] = choice[j]
-        taken[choice[j]] = true
-    if places[i] < 0
+      if best < 0 and not meet_in_time(busy[choice[j]], needs[i])
+        best = choice[j]
+    if best < 0
       return false
+    push(places, best)
+    for time in needs[i]
+      push(busy[best], time)
   for at in bare
     for v in f.parts[at].ops
       let o = f.ops[v]
@@ -773,6 +781,33 @@ fn find_loose(f: Fast, m: Maker, r: Registers, bare: [int]) -> bool
           let time = f.parts[other].start
           push(f.guests, Guest(v=v, place=places[i], home=o.place, from=time, to=time, first=-1))
   return true
+
+# When op `v` is needed in these parts, each time as where it begins and where it ends.
+fn add_times(f: Fast, bare: [int], v: int, out: [int])
+  let s = f.times
+  if not s
+    return
+  for i in 0..s.spans_of[v]
+    let span = s.spans[s.spans_at[v] + i]
+    for at in bare
+      let from = larger_of(span / long_time(), f.parts[at].start)
+      let to = span % long_time()
+      if to > f.parts[at].end
+        to = f.parts[at].end
+      if from <= to
+        push(out, from)
+        push(out, to)
+
+fn meet_in_time(ones: [int], others: [int]) -> bool
+  let i = 0
+  while i < length(ones)
+    let j = 0
+    while j < length(others)
+      if ones[i] <= others[j + 1] and others[j] <= ones[i + 1]
+        return true
+      j += 2
+    i += 2
+  return false
 
 fn where_in(items: [int], item: int) -> int
   for i in 0..length(items)
@@ -1043,6 +1078,9 @@ fn not_above() -> int
 fn less() -> int
   return 12
 
+fn more() -> int
+  return 15
+
 fn jump_when(f: Fast, a: Code, condition: int, label: int)
   push(a.marks, Mark(kind="when", at=length(a.code), to=label, old=6, size=6))
   push(a.code, 15)
@@ -1149,18 +1187,26 @@ fn write_compare(f: Fast, a: Code, v: int) -> int
       op_reg(a, 0, true, 133, held(f, a, o.args[1], 1), left)
     else if o.bits
       test_bits(f, a, held(f, a, o.args[0], 0), by.n)
-    else if f.ops[o.args[0]].inside and by.kind == "const"
+    else if is_turned(f, o) and by.inside or f.ops[o.args[0]].inside and by.kind == "const"
       # cmp [spot], n
-      let spot = spot_of(f, a, f.ops[o.args[0]])
+      let from = f.ops[o.args[0]]
+      if is_turned(f, o)
+        by = from
+        from = f.ops[o.args[1]]
+      let spot = spot_of(f, a, from)
       if by.n >= -128 and by.n < 128
         op_spot(a, 0, true, 131, 7, spot, 1)
         push(a.code, bit_and(by.n, 255))
       else
         op_spot(a, 0, true, 129, 7, spot, 4)
         add(a.code, by.n, 4)
+    else if is_turned(f, o)
+      int_op(f, a, 7, held(f, a, o.args[1], 0), o.args[0])
     else
       int_op(f, a, 7, held(f, a, o.args[0], 0), o.args[1])
     let condition = less()
+    if is_turned(f, o)
+      condition = more()
     if o.kind == "eq" or o.kind == "not_eq"
       condition = same()
     if starts_with(o.kind, "not_")
@@ -1191,6 +1237,13 @@ fn write_compare(f: Fast, a: Code, v: int) -> int
   # test
   op_reg(a, 0, false, 133, reg, reg)
   return same() + 1
+
+# Whether this is a comparison such as `9 < x`. As `x > 9`, the 9 needs no register.
+fn is_turned(f: Fast, o: Op) -> bool
+  let left = f.ops[o.args[0]]
+  if o.bits or not (o.kind == "lt" or o.kind == "not_lt" or o.kind == "choose" and o.n == 1)
+    return false
+  return left.kind == "const" and left.n > -2147483648 and left.n <= 2147483647 and f.ops[o.args[1]].kind != "const"
 
 # `which` is 0 for add, 1 for or, 4 for and, 5 for sub and 7 for cmp. This changes `reg`, except for cmp.
 fn int_op(f: Fast, a: Code, which: int, reg: int, v: int)
@@ -1546,6 +1599,8 @@ fn write_choose(f: Fast, a: Code, o: Op)
   let condition = same()
   if o.n == 1
     condition = less()
+  if is_turned(f, o)
+    condition = more()
   # What is there already can stay.
   if place_of(f, yes) == o.place
     yes = o.args[3]
@@ -1564,6 +1619,8 @@ fn write_choose(f: Fast, a: Code, o: Op)
     from = 2
   if o.bits
     test_bits(f, a, held(f, a, o.args[0], 1), f.ops[o.args[1]].n)
+  else if is_turned(f, o)
+    int_op(f, a, 7, held(f, a, o.args[1], 1), o.args[0])
   else
     int_op(f, a, 7, held(f, a, o.args[0], 1), o.args[1])
   if not first
