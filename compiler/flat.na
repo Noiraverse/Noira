@@ -219,8 +219,14 @@ fn copy_counts(from: [int]) -> [int]
     push(out, n)
   return out
 
-# Whether this has the place of such a record in it.
+# Whether this has the place of such a record in it. A name with a place of its own hasn't, because no list moves that one.
 fn has_place_of(f: Flats, e: Expr, kind: int) -> bool
+  if e.kind == "name"
+    let i = length(f.seen)
+    while i > 0
+      i -= 1
+      if f.seen[i].name == e.name
+        return f.seen[i].kind == kind and not f.seen[i].boxed
   if flat_kind(f, e.type) == kind
     return true
   for arg in e.args

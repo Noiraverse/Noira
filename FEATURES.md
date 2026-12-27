@@ -481,10 +481,15 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.136
+
+- **Less memory and faster:** a list can have its records inside also when a program makes a new record, fills it in with a function that adds to the same list, and then adds it too, as programs that build trees do. Working out a tree of sums and products takes 10.7 ms instead of 12.4 and needs 4 MB instead of 10.
+- **Faster:** a function that ends early after dividing by a fixed number does so without saving registers first.
+
 ### 0.3.135
 
 - **Fixed:** a program could crash or have wrong texts after a long text or list had grown where it was and was freed, since 0.3.109. Pieces of memory from 32 KB on have a gap of 576 bytes behind them, but one that had grown had none. When exactly 576 bytes of small pieces came behind it, they were freed with it.
-- **Less memory:** long lists and texts now grow where they are when nothing comes behind them. Filling two lists with 16 million ints needs 132 MB instead of 194 and takes 64 ms instead of 77.
+- **Less memory:** long lists and texts now grow where they are when nothing comes behind them. Filling a list with 16 million small records needs 132 MB instead of 194 and takes 64 ms instead of 77.
 - `--careful` works for programs with `uses`.
 
 ### 0.3.134

@@ -1,0 +1,40 @@
+# A record that is filled in while the list it goes into grows, so that both keep what they should.
+
+record Node kind=0 a:int32 b:int32 name=""
+
+fn build(pool: [Node], depth: int) -> int
+  let node = Node(kind=depth, name="n" + text(depth))
+  if depth > 0
+    node.a = build(pool, depth - 1)
+    node.b = build(pool, depth - 1)
+    node.name += "/" + text(node.a)
+  push(pool, node)
+  return length(pool) - 1
+
+fn first_two(pool: [Node]) -> int
+  let node = copy(pool[0])
+  node.a = build(pool, 3)
+  let old = pool[0].a
+  node = Node(kind=9)
+  node.a = build(pool, 2)
+  push(pool, node)
+  return old * 1000 + pool[0].a
+
+fn with_one(pool: [Node], node: Node) -> int
+  node.b = build(pool, 2)
+  return node.b
+
+fn sum(pool: [Node], at: int) -> int
+  let node = pool[at]
+  if node.kind == 0
+    return at
+  return (sum(pool, node.a) + sum(pool, node.b) * 3 + length(node.name)) % 1000003
+
+fn main()
+  let pool: [Node] = []
+  let root = build(pool, 9)
+  print(f"{length(pool)} {root} {sum(pool, root)} {pool[root].name}")
+  let small: [Node] = [Node(kind=1, name="one")]
+  print(first_two(small))
+  print(with_one(small, small[0]))
+  print(f"{length(small)} {small[0].a} {small[0].b} {small[0].name} {small[length(small) - 8].kind}")
