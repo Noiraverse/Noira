@@ -1,0 +1,36 @@
+# Loops over lists of numbers with 64 bits run for four at once. `while` still takes them one at a time, and both have to
+# give the same to the last bit.
+record Much of:number64=0.1
+
+fn mix(to: [number64], a: [number64], b: [number64], count: int, by: int, much: Much)
+  for i in 0..count
+    let part = a[i] * much.of - 2.5 / b[i + by]
+    to[i] += sqrt(part * part) + 0.3
+
+fn mix_slowly(to: [number64], a: [number64], b: [number64], count: int, by: int, much: Much)
+  let i = 0
+  while i < count
+    let part = a[i] * much.of - 2.5 / b[i + by]
+    to[i] += sqrt(part * part) + 0.3
+    i += 1
+
+fn main()
+  let a: [number64] = []
+  let b: [number64] = []
+  for i in 0..103
+    push(a, number64(i * 37 % 101) / 7.0)
+    push(b, number64(i * 53 % 97) + 0.7)
+  let one: [number64] = filled(103, 1.0)
+  let other: [number64] = filled(103, 1.0)
+  for count in [0, 3, 4, 5, 8, 50, 100]
+    mix(one, a, b, count, 3, Much())
+    mix_slowly(other, a, b, count, 3, Much())
+  # What one round writes, a later one reads.
+  mix(one, one, one, 100, 1, Much(of=0.9))
+  mix_slowly(other, other, other, 100, 1, Much(of=0.9))
+  let same = true
+  for i, x in one
+    same = same and x == other[i]
+  print(same)
+  print(one[99])
+  mix(one, a, b, 102, 3, Much())

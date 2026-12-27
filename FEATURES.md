@@ -468,6 +468,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.122
+
+- **Faster:** loops over `[number64]` such as `row[j] += much * from[j]` work with four numbers at once on PC and ARM processors, as those over `[number]` do with eight. The results are the same to the last bit. Multiplying two tables of 1500 by 1500 takes 1.02 seconds instead of 1.40.
+
 ### 0.3.121
 
 - **Faster:** loops that go along `bytes` or an `[int32]` run for eight places at once on PC and ARM processors, when each round adds to a sum, counts something, or writes a row worked out from others. Programs don't change for it. Blurring a picture of 2048 by 2048 dots 16 times takes 37 ms instead of 95, and adding up 16 million small ints 8 times takes 77 instead of 131, most of which is making them.

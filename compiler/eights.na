@@ -13,14 +13,23 @@ use lower
 
 # What a loop needs. `made` are its own names, and `now` their values in this round. `lists` are the lists that it reads
 # with its place, and `ones` what stays the same in all rounds. `items` and `wide` are what was worked out for those. `at`
-# is the place.
-record Eights name="" made:[text] now:[int] lists:[Expr] items:[int] ones:[Expr] wide:[int] at=0 values:[int] shifts:[int] written:[bool]
+# is the place. With `long`, the numbers have 64 bits, and it is four at once.
+record Eights long=false name="" made:[text] now:[int] lists:[Expr] items:[int] ones:[Expr] wide:[int] at=0 values:[int] shifts:[int] written:[bool]
 
 # Gives back where the usual loop starts.
 fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
   if w.owners[p.function] or w.raw[p.function]
     return from
   let l = Eights(name=s.name)
+  let many = 8
+  let scale = 4
+  let last_line = s.body[length(s.body) - 1]
+  if last_line.kind == "set" and is_kind(last_line.args[0].type, "number64")
+    if not w.choose or function_named(w, true, "plain_wide_ready") >= 0 and not w.arm
+      return from
+    l.long = true
+    many = 4
+    scale = 8
   let writes = false
   for inner in s.body
     if inner.kind == "let" and inner.name != s.name and inner.name != "" and fits_wide(w, l, inner.args[0])
@@ -57,7 +66,7 @@ fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> in
       go_on_unless(m, both(m, "lt", false, by, zero), end)
       go_on_if(m, both(m, "lt", false, to, limit), end)
       go_on_unless(m, both(m, "lt", false, length_of(w, m, list, tag), both(m, "add", false, by, to)), end)
-      push(l.items, both(m, "add", false, items_of(w, m, list, tag), both(m, "shl", false, by, whole_number(m, 2))))
+      push(l.items, both(m, "add", false, items_of(w, m, list, tag), both(m, "shl", false, by, whole_number(m, power_of_two(size_in_list(w, e.args[0].type))))))
       push(l.shifts, by)
     else
       go_on_unless(m, both(m, "lt", false, length_of(w, m, list, tag), to), end)
@@ -79,9 +88,9 @@ fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> in
   for e in l.ones
     push(ones, steady(w, m, p, e, end))
   if not m.parts[m.at].gone
-    let last = both(m, "add", false, to, whole_number(m, -7))
+    let last = both(m, "add", false, to, whole_number(m, 1 - many))
     for one in ones
-      push(l.wide, wide_op(m, "wide_all", [one]))
+      push(l.wide, eight_op(m, l, "wide_all", [one]))
     let done = new_join(m)
     let sets = [outer]
     let loop = start_loop(m, sets, find_writes(w, p, s))
@@ -95,10 +104,10 @@ fn lower_eights(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> in
         let target = inner.args[0]
         let v = eight_value(w, m, l, inner.args[1])
         if inner.op != "="
-          v = wide_op(m, eight_name(slice(inner.op, 0, 1)), [eight_value(w, m, l, target), v])
-        add_op(m, Op(kind="wide_store", args=[items_for(l, target), l.at, v], size=4))
+          v = eight_op(m, l, eight_name(slice(inner.op, 0, 1)), [eight_value(w, m, l, target), v])
+        add_op(m, Op(kind="wide_store", args=[items_for(l, target), l.at, v], size=scale))
         wrote(w, m, p, tag_of_list(w, target.args[0].type) + 1)
-    m.values[outer] = both(m, "add", false, l.at, whole_number(m, 8))
+    m.values[outer] = both(m, "add", false, l.at, whole_number(m, many))
     end_loop(m, loop, sets)
     land(m, done)
     add_op(m, Op(kind="wide_end"))
@@ -191,6 +200,13 @@ fn is_wide_ready(w: Whole, m: Maker) -> int
 fn wide_op(m: Maker, kind: text, args: [int]) -> int
   return add_op(m, Op(kind=kind, args=args, number=true, wide=true))
 
+# The same for `long`, whose instructions need to know that there are 64 bits.
+fn eight_op(m: Maker, l: Eights, kind: text, args: [int]) -> int
+  let out = wide_op(m, kind, args)
+  if l.long
+    m.ops[out].n = 64
+  return out
+
 fn eight_name(op: text) -> text
   if op == "+"
     return "wide_add"
@@ -206,7 +222,7 @@ fn is_plain(e: Expr) -> bool
 
 # An item of a list of numbers, at the place of the loop.
 fn is_own_item(l: Eights, e: Expr) -> bool
-  if e.kind != "index" or not is_plain(e) or not is_number(e.type)
+  if e.kind != "index" or not is_plain(e) or not is_number(e.type) and not l.long or l.long and not is_kind(e.type, "number64")
     return false
   let index = e.args[1]
   if not is_plain(index) or not stays_same(l, e.args[0], 8)
@@ -235,21 +251,21 @@ fn is_shift(l: Eights, e: Expr) -> bool
 fn stays_same(l: Eights, e: Expr, far: int) -> bool
   if far == 0 or not is_plain(e)
     return false
-  if e.kind == "int" or e.kind == "number"
+  if e.kind == "int" or e.kind == "number" or e.kind == "number64"
     return true
   if e.kind == "name"
     return e.name != l.name and not is_in(l.made, e.name)
   if e.kind == "field"
     return stays_same(l, e.args[0], far - 1)
   if e.kind == "index"
-    return not is_number(e.type) and not is_kind(e.args[0].type, "text") and stays_same(l, e.args[0], far - 1) and stays_same(l, e.args[1], far - 1)
+    return not is_number(e.type) and not is_kind(e.type, "number64") and not is_kind(e.args[0].type, "text") and stays_same(l, e.args[0], far - 1) and stays_same(l, e.args[1], far - 1)
   if (e.kind == "+" or e.kind == "-") and is_kind(e.type, "int")
     return stays_same(l, e.args[0], far - 1) and stays_same(l, e.args[1], far - 1)
   return false
 
 # Whether this can be worked out for eight at once. Writes down what it needs, in the order of `eight_value`.
 fn fits_wide(w: Whole, l: Eights, e: Expr) -> bool
-  if not is_plain(e) or not gives_number(e)
+  if not is_plain(e) or l.long and not is_kind(e.type, "number64") and e.kind != "number64" or not l.long and not gives_number(e)
     return false
   if e.kind == "name" and is_in(l.made, e.name)
     return true
@@ -276,11 +292,13 @@ fn eight_value(w: Whole, m: Maker, l: Eights, e: Expr) -> int
     return l.now[i]
   if e.kind == "index"
     let o = Op(kind="wide_load", args=[items_for(l, e), l.at], number=true, wide=true, size=4)
+    if l.long
+      o.size = 8
     return add_op(m, o)
   if e.kind == "call"
-    return wide_op(m, "wide_root", [eight_value(w, m, l, e.args[0])])
+    return eight_op(m, l, "wide_root", [eight_value(w, m, l, e.args[0])])
   let left = eight_value(w, m, l, e.args[0])
-  return wide_op(m, eight_name(e.kind), [left, eight_value(w, m, l, e.args[1])])
+  return eight_op(m, l, eight_name(e.kind), [left, eight_value(w, m, l, e.args[1])])
 
 fn items_for(l: Eights, e: Expr) -> int
   let i = 0
@@ -290,7 +308,7 @@ fn items_for(l: Eights, e: Expr) -> int
 
 # The value of what `stays_same` said yes to. An index that isn't there goes to `no`.
 fn steady(w: Whole, m: Maker, p: Place, e: Expr, no: int) -> int
-  if e.kind == "int" or e.kind == "number" or e.kind == "name"
+  if e.kind == "int" or e.kind == "number" or e.kind == "number64" or e.kind == "name"
     return value(w, m, p, e)
   let first = steady(w, m, p, e.args[0], no)
   if e.kind == "field"

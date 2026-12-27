@@ -9,6 +9,8 @@ noira 1
 # 8 bytes, `wide_store_bytes` writes ints from 0 to 255 as 8 bytes, and `wide_steps` is 0 to 7. `wide_one` reads one number, and
 # has it eight times.
 #
+# With 64 as `n`, `wide_all`, `wide_add`, `wide_sub`, `wide_mul`, `wide_div` and `wide_root` work with 4 numbers that have 64 bits.
+#
 # `wide_long_add` adds 8 ints to 4 sums with 64 bits, and `wide_long_sum` adds up those four.
 use lex
 use parse
@@ -80,6 +82,25 @@ fn write_wide(f: Fast, a: Code, o: Op)
     wide_spot(a, 2, 1, 49, to, 0, spot_of(f, a, o))
     wide_reg(a, 1, 1, 114, 6, to, to)
     push(a.code, 31)
+  else if kind == "wide_all" and o.n == 64
+    let v = o.args[0]
+    let place = f.ops[v].place
+    let from = 17
+    if f.ops[v].kind != "const" and place >= 16 and place < 32
+      from = place
+    if f.ops[v].kind != "const" and place >= 32
+      # vbroadcastsd to, [place]
+      wide_spot(a, 2, 1, 25, to, 0, stack_spot(f, place))
+    else
+      if from == 17
+        # vmovq xmm1, v
+        let one = held(f, a, v, 0)
+        let at = length(a.code)
+        wide_reg(a, 1, 1, 110, 17, 0, one)
+        make_half(a, at)
+        a.code[at + 2] = a.code[at + 2] + 128
+      # vbroadcastsd to, from
+      wide_reg(a, 2, 1, 25, to, 0, from)
   else if kind == "wide_all"
     let one = f.ops[o.args[0]]
     if one.kind == "const" and one.n == 0
@@ -94,7 +115,7 @@ fn write_wide(f: Fast, a: Code, o: Op)
       wide_with(f, a, 2, 1, 24, to, 0, o.args[0], 0)
   else if kind == "wide_root"
     # vsqrtps
-    wide_reg(a, 1, 0, 81, to, 0, held_wide(f, a, o.args[0], 16))
+    wide_reg(a, 1, long_part(o), 81, to, 0, held_wide(f, a, o.args[0], 16))
   else if kind == "wide_int_of" or kind == "wide_int_to"
     # vcvttps2dq or vcvtdq2ps
     let pre = 0
@@ -168,7 +189,7 @@ fn write_wide(f: Fast, a: Code, o: Op)
       wide_with(f, a, 1, 0, 194, to, left, o.args[1], 1)
       push(a.code, compare)
     else
-      wide_with(f, a, 1, 0, wide_number(kind), to, left, o.args[1], 0)
+      wide_with(f, a, 1, long_part(o), wide_number(kind), to, left, o.args[1], 0)
   if o.place >= 32
     # vmovups
     wide_spot(a, 1, 0, 17, to, 0, stack_spot(f, o.place))
@@ -237,6 +258,12 @@ fn wide_with(f: Fast, a: Code, map: int, pre: int, op: int, reg: int, left: int,
     wide_reg(a, map, pre, op, reg, left, place)
   else
     wide_spot(a, map, pre, op, reg, left, stack_spot(f, place))
+
+# What makes four numbers with 64 bits out of eight with 32, for `wide_add` and others.
+fn long_part(o: Op) -> int
+  if o.n == 64
+    return 1
+  return 0
 
 # The instruction that starts there works with 128 bits instead of 256.
 fn make_half(a: Code, at: int)

@@ -60,7 +60,11 @@ fn arm_wide(f: Fast, a: Code, o: Op)
     let to = 30
     if o.place < 64
       to = o.place - 32
-    if kind == "wide_all"
+    if kind == "wide_all" and o.n == 64
+      # dup to.2d, x; mov to + 1, to
+      arm_op(a, "4e080c00", to, arm_held(f, a, o.args[0], 14), 0)
+      arm_op(a, "4ea01c00", to + 1, to, to)
+    else if kind == "wide_all"
       # dup to, number; mov to + 1, to
       arm_op(a, "4e040400", to, arm_held(f, a, o.args[0], 62), 0)
       arm_op(a, "4ea01c00", to + 1, to, to)
@@ -130,6 +134,7 @@ fn arm_wide(f: Fast, a: Code, o: Op)
     else if kind == "wide_root"
       # fsqrt
       arm_op(a, "6ea1f800", to, arm_half(f, a, o.args[0], half, 30), 0)
+      arm_long(a, o)
     else if kind == "wide_int_of"
       # fcvtzs
       arm_op(a, "4ea1b800", to, arm_half(f, a, o.args[0], half, 30), 0)
@@ -147,7 +152,14 @@ fn arm_wide(f: Fast, a: Code, o: Op)
       let left = arm_half(f, a, o.args[0], half, 30)
       let right = arm_half(f, a, o.args[1], half, 31)
       arm_wide_both(a, kind, to, left, right)
+      arm_long(a, o)
     arm_wide_done(f, a, o, half, to)
+
+# Turns the last instruction into one for two numbers with 64 bits.
+fn arm_long(a: Code, o: Op)
+  if o.n == 64
+    let at = length(a.code) - 2
+    a.code[at] = a.code[at] + 64
 
 # Makes 8 ints of 32 bits from the 8 bytes in v30.
 fn arm_widen(a: Code, to: int)
@@ -239,5 +251,8 @@ fn arm_wide_spot(f: Fast, a: Code, o: Op)
   if o.size == 4
     let at = length(a.code) - 3
     a.code[at] = a.code[at] + 8
+  else if o.size == 8
+    let at = length(a.code) - 3
+    a.code[at] = a.code[at] + 12
   if o.n != 0
     arm_add(a, 16, 16, o.n)
