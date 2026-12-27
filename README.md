@@ -127,4 +127,6 @@ If Noira is useful to you, you can [sponsor its development on GitHub](https://g
 
 ## License
 
-[Apache 2.0](https://github.com/Noiraverse/Noira/blob/main/LICENSE)
+[Apache 2.0](https://github.com/Noiraverse/Noira/blob/main/LICENSE) with the [LLVM exception](https://github.com/Noiraverse/Noira/blob/main/EXCEPTION.txt). The programs you build are yours, under any license you like, although parts of Noira are in them. Only `sin`, `cos` and `atan2` come from others: put [NOTICES.txt](https://github.com/Noiraverse/Noira/blob/main/NOTICES.txt) next to a program that uses them.
+
+A changed version needs a name of its own, and [NAMES.md](https://github.com/Noiraverse/Noira/blob/main/NAMES.md) says how you can use ours.
