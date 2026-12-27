@@ -481,6 +481,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.140
+
+- **Faster:** on PC processors, two fields of a record with 64-bit numbers that lie next to each other, such as `x` and `y`, are read, worked out and written at once. This also works when the sums go through names such as `dx` and `dy` first, or when other lines use one of the two numbers. The results are the same to the last bit. Simulating planets takes 16% fewer processor cycles, and moving particles with 64-bit numbers 5% fewer. Particles with 32-bit numbers take as long as before.
+- Sums with 64-bit numbers read a field or an item right from memory, as those with 32 bits already did.
+- ARM processors and browsers still work out one 64-bit number at a time.
+
 ### 0.3.139
 
 - **Faster recursion:** when a function calls itself and always passes on the same list or other value, that value now stays in one register. Before, every call saved it and read it back, and the processor had to wait for that. Building many small trees takes 98 ms instead of 114, and searching trees about 57 instead of 67. It works for up to two such values, and not for functions that call each other in turns.

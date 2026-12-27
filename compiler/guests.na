@@ -93,7 +93,7 @@ fn ask(m: Maker, who: [int], counts: [int], o: Op, i: int, start: int)
     for j in 0..length(value.args)
       ask(m, who, counts, value, j, start)
     return
-  if value.wide
+  if value.wide or value.twin or starts_with(o.kind, "twin_")
     return
   if value.kind == "const"
     if o.kind == "call"

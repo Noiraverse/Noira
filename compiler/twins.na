@@ -1,0 +1,401 @@
+noira 1
+# Works with two neighbouring numbers of 64 bits at once, such as `b.x` and `b.y`, on processors for x64. In
+#
+#   let dx = a.x - b.x
+#   let dy = a.y - b.y
+#   a.vx -= dx * mass
+#   a.vy -= dy * mass
+#
+# both differences are one instruction, and so are both products and both of the last lines. `pairs.na` does this for numbers
+# with 32 bits and two lines that follow each other. This one looks at the finished ops of a function instead, so it also finds
+# what the lines have in common with others.
+#
+# shortcut: ARM processors have such instructions too, but only x64 does this so far.
+#
+# It begins with two fields next to each other that are set in the same part, and goes on with what their new values are made of. Each
+# number is still rounded alone and in the same way, so the results are the same to the last bit.
+#
+# The ops with two numbers have `twin`, and are in a register for numbers or take two places on the stack. A call would lose
+# half of them, so parts with a call are left alone.
+#   twin_field, set_twin     read and write two fields. `tag` and `most` are the kinds of memory
+#   twin_of                  makes two numbers out of two values
+#   twin_low, twin_high      one of the two
+#   twin_add, twin_subtract, twin_multiply, twin_divide, twin_root      sums
+use lex
+use parse
+use check
+use middle
+use registers
+
+# `at` is the part, `ops` its old ops, and `spots` the place of each op of the function in there, or -1. `after` are the new ops
+# behind each old one, and `front` is the last place where only those can be that every part begins with. `lows`, `highs` and `made` are
+# the pairs up to here. `mates` says for each kind of memory which one is set together with it, -1 for none and -2 for
+# several. `alone` are the ops that set a field alone. `skip` is the first of the two that are set now.
+record Twins at=0 ops:[int] spots:[int] after:[[int]] front=0 lows:[int] highs:[int] made:[int] tags:[int] mates:[int] alone:[int] skip=-1
+
+fn find_twins(m: Maker)
+  let some = false
+  for o in m.ops
+    if o.wide
+      return
+    some = some or o.long
+  if not some
+    return
+  let t = Twins()
+  for i in 0..length(m.ops)
+    push(t.spots, -1)
+  for at in m.order
+    if can_have_twins(m, m.parts[at])
+      note_mates(t, m, m.parts[at].ops)
+    else
+      for v in m.parts[at].ops
+        if is_set(m.ops[v])
+          push(t.alone, v)
+  for at in m.order
+    if can_have_twins(m, m.parts[at])
+      look_for_twins(t, m, at)
+
+fn is_set(o: Op) -> bool
+  return o.kind == "set_field" and o.size == 8
+
+fn can_have_twins(m: Maker, part: Block) -> bool
+  let count = 0
+  for v in part.ops
+    if is_call(m.ops[v])
+      return false
+    if is_set(m.ops[v])
+      count += 1
+  return count > 1
+
+fn note_mates(t: Twins, m: Maker, ops: [int])
+  for i in 0..length(ops)
+    let o = m.ops[ops[i]]
+    if is_set(o)
+      let mate = -1
+      for other in ops
+        let b = m.ops[other]
+        # With three in a row, the first two belong together.
+        if is_set(b) and b.args[0] == o.args[0] and b.n == mate_place(m, ops, o)
+          mate = b.tag
+      if mate < 0
+        push(t.alone, ops[i])
+      else
+        add_mate(t, o.tag, mate)
+
+# Where the other one of the two fields is. Those of a record in a row are taken two by two.
+fn mate_place(m: Maker, ops: [int], o: Op) -> int
+  let before = 0
+  let found = true
+  while found
+    found = false
+    for v in ops
+      let b = m.ops[v]
+      if is_set(b) and b.args[0] == o.args[0] and b.n == o.n - before * 8 - 8
+        found = true
+    if found
+      before += 1
+  if before % 2 == 1
+    return o.n - 8
+  return o.n + 8
+
+fn add_mate(t: Twins, tag: int, mate: int)
+  for i in 0..length(t.tags)
+    if t.tags[i] == tag
+      if t.mates[i] != mate
+        t.mates[i] = -2
+      return
+  push(t.tags, tag)
+  push(t.mates, mate)
+
+fn mate_of(t: Twins, tag: int) -> int
+  for i in 0..length(t.tags)
+    if t.tags[i] == tag
+      return t.mates[i]
+  return -1
+
+fn look_for_twins(t: Twins, m: Maker, at: int)
+  let part = m.parts[at]
+  t.at = at
+  t.ops = part.ops
+  t.after = []
+  t.front = -1
+  t.lows = []
+  t.highs = []
+  t.made = []
+  for i in 0..length(t.ops)
+    let v = t.ops[i]
+    t.spots[v] = i
+    push(t.after, [])
+    if m.ops[v].kind == "phi" or m.ops[v].kind == "param"
+      t.front = i
+  let gone: [bool] = []
+  for v in t.ops
+    push(gone, false)
+  let some = false
+  for i in 0..length(t.ops)
+    let o = m.ops[t.ops[i]]
+    if is_set(o) and not gone[i]
+      let place = mate_place(m, t.ops, o)
+      let j = i + 1
+      let found = -1
+      while j < length(t.ops) and found < 0
+        let b = m.ops[t.ops[j]]
+        if is_set(b) and b.args[0] == o.args[0] and b.n == place
+          found = j
+        j += 1
+      if found >= 0
+        if set_both(t, m, i, found)
+          gone[i] = true
+          some = true
+  if some
+    take_from_twins(t, m)
+    let out: [int] = []
+    # Values from other parts are put together right behind what a part begins with.
+    for i in 0..length(t.ops)
+      if not gone[i]
+        push(out, t.ops[i])
+      for v in t.after[i]
+        push(out, v)
+    part.ops = out
+  for v in t.ops
+    t.spots[v] = -1
+
+# Sets the two fields of the ops `i` and `j` at once, where the second one was, if that helps.
+fn set_both(t: Twins, m: Maker, i: int, j: int) -> bool
+  let first = m.ops[t.ops[i]]
+  let second = m.ops[t.ops[j]]
+  if first.tag < 0 or second.tag < 0 or not is_left_alone(t, m, i, j, first.tag)
+    return false
+  let low = first
+  let high = second
+  if low.n > high.n
+    low = second
+    high = first
+  let a = low.args[1]
+  let b = high.args[1]
+  if not is_long_sum(m.ops[a]) or not is_long_sum(m.ops[b])
+    return false
+  t.skip = i
+  let gain = gain_of(t, m, a, b, 0)
+  if is_needed_elsewhere(m, b)
+    # Taking out the upper one of them is an instruction of its own.
+    gain -= 1
+  if gain < 2
+    return false
+  let base = low.args[0]
+  let place = low.n
+  let tag = low.tag
+  let more = high.tag
+  let v = twin_for(t, m, a, b)
+  second.kind = "set_twin"
+  second.args = [base, v]
+  second.n = place
+  second.tag = tag
+  second.most = more
+  return true
+
+fn is_needed_elsewhere(m: Maker, v: int) -> bool
+  let count = 0
+  for o in m.ops
+    for arg in o.args
+      if arg == v
+        count += 1
+  for part in m.parts
+    if part.by == v
+      count += 1
+  return count > 1
+
+fn is_long_sum(o: Op) -> bool
+  return o.long and starts_with(o.kind, "f64_")
+
+# Whether nothing between two ops reads or writes this kind of memory, or does something else that can be seen.
+fn is_left_alone(t: Twins, m: Maker, from: int, to: int, tag: int) -> bool
+  let i = from + 1
+  while i < to
+    let o = m.ops[t.ops[i]]
+    if i != t.skip
+      if has_effect(o) and o.kind != "set_field" and o.kind != "set_twin" or starts_with(o.kind, "load")
+        return false
+      if o.kind == "set_field" and o.tag < 0
+        return false
+      if o.tag == tag or o.kind == "set_twin" and o.most == tag
+        return false
+    i += 1
+  return true
+
+# The same for a value that was read, which only a write can change.
+fn stays_as_read(t: Twins, m: Maker, from: int, to: int, tag: int) -> bool
+  let i = from + 1
+  while i < to
+    let o = m.ops[t.ops[i]]
+    if i != t.skip and has_effect(o)
+      if o.kind != "set_field" and o.kind != "set_twin" or o.tag < 0 or o.tag == tag or o.kind == "set_twin" and o.most == tag
+        return false
+    i += 1
+  return true
+
+fn twin_made(t: Twins, a: int, b: int) -> int
+  for i in 0..length(t.made)
+    if t.lows[i] == a and t.highs[i] == b
+      return t.made[i]
+  return -1
+
+fn spot_after(t: Twins, a: int, b: int) -> int
+  let at = t.front
+  if t.spots[a] > at
+    at = t.spots[a]
+  if t.spots[b] > at
+    at = t.spots[b]
+  return at
+
+fn can_read_both(t: Twins, m: Maker, a: int, b: int) -> bool
+  let one = m.ops[a]
+  let two = m.ops[b]
+  if one.kind != "field" or two.kind != "field" or one.size != 8 or two.size != 8 or one.args[0] != two.args[0] or one.n + 8 != two.n
+    return false
+  let i = t.spots[a]
+  let j = t.spots[b]
+  if i < 0 or j < 0 or one.tag < 0 or two.tag < 0
+    return false
+  # Memory that was written in two pieces takes long to read in one piece right afterwards.
+  let mate = mate_of(t, one.tag)
+  let other = mate_of(t, two.tag)
+  if not (mate == -1 and other == -1 or mate == two.tag and other == one.tag)
+    return false
+  if is_just_set(t, m, one) or is_just_set(t, m, two)
+    return false
+  if i < j
+    return stays_as_read(t, m, i, j, one.tag)
+  return stays_as_read(t, m, j, i, two.tag)
+
+# Whether something may have set this field alone not long before. When every round of a loop has another record, what comes after the
+# read doesn't count.
+fn is_just_set(t: Twins, m: Maker, o: Op) -> bool
+  let base = m.ops[o.args[0]]
+  let loop = m.parts[t.at].loop
+  let changes = loop >= 0
+  if changes
+    changes = above(m, m.loops[loop].first, base.part)
+  for v in t.alone
+    let set = m.ops[v]
+    if set.tag == o.tag
+      if not changes or set.args[0] != o.args[0] or not comes_later(t, m, set)
+        return true
+  return false
+
+# Whether this op is in a part that every way to it leads to through this one.
+fn comes_later(t: Twins, m: Maker, o: Op) -> bool
+  return o.part != t.at and above(m, t.at, o.part)
+
+fn is_same_sum_of_longs(t: Twins, m: Maker, a: int, b: int) -> bool
+  return t.spots[a] >= 0 and t.spots[b] >= 0 and is_long_sum(m.ops[a]) and m.ops[a].kind == m.ops[b].kind and is_long_sum(m.ops[b]) and twin_kind(m.ops[a].kind) != ""
+
+fn twin_kind(kind: text) -> text
+  if kind == "f64_add" or kind == "f64_subtract" or kind == "f64_multiply" or kind == "f64_divide" or kind == "f64_root"
+    return "twin_" + slice(kind, 4, length(kind))
+  return ""
+
+# About how many instructions two at once save.
+fn gain_of(t: Twins, m: Maker, a: int, b: int, depth: int) -> int
+  if twin_made(t, a, b) >= 0
+    return 1
+  if a == b
+    return -1
+  if can_read_both(t, m, a, b)
+    return 1
+  if is_same_sum_of_longs(t, m, a, b) and depth < 20
+    let out = 1
+    for i in 0..length(m.ops[a].args)
+      out += gain_of(t, m, m.ops[a].args[i], m.ops[b].args[i], depth + 1)
+    if out > -1
+      return out
+  return -1
+
+# The op with both values. The first is the lower half.
+fn twin_for(t: Twins, m: Maker, a: int, b: int) -> int
+  let there = twin_made(t, a, b)
+  if there >= 0
+    return there
+  let o = Op(kind="twin_of", args=[a, b])
+  if a != b and can_read_both(t, m, a, b)
+    o = Op(kind="twin_field", args=[m.ops[a].args[0]], n=m.ops[a].n, tag=m.ops[a].tag, most=m.ops[b].tag)
+  else if a != b and is_same_sum_of_longs(t, m, a, b) and gain_of(t, m, a, b, 0) > -1
+    let args: [int] = []
+    for i in 0..length(m.ops[a].args)
+      push(args, twin_for(t, m, m.ops[a].args[i], m.ops[b].args[i]))
+    o = Op(kind=twin_kind(m.ops[a].kind), args=args)
+  o.number = true
+  o.twin = true
+  let v = new_twin(t, m, o)
+  push(t.lows, a)
+  push(t.highs, b)
+  push(t.made, v)
+  let spot = spot_after(t, a, b)
+  if spot < 0
+    # Nothing is in front of the first op, so this goes behind it. It only needs values from other parts.
+    spot = 0
+  push(t.after[spot], v)
+  return v
+
+fn new_twin(t: Twins, m: Maker, o: Op) -> int
+  o.part = t.at
+  push(m.ops, o)
+  push(t.spots, -1)
+  return length(m.ops) - 1
+
+# When something else needs one of two numbers that were worked out together, it takes that one from there, so that nothing is
+# worked out twice.
+fn take_from_twins(t: Twins, m: Maker)
+  for i in 0..length(t.made)
+    let v = t.made[i]
+    if starts_with(m.ops[v].kind, "twin_") and m.ops[v].kind != "twin_of" and m.ops[v].kind != "twin_field"
+      let spot = spot_after(t, t.lows[i], t.highs[i])
+      take_half(t, m, v, t.lows[i], "twin_low", spot)
+      take_half(t, m, v, t.highs[i], "twin_high", spot)
+
+fn take_half(t: Twins, m: Maker, twin: int, old: int, kind: text, spot: int)
+  # Everything that needs it has to come later.
+  for i in 0..spot + 1
+    if t.ops[i] != old
+      for arg in m.ops[t.ops[i]].args
+        if arg == old
+          return
+  for i in 0..spot + 1
+    for v in t.after[i]
+      if i < spot or comes_first(t.after[i], v, twin)
+        for arg in m.ops[v].args
+          if arg == old
+            return
+  let count = 0
+  for o in m.ops
+    for arg in o.args
+      if arg == old
+        count += 1
+  for part in m.parts
+    if part.by == old
+      count += 1
+  if count == 0
+    return
+  let one = new_twin(t, m, Op(kind=kind, number=true, long=true, args=[twin]))
+  for k in 0..length(m.ops)
+    let o = m.ops[k]
+    for i in 0..length(o.args)
+      if o.args[i] == old
+        o.args[i] = one
+  for part in m.parts
+    if part.by == old
+      part.by = one
+  let out: [int] = []
+  for v in t.after[spot]
+    push(out, v)
+    if v == twin
+      push(out, one)
+  t.after[spot] = out
+
+fn comes_first(list: [int], a: int, b: int) -> bool
+  for v in list
+    if v == b
+      return false
+    if v == a
+      return true
+  return false

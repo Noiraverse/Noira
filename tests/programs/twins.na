@@ -1,0 +1,110 @@
+# Two neighbouring fields with 64 bits are worked out at once where that is possible. The results have to be the same as one by one.
+record Body x:number64=0.0 y:number64=0.0 z:number64=0.0 vx:number64=0.0 vy:number64=0.0 vz:number64=0.0 mass:number64=1.0
+record Point x:number64=0.0 y:number64=0.0
+record Mixed a:number64=0.0 count=0 b:number64=0.0 c:number64=0.0 small=0.0
+
+fn say(b: Body)
+  print(f"{b.x} {b.y} {b.z} {b.vx} {b.vy} {b.vz}")
+
+fn pull(a: Body, b: Body, time: number64) -> number64
+  let dx = a.x - b.x
+  let dy = a.y - b.y
+  let dz = a.z - b.z
+  let far = dx * dx + dy * dy + dz * dz + 0.01
+  let much = time / (far * sqrt(far))
+  a.vx -= dx * b.mass * much
+  a.vy -= dy * b.mass * much
+  a.vz -= dz * b.mass * much
+  b.vx += dx * a.mass * much
+  b.vy += dy * a.mass * much
+  b.vz += dz * a.mass * much
+  return dy
+
+fn move(b: Body, time: number64)
+  b.x += b.vx * time
+  b.y += b.vy * time
+  b.z += b.vz * time
+
+# `a` and `b` can be the same body, and then the second line needs what the first one set.
+fn mix(a: Body, b: Body)
+  a.x = b.y * 2.0
+  a.y = b.x * 3.0
+  a.vy = b.vy / 3.0
+  a.vx = b.vx / 7.0
+
+# What is read in between, and what is set in between.
+fn between(a: Body, b: Body) -> number64
+  a.x = a.x + 1.5
+  let old = b.x
+  a.y = a.y + 1.5
+  a.vx = a.vx * 0.5
+  b.vx = 4.0
+  a.vy = a.vy * 0.5
+  return old
+
+fn turn(p: Point, sine: number64, cosine: number64)
+  let x = p.x * cosine - p.y * sine
+  let y = p.x * sine + p.y * cosine
+  p.x = x * 1.0
+  p.y = y * 1.0
+
+fn length_of(p: Point) -> number64
+  return sqrt(p.x * p.x + p.y * p.y)
+
+# More pairs at once than there are registers.
+fn crowd(a: Body, b: Body)
+  a.x = (a.x + b.x) * ((a.x - b.x) * ((a.vx + b.x) * ((a.vx - b.vx) * ((a.x + b.vx) * ((b.vx + 1.0) * ((a.x - 2.0) * ((a.vx + 3.0) * ((b.x - 4.0) * (a.x * b.vx)))))))))
+  a.y = (a.y + b.y) * ((a.y - b.y) * ((a.vy + b.y) * ((a.vy - b.vy) * ((a.y + b.vy) * ((b.vy + 1.0) * ((a.y - 2.0) * ((a.vy + 3.0) * ((b.y - 4.0) * (a.y * b.vy)))))))))
+
+fn main()
+  let bodies: [Body] = []
+  for i in 0..6
+    let k = number64(i)
+    push(bodies, Body(x=k * 1.7, y=3.0 - k, z=k / 3.0, vx=0.1 * k, vy=-0.2, vz=0.05 * k, mass=1.0 / (k + 1.0)))
+  let time: number64 = 0.01
+  let sum: number64 = 0.0
+  for step in 0..200
+    for i in 0..length(bodies)
+      for j in i + 1..length(bodies)
+        sum += pull(bodies[i], bodies[j], time)
+    for b in bodies
+      move(b, time)
+      if b.y < 0.0
+        b.y = -b.y
+        b.vy = -b.vy * 0.9
+  for b in bodies
+    say(b)
+  print(text(sum))
+  # Also with two names for the same one.
+  for i in 0..3
+    for j in 0..3
+      mix(bodies[i], bodies[j])
+      print(text(between(bodies[i], bodies[j])))
+      sum += pull(bodies[i], bodies[j], time)
+      say(bodies[i])
+  for i in 0..5
+    bodies[i].x = bodies[i].x / 1000.0
+    bodies[i].y = bodies[i].y / 1000.0
+    crowd(bodies[i], bodies[i + 1])
+    say(bodies[i])
+  let p = Point(x=3.0, y=-4.0)
+  for i in 0..10
+    turn(p, 0.6, 0.8)
+    p.x = sqrt(p.x * p.x)
+    p.y = sqrt(p.y * p.y)
+  print(f"{p.x} {p.y} {length_of(p)}")
+  let m = Mixed(a=1.0, b=2.0, c=3.0)
+  for i in 0..5
+    m.a = m.a / 3.0
+    m.count += 1
+    m.b = m.b / 3.0
+    m.c = m.c / 3.0
+  print(f"{m.a} {m.count} {m.b} {m.c}")
+  # What isn't a usual number stays that way.
+  let zero: number64 = 0.0
+  p.x = p.x / zero
+  p.y = zero * -1.0
+  print(f"{p.x} {p.y}")
+  p.x = p.x - p.x
+  p.y = p.y - zero
+  print(f"{p.x == p.x} {p.y}")

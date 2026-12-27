@@ -70,7 +70,7 @@ fn is_compare(o: Op) -> bool
 fn fold_address(m: Maker, o: Op)
   fold_scaled(m, o)
   let kind = o.kind
-  if kind == "field" or kind == "set_field"
+  if kind == "field" or kind == "set_field" or kind == "twin_field" or kind == "set_twin"
     fold_field(m, o)
   if kind == "and" and is_const(m, o.args[1]) and m.ops[o.args[1]].n == 4294967295 and m.ops[o.args[0]].kind == "mul"
     # A multiplication of 32 bits leaves out the others by itself.
@@ -291,8 +291,12 @@ fn give_places_with(m: Maker, r: Registers, s: Seat) -> Places
             let from = m.parts[part.from[j]]
             use_value(m, o.args[j], from.end, from, weight_of(m, from.loop))
         else
-          for arg in o.args
-            use_value(m, arg, o.start - 1, part, weight)
+          for k in 0..length(o.args)
+            if k == 1 and r.in_place and o.number and has_order(o) and o.args[0] != o.args[1]
+              # The result can't go where the second value is, which would take two moves.
+              use_value(m, o.args[k], o.start, part, weight)
+            else
+              use_value(m, o.args[k], o.start - 1, part, weight)
         if is_call(o) and not (part.how == "stop" and i == length(part.ops) - 1)
           push(s.calls, o.start - 1)
           push(s.before, s.before[length(s.before) - 1] + weight)
@@ -491,7 +495,7 @@ fn add_wished(out: [int], m: Maker, r: Registers, c: Company, v: int, phi: int)
 # Most instructions for x64 write over their first value. When the result goes where the second one is and the two can't change places, that
 # takes two moves more.
 fn has_order(o: Op) -> bool
-  return o.kind == "sub" or o.kind == "fsub" or o.kind == "fdiv"
+  return o.kind == "sub" or o.kind == "fsub" or o.kind == "fdiv" or o.kind == "f64_subtract" or o.kind == "f64_divide" or o.kind == "twin_subtract" or o.kind == "twin_divide"
 
 # Where a function gets this value. On the stack it is `slots_from` and then how many are in front of it.
 fn param_place(m: Maker, r: Registers, v: int) -> int
@@ -700,7 +704,13 @@ fn give_slots(m: Maker, r: Registers, s: Seat, c: Company, out: Places)
           slot += 1
         if slot == length(ends)
           push(ends, 0)
-        ends[slot] = o.end
+        if o.twin and not saves
+          # It takes two places next to each other, which nothing else gets.
+          slot = length(ends)
+          push(ends, 1000000000)
+          push(ends, 1000000000)
+        else
+          ends[slot] = o.end
         if saves
           for i in 0..s.spans_of[v]
             let span = s.spans[s.spans_at[v] + i]
