@@ -481,6 +481,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.138
+
+- **Android:** the Java part of an app tells the program at once when an app comes, goes, changes or is paused, so a home screen can show it right away. Noice 0.1.114 has it in `window.changed_apps`.
+
 ### 0.3.137
 
 - **Less memory and faster on Linux and Android:** a program begins with room for lists that get very long, so those hardly ever move, and memory from 4 MB on is in larger pages. When a long list does move, the system gets its old place back. Reading and writing a lot of JSON takes 38 and 0.6 ms instead of 44 and 1.0, and a program that reads nested lists needs 210 MB instead of 258.

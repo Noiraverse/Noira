@@ -15,9 +15,11 @@ import android.app.WallpaperManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.TypedArray;
@@ -85,6 +87,8 @@ public class Phone extends NativeActivity implements Runnable {
     static final int WIDGET_CHANGED = 5, WIDGET_ADDED = 6;
     // And what an app's own Java part says to it.
     static final int OWN_WORDS = 7;
+    // An app came, went or changed, with its package. The program hears of these from when it asks for the apps for the first time.
+    static final int APP_CHANGED = 8;
     // From the program: open the keyboard for a text or for a password, close it, and show the menu with "Copy" and "Paste" or take it
     // away. For the menu, two numbers follow: where the finger is, in dots from the left and the top of what the program draws.
     // AROUND is the text around the cursor, after four numbers: how many messages the program had by then, how many bytes are before the
@@ -157,6 +161,7 @@ public class Phone extends NativeActivity implements Runnable {
     int does;
     boolean hearsBack;
     boolean tellsShown;
+    boolean hearsApps;
     // Lets Android go on, while it waits for a picture.
     Runnable goesOn;
     // Where icons are on the screen, by "package/class" and by the package alone.
@@ -733,6 +738,7 @@ public class Phone extends NativeActivity implements Runnable {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return new byte[1];
         } else if (what == APPS || what == APPS_NOW) {
+            hearOfApps();
             StringBuilder out = new StringBuilder();
             for (ResolveInfo each : all.queryIntentActivities(opens, 0)) {
                 String name = each.loadLabel(all).toString().replace("\0", "");
@@ -1098,6 +1104,39 @@ public class Phone extends NativeActivity implements Runnable {
                 say(OWN_WORDS, what);
             }
         });
+    }
+
+    void hearOfApps() {
+        if (hearsApps) {
+            return;
+        }
+        hearsApps = true;
+        BroadcastReceiver hears = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent news) {
+                // An update removes the old one first, and then the new one comes.
+                if (news.getAction().equals(Intent.ACTION_PACKAGE_REMOVED) && news.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                    return;
+                }
+                if (news.getData() != null) {
+                    say(APP_CHANGED, news.getData().getSchemeSpecificPart());
+                    return;
+                }
+                String[] all = news.getStringArrayExtra(Intent.EXTRA_CHANGED_PACKAGE_LIST);
+                for (String each : all == null ? new String[0] : all) {
+                    say(APP_CHANGED, each);
+                }
+            }
+        };
+        IntentFilter one = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
+        one.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        one.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        one.addDataScheme("package");
+        getApplicationContext().registerReceiver(hears, one);
+        // Apps that are paused or go on, which Android tells since version 9.
+        IntentFilter several = new IntentFilter("android.intent.action.PACKAGES_SUSPENDED");
+        several.addAction("android.intent.action.PACKAGES_UNSUSPENDED");
+        getApplicationContext().registerReceiver(hears, several);
     }
 
     void tell(int what, byte[] more) {
