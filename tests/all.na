@@ -774,7 +774,7 @@ fn test_runtime(t: Tests) or mistake
   check_that(t, "a program that loads it", code == 0, try read_file(said))
   if on_windows()
     let got = join(try output_of(t, folder + "/loads.exe", [], folder, false), "\n")
-    check_that(t, "what both do together", got == "from the part 1\n100001 100001\npart.na:17:23: this list has 100002 items, counted from 0, and none at 100007.\nexit 1", got)
+    check_that(t, "what both do together", got == "from the part 1\n100001 100001\npart.na:17:23: there is no item 100007 in this list. Its 100002 items go from 0 to 100001.\nexit 1", got)
   try write_file(folder + "/wrong.na", "noira 1\nuse asks\n\nfn title() -> text\n  return text(1)\n\nfn main()\n  ask()\n")
   try write_file(folder + "/asks.na", "fn ask()\n  print(title())\n")
   try write_file(folder + "/wrong.txt", "wrong.na\n")
@@ -789,7 +789,7 @@ fn test_runtime(t: Tests) or mistake
   code = exit_code(start(t.compiler, ["build", folder + "/short.txt", "--runtime-functions", "--out", made], "", said))
   check_that(t, "a tool's program without what nothing calls", code == 0, try read_file(said))
   let ran = join(try output_of(t, made, [], folder, false), "\n")
-  check_that(t, "what it says", ran == "\" # named\nshort.na:10:19: this list has 1 item, counted from 0, and none at 7.\nexit 1", ran)
+  check_that(t, "what it says", ran == "\" # named\nshort.na:10:19: there is no item 7 in this list. It only has item 0.\nexit 1", ran)
 
 # The golden rule. `bootstrap.bat` has to accept an honest compiler, and refuse one that was changed or that hides a
 # backdoor. The one with the backdoor does no harm, and is only made in the folder of the tests.

@@ -2,11 +2,13 @@ noira 1
 # What programs need from Windows, whose functions start with `win_` here. `linux.na` has the same for Linux.
 
 fn more_memory(size: int) -> int
+  # MEM_COMMIT and MEM_RESERVE, PAGE_READWRITE
   let at = win_VirtualAlloc(0, size, 12288, 4)
   if at == 0
     pour_out()
+    # Not with `print_error`, which needs memory itself.
     let message = "out of memory\n"
-    win_WriteFile(win_GetStdHandle(-12), address(message) + 8, length(message), globals() + 24, 0)
+    write_from(win_GetStdHandle(-12), address(message) + 8, length(message))
     win_ExitProcess(101)
   return at
 
@@ -17,64 +19,79 @@ fn large_memory(size: int, usual: int) -> int
 fn lend_memory(at: int, size: int)
   return
 
-# Windows gives some numbers back in half of 8 bytes, and the other half can be anything.
+# Functions of Windows that give 32 bits leave anything in the upper half.
 fn half(n: int) -> int
   return bit_and(n, 4294967295)
 
-# Windows wants text in pieces of two bytes, with a 0 at the end. 65001 stands for UTF-8.
+# Windows wants wide text, which is UTF-16: two bytes for most letters, four for the others, and a 0 at the end. 65001 is UTF-8.
 
 fn wide_size(what: text) -> int
-  if length(what) == 0
+  if what == ""
     return 0
   return half(win_MultiByteToWideChar(65001, 0, address(what) + 8, length(what), 0, 0))
 
 fn wide(what: text) -> int
-  let size = wide_size(what)
-  let out = alloc(size * 2 + 2)
-  if size > 0
-    win_MultiByteToWideChar(65001, 0, address(what) + 8, length(what), out, size)
+  # It never has more pieces than bytes, and what `alloc` gives is 0, so the end is there already.
+  let room = length(what)
+  let out = alloc(room * 2 + 2)
+  if room > 0
+    win_MultiByteToWideChar(65001, 0, address(what) + 8, room, out, room)
   return out
 
 fn text_of_wide(from: int) -> text
-  # This counts the 0 too.
-  let size = half(win_WideCharToMultiByte(65001, 0, from, -1, 0, 0, 0, 0))
+  let count = 0
+  while bit_and(load(from + count * 2), 65535) != 0
+    count += 1
+  if count == 0
+    return ""
+  let size = half(win_WideCharToMultiByte(65001, 0, from, count, 0, 0, 0, 0))
   let out = new_text(size)
-  win_WideCharToMultiByte(65001, 0, from, -1, out + 8, size, 0, 0)
-  store(out, size - 1)
+  win_WideCharToMultiByte(65001, 0, from, count, out + 8, size, 0, 0)
   return text_at(out)
 
 # Output.
 
+# -11 is the output, and -12 is for mistakes. A console shows bytes in its own old alphabet, but wide text as it is.
 fn write_to(where: int, line: text)
   let out = win_GetStdHandle(where)
-  let written = globals() + 24
-  if not win_GetConsoleMode(out, globals() + 32)
+  if win_GetConsoleMode(out, globals() + 32)
+    write_to_console(out, line)
+  else
     write_from(out, address(line) + 8, length(line))
-    return
-  # A console shows other letters than UTF-8 has, unless it gets wide ones. It doesn't take very many at once.
+
+fn write_to_console(out: int, line: text)
+  let from = load(globals())
+  let end = load(globals() + 8)
   let left = wide_size(line)
-  let from = wide(line)
+  let at = wide(line)
+  let done = globals() + 24
   while left > 0
-    let now = smaller(left, 8000)
-    # The first half of a letter that takes two pieces.
-    if now < left and bit_and(load_byte(from + now * 2 - 1), 252) == 216
-      now -= 1
-    store(written, 0)
-    if not win_WriteConsoleW(out, from, now, written, 0) or load(written) == 0
-      return
-    from += load(written) * 2
-    left -= load(written)
+    # Older consoles only take about 32000 at once.
+    let step = smaller(left, 16000)
+    # The first half of a letter that takes two pieces stays with the second one.
+    if step < left and bit_and(load_byte(at + step * 2 - 1), 252) == 216
+      step -= 1
+    store(done, 0)
+    if not win_WriteConsoleW(out, at, step, done, 0) or load(done) == 0
+      break
+    at += load(done) * 2
+    left -= load(done)
+  give_back(from, end)
 
 fn write_from(out: int, start: int, size: int)
-  let written = globals() + 24
-  let from = start
+  wrote_all(out, start, size)
+
+# Gives back whether everything was written.
+fn wrote_all(out: int, start: int, size: int) -> bool
+  let done = globals() + 24
   let left = size
   while left > 0
-    store(written, 0)
-    if not win_WriteFile(out, from, smaller(left, 1073741824), written, 0) or load(written) == 0
-      return
-    from += load(written)
-    left -= load(written)
+    store(done, 0)
+    # Windows takes less than 4 GB at once.
+    if not win_WriteFile(out, start + size - left, smaller(left, 1073741824), done, 0) or load(done) == 0
+      return false
+    left -= load(done)
+  return true
 
 # `prints.na` calls these three.
 fn say_now(what: text)
@@ -93,7 +110,7 @@ fn print_error_text(what: text)
 
 fn quit(code: int)
   pour_out()
-  win_ExitProcess(half(code))
+  win_ExitProcess(code)
 
 # What `linux.na` says about it. A console gives wide text, and its lines end in two bytes, 13 and 10.
 fn read_some(into: int, room: int) -> int
@@ -159,7 +176,7 @@ fn environment_of(name: text) -> text
   win_GetEnvironmentVariableW(wide_name, out, size)
   return text_of_wide(out)
 
-# Others can use the file at the same time. -1 when it can't be opened.
+# -1 when it can't be opened. Others may read, write and delete the file meanwhile.
 fn open(path: text, access: int, how: int) -> int
   if has_zero(path)
     return -1
@@ -174,44 +191,40 @@ fn cannot(what: text, path: text)
 
 # The address of its text, or 0.
 fn read_all(path: text) -> int
+  # GENERIC_READ and OPEN_EXISTING
   let file = open(path, 2147483648, 3)
-  let size = globals() + 32
   if file == -1
     return 0
-  if not win_GetFileSizeEx(file, size)
+  let got = globals() + 24
+  if not win_GetFileSizeEx(file, got)
     win_CloseHandle(file)
     return 0
-  let out = new_text(load(size))
+  let size = load(got)
+  let out = new_text(size)
   let done = 0
-  let got = globals() + 24
-  while done < load(out)
+  while done < size
     store(got, 0)
-    if not win_ReadFile(file, out + 8 + done, smaller(load(out) - done, 1073741824), got, 0)
-      win_CloseHandle(file)
+    # Windows takes less than 4 GB at once.
+    if not win_ReadFile(file, out + 8 + done, smaller(size - done, 1073741824), got, 0)
       forget_text(out)
+      win_CloseHandle(file)
       return 0
-    # The file became shorter in the meantime.
+    # The file got shorter meanwhile.
     if load(got) == 0
-      store(out, done)
+      break
     done += load(got)
+  store(out, done)
   win_CloseHandle(file)
   return out
 
 # Gives back whether all of it was written.
 fn write_whole(path: text, what: text) -> bool
+  # GENERIC_WRITE and CREATE_ALWAYS
   let file = open(path, 1073741824, 2)
   if file == -1
     return false
-  let done = 0
-  let written = globals() + 24
-  while done < length(what)
-    store(written, 0)
-    let now = smaller(length(what) - done, 1073741824)
-    if not win_WriteFile(file, address(what) + 8 + done, now, written, 0) or load(written) == 0
-      win_CloseHandle(file)
-      return false
-    done += load(written)
-  return win_CloseHandle(file)
+  let fine = wrote_all(file, address(what) + 8, length(what))
+  return win_CloseHandle(file) and fine
 
 # A file that is already there with the new name goes away.
 fn rename_file(old: text, new: text) -> bool
@@ -237,104 +250,104 @@ fn platform_name() -> text
 
 # Programs.
 
-# The words after the name of the program, split as Windows programs do: a space ends a word outside of quotes, `\"`
-# is a quote, and so is `""` inside quotes. Any other `\` is just that.
+# Windows gives all words as one line, and each program takes it apart by itself. This does it as programs in C do:
+# https://learn.microsoft.com/en-us/cpp/c-language/parsing-c-command-line-arguments
 fn words() -> [text]
   let line = text_of_wide(win_GetCommandLineW())
   let out: [text] = []
-  let size = length(line)
-  let i = 0
-  let quoted = false
-  while i < size and (quoted or not is_space(line[i]))
-    if line[i] == 34
-      quoted = not quoted
-    i += 1
-  i = after_spaces(line, i)
-  quoted = false
-  let word: [int] = []
-  while i < size
-    let c = line[i]
-    i += 1
-    if is_space(c) and not quoted
-      push(out, from_bytes(word))
-      word = []
-      i = after_spaces(line, i)
-    else if c == 92
-      let count = 1
-      while i < size and line[i] == 92
-        count += 1
-        i += 1
-      if i < size and line[i] == 34
-        if count % 2 == 1
-          i += 1
-          add_slashes(word, count / 2)
-          push(word, 34)
-        else
-          add_slashes(word, count / 2)
-      else
-        add_slashes(word, count)
-    else if c == 34 and quoted
-      if i < size and line[i] == 34
-        push(word, 34)
-        i += 1
-      else if i < size
-        quoted = false
-    else if c == 34
-      quoted = true
-    else
-      push(word, c)
-  if quoted or length(word) > 0
+  let at = after_spaces(line, after_program(line))
+  while at < length(line)
+    let word: [int] = []
+    at = after_spaces(line, read_word(line, at, word))
     push(out, from_bytes(word))
   return out
+
+# The name of the program comes first. A `\` is nothing special there.
+fn after_program(line: text) -> int
+  let quoted = false
+  for i in 0..length(line)
+    if line[i] == 34
+      quoted = not quoted
+    else if is_space(line[i]) and not quoted
+      return i
+  return length(line)
+
+# Puts the word at `from` into `word`, and gives back where it ends.
+fn read_word(line: text, from: int, word: [int]) -> int
+  let quoted = false
+  let slashes = 0
+  let at = from
+  while at < length(line) and (quoted or not is_space(line[at]))
+    let c = line[at]
+    at += 1
+    if c == 92
+      slashes += 1
+    else if c == 34
+      # In front of a quote, two `\` are one, and one that is left makes the quote a usual letter.
+      add_slashes(word, slashes / 2)
+      if slashes % 2 == 1
+        push(word, 34)
+      else if quoted and at < length(line) and line[at] == 34
+        push(word, 34)
+        at += 1
+      else
+        quoted = not quoted
+      slashes = 0
+    else
+      add_slashes(word, slashes)
+      slashes = 0
+      push(word, c)
+  add_slashes(word, slashes)
+  return at
 
 fn is_space(c: int) -> bool
   return c == 32 or c == 9
 
 fn after_spaces(line: text, from: int) -> int
-  let i = from
-  while i < length(line) and is_space(line[i])
-    i += 1
-  return i
+  let at = from
+  while at < length(line) and is_space(line[at])
+    at += 1
+  return at
 
 fn add_slashes(word: [int], count: int)
   for i in 0..count
     push(word, 92)
 
-# One word as `words` reads it back.
+# Writes a word so that `read_word` and programs in C get it back. `always` puts it in quotes, even when it doesn't need them.
 fn add_word(line: [int], word: text, always: bool)
   let quoted = always or word == ""
   for i in 0..length(word)
-    if is_space(word[i])
-      quoted = true
+    quoted = quoted or word[i] <= 32
   if quoted
     push(line, 34)
   let slashes = 0
   for i in 0..length(word)
     let c = word[i]
+    if c == 34
+      # All those in front of it a second time, and one for the quote.
+      add_slashes(line, slashes + 1)
     if c == 92
       slashes += 1
     else
-      if c == 34
-        add_slashes(line, slashes + 1)
       slashes = 0
     push(line, c)
   if quoted
     add_slashes(line, slashes)
     push(line, 34)
 
-# Windows gives `.bat` and `.cmd` files to its shell, which reads quotes in another way. So a word could become a
-# command there, and they are left out.
+# Windows runs these with cmd.exe, which reads the words in another way, so a word could become a command. It ignores dots and
+# spaces at the end of a name.
 fn is_script(program: text) -> bool
   let end = length(program)
-  while end > 0 and (program[end - 1] == 32 or program[end - 1] == 46)
+  while end > 0 and (program[end - 1] == 46 or program[end - 1] == 32)
     end -= 1
-  if end < 4
+  if end < 4 or program[end - 4] != 46
     return false
-  let last: [int] = []
-  for i in end - 4..end
-    push(last, bit_or(program[i], 32))
-  let kind = from_bytes(last)
-  return kind == ".bat" or kind == ".cmd"
+  let ending = ""
+  for i in end - 3..end
+    # 32 makes a capital letter small.
+    ending += from_bytes([bit_or(program[i], 32)])
+  return ending == "bat" or ending == "cmd"
 
 fn path_of_this() -> text
   # As long as a path can be, with a 0 at the end.
@@ -342,22 +355,37 @@ fn path_of_this() -> text
   win_GetModuleFileNameW(0, out, 32767)
   return text_of_wide(out)
 
-# Where a program is. A name without a folder is only looked up in the folders of PATH. Windows itself would first look
-# in the current folder, where anybody could have put something. And it would look for `build/game.exe` in the folder of
-# this program first, so a name with a folder becomes a full path.
+# "" when there is none. Windows itself would look in the current folder first, where anybody could have put a program.
 fn find_program(program: text) -> text
-  for i in 0..length(program)
-    if program[i] == 92 or program[i] == 47 or program[i] == 58
-      return full_path(program)
-  let name = wide("PATH")
-  let size = half(win_GetEnvironmentVariableW(name, 0, 0))
-  let folders = alloc(size * 2 + 2)
-  win_GetEnvironmentVariableW(name, folders, size)
-  let out = alloc(65536)
-  let found = half(win_SearchPathW(folders, wide(program), wide(".exe"), 32768, out, 0))
-  if size == 0 or found == 0 or found >= 32768
+  if program == "" or has_zero(program)
     return ""
-  return text_of_wide(out)
+  let ending = ".exe"
+  for i in 0..length(program)
+    if ends_folder(program[i]) or program[i] == 58
+      return full_path(program)
+    if program[i] == 46
+      ending = ""
+  let out = find_in_folders(program + ending)
+  # The dot could be a part of the name, as in `tool-1.2`.
+  if out == "" and ending == ""
+    return find_in_folders(program + ".exe")
+  return out
+
+fn find_in_folders(name: text) -> text
+  let folders = environment_of("PATH")
+  let folder: [int] = []
+  for i in 0..length(folders) + 1
+    if i == length(folders) or folders[i] == 59
+      let place = from_bytes(folder)
+      clear(folder)
+      # An empty one would be the current folder.
+      if place != "" and place != "."
+        let path = place + "\\" + name
+        if is_there(path) and not is_folder(path)
+          return full_path(path)
+    else if folders[i] != 34
+      push(folder, folders[i])
+  return ""
 
 # Or "" when there is no such path.
 fn full_path(path: text) -> text
@@ -375,15 +403,19 @@ fn launch(program: text, given: [text], folder: text, output: text, tied: bool, 
     group()
   let from = load(globals())
   let end = load(globals() + 8)
-  let line: [int] = []
-  let path = find_program(program)
-  let bad = path == "" or is_script(path) or has_zero(program) or has_zero(folder)
+  let bad = has_zero(program) or has_zero(folder)
   for i in 0..length(program)
-    if program[i] == 34
-      bad = true
-  add_word(line, path, true)
+    bad = bad or program[i] == 34
   for word in given
     bad = bad or has_zero(word)
+  let path = ""
+  if not bad
+    path = find_program(program)
+  bad = bad or path == "" or is_script(path)
+  let line: [int] = []
+  # In quotes, because Windows would try `C:\Program.exe` for `C:\Program Files\x.exe`.
+  add_word(line, path, true)
+  for word in given
     push(line, 32)
     add_word(line, word, false)
   # How to start it, which begins with its own size, and room for what Windows says about it.

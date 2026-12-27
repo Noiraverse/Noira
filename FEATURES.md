@@ -508,6 +508,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.156
+
+- **Faster:** `text` of a `number` takes about 17 nanoseconds instead of 58, and for very large or small ones instead of 880 to 1,320. `%` between numbers takes 3 instead of 32, and 7 instead of 290 when one is far larger than the other. Measured on a Core i7-14700K. The results are the same to the last bit.
+- **Changed:** the messages for a wrong index, slice, shift, `pop`, byte or `int` have new words, such as `there is no item 5 in this list. Its 3 items go from 0 to 2.`
+- **Fixed:** on Windows, `run("tool-1.2")` finds `tool-1.2.exe` in the folders of `PATH`.
+
 ### 0.3.155
 
 - **New:** text boxes work in a `noira.Pane`, with the keyboard on the screen and a real one. The window needs the keys for that, so its place has to be without `FLAG_NOT_FOCUSABLE`. It was tried on a virtual phone with Android 17.

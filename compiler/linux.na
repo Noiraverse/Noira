@@ -226,20 +226,21 @@ fn folders() -> text
     return "/bin:/usr/bin"
   return out
 
-# Where a program is. A name without a folder is only looked up in the folders of PATH. An empty one there would mean
-# the current folder, where anybody could have put something, so it is left out.
+# "" when there is none.
 fn find_program(program: text) -> text
   for i in 0..length(program)
     if program[i] == 47
       return program
-  let line = folders() + ":"
-  let from = 0
-  for i in 0..length(line)
-    if line[i] == 58
-      let path = slice(line, from, i) + "/" + program
-      if i > from and can_run(path)
-        return path
-      from = i + 1
+  let places = folders()
+  let start = 0
+  for i in 0..length(places) + 1
+    if i == length(places) or places[i] == 58
+      # An empty one would be the current folder, where anybody could have put a program.
+      if i > start
+        let path = slice(places, start, i) + "/" + program
+        if can_run(path)
+          return path
+      start = i + 1
   return ""
 
 # A usual file, which this user can run.

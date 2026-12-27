@@ -2,22 +2,24 @@ noira 1
 # What every program needs while it runs: text, lists, files and stopping on a mistake. `builtins.na` adds it
 # to each program.
 #
-# A text is an address: 8 bytes with the length, then the bytes. A list is an address too: the length, how many items
+# A text is the address of 8 bytes that say how many bytes it has, and then those. A list is the address of three
+# times 8 bytes: how many items it has, how many
 # there is room for, and the address of the items. Everything in a record or a variable takes 8 bytes. Memory
-# is never given back, and always starts as 0.
+# from the system is 0, and so is all that `alloc` gives out. Nothing here is ever given back. For newer programs,
+# `memory.na` replaces some of these functions and frees what nobody needs any more.
 #
 # Only the runtime has these functions:
-#   load, store              8 bytes at an address
-#   load_byte, store_byte    one byte
+#   load, store              the 8 bytes at an address
+#   load_byte, store_byte    one byte, from 0 to 255
 #   load_small, store_small  an int of 32 bits
-#   copy, same_bytes         from, to and count
+#   copy, same_bytes         copies bytes or compares them: from, to, and how many
 #   same_sixteen             which of the 16 bytes at an address are the same as in an int that has one byte 8 times, the first
 #                            one in the lowest bit. Only where `sixteen_at_once` says so
 #   sixteen_apart            how far those bits are apart, as a power of 2: 0 for bits next to each other, and 2 for every fourth one
 #   same_numbers             the same for a list of numbers. It is always `false` where nothing does that at once
-#   address, text_at         a text or list as its address, and back
-#   bits, number_at          the 32 bits of a number, and back
-#   truncated                a number without the part after its dot
+#   address, text_at         the address of a text or a list, and the text at an address
+#   bits, number_at          the 32 bits of a number as an int, and back
+#   truncated                a number as an int, without what is after the dot
 #   root                     the square root of a number
 #   near_places, find_squares, count_places, find_targets, pack, both_bits, move_along      many things at once, as `lanes.na` says
 #   wide_...                 the same with 8 numbers at once, as `wide.na` says. `wide_ready` is whether they work here,
@@ -43,20 +45,30 @@ noira 1
 
 # Memory.
 
+# 64 bytes behind each piece can be read, so that loops may look at whole words or more. Large pieces begin where eight
+# numbers can be loaded at once without crossing a line of the cache.
 fn alloc(size: int) -> int
-  let need = bit_and(size + 7, -8)
-  if need == 0
-    need = 8
   let at = load(globals())
-  # Reading 32 bytes at once is slower where they are in two blocks of the processor's memory. That matters for long lists.
-  if need >= 512
+  if size >= 512
     at = bit_and(at + 31, -32)
-  # Something that looks at many items at once may look a little past the end.
-  if at + need + 64 > load(globals() + 8)
-    let room = need + at_once()
-    at = more_memory(room)
-    store(globals() + 8, at + room)
-  store(globals(), at + need)
+  let end = at + whole_words(size)
+  if end + 64 > load(globals() + 8)
+    return alloc_in_new(size)
+  store(globals(), end)
+  return at
+
+fn whole_words(size: int) -> int
+  if size <= 8
+    return 8
+  return bit_and(size + 7, -8)
+
+fn alloc_in_new(size: int) -> int
+  # 32 more, because not every system gives out memory that begins at a multiple of 32.
+  let room = whole_words(size) + 96 + at_once()
+  let from = more_memory(room)
+  let at = bit_and(from + 31, -32)
+  store(globals(), at + whole_words(size))
+  store(globals() + 8, from + room)
   return at
 
 # How much more than it needs the program asks the system for.
@@ -76,27 +88,26 @@ fn give_back(from: int, end: int)
   store(globals(), from)
 
 fn new_text(size: int) -> int
-  let at = alloc(size + 8)
-  store(at, size)
-  return at
+  let out = alloc(size + 8)
+  store(out, size)
+  return out
 
 # `memory.na` frees it.
 fn forget_text(at: int)
   return
 
-# The items take `size` bytes each: 4 for a number, 1 for a bool and 8 for anything else.
 fn new_list(count: int, size: int) -> int
   let list = alloc(24)
   store(list, count)
   store(list + 8, count)
-  # Without items there is room for none, so nothing is ever read or written there.
+  # An empty list has no items, but this address can be read.
   let items = list
   if count > 0
     items = alloc(count * size)
   store(list + 16, items)
   return list
 
-# Stopping.
+# Mistakes.
 
 # Where a mistake is: the number of the file, counted from 1, in the highest bits, then 24 bits for the line and 24 for the column.
 # `small_place` in `x64.na` puts most of them into 32 bits, because programs have a lot of them: 8 for the file, 4 for what
@@ -110,22 +121,26 @@ fn whole_place(at: int) -> int
 
 fn stop(small: int, message: text)
   let at = whole_place(small)
-  let names = load(load(globals() + 16) + 16)
-  let name = text_at(load(names + shift_right(at, 48) * 8 - 8))
+  let files = load(load(globals() + 16) + 16)
+  let file = text_at(load(files + shift_right(at, 48) * 8 - 8))
   let line = bit_and(shift_right(at, 24), 16777215)
-  print_error(name + ":" + text(line) + ":" + text(bit_and(at, 16777215)) + ": " + message)
+  print_error(file + ":" + text(line) + ":" + text(bit_and(at, 16777215)) + ": " + message)
   exit(1)
 
 fn many(count: int, what: text) -> text
   if count == 1
-    return text(count) + " " + what
+    return "1 " + what
   return text(count) + " " + what + "s"
 
 fn bad_item(size: int, index: int, at: int)
-  stop(at, "this list has " + many(size, "item") + ", counted from 0, and none at " + text(index) + ".")
+  if size == 0
+    stop(at, "there is no item " + text(index) + ", because this list is empty.")
+  stop(at, "there is no item " + text(index) + " in this list. " + places(size, "item"))
 
 fn bad_byte(size: int, index: int, at: int)
-  stop(at, "this text has " + many(size, "byte") + ", counted from 0, and none at " + text(index) + ".")
+  if size == 0
+    stop(at, "there is no byte " + text(index) + ", because this text is empty.")
+  stop(at, "there is no byte " + text(index) + " in this text. " + places(size, "byte"))
 
 # Between the line and the column, `at` also has what the program wrote: `+`, `-`, `*`, a `-` in front, `//` or `abs`, and
 # 8 more when `a` and `b` are swapped. One value less keeps functions for browsers small, where each has to fit in the stack.
@@ -158,22 +173,23 @@ fn bad_zero(at: int)
 fn too_deep(at: int)
   stop(at, "too many calls are inside each other here.")
 
+fn places(size: int, what: text) -> text
+  if size == 1
+    return "It only has " + what + " 0."
+  return "Its " + many(size, what) + " go from 0 to " + text(size - 1) + "."
+
 fn bad_shift(by: int, at: int)
-  stop(at, "a shift goes from 0 to 63 places, and this is " + text(by) + ".")
+  stop(at, "can't shift by " + text(by) + ". It has to be from 0 to 63.")
 
-# Lists. The items can be of any type, so they are passed as the 8 bytes they are.
+# Lists.
 
-# `lower.na` writes the rest of `push`. This is for when a list has no room left.
+# The old items stay behind here, so a long list takes larger steps.
 fn make_room(list: int, size: int)
   let count = load(list)
-  let room = count * 2 + 4
-  # What a list leaves behind stays in memory, and room that nothing uses yet takes none. So a long one gets more at once.
+  let more = 4
   if count * size >= 32768
-    room = count * 4
-  let items = alloc(room * size)
-  copy(load(list + 16), items, count * size)
-  store(list + 8, room)
-  store(list + 16, items)
+    more = count * 2
+  move_items(list, size, more)
 
 # The same for `more` items at once.
 fn make_room_for(list: int, size: int, more: int)
@@ -182,7 +198,6 @@ fn make_room_for(list: int, size: int, more: int)
   move_items(list, size, more)
   let_go(old, room * size)
 
-# This leaves the old items where they are.
 fn move_items(list: int, size: int, more: int)
   let count = load(list)
   let room = count * 2 + more
@@ -218,26 +233,28 @@ fn push_texts(list: int, from: int, count: int, size: int)
   for i in before..before + count
     share_text(load(items + i * 8), 1)
 
-# For a list with 8 bytes for each item, of which only the address is known.
 fn push_item(list: int, item: int)
-  if load(list) == load(list + 8)
+  let count = load(list)
+  if count == load(list + 8)
     make_room(list, 8)
-  store(load(list + 16) + load(list) * 8, item)
-  store(list, load(list) + 1)
+  store(load(list + 16) + count * 8, item)
+  store(list, count + 1)
 
 fn bad_pop(at: int)
-  stop(at, "this list is empty, so nothing can be taken from it.")
+  stop(at, "can't `pop` from an empty list. Ask for its `length` first.")
 
 fn got_shorter(at: int)
   stop(at, "something was taken out of this list while the loop went through it. Make a new list with what stays, or leave the loop right after it.")
 
 fn check_slice(from: int, to: int, size: int, at: int)
-  if from < 0 or to < from or to > size
+  if from < 0 or from > to or to > size
     bad_slice(from, to, size, at)
 
-# Apart, because everything that takes a slice would otherwise need registers for this.
 fn bad_slice(from: int, to: int, size: int, at: int)
-  stop(at, "a slice from " + text(from) + " to " + text(to) + " doesn't fit in " + text(size) + ".")
+  let what = "can't take the part from " + text(from) + " to " + text(to) + ". "
+  if from > to
+    stop(at, what + "It can't end before it begins.")
+  stop(at, what + "Both have to be from 0 to " + text(size) + ", which is the length.")
 
 fn list_slice(list: int, from: int, to: int, size: int, at: int) -> int
   check_slice(from, to, load(list), at)
@@ -278,10 +295,8 @@ fn share_text(at: int, more: int)
 
 fn text_slice(what: int, from: int, to: int, at: int) -> int
   check_slice(from, to, load(what), at)
-  let size = to - from
-  let start = what + 8 + from
-  let out = new_text(size)
-  copy(start, out + 8, size)
+  let out = new_text(to - from)
+  copy(what + 8 + from, out + 8, to - from)
   return out
 
 # Whether a part of a text is the same as another text, or as a part of one.
@@ -338,9 +353,10 @@ fn count_letters(a: int, from: int, to: int, letter: int) -> int
   return out
 
 fn add_text(a: int, b: int) -> int
-  let out = new_text(load(a) + load(b))
-  copy(a + 8, out + 8, load(a))
-  copy(b + 8, out + 8 + load(a), load(b))
+  let size = load(a)
+  let out = text_for_pieces(size + load(b))
+  put_text_piece(out + 8, a, size)
+  put_text_piece(out + 8 + size, b, load(b))
   return out
 
 # For `f"..."` and texts that are added up, when `lower.na` writes all of it at once. There is room for 7 more bytes at the end, so
@@ -425,7 +441,7 @@ fn put_other_int(to: int, n: int) -> int
 fn put_long_int(to: int, n: int, size: int)
   if n < 0
     if n < -999999999999999999
-      # The smallest int has no positive twin, so every digit is made positive by itself.
+      # Without its sign, the smallest int would be too large. `%` gives digits from -9 to 0 here.
       let last = to + 19
       while last > to
         store_byte(last, 48 - n % 10)
@@ -470,46 +486,34 @@ fn eight_digits(n: int) -> int
   return tens + shift_left(twos - tens * 10, 8) + 3472328296227680304
 
 fn join_texts(texts: [text], between: text) -> text
-  let size = 0
-  for part in texts
-    size += length(part) + length(between)
-  if size == 0
+  let count = length(texts)
+  if count == 0
     return ""
-  let out = new_text(size - length(between))
-  let to = out + 8
+  let items = load(address(texts) + 16)
   let gap = length(between)
-  # Up to here, 16 bytes can be written in any case. What is too much of them is written over by the next part.
-  let last = to + size - gap - 16
-  let letter = 0
-  if gap == 1
-    letter = between[0]
-  for i in 0..length(texts)
+  let size = gap * (count - 1)
+  for i in 0..count
+    size += load(load(items + i * 8))
+  let out = text_for_pieces(size)
+  let to = out + 8
+  for i in 0..count
     if i > 0
-      if gap == 1
-        store_byte(to, letter)
-      else
-        copy(address(between) + 8, to, gap)
+      put_text_piece(to, address(between), gap)
       to += gap
-    let from = address(texts[i]) + 8
-    let count = length(texts[i])
-    if count <= 16 and to <= last
-      let low = load(from)
-      let high = load(from + 8)
-      store(to, low)
-      store(to + 8, high)
-    else
-      copy(from, to, count)
-    to += count
+    let piece = load(items + i * 8)
+    put_text_piece(to, piece, load(piece))
+    to += load(piece)
   return text_at(out)
 
 fn text_of_bytes(items: [int], at: int) -> text
-  let out = new_text(length(items))
-  let to = out + 8
-  for n in items
-    if n < 0 or n > 255
-      stop(at, "a byte goes from 0 to 255, and this is " + text(n) + ".")
-    store_byte(to, n)
-    to += 1
+  let count = length(items)
+  let from = load(address(items) + 16)
+  let out = new_text(count)
+  for i in 0..count
+    let c = load(from + i * 8)
+    if c < 0 or c > 255
+      bad_fit(c, 1, at)
+    store_byte(out + 8 + i, c)
   return text_at(out)
 
 fn text_of_bool(yes: bool) -> text
@@ -526,10 +530,11 @@ fn text_of_int(n: int) -> text
 # Numbers.
 
 fn int_of_number(n: number, at: int) -> int
-  # -2^63 is the smallest int, and 2^63 is just too large.
-  let limit = 4294967296.0 * 2147483648.0
-  if not (n >= -limit and n < limit)
-    stop(at, "this number is too large for an int.")
+  # The bits of -2^63 and 2^63. A comparison with NaN is never true.
+  if not (n >= number_at(3741319168) and n < number_at(1593835520))
+    if n != n
+      stop(at, "NaN can't be an int.")
+    stop(at, text(n) + " doesn't fit in an int, which goes from -9223372036854775808 to 9223372036854775807.")
   return truncated(n)
 
 # `a % b` as programs have it: the result has the sign of `b`.
@@ -539,279 +544,359 @@ fn mod_of_number(a: number, b: number) -> number
     return out + b
   return out
 
-# What is left of `a` after taking `b` from it as often as it fits, without any rounding.
+# What is left has the sign of `a`, and is exact. An int has room for 39 more bits behind the 24 of a number, so this
+# divides once for every 39 powers of 2 between the two.
 fn rest_of_number(a: number, b: number) -> number
-  let sign = bit_and(bits(a), 2147483648)
   let x = bit_and(bits(a), 2147483647)
   let y = bit_and(bits(b), 2147483647)
-  let infinite = 2139095040
-  if x >= infinite or y > infinite or y == 0
-    return 0.0 / 0.0
+  if x >= 2139095040 or y > 2139095040 or y == 0
+    return number_at(2143289344)
   if x < y
     return a
   let power = power_of(y)
-  let left = whole_part(x)
   let by = whole_part(y)
-  left = left % by
-  for i in power..power_of(x)
-    left = left * 2 % by
-  let out = number(left)
-  while power > 0
-    out *= 2.0
-    power -= 1
-  while power < 0
-    out /= 2.0
-    power += 1
-  return number_at(bit_or(bits(out), sign))
+  let left = whole_part(x)
+  let far = power_of(x) - power
+  while far > 39
+    left = shift_left(left, 39) % by
+    far -= 39
+  left = shift_left(left, far) % by
+  let out = number(left) * two_to(power)
+  return number_at(bit_or(bits(out), bits(a) - x))
 
-# A positive number is `whole_part` times 2 to the power of `power_of`. Both take its bits.
+# Only down to -149, which is the lowest bit of the smallest number.
+fn two_to(power: int) -> number
+  if power < -126
+    return number_at(shift_left(1, power + 149))
+  return number_at(shift_left(power + 127, 23))
+
+# The bits of a number above 0 stand for the int `whole_part`, times 2 as often as `power_of` says, or divided by 2 when that is below 0.
+# From the smallest normal number on, adding here carries into bit 31. Those numbers have one more bit in front, which
+# isn't stored. The ones below that have the same power as the first of them.
 fn power_of(b: int) -> int
-  let power = shift_right(b, 23)
-  if power == 0
-    return -149
-  return power - 150
+  return shift_right(b, 23) - shift_right(b + 2139095040, 31) - 149
 
+# Without the bits for the power, all that is left is the int.
 fn whole_part(b: int) -> int
-  let part = bit_and(b, 8388607)
-  if shift_right(b, 23) == 0
-    return part
-  return part + 8388608
+  return b - shift_left(power_of(b) + 149, 23)
 
-# The shortest digits that give the same number when they are read again. Steele and White's way, with ints of any
-# size: lists of 9 digits each, the lowest first.
+# The fewest digits that are read as the same number again. All that is between the middles to its two neighbours is.
+# With `tens` as the power of 10 just below the gap to the next number, some ints times that power are in there, and at most one
+# of them ends in a 0. If there is one, it has the fewest digits. Otherwise the int closest to the number is right.
+# Raffaello Giulietti, "The Schubfach way to render doubles", has the same idea.
+#
+# The number and both middles are ints here, with 33 bits after the dot. `high_product` rounds down and `five_near` up, by
+# less than one of these bits together. No number with 32 bits gets that close to an int or a half without being one, so all
+# comparisons are exact. Continued fractions show this for each power of 2, and the closest one is 2^-32.7 away.
 fn text_of_number(n: number) -> text
-  let sign = ""
-  if bits(n) >= 2147483648
-    sign = "-"
   let b = bit_and(bits(n), 2147483647)
+  let minus = shift_right(bits(n), 31)
+  if b == 0 or b >= 2139095040
+    return rare_number(minus, b)
+  let part = whole_part(b)
+  let power = power_of(b)
+  let odd = bit_and(part, 1)
+  # In quarters of the gap to the next number. Below a power of 2, the gap is half as large.
+  let below = 2
+  # The logarithm of 2 times 2^20, and of 3/4 for the smaller gap.
+  let tens = power * 315653
+  if part == 8388608 and b > 8388608
+    below = 1
+    tens -= 131000
+  tens = shift_right(tens, 20)
+  let which = (32 - tens) / 14
+  let five = which * 14 - 32
+  let near = five_near(which)
+  # 2378 / 1024 is the logarithm of 5.
+  let scale = shift_left(five_to(32 - tens - which * 14), power - tens + 32 + shift_right(five * 2378, 10))
+  let low = shift_right(high_product((part * 4 - below) * scale, near) + 8589934591 + odd, 33)
+  let top = shift_right(high_product((part * 4 + 2) * scale, near) - odd, 33)
+  let digits = top / 10
+  if digits * 10 >= low
+    tens += 1
+    while digits % 10 == 0
+      digits = digits / 10
+      tens += 1
+  else
+    digits = shift_right(high_product(part * 4 * scale, near) + 4294967296, 33)
+    if digits < low
+      digits = low
+  let count = size_of_int(digits)
+  return near_placed(minus, digits, count, count + tens)
+
+fn rare_number(minus: int, b: int) -> text
+  let out = "0"
   if b > 2139095040
     return "NaN"
   if b == 2139095040
-    return sign + "inf"
-  if b == 0
-    return sign + "0"
-  let power = power_of(b)
-  let part = whole_part(b)
-  let even = part % 2 == 0
-  if power > -57 and power < 30
-    # From 0.0000000001 to 9000000000000000, the same fits into usual ints.
-    return near_text_of(length(sign), part, power, even)
-  let digits: [int] = []
-  let dot = digits_of(part, power, part == 8388608, true, digits)
-  return sign + placed(digits, dot)
+    out = "inf"
+  if minus == 1
+    return "-" + out
+  return out
 
-# Puts the digits of `part * 2^power` into `digits` and gives back where the dot is. The number is top / under. Reading gives it back for
-# anything less than `more / under` above it or `less / under` below it, and when it is even also for exactly that far. `first`
-# says that no smaller number has the same power of 2. Halfway between two
-# last digits, it takes the higher one with `up`, and otherwise the even one.
+# 5 to the power of `which * 14 - 32`, times the power of 2 that makes it an int of 62 bits, and rounded up.
+fn five_near(which: int) -> int
+  if which < 3
+    if which == 0
+      return 3741444191567111471
+    if which == 1
+      return 2658455991569831746
+    return 3777893186295716171
+  if which == 3
+    return 2684354560000000000
+  if which == 4
+    return 3814697265625000000
+  return 2710505431213761086
+
+# Up to 13, which is all that is ever needed.
+fn five_to(power: int) -> int
+  let out = 1
+  if bit_and(power, 1) != 0
+    out = 5
+  if bit_and(power, 2) != 0
+    out *= 25
+  if bit_and(power, 4) != 0
+    out *= 625
+  if bit_and(power, 8) != 0
+    out *= 390625
+  return out
+
+# The product of two ints from 0 to below 2^62, divided by 2^62 and rounded down.
+fn high_product(a: int, b: int) -> int
+  let low = 2147483647
+  let a_high = shift_right(a, 31)
+  let b_high = shift_right(b, 31)
+  let a_low = bit_and(a, low)
+  let b_low = bit_and(b, low)
+  let middle = a_high * b_low + a_low * b_high + shift_right(a_low * b_low, 31)
+  return a_high * b_high + shift_right(middle, 31)
+
+# The same for `part * 2^power` of any size, in whole decimal digits without any rounding. What is read as this number is from `least`
+# to `most`. Where these two have different digits for the first time, a number with zeros from there on fits in between.
 fn digits_of(part: int, power: int, first: bool, up: bool, digits: [int]) -> int
-  let even = part % 2 == 0
-  # In pieces of 9 digits.
-  let top: [int] = []
-  while part > 0
-    push(top, part % 1000000000)
-    part = part // 1000000000
-  let under = [1]
-  let more = [1]
-  let less = [1]
-  if power > 0
-    double(top, power)
-    double(more, power)
-    double(less, power)
+  let exact: [int] = []
+  let rest = part
+  while rest > 0
+    push(exact, rest % 1000000000)
+    rest = rest / 1000000000
+  # In quarters of the gap, so that everything is an int.
+  multiply(exact, 4)
+  let quarter = [1]
+  let after = 0
+  if power >= 2
+    double(exact, power - 2)
+    double(quarter, power - 2)
   else
-    double(under, -power)
-  double(top, 1)
-  double(under, 1)
-  # The next number down is only half as far away at a power of 2.
-  if first
-    double(top, 1)
-    double(under, 1)
-    double(more, 1)
-  # Move the dot until the first digit is right behind it.
-  let dot = 0
-  while reaches(top, more, under, even)
-    multiply(under, 10)
-    dot += 1
-  let near = true
-  while near
-    multiply(top, 10)
-    multiply(more, 10)
-    multiply(less, 10)
-    near = not reaches(top, more, under, even)
-    if near
-      dot -= 1
-  # The first digit has already been moved in front of the dot.
-  while true
-    let digit = 0
-    while compare(top, under) >= 0
-      subtract(top, under)
-      digit += 1
-    let low = compare(top, less) < 0 or even and compare(top, less) == 0
-    let high = reaches(top, more, under, even)
-    if low or high
-      let half = compare(sum(top, top), under)
-      if high and (not low or half > 0 or half == 0 and (up or digit % 2 == 1))
-        digit += 1
-      push(digits, 48 + digit)
-      return dot
-    push(digits, 48 + digit)
-    multiply(top, 10)
-    multiply(more, 10)
-    multiply(less, 10)
+    # Half of something is 5 times as much, with one more digit after the dot.
+    after = 2 - power
+    multiply_by_fives(exact, after)
+    multiply_by_fives(quarter, after)
+  let least = slice(exact, 0, length(exact))
+  let most = slice(exact, 0, length(exact))
+  subtract(least, quarter)
+  if not first
+    subtract(least, quarter)
+  add_many(most, quarter)
+  add_many(most, quarter)
+  if part % 2 == 1
+    # The edges themselves are read as the neighbours.
+    add_many(least, [1])
+    subtract(most, [1])
+  let zeros = length(most) * 9 - 1
+  while digit_of(least, zeros) == digit_of(most, zeros)
+    zeros -= 1
+  while ends_in_zeros(least, zeros + 1)
+    zeros += 1
+  let at = length(most) * 9 - 1
+  while at >= zeros
+    let digit = digit_of(exact, at)
+    if digit > 0 or length(digits) > 0
+      push(digits, digit + 48)
+    at -= 1
+  let dot = length(digits) + zeros - after
+  if goes_up(exact, least, most, zeros, up)
+    while length(digits) > 0 and digits[length(digits) - 1] == 57
+      pop(digits)
+    if length(digits) == 0
+      push(digits, 49)
+      return dot + 1
+    digits[length(digits) - 1] += 1
   return dot
 
-# `minus` is 1 for a number below 0.
-fn near_text_of(minus: int, part: int, power: int, even: bool) -> text
-  let top = part * 4
-  let under = 4
-  let more = 2
-  let less = 2
-  if part == 8388608
-    less = 1
-  if power > 0
-    top = shift_left(top, power)
-    more = shift_left(more, power)
-    less = shift_left(less, power)
-  else
-    under = shift_left(under, -power)
-  # When the number is even, what is exactly that far away counts too.
-  let edge = 1
-  if even
-    edge = 0
-  let dot = 0
-  while top + more >= under + edge
-    under *= 10
-    dot += 1
-  while (top + more) * 10 < under + edge
-    top *= 10
-    more *= 10
-    less *= 10
-    dot -= 1
-  let digits = 0
-  let count = 0
-  while true
-    top *= 10
-    more *= 10
-    less *= 10
-    let digit = top // under
-    top -= digit * under
-    let low = top + edge <= less
-    let high = top + more >= under + edge
-    if low or high
-      if high and (not low or top * 2 >= under)
-        digit += 1
-      return near_placed(minus, digits * 10 + digit, count + 1, dot)
-    digits = digits * 10 + digit
-    count += 1
-  return ""
+# Whether the next larger number with that many zeros is the right one, and not the one below.
+fn goes_up(exact: [int], least: [int], most: [int], zeros: int, up: bool) -> bool
+  if same_above(exact, most, zeros)
+    return false
+  if same_above(exact, least, zeros) and not ends_in_zeros(least, zeros)
+    return true
+  if zeros == 0
+    return false
+  let next = digit_of(exact, zeros - 1)
+  if next != 5 or not ends_in_zeros(exact, zeros - 1)
+    return next >= 5
+  return up or digit_of(exact, zeros) % 2 == 1
 
-# As `placed`, but the digits are one int. They are written from the last one to the first.
+# The digit in front of the last `at` ones.
+fn digit_of(n: [int], at: int) -> int
+  let i = at / 9
+  if i >= length(n)
+    return 0
+  return n[i] / ten_to(at - i * 9) % 10
+
+fn ten_to(power: int) -> int
+  return shift_left(five_to_any(power), power)
+
+fn five_to_any(power: int) -> int
+  if power < 14
+    return five_to(power)
+  return five_to(power - 13) * 1220703125
+
+fn ends_in_zeros(n: [int], count: int) -> bool
+  let whole = count / 9
+  if whole >= length(n)
+    return false
+  for i in 0..whole
+    if n[i] != 0
+      return false
+  return n[whole] % ten_to(count - whole * 9) == 0
+
+# Whether two ints are the same without their last `count` digits.
+fn same_above(a: [int], b: [int], count: int) -> bool
+  let i = 9 * (length(b) + 1)
+  if length(a) > length(b)
+    i = 9 * (length(a) + 1)
+  while i > count
+    i -= 1
+    if digit_of(a, i) != digit_of(b, i)
+      return false
+  return true
+
+# Writes `count` digits with the dot after `dot` of them. There may be zeros in between, in front of them or behind them.
 fn near_placed(minus: int, digits: int, count: int, dot: int) -> text
   let size = count + 1
   if dot <= 0
     size = count + 2 - dot
   else if dot >= count
     size = dot
-  let out = new_text(minus + size)
+  let out = text_for_pieces(size + minus)
   let to = out + 8
-  let at = to + minus + size
-  for i in count..dot
-    at -= 1
-    store_byte(at, 48)
-  let left = digits
-  for i in 0..count
-    if i > 0 and count - i == dot
-      at -= 1
-      store_byte(at, 46)
-    let rest = left // 10
-    at -= 1
-    store_byte(at, 48 + left - rest * 10)
-    left = rest
-  if dot <= 0
-    for i in dot..0
-      at -= 1
-      store_byte(at, 48)
-    store_byte(at - 1, 46)
-    store_byte(at - 2, 48)
-  if minus > 0
+  if minus == 1
     store_byte(to, 45)
+    to += 1
+  if dot <= 0
+    put_zeros(to, 2 - dot)
+    store_byte(to + 1, 46)
+    put_int_piece(to + 2 - dot, digits, count)
+  else if dot >= count
+    put_int_piece(to, digits, count)
+    put_zeros(to + count, dot - count)
+  else if count <= 8
+    let all_digits = few_digits(digits, count)
+    store(to, all_digits)
+    store(to + dot, shift_left(shift_right(all_digits, dot * 8), 8) + 46)
+  else
+    let by = ten_to(count - dot)
+    let whole = digits / by
+    put_int_piece(to, whole, dot)
+    store_byte(to + dot, 46)
+    put_int_piece(to + dot + 1, digits - whole * by, count - dot)
   return text_at(out)
 
-fn placed(digits: [int], dot: int) -> text
-  let out: [int] = []
-  if dot <= 0
-    push(out, 48)
-    push(out, 46)
-    for i in dot..0
-      push(out, 48)
-  for i in 0..length(digits)
-    if i == dot and dot > 0
-      push(out, 46)
-    push(out, digits[i])
-  for i in length(digits)..dot
-    push(out, 48)
-  return from_bytes(out)
+# This may write 7 more.
+fn put_zeros(to: int, count: int)
+  let i = 0
+  while i < count
+    store(to + i, 3472328296227680304)
+    i += 8
 
+fn placed(digits: [int], dot: int) -> text
+  let count = length(digits)
+  let size = count + 1
+  if dot <= 0
+    size = count + 2 - dot
+  else if dot >= count
+    size = dot
+  let out = text_for_pieces(size)
+  let to = out + 8
+  # Zeros everywhere first, so only the digits and the dot are left.
+  put_zeros(to, size)
+  if dot <= 0
+    store_byte(to + 1, 46)
+    to += 2 - dot
+  for i in 0..count
+    if i == dot and i > 0
+      store_byte(to, 46)
+      to += 1
+    store_byte(to, digits[i])
+    to += 1
+  return text_at(out)
+
+# Large ints are lists with 9 digits in each item, the last ones first. `by` can be up to 2^32, so that no product is too large.
 fn multiply(n: [int], by: int)
-  let carry = 0
+  let more = 0
   for i in 0..length(n)
-    let next = n[i] * by + carry
-    n[i] = next % 1000000000
-    carry = next / 1000000000
-  if carry > 0
-    push(n, carry)
+    let now = n[i] * by + more
+    more = now / 1000000000
+    n[i] = now - more * 1000000000
+  while more > 0
+    push(n, more % 1000000000)
+    more = more / 1000000000
+
+fn multiply_by_fives(n: [int], times: int)
+  while times > 13
+    multiply(n, 1220703125)
+    times -= 13
+  multiply(n, five_to(times))
 
 fn double(n: [int], times: int)
-  while times > 0
-    let now = times
-    if now > 20
-      now = 20
-    multiply(n, shift_left(1, now))
-    times -= now
+  while times > 32
+    multiply(n, 4294967296)
+    times -= 32
+  multiply(n, shift_left(1, times))
 
-fn sum(a: [int], b: [int]) -> [int]
-  let out: [int] = []
+fn add_many(n: [int], more: [int])
   let carry = 0
   let i = 0
-  while i < length(a) or i < length(b) or carry > 0
-    if i < length(a)
-      carry += a[i]
-    if i < length(b)
-      carry += b[i]
-    push(out, carry % 1000000000)
-    carry /= 1000000000
+  while i < length(more) or carry > 0
+    if i == length(n)
+      push(n, 0)
+    let now = n[i] + carry
+    if i < length(more)
+      now += more[i]
+    carry = 0
+    if now >= 1000000000
+      now -= 1000000000
+      carry = 1
+    n[i] = now
     i += 1
-  return out
 
-# Takes `b` from `a`, which is at least as large.
+# Only when `a` isn't smaller. 0 is one item.
 fn subtract(a: [int], b: [int])
-  let borrow = 0
-  for i in 0..length(a)
-    let next = a[i] - borrow
+  let borrowed = 0
+  let i = 0
+  while i < length(b) or borrowed > 0
+    let now = a[i] - borrowed
     if i < length(b)
-      next -= b[i]
-    borrow = 0
-    if next < 0
-      next += 1000000000
-      borrow = 1
-    a[i] = next
-  while length(a) > 0 and a[length(a) - 1] == 0
+      now -= b[i]
+    borrowed = 0
+    if now < 0
+      now += 1000000000
+      borrowed = 1
+    a[i] = now
+    i += 1
+  while length(a) > 1 and a[length(a) - 1] == 0
     pop(a)
 
-# Less than 0 when `a` is smaller, 0 when they are the same, and more than 0 when it is larger.
+# Below 0 when `a` is smaller, 0 when they are the same, and above 0 when it is larger.
 fn compare(a: [int], b: [int]) -> int
-  let i = length(a)
-  if i != length(b)
-    return i - length(b)
-  while i > 0
-    i -= 1
+  if length(a) != length(b)
+    return length(a) - length(b)
+  let i = length(a) - 1
+  while i >= 0
     if a[i] != b[i]
       return a[i] - b[i]
+    i -= 1
   return 0
-
-fn reaches(top: [int], more: [int], under: [int], even: bool) -> bool
-  let far = compare(sum(top, more), under)
-  return far > 0 or even and far == 0
 
 # For the files of each system.
 
@@ -1034,11 +1119,14 @@ fn fill_part(block: text, at: int, count: int, n: int, place: int)
     copy(to, to + done, step)
     done += step
 
-# Colors and the like often use all 32 bits without a sign.
+# `count` is how many bytes there are for it, 1 or 4.
 fn bad_fit(n: int, count: int, at: int)
   if count == 1
-    stop(at, "a byte goes from 0 to 255, and this is " + text(n) + ".")
-  stop(at, text(n) + " doesn't fit in 32 bits.")
+    stop(at, text(n) + " isn't a byte, which goes from 0 to 255.")
+  # `put_int32` takes ints with a sign or without one, but fields and items that are `int32` always have a sign.
+  if n > 2147483647 and n <= 4294967295
+    stop(at, text(n) + " doesn't fit in an int32, which goes from -2147483648 to 2147483647.")
+  stop(at, text(n) + " doesn't fit in 32 bits, which go from -2147483648 to 4294967295.")
 
 # The text at an address that a library put there.
 fn get_text_in(block: text, from: int, at: int) -> text
@@ -1064,11 +1152,20 @@ fn text_from_library(from: int) -> text
     return ""
   return text_of_ended(from)
 
-# A name with a 0 in it would end there.
 fn has_zero(what: text) -> bool
-  for i in 0..length(what)
-    if what[i] == 0
+  let at = address(what) + 8
+  let end = at + length(what)
+  # 8 bytes at a time. Taking 1 from each byte only sets its highest bit from nothing when a 0 is there.
+  while end - at >= 8
+    let eight = load(at)
+    let below = eight - 72340172838076673
+    if bit_and(bit_and(below, bit_xor(eight, -1)), -9187201950435737472) != 0
       return true
+    at += 8
+  while at < end
+    if load_byte(at) == 0
+      return true
+    at += 1
   return false
 
 fn smaller(a: int, b: int) -> int
@@ -1086,7 +1183,7 @@ fn run_program(program: text, given: [text], at: int) -> int
   let started = alloc(24)
   store(started, launch(program, given, "", "", false, false))
   if load(started) == 0
-    stop(at, "can't run `" + program + "`.")
+    stop_file(at, "run", program)
   look_for_end(started, true)
   return load(started + 16)
 

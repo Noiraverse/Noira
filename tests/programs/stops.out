@@ -1,14 +1,14 @@
 $ index
 start
-stops.na:8:22: this list has 2 items, counted from 0, and none at 2.
+stops.na:8:22: there is no item 2 in this list. Its 2 items go from 0 to 1.
 exit 1
 $ below
 start
-stops.na:10:11: this list has 2 items, counted from 0, and none at -1.
+stops.na:10:11: there is no item -1 in this list. Its 2 items go from 0 to 1.
 exit 1
 $ one
 start
-stops.na:12:20: this text has 1 byte, counted from 0, and none at 1.
+stops.na:12:20: there is no byte 1 in this text. It only has byte 0.
 exit 1
 $ divide
 start
@@ -29,23 +29,23 @@ end
 exit 0
 $ slice
 start
-stops.na:22:11: a slice from 2 to 4 doesn't fit in 3.
+stops.na:22:11: can't take the part from 2 to 4. Both have to be from 0 to 3, which is the length.
 exit 1
 $ pop
 start
-stops.na:25:16: this list is empty, so nothing can be taken from it.
+stops.na:25:16: can't `pop` from an empty list. Ask for its `length` first.
 exit 1
 $ shift
 start
-stops.na:27:16: a shift goes from 0 to 63 places, and this is 64.
+stops.na:27:16: can't shift by 64. It has to be from 0 to 63.
 exit 1
 $ byte
 start
-stops.na:29:11: a byte goes from 0 to 255, and this is 256.
+stops.na:29:11: 256 isn't a byte, which goes from 0 to 255.
 exit 1
 $ large
 start
-stops.na:31:16: this number is too large for an int.
+stops.na:31:16: 100000000000000000000 doesn't fit in an int, which goes from -9223372036854775808 to 9223372036854775807.
 exit 1
 $ read
 start

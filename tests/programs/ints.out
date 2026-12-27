@@ -86,11 +86,11 @@ $ byte
 ints.na:120:26: -257 * 36028797018963968 doesn't fit in an int, which ends at 9223372036854775807. `wrapping_mul(a, b)` starts again at the other end instead.
 exit 1
 $ above
-ints.na:122:5: 4294967296 doesn't fit in 32 bits.
+ints.na:122:5: 4294967296 doesn't fit in 32 bits, which go from -2147483648 to 4294967295.
 exit 1
 $ below
-ints.na:124:5: -2147483649 doesn't fit in 32 bits.
+ints.na:124:5: -2147483649 doesn't fit in 32 bits, which go from -2147483648 to 4294967295.
 exit 1
 $ small
-ints.na:126:5: a byte goes from 0 to 255, and this is 256.
+ints.na:126:5: 256 isn't a byte, which goes from 0 to 255.
 exit 1

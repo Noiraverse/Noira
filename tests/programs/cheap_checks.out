@@ -8,7 +8,7 @@ $
 2147483647
 -2147483648
 2
-cheap_checks.na:30:16: this list has 2 items, counted from 0, and none at 3.
+cheap_checks.na:30:16: there is no item 3 in this list. Its 2 items go from 0 to 1.
 exit 1
 $ high
 2147483647 -2147483648
@@ -19,7 +19,7 @@ $ high
 13
 2147483647
 -2147483648
-cheap_checks.na:34:3: 2147483648 doesn't fit in 32 bits.
+cheap_checks.na:34:3: 2147483648 doesn't fit in an int32, which goes from -2147483648 to 2147483647.
 exit 1
 $ low
 2147483647 -2147483648
@@ -30,7 +30,7 @@ $ low
 13
 2147483647
 -2147483648
-cheap_checks.na:34:3: -2147483649 doesn't fit in 32 bits.
+cheap_checks.na:34:3: -2147483649 doesn't fit in 32 bits, which go from -2147483648 to 4294967295.
 exit 1
 $ field
 2147483647 -2147483648
@@ -41,7 +41,7 @@ $ field
 13
 2147483647
 -2147483648
-cheap_checks.na:42:12: 2147483648 doesn't fit in 32 bits.
+cheap_checks.na:42:12: 2147483648 doesn't fit in an int32, which goes from -2147483648 to 2147483647.
 exit 1
 $ shift
 2147483647 -2147483648
@@ -52,5 +52,5 @@ $ shift
 13
 2147483647
 -2147483648
-cheap_checks.na:4:24: a shift goes from 0 to 63 places, and this is 64.
+cheap_checks.na:4:24: can't shift by 64. It has to be from 0 to 63.
 exit 1

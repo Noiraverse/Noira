@@ -213,11 +213,12 @@ fn say_leftovers()
     print_error(many(left, "piece") + " of memory left over")
     exit(99)
 
+# As in `runtime.na`, but only for what is needed for a moment. So it asks for less at once.
 fn alloc(size: int) -> int
-  let need = bit_and(size + 15, -8)
   let at = load(globals())
+  let need = bit_and(size + 15, -8)
   if at + need + 64 > load(globals() + 8)
-    let room = need + shift_right(at_once(), 4)
+    let room = need + 64 + at_once() / 16
     at = more_memory(room)
     store(globals() + 8, at + room)
   store(globals(), at + need)
@@ -339,24 +340,25 @@ fn new_list(count: int, size: int) -> int
   store(list + 16, items)
   return list
 
+# The list is full.
 fn make_room(list: int, size: int)
   let count = load(list)
   let room = count * 2 + 4
-  if load(list + 8) == 0
+  if count == 0
     store(list + 8, room)
     store(list + 16, piece(room * size))
     return
-  if grows_in_place(load(list + 16), class_of(load(list + 8) * size), class_of(room * size))
-    store(list + 8, room)
-    return
-  let items = piece(room * size)
-  copy(load(list + 16), items, count * size)
-  # Hardly any other list needs a piece that long.
-  if count * size >= 1048576
-    lend_memory(load(list + 16), count * size)
-  free(load(list + 16), load(list + 8) * size)
+  let items = load(list + 16)
+  let used = count * size
+  if not grows_in_place(items, class_of(used), class_of(room * size))
+    let larger = piece(room * size)
+    copy(items, larger, used)
+    # Copying a long list takes a while, so its memory shouldn't count twice for longer than that.
+    if used >= 1048576
+      lend_memory(items, used)
+    free(items, used)
+    store(list + 16, larger)
   store(list + 8, room)
-  store(list + 16, items)
 
 fn new_items(size: int) -> int
   return piece(size)

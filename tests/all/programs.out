@@ -716,7 +716,7 @@ stop.na:3:3: warning: `a` is never used.
 stop.exe
 exit 0
 $ stop.exe
-stop.na:3:11: this list has 1 item, counted from 0, and none at 1.
+stop.na:3:11: there is no item 1 in this list. It only has item 0.
 exit 1
 @ stop.na
 |fn main()
@@ -1677,7 +1677,7 @@ exit 1
 |  for i in 0..length(a)
 |    a[i] += b[i]
 $ noira run short.na
-short.na:5:15: this list has 12 items, counted from 0, and none at 12.
+short.na:5:15: there is no item 12 in this list. Its 12 items go from 0 to 11.
 exit 1
 @ short.na
 |fn main()
@@ -1685,7 +1685,7 @@ exit 1
 |  for i in -1..length(a)
 |    a[i] = 2.0
 $ noira run short.na
-short.na:4:7: this list has 20 items, counted from 0, and none at -1.
+short.na:4:7: there is no item -1 in this list. Its 20 items go from 0 to 19.
 exit 1
 @ short.na
 |fn add(a: [number], m: [[number]], k: int)
@@ -1700,7 +1700,7 @@ exit 1
 |  add(a, m, 1)
 $ noira run short.na
 2
-short.na:3:15: this list has 1 item, counted from 0, and none at 1.
+short.na:3:15: there is no item 1 in this list. It only has item 0.
 exit 1
 @ short.na
 |fn main()
@@ -1714,7 +1714,7 @@ exit 1
 |  for i in far - 8..far
 |    a[i] = 2.0
 $ noira run short.na
-short.na:10:7: this list has 20 items, counted from 0, and none at 9223372036854775799.
+short.na:10:7: there is no item 9223372036854775799 in this list. Its 20 items go from 0 to 19.
 exit 1
 @ main.na
 |library "kernel32.dll"
@@ -2847,19 +2847,19 @@ exit 1
 |fn main()
 |  fill_int32(bytes(8), 0, 1, 4294967296)
 $ noira run blocks.na
-blocks.na:2:3: 4294967296 doesn't fit in 32 bits.
+blocks.na:2:3: 4294967296 doesn't fit in 32 bits, which go from -2147483648 to 4294967295.
 exit 1
 @ blocks.na
 |fn main()
 |  put_numbers(bytes(8), 0, slice([1.0], 0, 2))
 $ noira run blocks.na
-blocks.na:2:28: a slice from 0 to 2 doesn't fit in 1.
+blocks.na:2:28: can't take the part from 0 to 2. Both have to be from 0 to 1, which is the length.
 exit 1
 @ blocks.na
 |fn main()
 |  print(text(length(slice(bytes(8), 5, 9))))
 $ noira run blocks.na
-blocks.na:2:21: a slice from 5 to 9 doesn't fit in 8.
+blocks.na:2:21: can't take the part from 5 to 9. Both have to be from 0 to 8, which is the length.
 exit 1
 @ main.na
 |use physics
