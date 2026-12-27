@@ -15,7 +15,7 @@ fn newest_android() -> int
   return 34
 
 # What `app.txt` next to a program says about its app. `icon` has the bytes of a PNG, or nothing.
-record AppWishes name="" id="" version="1.0" count=1 icon:[int] home=false wallpaper=false sets_wallpaper=false owner=false notifications=false locks=false widgets=false upright=false files:[text] from=""
+record AppWishes name="" id="" version="1.0" count=1 icon:[int] home=false wallpaper=false sets_wallpaper=false owner=false notifications=false locks=false widgets=false switches=false upright=false files:[text] from=""
 
 # Each line is a word and what it is, and those that begin with # are for people.
 fn wishes_for_app(file: text, out: text) -> AppWishes
@@ -49,6 +49,8 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
         w.locks = true
       else if word == "shows_widgets" and what == ""
         w.widgets = true
+      else if word == "switches_phone" and what == ""
+        w.switches = true
       else if word == "upright" and what == ""
         w.upright = true
       else if word == "name" and what != ""
@@ -65,7 +67,7 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
       else if word == "icon" and what != ""
         w.icon = app_icon(folder + what, path)
       else
-        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper`, `sets_wallpaper`, `opens_notifications`, `locks_phone`, `shows_widgets`, `upright` and `owner` alone.")
+        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper`, `sets_wallpaper`, `opens_notifications`, `locks_phone`, `shows_widgets`, `switches_phone`, `upright` and `owner` alone.")
   if w.id == ""
     w.id = id_of_app(w.name)
     if w.id == "noira.app_"
@@ -250,6 +252,12 @@ fn about_app(w: AppWishes) -> [int]
     open_line(s, "uses-permission", 1)
     say_text(s, "name", "android.permission.EXPAND_STATUS_BAR")
     close_line(s, "uses-permission")
+  if w.switches
+    # The first two are given without asking the person too. The last one waits until the person allows it in the settings.
+    for each in ["ACCESS_NETWORK_STATE", "ACCESS_WIFI_STATE", "WRITE_SETTINGS"]
+      open_line(s, "uses-permission", 1)
+      say_text(s, "name", "android.permission." + each)
+      close_line(s, "uses-permission")
   if w.home or w.owner or w.widgets
     # Or Android would hide the other apps from it.
     open_line(s, "queries", 0)

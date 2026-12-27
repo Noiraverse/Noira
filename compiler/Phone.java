@@ -89,6 +89,9 @@ public class Phone extends NativeActivity implements Runnable {
     static final int OWN_WORDS = 7;
     // An app came, went or changed, with its package. The program hears of these from when it asks for the apps for the first time.
     static final int APP_CHANGED = 8;
+    // What the bar at the top of the phone shows, and how its switches are, as lines of `Switches.state`. It comes after HEAR_SWITCHES, and
+    // then whenever something changes while the app can be seen.
+    static final int SWITCHES = 9;
     // From the program: open the keyboard for a text or for a password, close it, and show the menu with "Copy" and "Paste" or take it
     // away. For the menu, two numbers follow: where the finger is, in dots from the left and the top of what the program draws.
     // AROUND is the text around the cursor, after four numbers: how many messages the program had by then, how many bytes are before the
@@ -109,6 +112,8 @@ public class Phone extends NativeActivity implements Runnable {
     // number, what the finger does in the numbers of the class MotionEvent, and where. ADD_WIDGET has the "package/class" of a kind, and
     // REMOVE_WIDGET a number.
     static final int SHOW_WIDGET = 11, TOUCH_WIDGET = 12, ADD_WIDGET = 13, REMOVE_WIDGET = 14;
+    // OWN_BAR hides the bar of Android at the top while this app is in front, with a number that is 0 to bring it back. HEAR_SWITCHES is above.
+    static final int OWN_BAR = 15, HEAR_SWITCHES = 16;
     // Through the other socket: copy this text, or say what was copied. Each gets one message back, with the same number. The
     // program waits for it, so it comes from a thread of its own.
     static final int COPY = 1, PASTE = 2;
@@ -138,6 +143,9 @@ public class Phone extends NativeActivity implements Runnable {
     static final int WIDGETS = 18, WIDGET_PREVIEW = 19, WIDGET_PICTURE = 20;
     // A question for an app's own Java part.
     static final int OWN_QUESTION = 21;
+    // SWITCH has a word and a number, such as "torch 1", and SETTINGS_PAGE the name of a page. `Switches.java` knows them. Both need
+    // `switches_phone` in app.txt, and give a byte back when it worked.
+    static final int SWITCH = 22, SETTINGS_PAGE = 23;
     static final int SUSPENDED = 1 << 30;
     // Through the fourth one, with an answer too. A stream has any number, and begins when it is named first. It has 48,000 frames in
     // a second, each with a float for left and one for right. SOUND puts some at a place that is counted in frames from the start of the
@@ -171,12 +179,15 @@ public class Phone extends NativeActivity implements Runnable {
     boolean silent;
     // From when the program shows the first one.
     volatile Widgets widgets;
+    // From when the program asks for them.
+    volatile Switches switches;
     // What the program may still take, and the last number.
     final HashMap<Integer, Object> lent = new HashMap<Integer, Object>();
     int lastLent;
     Object given;
     // Whether the first picture was on the screen, and what waits for that. `stopped` says that nobody sees the app.
-    boolean wasShown, stopped;
+    boolean wasShown;
+    volatile boolean stopped;
     final ArrayList<byte[]> later = new ArrayList<byte[]>();
 
     @Override
@@ -506,6 +517,9 @@ public class Phone extends NativeActivity implements Runnable {
             }
         }, LONGEST_WAIT);
         stopped = false;
+        if (switches != null) {
+            switches.show();
+        }
         synchronized (streams) {
             silent = false;
         }
@@ -715,6 +729,10 @@ public class Phone extends NativeActivity implements Runnable {
             return side < 1 || side > 2048 ? new byte[0] : Widgets.preview(this, new String(more, 4, more.length - 4, "UTF-8"), side);
         } else if (what == WIDGET_PICTURE) {
             return widgets == null ? new byte[0] : widgets.take(ByteBuffer.wrap(more).order(ByteOrder.LITTLE_ENDIAN).getInt(0));
+        } else if (what == SWITCH) {
+            return new byte[switches != null && switches.turn(new String(more, "UTF-8")) ? 1 : 0];
+        } else if (what == SETTINGS_PAGE) {
+            return new byte[Switches.open(this, new String(more, "UTF-8")) ? 1 : 0];
         } else if (what == OWN_QUESTION) {
             byte[] out = askedByProgram(new String(more, "UTF-8"));
             return out == null ? new byte[0] : out;
@@ -959,6 +977,14 @@ public class Phone extends NativeActivity implements Runnable {
         } else if (what == LEAVE) {
             moveTaskToBack(true);
             return;
+        } else if (what == OWN_BAR) {
+            hideBar(place.getInt(0) != 0);
+            return;
+        } else if (what == HEAR_SWITCHES) {
+            if (switches == null) {
+                switches = new Switches(this);
+            }
+            return;
         } else if (what == TELLS_SHOWN) {
             tellsShown = true;
             return;
@@ -1016,6 +1042,33 @@ public class Phone extends NativeActivity implements Runnable {
             keys.restartInput(box);
             keys.showSoftInput(box, 0);
         }
+    }
+
+    // The person can still pull Android's bar in from the top, and it goes away again by itself.
+    void hideBar(boolean hidden) {
+        WindowManager.LayoutParams wishes = getWindow().getAttributes();
+        try {
+            // The window stays as large as it is next to a camera in the screen, from Android 9 on: LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES.
+            WindowManager.LayoutParams.class.getField("layoutInDisplayCutoutMode").setInt(wishes, hidden ? 1 : 0);
+        } catch (ReflectiveOperationException e) {
+            // Older ones have no word for it.
+        }
+        getWindow().setAttributes(wishes);
+        if (hidden) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        }
+    }
+
+    // Only the thread of the window writes to the program.
+    void saySwitches(final String now) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                say(SWITCHES, now);
+            }
+        });
     }
 
     // The keyboard may think that the text is another one, because the person moved the cursor, or the program changed it. Then it

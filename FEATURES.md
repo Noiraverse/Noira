@@ -393,6 +393,8 @@ The program looks for the file next to itself first, and then where the system k
 
   `shows_widgets` is for a home screen that shows the widgets of other apps. In Noice, `add_phone_widget` and `phone_widget_picture` do that.
 
+  `switches_phone` is for a home screen that draws the bar at the top and the quick settings itself. The app can read the state of the battery, the network and the phone's switches, and change the torch, the ringer and the volume. For the brightness and for turning the screen, the person has to allow it in the settings first. In Noice, these are `phone_switches`, `switch_phone` and `open_phone_settings`, and `window.own_bar` hides Android's bar.
+
   `upright` keeps the app upright when somebody turns the phone. On tablets with a new Android, the system can turn it anyway.
 
   Some things of Android only work from Java, such as a service of the system. An app can bring its own Java part for them, but `noira build` doesn't put that into the `.apk`. Build the app, take `classes.dex` and `lib/` out of it, and make your own `.apk` with them, your manifest and your classes as `classes2.dex`. The libraries have to stay uncompressed and aligned to 16 KB, or the manifest needs `extractNativeLibs="true"`. The activity in the manifest is a class that extends `noira.Phone`. In it, `askedByProgram` answers what the program asks with `noice.ask_java`, and `tellProgram` sends a text to `window.java_says`. `lend` gives the program a `HardwareBuffer`, which it shows without copying it. When that activity is destroyed, the program ends and takes the whole process with it, also a service in the same process.
@@ -486,6 +488,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.145
+
+- **New:** `switches_phone` in `app.txt` lets an Android app read the state of the battery, the network and the phone's switches, and change some of the switches. An app can also hide Android's bar at the top. It was tried on a virtual phone with Android 17. Noice 0.1.115 has the functions for it.
 
 ### 0.3.144
 
