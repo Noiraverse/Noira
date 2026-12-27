@@ -508,6 +508,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.151
+
+- **Fixed:** on phones from realme and OPPO, `switches_phone` gave a brightness that was far too low, because their system counts it differently for itself than for apps.
+
 ### 0.3.150
 
 - **New:** an Android app with a Java part of its own can draw over other apps, such as its own status bar. `Phone.startOver` starts the program without a screen, and a `noira.Pane` is a window for it. It ran on a virtual phone with Android 17, and not on a real one yet.

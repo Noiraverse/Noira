@@ -179,17 +179,8 @@ class Switches {
         out.append(word).append(' ').append(what).append('\n');
     }
 
-    // Phones count the brightness up to different numbers. ColorOS has its own, and Android says 255 there all the same.
+    // Phones count the brightness up to different numbers. ColorOS counts to 8191, but turns that into 255 for apps, as Android says.
     int brightest() {
-        try {
-            String own = (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class)
-                    .invoke(null, "sys.oplus.multibrightness");
-            if (own != null && !own.isEmpty() && Integer.parseInt(own) > 0) {
-                return Integer.parseInt(own);
-            }
-        } catch (Exception e) {
-            // Another phone.
-        }
         int id = phone.getResources().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android");
         return id == 0 ? 255 : Math.max(phone.getResources().getInteger(id), 1);
     }
