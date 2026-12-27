@@ -468,6 +468,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.129
+
+- Two values can share a register when they are needed on different sides of an `if`. Programs with trees and texts take 5 to 9% less time. Building takes about 6% longer
+- A function that gives back its result before it calls anything no longer saves registers for that
+- Fixed: `%` and `/` by powers of 2 above 2147483648 were wrong in the compiler's own older kind of Noira. Programs weren't affected
+
 ### 0.3.128
 
 - A field with an enum takes 4 bytes instead of 8. A program with 4 million events takes 124 MB instead of 206.

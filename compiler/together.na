@@ -22,10 +22,10 @@ use middle
 # ops the parts where they are needed, each with the time until then. The uses of an op begin at `heads` and go on in
 # `nexts`, with the part and the time of each in `use_parts` and `use_times`. `homes` are the parts of the ops. `marks` and
 # `untils` are for one op at a time.
-record Company leader:[int] members:[[int]] needed:[[int]] heads:[int] nexts:[int] use_parts:[int] use_times:[int] homes:[int] marks:[int] untils:[int]
+record Company leader:[int] members:[[int]] needed:[[int]] heads:[int] nexts:[int] use_parts:[int] use_times:[int] homes:[int] marks:[int] untils:[int] whole=false
 
-# `able` says which ops get a place at all.
-fn find_company(m: Maker, able: [bool]) -> Company
+# `able` says which ops get a place at all. With `whole`, it also finds out where those are needed that nothing comes together with.
+fn find_company(m: Maker, able: [bool], whole: bool) -> Company
   let c = Company()
   for i in 0..length(m.ops)
     push(c.leader, i)
@@ -34,8 +34,9 @@ fn find_company(m: Maker, able: [bool]) -> Company
     for v in m.parts[at].ops
       if m.ops[v].kind == "phi" and able[v]
         deepest = larger_depth(deepest, loops_around(m, at))
-  if deepest < 0
+  if deepest < 0 and not (whole and is_long(m, able))
     return c
+  c.whole = whole
   for i in 0..length(m.ops)
     push(c.members, [])
     push(c.needed, [])
@@ -44,7 +45,7 @@ fn find_company(m: Maker, able: [bool]) -> Company
   for i in 0..length(m.parts)
     push(c.marks, -1)
     push(c.untils, 0)
-  find_uses(c, m, able)
+  find_uses(c, m, able, whole)
   # What is inside of the most loops comes first. There, what a variable had before comes before what it gets, because that
   # is mostly needed for longer, and `if far < best` with `best = far` in it needs both at once.
   while deepest >= 0
@@ -52,6 +53,20 @@ fn find_company(m: Maker, able: [bool]) -> Company
     gather(c, m, able, deepest, false)
     deepest -= 1
   return c
+
+# Whether anything is needed in more than one part.
+fn is_long(m: Maker, able: [bool]) -> bool
+  for at in m.order
+    for v in m.parts[at].ops
+      if able[v] and m.ops[v].end > m.parts[at].end
+        return true
+  return false
+
+# The parts where op `v` is needed, each with the time until then.
+fn needed_in(c: Company, m: Maker, v: int) -> [int]
+  if length(c.needed[v]) == 0
+    find_needed(c, m, v)
+  return c.needed[v]
 
 fn gather(c: Company, m: Maker, able: [bool], depth: int, older: bool)
   for at in m.order
@@ -73,14 +88,16 @@ fn loops_around(m: Maker, at: int) -> int
     return 0
   return m.loops[loop].depth
 
-fn find_uses(c: Company, m: Maker, able: [bool])
+fn find_uses(c: Company, m: Maker, able: [bool], whole: bool)
   let asked: [bool] = []
   for i in 0..length(m.ops)
     push(asked, false)
   for at in m.order
     for v in m.parts[at].ops
       c.homes[v] = at
-      if m.ops[v].kind == "phi" and able[v]
+      if whole and able[v] and m.ops[v].end > m.parts[at].end
+        asked[v] = true
+      if able[v] and m.ops[v].kind == "phi"
         asked[v] = true
         for arg in m.ops[v].args
           asked[arg] = able[arg]
@@ -108,8 +125,7 @@ fn add_use(c: Company, m: Maker, asked: [bool], v: int, at: int, time: int)
     add_need(c, v, at, time)
   if m.ops[v].inside
     for arg in m.ops[v].args
-      if asked[arg]
-        add_need(c, arg, at, time + 2)
+      add_use(c, m, asked, arg, at, time + 2)
 
 fn is_nowhere(o: Op) -> bool
   return o.kind == "const" or o.kind == "words" or o.kind == "globals" or o.inside
@@ -154,9 +170,7 @@ fn put_together(c: Company, m: Maker, a: int, b: int)
 # Whether one of `ones` is still needed when one of `others` gets its value.
 fn meets(c: Company, m: Maker, ones: [int], others: [int]) -> bool
   for v in ones
-    if length(c.needed[v]) == 0
-      find_needed(c, m, v)
-    let list = c.needed[v]
+    let list = needed_in(c, m, v)
     if length(list) > 400
       return true
     let i = 0

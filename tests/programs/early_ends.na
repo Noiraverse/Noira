@@ -1,0 +1,70 @@
+# Functions that often give back a result before they call anything, and values that are only needed on one side of an `if`.
+record Node left=0 right=0 weight=1.5 name="leaf"
+
+fn count(tree: [Node], at: int) -> int
+  let node = tree[at]
+  if node.left == 0 or node.right == 0
+    return 1
+  return 1 + count(tree, node.left) + count(tree, node.right)
+
+fn weigh(tree: [Node], at: int, more: number) -> number
+  if at == 0
+    return more
+  let weight = tree[at].weight * 2.0
+  if weight > 100.0
+    return weight
+  return weight + weigh(tree, tree[at].left, more + 1.0) + weigh(tree, tree[at].right, more)
+
+# Both ways come together before anything is called.
+fn climb(at: int, by: int, limit: int) -> int
+  let next = at
+  if by > 2
+    next = at + by
+  else
+    next = at * 2
+  if next > limit
+    return next
+  return climb(next, by, limit) + climb(next + 1, by + 1, limit) % 7
+
+fn many(a: int, b: int, c: int, d: int, e: int, f: int, g: int) -> int
+  if a > b + g
+    return c
+  return many(a + 1, b, d, e, f, c, g) + f * e
+
+fn one_side(words: [text], how: int, a: int, b: int) -> int
+  let c = a * 3
+  let d = b * 5
+  if how == 0
+    let e = c + d
+    push(words, text(e))
+    push(words, text(a))
+    return e + a
+  if how == 1
+    let e = c - d
+    push(words, text(e))
+    return length(words) + e * b
+  for i in 0..3
+    push(words, text(i * d))
+    if i == how - 2
+      return i + c
+  return a + b + length(words)
+
+fn pick(list: [int], at: int, depth: int) -> int
+  let found = list[at]
+  if found < 0
+    return depth
+  return pick(list, found, depth + 1) + 1
+
+fn main()
+  let tree = [Node(), Node(left=2, right=3), Node(), Node(left=4, right=5), Node(weight=60.0), Node()]
+  print(count(tree, 1))
+  print(weigh(tree, 1, 0.5))
+  print(climb(1, 1, 60))
+  print(many(1, 9, 3, 4, 5, 6, 2))
+  let words: [text] = []
+  for how in 0..6
+    print(one_side(words, how, how + 7, 11 - how))
+  print(join(words, " "))
+  print(pick([2, -1, 3, 1], 0, 0))
+  # The last one stops in front of everything that `pick` calls.
+  print(pick([2, -1, 3, 9], 0, 0))
