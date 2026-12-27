@@ -10,6 +10,7 @@ import android.view.InputQueue;
 import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 
 public class Pane implements SurfaceHolder.Callback2, InputQueue.Callback {
@@ -19,6 +20,8 @@ public class Pane implements SurfaceHolder.Callback2, InputQueue.Callback {
     // What Android gave this window, while it can be seen.
     SurfaceHolder holder;
     InputQueue queue;
+    // What the keyboard types into, because Android only gives letters to a view in the window that has the keys.
+    final Phone.Box box;
 
     // `place` says how large the window is, where, and of which type. Without FLAG_NOT_TOUCHABLE in it, the program gets the fingers.
     // `content` can be null. Nobody sees it, but a screen reader does.
@@ -34,7 +37,7 @@ public class Pane implements SurfaceHolder.Callback2, InputQueue.Callback {
                     }
                     return true;
                 }
-                return super.dispatchKeyEvent(e);
+                return Pane.this.phone.take(e) || super.dispatchKeyEvent(e);
             }
 
             // New Androids ask for it this way.
@@ -48,8 +51,15 @@ public class Pane implements SurfaceHolder.Callback2, InputQueue.Callback {
         if (fingers) {
             window.getWindow().takeInputQueue(this);
         }
+        box = fingers ? phone.new Box(window.getContext()) : null;
+        if (box != null) {
+            // A screen reader hears of the text boxes from `content`.
+            box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            window.setContentView(box);
+        }
         if (content != null) {
-            window.setContentView(content);
+            window.addContentView(content, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
         window.getWindow().setAttributes(place);
     }
@@ -91,6 +101,9 @@ public class Pane implements SurfaceHolder.Callback2, InputQueue.Callback {
             before.leave();
         }
         phone.pane = this;
+        if (box != null) {
+            phone.box = box;
+        }
         if (holder != null) {
             enter();
         }
