@@ -506,6 +506,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.148
+
+- **Fixed:** `noira outline FOLDER` left out much of a program when one of its files wasn't there, such as a library that isn't downloaded yet, and nearly everything in files for an older Noira. It finds who uses a library that no program next to it has, too.
+- **Changed:** `noira outline FOLDER` says which programs have mistakes or use files that aren't there, and how many files are the rules of games, which it doesn't read.
+
 ### 0.3.147
 
 - **New:** `noira check main.na --speed` says which loops and records of a program don't get the fast treatment, and which line is the reason. Building a program takes as long as before.

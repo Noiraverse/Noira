@@ -74,14 +74,23 @@ fn outline_folders(folders: [text], name: text) -> int
     return 2
   if name == ""
     outline_files(g)
+    say_what_is_missing(g, true)
     print("\n`noira outline FILE` shows what is in a file, and `noira outline " + folders[0] + " NAME` who uses something in any of them.")
     return 0
   let code = outline_name(g, name)
   if length(g.others) > 0
     print_error("Another version of a library is here too, such as in " + g.others[0] + ". What uses something inside of that isn't listed.")
-  if g.unread
-    print_error("Some lines in there can't be read, so something may be missing here.")
+  say_what_is_missing(g, code != 0)
   return code
+
+fn say_what_is_missing(g: Graph, games: bool)
+  if length(g.unread) > 0
+    print_error("Some lines can't be read, so something may be missing here. `noira check` says which, for " + first_of(g.unread) + ".")
+  let lacking = programs_that_lack(g)
+  if length(lacking) > 0
+    print_error("Some programs use files that aren't there, so something may be missing here: " + first_of(lacking) + ".")
+  if games and g.games > 0
+    print_error("Rules of games aren't in here. Files with those: " + text(g.games) + ".")
 
 fn outline_files(g: Graph)
   for path in g.paths

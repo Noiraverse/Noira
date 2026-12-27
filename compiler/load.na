@@ -8,7 +8,8 @@ use parse
 # `known` are the files, by `place_of_file`, whose functions somebody has read already, so that only their first lines
 # are needed. `briefs` has what those files are without the rest, once it was asked for.
 # `asked` has one `use` line for each file that was looked for, because asking the system takes long.
-record Loaded program:Program paths:[text] texts:[text] mistake:Finding mistakes:[Finding] asked:[Use] known:[text] briefs:[text] unreadable=""
+# With `goes_on`, a file that isn't there counts as an empty one, and is in `absent`.
+record Loaded program:Program paths:[text] texts:[text] mistake:Finding mistakes:[Finding] asked:[Use] known:[text] briefs:[text] absent:[text] goes_on=false unreadable=""
 
 fn load(path: text) -> Loaded
   return load_any(path, is_older_part(folder_of(path)))
@@ -35,14 +36,18 @@ fn load_all(out: Loaded, program: Program)
       keep_found(out, circle_in(program))
       return
     let file = out.paths[i]
-    if not exists(file)
+    let there = exists(file)
+    if not there and out.goes_on
+      push(out.absent, file)
+      program.broken = true
+    else if not there
       out.unreadable = line_that_asked(program, out.paths, file) + "can't read " + file + in_libraries(file, out.paths[0])
       return
     push(program.files, slice(file, length(program.folder), length(file)))
     let source = ""
     if i < length(out.texts)
       source = out.texts[i]
-    else
+    else if there
       source = source_of(out, file)
     let lexed = lex(source)
     let begins = length(out.mistakes)

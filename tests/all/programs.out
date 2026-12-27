@@ -1514,7 +1514,7 @@ map/tasks.na:1 record Task name=""
     map/tasks.na:4 line_of: return task.name + unknown.name
   maybe used in, where the type isn't known
     map/tasks.na:4 line_of: return task.name + unknown.name
-Some lines in there can't be read, so something may be missing here.
+Some lines can't be read, so something may be missing here. `noira check` says which, for map/more/broken.na.
 exit 0
 @ mine/libraries/shapes.na
 |record Shape side=1
@@ -1562,6 +1562,61 @@ mine/libraries/shapes.na:1 record Shape side=1
     yours/main.na:4 main: shape.side = 3
   through those, a change can reach 2 more: main, shapes.twice
 Another version of a library is here too, such as in yours/libraries/shapes.na. What uses something inside of that isn't listed.
+exit 0
+@ apart/main.na
+|use sums
+|fn main()
+|  print(sums.total([1, 2]))
+@ apart/tool.na
+|use missing_one
+|use late
+|fn main()
+|  late.run_late()
+|  if is_folder("a")
+|    print("a")
+@ apart/late.na
+|fn is_folder(id: text) -> bool
+|  return id == ""
+|
+|fn only_here() -> int
+|  return 1
+@ apart/old.na
+|noira 1
+|fn from_before() -> int
+|  return only_here()
+@ apart/rules/main.na
+|component Hero hp=4
+@ apart/inner/libraries/sums/sums.na
+|fn total(all: [int]) -> int
+|  return length(all)
+$ noira outline apart total
+apart/inner/libraries/sums/sums.na:1 fn total(all: [int]) -> int
+  used in
+    apart/main.na:3 main: print(sums.total([1, 2]))
+Some programs use files that aren't there, so something may be missing here: apart/tool.na (missing_one).
+exit 0
+$ noira outline apart is_folder
+apart/late.na:1 fn is_folder(id: text) -> bool
+  used in
+    apart/tool.na:5 main: if is_folder("a")
+Some programs use files that aren't there, so something may be missing here: apart/tool.na (missing_one).
+exit 0
+$ noira outline apart from_before
+apart/old.na:2 fn from_before() -> int
+  calls only_here
+  nothing in these files uses it by its name
+Some programs use files that aren't there, so something may be missing here: apart/tool.na (missing_one).
+exit 0
+$ noira outline apart
+apart/main.na, 3 lines
+apart/tool.na, 6 lines
+apart/late.na, 5 lines
+apart/inner/libraries/sums/sums.na, 2 lines
+apart/old.na, 3 lines
+Some programs use files that aren't there, so something may be missing here: apart/tool.na (missing_one).
+Rules of games aren't in here. Files with those: 1.
+
+`noira outline FILE` shows what is in a file, and `noira outline apart NAME` who uses something in any of them.
 exit 0
 $ noira outline mine nothere shapes.area
 there is no folder nothere. The last word is what to look for, and all before it are folders.

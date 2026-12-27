@@ -15,9 +15,13 @@ record Link from=0 to=-1 name="" path="" line=0 how="uses"
 # `paths` has every file that was read. `known` has the things of the program that is read now, by their full names, and
 # `places` all of them by where they are. `last` is the last thing with each name. `users` has the links to each thing.
 # `whole` is for a single program, where a name that it doesn't have is a mistake. In a folder it can belong to a file that
-# the compiler puts next to this one, as it does with `runtime.na`. `unread` says that some lines can't be read.
+# the compiler puts next to this one, as it does with `runtime.na`. `unread` has the files
+# with lines that can't be read, or whose program has such, `lacking` the programs that use files that aren't there, and
+# `games` how many files are the rules of games.
 # `others` are files of a library that is in `paths` in another version, and `briefs` is for `load`.
-record Graph paths:[text] things:[Thing] links:[Link] users:[[int]] known:Table places:Table last:Table seen:Table built_in:Table others:[text] briefs:[text] whole=false unread=false
+record Graph paths:[text] things:[Thing] links:[Link] users:[[int]] known:Table places:Table last:Table seen:Table built_in:Table others:[text] briefs:[text] unread:[text] lacking:[Lacking] games=0 whole=false
+
+record Lacking path="" files:[text]
 
 # An int for each name. The last one counts.
 record Table heads:[int] nexts:[int] names:[text] values:[int]
@@ -74,19 +78,23 @@ fn graph_of_folders(folders: [text], types: bool) -> Graph
         push(g.others, path)
       continue
     if is_game(path)
+      g.games += 1
       continue
     let loaded = load_new(path, g.seen, g.briefs)
-    if length(loaded.mistakes) > 0 or loaded.unreadable != ""
-      g.unread = true
+    if length(loaded.mistakes) > 0
+      push(g.unread, path)
+    if length(loaded.absent) > 0
+      push(g.lacking, Lacking(path=path, files=loaded.absent))
     add_program(g, loaded, types)
   settle_links(g)
   return g
 
-# `load`, but without what is in the functions of files that were read before.
+# `load`, but without what is in the functions of files that were read before. It takes files for an older Noira too, and goes
+# on when there is no file for a `use`, because a library may not be downloaded yet.
 fn load_new(path: text, seen: Table?, briefs: [text]) -> Loaded
   let folder = home_of(folder_of(path))
-  let program = Program(folder=folder, older=is_older_part(folder_of(path)), homes=[""], fronts=[0])
-  let out = Loaded(program=program, paths=[path])
+  let program = Program(folder=folder, older=true, homes=[""], fronts=[0])
+  let out = Loaded(program=program, paths=[path], goes_on=true)
   if seen
     out.known = seen.names
     out.briefs = briefs
@@ -123,7 +131,7 @@ fn add_program(g: Graph, loaded: Loaded, types: bool)
   let fresh: [bool] = []
   for i in 0..length(program.files)
     let path = loaded.paths[i]
-    push(fresh, kept(g.seen, place_of_file(path)) < 0)
+    push(fresh, kept(g.seen, place_of_file(path)) < 0 and not has(loaded.absent, path))
     if fresh[i]
       keep(g.seen, place_of_file(path), length(g.paths))
       push(g.paths, path)
@@ -306,10 +314,43 @@ fn settle_links(g: Graph)
       push(g.users[link.to], i)
     else
       let at = kept(g.last, link.name)
+      let library = ""
+      if at < 0 and short_name(link.name) != link.name
+        # Without a program that has the library, its names were read without `noice.` in front.
+        library = "libraries/" + slice(link.name, 0, length(link.name) - length(short_name(link.name)) - 1)
+        at = kept(g.last, short_name(link.name))
       while at >= 0
-        if link.how != "text" or g.things[at].kind == "function"
+        let thing = g.things[at]
+        if (link.how != "text" or thing.kind == "function") and (library == "" or is_in_library(thing.path, library))
           push(g.users[at], i)
-        at = g.things[at].next
+        at = thing.next
+
+# The programs that use files that aren't there, with the names of those. A library that another program here has is there.
+fn programs_that_lack(g: Graph) -> [text]
+  let out: [text] = []
+  for l in g.lacking
+    let names: [text] = []
+    for file in l.files
+      let name = slice(file, length(folder_of(file)), length(file) - 3)
+      let there = has(names, name)
+      for path in g.paths
+        there = there or is_in_library(path, "libraries/" + name)
+      if not there
+        push(names, name)
+    if length(names) > 0
+      push(out, l.path + " (" + first_of(names) + ")")
+  return out
+
+fn first_of(names: [text]) -> text
+  if length(names) <= 5
+    return join(names, ", ")
+  return join(slice(names, 0, 5), ", ") + " and " + text(length(names) - 5) + " more"
+
+# `library` is `libraries/noice`, which can be a folder or a file.
+fn is_in_library(path: text, library: text) -> bool
+  let place = place_of_file(path)
+  let size = length(library)
+  return length(place) > size and is_same_path(slice(place, 0, size), library) and (is_slash(place[size]) or place[size] == 46)
 
 # The functions that this one calls, each once.
 fn calls_of(g: Graph, at: int) -> [text]
