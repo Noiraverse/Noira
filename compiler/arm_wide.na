@@ -33,6 +33,14 @@ fn arm_wide(f: Fast, a: Code, o: Op)
     arm_wide_spot(f, a, o)
     arm(a, "fd00021e", 0)
     return
+  if kind == "wide_store_halves"
+    # uzp1 v30.16b, first, second; str q30, [x16]
+    let first = arm_half(f, a, o.args[2], 0, 30)
+    let second = arm_half(f, a, o.args[2], 1, 31)
+    arm_op(a, "4e001800", 30, first, second)
+    arm_wide_spot(f, a, o)
+    arm(a, "3d80021e", 0)
+    return
   if kind == "wide_long_sum"
     # add v30.2d, first, second; addp d30, v30.2d; fmov to, d30
     arm_op(a, "4ee08400", 30, arm_half(f, a, o.args[0], 0, 30), arm_half(f, a, o.args[0], 1, 31))
@@ -56,7 +64,7 @@ fn arm_wide(f: Fast, a: Code, o: Op)
     arm(a, "d378fe00", to)
     arm_move(f, a, o.place, to)
     return
-  if kind == "wide_load" or kind == "wide_flags" or kind == "wide_all" or kind == "wide_bytes" or kind == "wide_steps" or kind == "wide_one"
+  if kind == "wide_load" or kind == "wide_flags" or kind == "wide_all" or kind == "wide_bytes" or kind == "wide_half_bytes" or kind == "wide_steps" or kind == "wide_one"
     let to = 30
     if o.place < 64
       to = o.place - 32
@@ -83,6 +91,11 @@ fn arm_wide(f: Fast, a: Code, o: Op)
         # ldr d30, [x16]
         arm(a, "fd40021e", 0)
         arm_widen(a, to)
+      else if kind == "wide_half_bytes"
+        # ldr q30, [x16]; ushll2 to + 1.8h, v30.16b, 0; ushll to.8h, v30.8b, 0
+        arm(a, "3dc0021e", 0)
+        arm_op(a, "6f08a400", to + 1, 30, 0)
+        arm_op(a, "2f08a400", to, 30, 0)
       else if kind == "wide_load"
         # ldp to, to + 1, [x16]
         arm_op(a, "ad400200", to, 0, 0)
@@ -131,6 +144,12 @@ fn arm_wide(f: Fast, a: Code, o: Op)
         arm_op(a, "6f200400", to, from, 32 - o.n)
       else
         arm_op(a, "4f200400", to, from, 32 - o.n)
+    else if kind == "wide_half_left"
+      # shl
+      arm_op(a, "4f105400", to, arm_half(f, a, o.args[0], half, 30), o.n)
+    else if kind == "wide_half_right"
+      # ushr
+      arm_op(a, "6f100400", to, arm_half(f, a, o.args[0], half, 30), 16 - o.n)
     else if kind == "wide_root"
       # fsqrt
       arm_op(a, "6ea1f800", to, arm_half(f, a, o.args[0], half, 30), 0)
@@ -204,9 +223,9 @@ fn arm_wide_both(a: Code, kind: text, to: int, left: int, right: int)
     # bic
     arm_op(a, "4e601c00", to, right, left)
   else
-    let names = ["wide_add", "wide_sub", "wide_mul", "wide_div", "wide_and", "wide_or", "wide_xor", "wide_equal", "wide_differs", "wide_int_add", "wide_int_sub", "wide_int_mul", "wide_int_equal"]
-    # fadd, fsub, fmul, fdiv, and, orr, eor, fcmeq, fcmeq, add, sub, mul, cmeq
-    let ops = ["4e20d400", "4ea0d400", "6e20dc00", "6e20fc00", "4e201c00", "4ea01c00", "6e201c00", "4e20e400", "4e20e400", "4ea08400", "6ea08400", "4ea09c00", "6ea08c00"]
+    let names = ["wide_add", "wide_sub", "wide_mul", "wide_div", "wide_and", "wide_or", "wide_xor", "wide_equal", "wide_differs", "wide_int_add", "wide_int_sub", "wide_int_mul", "wide_int_equal", "wide_half_add", "wide_half_sub", "wide_half_mul"]
+    # fadd, fsub, fmul, fdiv, and, orr, eor, fcmeq, fcmeq, add, sub, mul, cmeq, add, sub, mul
+    let ops = ["4e20d400", "4ea0d400", "6e20dc00", "6e20fc00", "4e201c00", "4ea01c00", "6e201c00", "4e20e400", "4e20e400", "4ea08400", "6ea08400", "4ea09c00", "6ea08c00", "4e608400", "6e608400", "4e609c00"]
     arm_op(a, ops[arm_place_in(names, kind)], to, left, right)
     if kind == "wide_differs"
       # mvn

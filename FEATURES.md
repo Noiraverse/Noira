@@ -481,6 +481,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.134
+
+- **Faster:** loops that work out bytes from other bytes, such as blurring a picture, do 16 at once instead of 8 when no value on the way can be larger than 65535. Noira works that out by itself. A blur of a picture with 2048 by 2048 dots, 16 times, takes 22 ms instead of 37, with the same result.
+
 ### 0.3.133
 
 - **New:** an Android app can get the icons of other apps without the shape that the phone cuts them into. In Noice, `whole_app_icon` does that. No phone has run it yet.

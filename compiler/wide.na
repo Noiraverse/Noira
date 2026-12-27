@@ -9,6 +9,9 @@ noira 1
 # 8 bytes, `wide_store_bytes` writes ints from 0 to 255 as 8 bytes, and `wide_steps` is 0 to 7. `wide_one` reads one number, and
 # has it eight times.
 #
+# `wide_half_...` is the same with 16 ints of 16 bits, which are never below 0. `wide_half_bytes` makes them from 16 bytes, and
+# `wide_store_halves` writes those up to 255 as 16 bytes.
+#
 # With 64 as `n`, `wide_all`, `wide_add`, `wide_sub`, `wide_mul`, `wide_div` and `wide_root` work with 4 numbers that have 64 bits.
 #
 # `wide_long_add` adds 8 ints to 4 sums with 64 bits, and `wide_long_sum` adds up those four.
@@ -44,6 +47,19 @@ fn write_wide(f: Fast, a: Code, o: Op)
     let spot = spot_of(f, a, o)
     at = length(a.code)
     wide_spot(a, 1, 1, 214, 16, 0, spot)
+    make_half(a, at)
+    return
+  if kind == "wide_store_halves"
+    let from = held_wide(f, a, o.args[2], 16)
+    # vextracti128 xmm1, from, 1; vpackuswb xmm0, from, xmm1; vmovups [spot], xmm0
+    wide_reg(a, 3, 1, 57, from, 0, 17)
+    push(a.code, 1)
+    let at = length(a.code)
+    wide_reg(a, 1, 1, 103, 16, from, 17)
+    make_half(a, at)
+    let spot = spot_of(f, a, o)
+    at = length(a.code)
+    wide_spot(a, 1, 0, 17, 16, 0, spot)
     make_half(a, at)
     return
   if kind == "wide_long_sum"
@@ -130,6 +146,24 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_bytes"
     # vpmovzxbd
     wide_spot(a, 2, 1, 49, to, 0, spot_of(f, a, o))
+  else if kind == "wide_half_bytes"
+    # vpmovzxbw
+    wide_spot(a, 2, 1, 48, to, 0, spot_of(f, a, o))
+  else if kind == "wide_half_left" or kind == "wide_half_right"
+    # vpsllw or vpsrlw
+    let which = 6
+    if kind == "wide_half_right"
+      which = 2
+    wide_reg(a, 1, 1, 113, which, to, held_wide(f, a, o.args[0], 16))
+    push(a.code, o.n)
+  else if starts_with(kind, "wide_half_")
+    # vpaddw, vpsubw or vpmullw
+    let op = 253
+    if kind == "wide_half_sub"
+      op = 249
+    else if kind == "wide_half_mul"
+      op = 213
+    wide_with(f, a, 1, 1, op, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
   else if kind == "wide_int_left" or kind == "wide_int_right" or kind == "wide_int_down"
     # vpslld, vpsrld or vpsrad. The last one keeps the sign.
     let which = 6

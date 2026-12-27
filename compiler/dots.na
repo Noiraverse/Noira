@@ -25,8 +25,9 @@ record Row parts:[Expr] more=0 size=0 v=0 at=0 off=0 list=false terms:[Expr] sig
 
 # `writes` is the row that changes, and `held` what it has in this round. It is written at the end of the round.
 # `by` and `sure` are only there for `rows.na`, `sums` are the names that every round adds
-# something to, and `places` those that only say where to read.
-record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] whole:[int] wide_whole:[int] rows:[Row] writes=-1 held=-1 at=0 by:[Sure] sure:[Expr] sums:[text] places:[text] first_sum=0 adds=0
+# something to, and `places` those that only say where to read. `large` is whether a value needs more than 16 bits. If not, `rows.na`
+# works on 16 places at once, with `halves`.
+record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] whole:[int] wide_whole:[int] rows:[Row] writes=-1 held=-1 at=0 by:[Sure] sure:[Expr] sums:[text] places:[text] first_sum=0 adds=0 large=false halves=false
 
 # Gives back where the usual loop starts.
 fn lower_dots(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
@@ -113,6 +114,8 @@ fn write_dots(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int)
       let kind = "wide_store"
       if row.size == 1
         kind = "wide_store_bytes"
+      if l.halves
+        kind = "wide_store_halves"
       add_op(m, Op(kind=kind, args=[row.at, l.at, l.held], n=bytes_off(row), size=row.size))
   changed(m, w.own)
 
@@ -125,6 +128,8 @@ fn load_row(m: Maker, l: Dots, row: Row) -> int
   let kind = "wide_load"
   if row.size == 1
     kind = "wide_bytes"
+  if l.halves
+    kind = "wide_half_bytes"
   return add_op(m, Op(kind=kind, args=[row.at, l.at], n=bytes_off(row), number=true, wide=true, size=row.size))
 
 fn also(m: Maker, bad: int, v: int) -> int
@@ -140,12 +145,14 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
       let d = Dot()
       if not is_in(l.places, s.name)
         let ones = length(l.ones)
+        let large = l.large
         d = dot_of(w, m, l, s.args[0])
         if not d.fits
           if length(l.by) == 0 or not is_in(l.by[0].lets, s.name)
             return false
           # A place in a row says where to read, so it needs no value.
           push(l.places, s.name)
+          l.large = large
           while length(l.ones) > ones
             pop(l.ones)
       push(l.made, s.name)
@@ -157,6 +164,7 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
       if not d.fits or not has_sign(d)
         return false
       l.adds += 1
+      l.large = true
       let i = 0
       while i < length(l.sums) and l.sums[i] != s.args[0].name
         i += 1
@@ -179,6 +187,8 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
         v = s.args[1]
         if v.kind == "call" and v.name == "@int32"
           v = v.args[0]
+      if size != 1
+        l.large = true
       let row = row_of(w, l, e, size)
       if row < 0 or l.writes >= 0 and l.writes != row
         return false
@@ -194,6 +204,7 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
       else
         l.held = d.v
     else if s.kind == "if"
+      l.large = true
       # The dots that no arm has taken yet.
       let left = mask
       for arm in s.arms
@@ -238,12 +249,20 @@ fn is_built_in(w: Whole, e: Expr, name: text) -> bool
 fn dots_op(m: Maker, l: Dots, kind: text, a: int, b: int) -> int
   if not l.making
     return -1
-  return wide_op(m, kind, [a, b])
+  return wide_op(m, half_kind(l, kind), [a, b])
+
+# The kind of op for ints with 16 bits instead of 32. `and` and its like are the same for both.
+fn half_kind(l: Dots, kind: text) -> text
+  if l.halves and starts_with(kind, "wide_int_")
+    return "wide_half_" + slice(kind, 9, length(kind))
+  return kind
 
 fn shifted(m: Maker, l: Dots, kind: text, a: int, by: int) -> int
+  if by > 15
+    l.large = true
   if not l.making or by == 0
     return a
-  return add_op(m, Op(kind=kind, args=[a], n=by, number=true, wide=true))
+  return add_op(m, Op(kind=half_kind(l, kind), args=[a], n=by, number=true, wide=true))
 
 # The same int for all eight.
 fn whole_dots(l: Dots, n: int) -> int
@@ -318,6 +337,12 @@ fn is_round(l: Dots, e: Expr, size: int) -> bool
   return e.kind == "*" and is_round(l, e.args[0], 1) and e.args[1].kind == "int" and e.args[1].value == size
 
 fn dot_of(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
+  let out = any_dot(w, m, l, e)
+  if out.low < 0 or out.high > 65535
+    l.large = true
+  return out
+
+fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
   let none_of_it = Dot()
   if not is_plain(e)
     return none_of_it

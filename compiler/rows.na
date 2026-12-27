@@ -29,6 +29,7 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
     push(l.rows, row)
     push(l.made, s.name)
     push(l.now, Dot(fits=true, low=-2147483648, high=2147483647))
+    l.large = true
   if not dots_of_body(w, m, l, s.body, -1) or l.writes < 0 and length(l.sums) == 0 or length(l.rows) == 0 or l.adds > 3
     return from
   for i in 0..length(l.rows)
@@ -86,29 +87,17 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
     go_on_unless(m, both(m, "lt", false, m.values[place], whole_number(m, -limit)), end)
     go_on_if(m, both(m, "lt", false, m.values[place], whole_number(m, limit)), end)
   if m.at >= 0 and not m.parts[m.at].gone
-    let last = both(m, "sub", false, to, whole_number(m, 7))
-    for v in ones
-      push(l.wide, wide_op(m, "wide_all", [v]))
-    for n in l.whole
-      push(l.wide_whole, wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, n))]))
     let sets = [outer]
     for name in l.sums
       push(sets, length(m.values))
       add_variable(m, "", wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, 0))]))
-    let done = new_join(m)
-    let loop = start_loop(m, sets, find_writes(w, p, s))
-    go_on_if(m, both(m, "lt", false, m.values[outer], last), done)
-    l.at = m.values[outer]
-    l.making = true
     l.first_sum = outer + 1
-    if list >= 0
-      l.now[0].v = load_row(m, l, l.rows[0])
-    write_dots(w, m, l, s.body, -1)
-    if l.writes >= 0 and l.rows[l.writes].list
-      wrote(w, m, p, tag_of_list(w, l.rows[l.writes].parts[0].type) + 1)
-    m.values[outer] = both(m, "add", false, l.at, whole_number(m, 8))
-    end_loop(m, loop, sets)
-    land(m, done)
+    # For values up to 65535, 16 at once come first, and eight for what is left.
+    if not l.large
+      l.halves = true
+      write_rows(w, m, p, s, l, list, to, sets, ones)
+      l.halves = false
+    write_rows(w, m, p, s, l, list, to, sets, ones)
     for i in 0..length(places)
       let more = add_op(m, Op(kind="wide_long_sum", args=[m.values[outer + 1 + i]]))
       m.values[places[i]] = both(m, "add", false, m.values[places[i]], more)
@@ -122,6 +111,38 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
   pop(m.values)
   pop(m.names)
   return start
+
+# The loop itself. `sets` are the place and the sums.
+fn write_rows(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, list: int, to: int, sets: [int], ones: [int])
+  let outer = sets[0]
+  let many = 8
+  if l.halves
+    many = 16
+  let last = both(m, "sub", false, to, whole_number(m, many - 1))
+  l.wide = []
+  l.wide_whole = []
+  for v in ones
+    push(l.wide, wide_op(m, "wide_all", [v]))
+  for n in l.whole
+    if l.halves
+      # The same 16 bits twice.
+      n = n * 65537
+    push(l.wide_whole, wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, n))]))
+  let done = new_join(m)
+  let loop = start_loop(m, sets, find_writes(w, p, s))
+  go_on_if(m, both(m, "lt", false, m.values[outer], last), done)
+  l.at = m.values[outer]
+  l.held = -1
+  l.making = true
+  if list >= 0
+    l.now[0].v = load_row(m, l, l.rows[0])
+  write_dots(w, m, l, s.body, -1)
+  l.making = false
+  if l.writes >= 0 and l.rows[l.writes].list
+    wrote(w, m, p, tag_of_list(w, l.rows[l.writes].parts[0].type) + 1)
+  m.values[outer] = both(m, "add", false, l.at, whole_number(m, many))
+  end_loop(m, loop, sets)
+  land(m, done)
 
 # The row that an index goes along, or -1.
 fn sure_row(w: Whole, l: Dots, e: Expr, size: int) -> int

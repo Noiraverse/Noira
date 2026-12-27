@@ -1,0 +1,55 @@
+# Loops over bytes whose sums fit into 16 bits, for 16 at once, and some whose sums don't quite.
+
+fn blur(from: bytes, to: bytes, wide: int, high: int)
+  for y in 1..high - 1
+    for x in 1..wide - 1
+      let i = y * wide + x
+      let s = get_byte(from, i - wide) + get_byte(from, i - 1) * 2 + get_byte(from, i) * 10 + get_byte(from, i + 1) * 2 + get_byte(from, i + wide)
+      put_byte(to, i, shift_right(s, 4))
+
+# The largest sum is 255 * 257, which is 65535.
+fn just_fits(from: bytes, to: bytes, count: int)
+  for i in 0..count
+    put_byte(to, i, shift_right(get_byte(from, i) * 256 + get_byte(from, i), 8))
+
+# And here it is one more.
+fn too_large(from: bytes, to: bytes, count: int)
+  for i in 0..count
+    put_byte(to, i, bit_and(shift_right(get_byte(from, i) * 256 + get_byte(from, i) + 1, 9), 255))
+
+fn below_zero(from: bytes, to: bytes, count: int)
+  for i in 0..count
+    put_byte(to, i, bit_and(shift_right(get_byte(from, i) - 100, 3), 255))
+
+fn mixed(from: bytes, to: bytes, count: int, more: int)
+  for i in 0..count
+    let a = get_byte(from, i)
+    let b = get_byte(from, i + more)
+    put_byte(to, i, bit_xor(shift_right(a * b, 8), bit_and(shift_left(b, 1), 255)))
+
+fn sum(what: bytes) -> int
+  let out = 0
+  for i in 0..length(what)
+    out = (out * 31 + get_byte(what, i)) % 1000003
+  return out
+
+fn main()
+  for wide in [3, 9, 10, 17, 18, 19, 26, 33, 34, 35, 66, 200]
+    let a = bytes(wide * 5 + 3)
+    for i in 0..length(a)
+      put_byte(a, i, 255 - i * 7 % 251 * (i % 3) // 2)
+    let b = bytes(length(a))
+    let sums: [text] = []
+    blur(a, b, wide, 5)
+    push(sums, text(sum(b)))
+    just_fits(a, b, length(a))
+    push(sums, text(sum(b)))
+    too_large(a, b, length(a))
+    push(sums, text(sum(b)))
+    below_zero(a, b, length(a))
+    push(sums, text(sum(b)))
+    mixed(a, b, length(a) - 2, 2)
+    push(sums, text(sum(b)))
+    print(f"{wide} " + join(sums, " "))
+  # The last place isn't there, so this stops as any loop does.
+  mixed(bytes(40), bytes(40), 40, 1)
