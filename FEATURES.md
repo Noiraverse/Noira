@@ -585,6 +585,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.165
+
+- `bootstrap.bat` gets the released 0.0.32 from the new address. It is the same file, with the same SHA-256.
+
 ### 0.3.164
 
 - Noira and our other projects are at `github.com/kynthesis` now, and the links say so. Nothing in the language changed.
