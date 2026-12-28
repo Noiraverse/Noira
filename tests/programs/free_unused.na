@@ -20,6 +20,25 @@ fn main()
       push(kept, round)
   free_unused()
   free_unused()
+  # Small pieces beside each other go back too, and what is between them stays.
+  let words: [text] = []
+  for round in 0..6
+    let many: [text] = []
+    for i in 0..60000
+      push(many, f"a text with the number {i} in it")
+    for i in 0..60000
+      if i % 7001 == round
+        push(words, many[i])
+    many = []
+    free_unused()
+    let lists: [[int]] = []
+    for i in 0..300
+      push(lists, filled(i * 20, i))
+    for i in 0..300
+      sum += length(lists[i])
+      if i > 0
+        sum += lists[i][i * 20 - 1]
+  print(f"{length(words)} {words[3]} {words[50]}")
   let good = true
   for i in 0..200000
     good = good and kept[i] == 5

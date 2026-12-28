@@ -31,6 +31,10 @@ fn rest_memory(at: int, size: int)
     # MEM_DECOMMIT
     win_VirtualFree(from, end - from, 16384)
 
+# Whether `rest_memory` does something.
+fn gives_back() -> bool
+  return true
+
 fn wake_memory(at: int, size: int)
   let from = bit_and(at + 4095, -4096)
   let end = bit_and(at + size, -4096)

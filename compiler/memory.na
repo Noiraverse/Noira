@@ -12,8 +12,12 @@ noira 1
 # those are (24), how many there is room for (32), whether they are being freed now (40), how many pieces are in use (48), how many were when
 # `main` began (56), and from 64 on the first free piece of each size. At the end are how many new pieces come before the next look for a
 # larger one (2024), before that the first large piece whose memory the system has back (2016), and where the one that is being cut goes on (2032) and ends (2040). After that come how many pieces have a place of
-# their own (2048), and from 2064 on where each of them begins and how far it can get longer. At 2800 is how much memory it asked for in
-# steps, where it can't have a lot of it for nothing.
+# their own (2048), and from 2064 on where each of them begins and how far it can get longer. Behind those are the first free run of pages
+# whose memory the system has back (2800), the first one of 64 KB and more (2816), the area that new pieces are in now (2808), and how
+# much memory it asked for in steps, where it can't have a lot of it for nothing (2824).
+#
+# An area has four values: the one before it, where it begins, where it ends, and where its map is, with a bit for every 16 bytes. Only
+# `free_unused` looks at the maps, and until then they take no memory. The first area has its values at 2832, and others at their beginning.
 fn pieces() -> int
   let at = load(globals() + 80)
   if at == 0
@@ -24,15 +28,38 @@ fn pieces() -> int
 fn first_pieces() -> int
   # With room behind it, a list that gets very long doesn't have to move.
   let room = shift_left(1, 30)
-  let at = large_memory(room, 4194304)
+  let at = large_memory(room, 4194304 + map_size(room))
   if at == 0
     room = smaller(at_once(), 1048576)
     at = more_memory(room)
-    store(at + 2800, room)
   store(globals() + 80, at)
-  store(at, at + 2816)
   store(at + 8, at + room - 64)
+  store(at + 2800, 0)
+  store(at + 2808, 0)
+  store(at + 2816, 0)
+  store(at + 2824, room)
+  if gives_back()
+    fill_with_0(at + 2880, 1024)
+  store(at, begin_area(at, at + 2832, at, room))
   return at
+
+# How much of an area its map takes, or 0 where the system takes no memory back.
+fn map_size(room: int) -> int
+  if gives_back()
+    return bit_and(shift_right(room, 7) + 4159, -4096)
+  return 0
+
+# Notes a new area. Pieces begin at the address that this gives.
+fn begin_area(all_pieces: int, place: int, base: int, room: int) -> int
+  let size = map_size(room)
+  if size == 0
+    return place + 32
+  store(place, load(all_pieces + 2808))
+  store(place + 8, base)
+  store(place + 16, base + room - 64)
+  store(place + 24, base + 4096)
+  store(all_pieces + 2808, place)
+  return base + 4096 + size
 
 # Up to 1024 bytes in steps of 16, and then in four steps until it is twice as much.
 fn class_of(size: int) -> int
@@ -83,6 +110,22 @@ fn new_piece(class: int) -> int
       let used_before = part_of_larger(all_pieces, class)
       if used_before != 0
         return used_before
+      # Some of a run, for this piece and the next ones.
+      let run = load(all_pieces + 2800)
+      let part = 262144
+      if run != 0
+        part = load(run + 8)
+        store(all_pieces + 2800, load(run))
+        wake_memory(run + 16, part - 16)
+      else if load(all_pieces + 2816) != 0
+        part = smaller(part, load(load(all_pieces + 2816) + 8))
+        run = part_of_run(all_pieces, part)
+      if run != 0
+        free_cut(all_pieces)
+        store(all_pieces + 2024, 0)
+        store(all_pieces + 2032, run + size_of_class(class))
+        store(all_pieces + 2040, run + part)
+        return run
   if class >= 95
     let rested = rested_piece(all_pieces, class)
     if rested != 0
@@ -92,15 +135,21 @@ fn new_piece(class: int) -> int
     let alone = piece_alone(all_pieces, need)
     if alone != 0
       return alone
+  if class >= 64 and load(all_pieces + 2816) != 0
+    let run = part_of_run(all_pieces, need + gap_after(need))
+    if run != 0
+      return run
   let gap = gap_after(need)
   let at = load(all_pieces)
   if at + need + gap > load(all_pieces + 8)
     # Windows counts what is asked for and never used, so this is about as much as the program has already, from 1 MB up to `at_once`.
-    let more = load(all_pieces + 2800)
+    let more = load(all_pieces + 2824)
     if more < 1048576
       more = 1048576
     more = smaller(more, at_once())
     let room = need + more
+    if gives_back()
+      room += map_size(room) + 8192
     let bits = bit_and(at, 4080)
     # Where memory that nobody uses costs nothing, there is room behind this piece for a list that gets longer.
     let large = (need + at_once()) * 4
@@ -110,9 +159,9 @@ fn new_piece(class: int) -> int
     else
       keep_rest(all_pieces)
       at = more_memory(room)
-      store(all_pieces + 2800, load(all_pieces + 2800) + room)
+      store(all_pieces + 2824, load(all_pieces + 2824) + room)
     store(all_pieces + 8, at + room - 64)
-    at += bits
+    at = begin_area(all_pieces, at, at, room) + bits
   store(all_pieces, at + need + gap)
   return at
 
@@ -234,11 +283,240 @@ fn rest_others(all_pieces: int, but: int, least_class: int)
         rest_memory(at + 16, size_of_class(class) - 16)
       at = next
 
-# `free_unused()` of a program: all free pieces of 256 KB and more, also the one that was used last.
+# `free_unused()` of a program: pages of 4096 bytes in which nothing is used, eight and more at a time, except for the pieces that have a place of their own,
+# which go back one by one. Free pieces beside each other become a run, and no chain has them any more. A run begins with the address of
+# the next one and its size, so its first page stays. All of this only reads chains and maps, and never the pieces in use.
 fn rest_all()
   let all_pieces = load(globals() + 80)
-  if all_pieces != 0 and not is_careful()
-    rest_others(all_pieces, 0, 95)
+  if all_pieces == 0 or is_careful() or not gives_back()
+    return
+  free_cut(all_pieces)
+  store(all_pieces + 2024, 0)
+  let area = load(all_pieces + 2808)
+  while area != 0
+    wake_memory(load(area + 24), map_size(load(area + 16) + 64 - load(area + 8)))
+    fill_with_0(load(area + 24), used_map(all_pieces, area))
+    area = load(area)
+  mark_free(all_pieces)
+  area = load(all_pieces + 2808)
+  while area != 0
+    keep_runs(all_pieces, area)
+    area = load(area)
+  leave_chains(all_pieces)
+  area = load(all_pieces + 2808)
+  while area != 0
+    make_runs(all_pieces, area)
+    rest_memory(load(area + 24), map_size(load(area + 16) + 64 - load(area + 8)))
+    area = load(area)
+  rest_others(all_pieces, 0, class_alone())
+
+# From this class on, pieces have a place of their own if the system can give it.
+fn class_alone() -> int
+  return 111
+
+# How many bytes of the map say something. New pieces are only in the last area, up to where the next one begins.
+fn used_map(all_pieces: int, area: int) -> int
+  let end = load(area + 16)
+  if area == load(all_pieces + 2808)
+    end = load(all_pieces)
+  return bit_and(shift_right(end - load(area + 8), 7) + 63, -32)
+
+# The area of an address, or 0. Most often it is the same as for the last one.
+fn area_of(all_pieces: int, at: int, last: int) -> int
+  if last != 0 and at >= load(last + 8) and at < load(last + 16)
+    return last
+  # Windows has an area for every 16 MB. The first 4096 bytes have room for the areas of 128 addresses.
+  let guess = all_pieces + 2880 + bit_and(shift_right(at, 20), 127) * 8
+  let area = load(guess)
+  if area != 0 and at >= load(area + 8) and at < load(area + 16)
+    return area
+  area = load(all_pieces + 2808)
+  while area != 0
+    if at >= load(area + 8) and at < load(area + 16)
+      store(guess, area)
+      return area
+    area = load(area)
+  return 0
+
+# Sets the bits of everything that is free, also of the runs and pieces that the system has already.
+fn mark_free(all_pieces: int)
+  let area = 0
+  for class in 0..class_alone()
+    let size = size_of_class(class)
+    let at = load(all_pieces + 64 + class * 8)
+    while at != 0
+      area = area_of(all_pieces, at, area)
+      if area != 0
+        mark(area, at, size)
+      at = load(at)
+  for chain in 0..2
+    let run = load(all_pieces + 2800 + chain * 16)
+    while run != 0
+      area = area_of(all_pieces, run, area)
+      mark(area, run, load(run + 8))
+      run = load(run)
+    store(all_pieces + 2800 + chain * 16, 0)
+  let before = all_pieces + 2016
+  let rested = load(before)
+  while rested != 0
+    let next = load(rested)
+    area = area_of(all_pieces, rested, area)
+    if area != 0 and load(rested + 8) < class_alone()
+      mark(area, rested, size_of_class(load(rested + 8)))
+      store(before, next)
+    else
+      before = rested
+    rested = next
+
+fn mark(area: int, at: int, size: int)
+  let from = shift_right(at - load(area + 8), 4)
+  let end = from + shift_right(size, 4)
+  let map = load(area + 24)
+  while from < end
+    let word = map + shift_left(shift_right(from, 6), 3)
+    let first = bit_and(from, 63)
+    let bits = shift_left(-1, first)
+    if end - from < 64 - first
+      bits = bit_and(bits, bit_xor(shift_left(-1, first + end - from), -1))
+    store(word, bit_or(load(word), bits))
+    from += 64 - first
+
+fn is_marked(map: int, i: int) -> bool
+  return bit_and(shift_right(load(map + shift_left(shift_right(i, 6), 3)), bit_and(i, 63)), 1) == 1
+
+# Clears the bits from one place to another.
+fn unmark(map: int, from: int, end: int)
+  while from < end
+    let word = map + shift_left(shift_right(from, 6), 3)
+    let first = bit_and(from, 63)
+    if first == 0 and end - from >= 64
+      store(word, 0)
+    else
+      let bits = shift_left(-1, first)
+      if end - from < 64 - first
+        bits = bit_and(bits, bit_xor(shift_left(-1, first + end - from), -1))
+      store(word, bit_and(load(word), bit_xor(bits, -1)))
+    from += 64 - first
+
+# The first page from `page` on in which everything is free, or `pages`. A page has 256 bits.
+fn free_page(map: int, page: int, pages: int) -> int
+  while page < pages
+    let at = map + page * 32
+    if load(at) == -1 and load(at + 8) == -1 and load(at + 16) == -1 and load(at + 24) == -1
+      return page
+    page += 1
+  return pages
+
+# Leaves only the bits of runs with at least eight whole pages. The rest isn't worth asking the system.
+fn keep_runs(all_pieces: int, area: int)
+  let map = load(area + 24)
+  let pages = shift_right(used_map(all_pieces, area), 5)
+  let done = 0
+  let page = free_page(map, 0, pages)
+  while page < pages
+    let from = page * 256
+    while from > done and is_marked(map, from - 1)
+      from -= 1
+    let end = end_of_run(map, page, pages)
+    if shift_right(end, 8) - page >= 8
+      unmark(map, done, from)
+      done = end
+    page = free_page(map, shift_right(end, 8) + 1, pages)
+  unmark(map, done, pages * 256)
+
+fn end_of_run(map: int, page: int, pages: int) -> int
+  while page < pages and free_page(map, page, page + 1) == page
+    page += 1
+  let end = page * 256
+  if page < pages
+    while is_marked(map, end)
+      end += 1
+  return end
+
+# Takes what is in a run out of the chains.
+fn leave_chains(all_pieces: int)
+  let area = 0
+  for class in 0..class_alone()
+    let before = all_pieces + 64 + class * 8
+    let at = load(before)
+    while at != 0
+      let next = load(at)
+      area = area_of(all_pieces, at, area)
+      if area != 0 and is_marked(load(area + 24), shift_right(at - load(area + 8), 4))
+        store(before, next)
+      else
+        before = at
+      at = next
+
+fn make_runs(all_pieces: int, area: int)
+  let map = load(area + 24)
+  let base = load(area + 8)
+  let pages = shift_right(used_map(all_pieces, area), 5)
+  let page = free_page(map, 0, pages)
+  while page < pages
+    let from = page * 256
+    while is_marked(map, from - 1)
+      from -= 1
+    let end = end_of_run(map, page, pages)
+    let at = base + from * 16
+    let size = (end - from) * 16
+    let chain = all_pieces + 2800
+    if size >= 65536
+      chain += 16
+    store(at, load(chain))
+    store(at + 8, size)
+    store(chain, at)
+    rest_memory(at + 16, size - 16)
+    page = free_page(map, shift_right(end, 8) + 1, pages)
+
+# A part of the first run of 64 KB and more that is large enough, or 0. Only looks at the first few, because there can be thousands.
+fn part_of_run(all_pieces: int, need: int) -> int
+  let before = all_pieces + 2816
+  let at = load(before)
+  let left = 16
+  while at != 0 and left > 0
+    let size = load(at + 8)
+    if size >= need
+      let next = load(at)
+      # Up to the end of a page, where what is left can begin.
+      let end = bit_and(at + need + 4095, -4096)
+      if at + size - end >= 65536
+        wake_memory(at + 16, end + 4080 - at)
+        store(end, next)
+        store(end + 8, at + size - end)
+        store(before, end)
+      else
+        wake_memory(at + 16, size - 16)
+        end = at + size
+        store(before, next)
+      free_range(all_pieces, at + need, end - at - need)
+      return at
+    before = at
+    at = load(at)
+    left -= 1
+  return 0
+
+# What is left of the piece that is being cut.
+fn free_cut(all_pieces: int)
+  let at = load(all_pieces + 2032)
+  free_range(all_pieces, at, load(all_pieces + 2040) - at)
+  store(all_pieces + 2032, 0)
+  store(all_pieces + 2040, 0)
+
+# Puts free memory into the chains. None of these pieces is so large that others would have a gap behind it.
+fn free_range(all_pieces: int, from: int, size: int)
+  let at = from
+  while size > 0
+    let class = class_of(size)
+    if class > 82
+      class = 82
+    if size_of_class(class) > size
+      class -= 1
+    let first = all_pieces + 64 + class * 8
+    store(at, load(first))
+    store(first, at)
+    at += size_of_class(class)
+    size -= size_of_class(class)
 
 # One of these pieces, with memory in it again, or 0.
 fn rested_piece(all_pieces: int, class: int) -> int
