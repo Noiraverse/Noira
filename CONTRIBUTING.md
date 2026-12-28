@@ -1,6 +1,6 @@
 # Working on Noira
 
-Noira is a small general-purpose programming language, made for AI first. [NoirEngine](https://github.com/Noiraverse/NoirEngine) uses it for the rules of games. Its compiler is `compiler/`, written in Noira. The README describes the language.
+Noira is a small general-purpose programming language, made for AI first. [NoirEngine](https://github.com/kynthesis/NoirEngine) uses it for the rules of games. Its compiler is `compiler/`, written in Noira. The README describes the language.
 
 ## Commands
 

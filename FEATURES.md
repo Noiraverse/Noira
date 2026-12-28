@@ -1,6 +1,6 @@
 # What Noira can do, version by version
 
-A program has `fn main()` and runs once. Command-line tools are programs, and so is Noira's compiler. The rules of games are written in Noira too, but [NoirEngine](https://github.com/Noiraverse/NoirEngine/blob/main/docs/noira.md) reads and runs those, and says what they can do.
+A program has `fn main()` and runs once. Command-line tools are programs, and so is Noira's compiler. The rules of games are written in Noira too, but [NoirEngine](https://github.com/kynthesis/NoirEngine/blob/main/docs/noira.md) reads and runs those, and says what they can do.
 
 A test fails when a word or function is missing here.
 
@@ -339,7 +339,7 @@ libraries/noice/pixel.na
 - A library can be one file, or a folder with a file of the same name. Programs can use what is in that file. The others in the folder are for the library itself.
 - Nothing in a library can see the names of the program. Inside of it, its own names have nothing in front.
 - A library can `use` others from `libraries`. The program doesn't see those unless it uses them too. Two libraries can't use each other.
-- Games in NoirEngine can use the same libraries, when they only use what games have too. [Its guide](https://github.com/Noiraverse/NoirEngine/blob/main/docs/noira.md) says what that is.
+- Games in NoirEngine can use the same libraries, when they only use what games have too. [Its guide](https://github.com/kynthesis/NoirEngine/blob/main/docs/noira.md) says what that is.
 - `physics.load()` also works when `physics.na` is a file of your own next to the program. `load()` is enough there.
 - A library can have functions with names that Noira has too, such as `clear`. `noira.clear(list)` is then the one of Noira.
 - When a program has both `physics.na` and `libraries/physics.na`, Noira asks you to rename or delete one of them. In a library's own folder, its own file comes first.
@@ -584,6 +584,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.164
+
+- Noira and our other projects are at `github.com/kynthesis` now, and the links say so. Nothing in the language changed.
 
 ### 0.3.163
 
@@ -1430,7 +1434,7 @@ The big update for speed. It brings together everything since 0.2.22, and each p
 
 ### 0.2.0
 
-- **Noira is a language for any kind of program now, and everything for games is in [NoirEngine](https://github.com/Noiraverse/NoirEngine).** `noira` no longer checks, runs or builds games. It says so when it gets one, and that `noir run --scene FOLDER` plays it. The rules of a game stay as they are.
+- **Noira is a language for any kind of program now, and everything for games is in [NoirEngine](https://github.com/kynthesis/NoirEngine).** `noira` no longer checks, runs or builds games. It says so when it gets one, and that `noir run --scene FOLDER` plays it. The rules of a game stay as they are.
 - `noira check --speed`, `noira components`, and `--engine` and `--scenes` of `noira build` are gone. NoirEngine does all of that itself.
 - The compiler is a third smaller: 1.6 MB instead of 2.4.
 - A file for a newer Noira, such as one that begins with `noira 3`, now gets a message that says so.

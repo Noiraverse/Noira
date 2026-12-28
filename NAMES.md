@@ -15,4 +15,4 @@ If you pass on a changed version:
 
 A fork that you only use to send us changes can keep the name. So can file names, commands and words in the code that other programs need in order to work.
 
-If you aren't sure, [open an issue](https://github.com/Noiraverse/Noira/issues) and ask.
+If you aren't sure, [open an issue](https://github.com/kynthesis/Noira/issues) and ask.
