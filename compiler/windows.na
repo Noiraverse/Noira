@@ -19,6 +19,13 @@ fn large_memory(size: int, usual: int) -> int
 fn lend_memory(at: int, size: int)
   return
 
+# It still belongs to the program, but takes no room until the program writes there again. Then anything can be in it.
+fn rest_memory(at: int, size: int)
+  let from = bit_and(at + 4095, -4096)
+  let end = bit_and(at + size, -4096)
+  if from < end
+    win_DiscardVirtualMemory(from, end - from)
+
 # Functions of Windows that give 32 bits leave anything in the upper half.
 fn half(n: int) -> int
   return bit_and(n, 4294967295)

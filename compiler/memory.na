@@ -188,6 +188,27 @@ fn free_large(at: int, class: int)
   let first = all_pieces + 64 + class * 8
   store(at, load(first))
   store(first, at)
+  if class >= 103
+    store(at + 8, 0)
+    if waits_unused(all_pieces, 0) > 33554432
+      waits_unused(all_pieces, at)
+
+# How many bytes are in free pieces of 1 MB and more that the system hasn't got back. With `but`, it gets all of them back except for that one.
+# So a program that needs a few large pieces again and again keeps them, and one that needed many different sizes for a moment doesn't hold on
+# to them. A 1 behind the chain marks what the system has already.
+fn waits_unused(all_pieces: int, but: int) -> int
+  let out = 0
+  for class in 103..244
+    let at = load(all_pieces + 64 + class * 8)
+    while at != 0
+      if load(at + 8) != 1
+        let size = size_of_class(class)
+        out += size
+        if but != 0 and at != but
+          store(at + 8, 1)
+          rest_memory(at + 4096, size - 4096)
+      at = load(at)
+  return out
 
 # Nothing gets this piece again, and whoever still looks at it finds nonsense.
 fn spoil(at: int, class: int)

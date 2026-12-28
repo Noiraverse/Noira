@@ -52,6 +52,10 @@ fn lend_memory(at: int, size: int)
     # MADV_DONTNEED
     system(madvise_call(), from, end - from, 4, 0, 0, 0)
 
+# The same for memory that can have anything in it afterwards.
+fn rest_memory(at: int, size: int)
+  lend_memory(at, size)
+
 # Output.
 
 # Gives back whether everything was written.
