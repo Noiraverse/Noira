@@ -599,6 +599,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.177
+
+- On Windows, memory that a program gives back no longer counts as its own there either ("commit size" in the Task Manager). Until now only the memory in use fell.
+- On Windows, a program that asks for many large pieces no longer loses up to 16 MB with each of them.
+
 ### 0.3.176
 
 - A program gives large pieces of memory back to the system when more than 32 MB of them wait unused. Until now it kept each size that it had needed once. A program that filled 60 lists of up to 72 MB, one after another, still took 474 MB afterwards, and now takes 20. The piece that was used last stays, so loops that need the same large list again and again are as fast as before.

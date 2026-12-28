@@ -5,12 +5,15 @@ fn more_memory(size: int) -> int
   # MEM_COMMIT and MEM_RESERVE, PAGE_READWRITE
   let at = win_VirtualAlloc(0, size, 12288, 4)
   if at == 0
-    pour_out()
-    # Not with `print_error`, which needs memory itself.
-    let message = "out of memory\n"
-    write_from(win_GetStdHandle(-12), address(message) + 8, length(message))
-    win_ExitProcess(101)
+    end_without_memory()
   return at
+
+fn end_without_memory()
+  pour_out()
+  # Not with `print_error`, which needs memory itself.
+  let message = "out of memory\n"
+  write_from(win_GetStdHandle(-12), address(message) + 8, length(message))
+  win_ExitProcess(101)
 
 # Windows counts all memory that a program asks for, also when it never uses it. So there is none to spare.
 fn large_memory(size: int, usual: int) -> int
@@ -19,12 +22,22 @@ fn large_memory(size: int, usual: int) -> int
 fn lend_memory(at: int, size: int)
   return
 
-# It still belongs to the program, but takes no room until the program writes there again. Then anything can be in it.
+# The addresses still belong to the program, but nothing is there until `wake_memory`, and then anything can be in it. Windows would still
+# count the memory if it was only told that nobody needs what is in it.
 fn rest_memory(at: int, size: int)
   let from = bit_and(at + 4095, -4096)
   let end = bit_and(at + size, -4096)
   if from < end
-    win_DiscardVirtualMemory(from, end - from)
+    # MEM_DECOMMIT
+    win_VirtualFree(from, end - from, 16384)
+
+fn wake_memory(at: int, size: int)
+  let from = bit_and(at + 4095, -4096)
+  let end = bit_and(at + size, -4096)
+  if from < end
+    # MEM_COMMIT, PAGE_READWRITE
+    if win_VirtualAlloc(from, end - from, 4096, 4) == 0
+      end_without_memory()
 
 # Functions of Windows that give 32 bits leave anything in the upper half.
 fn half(n: int) -> int

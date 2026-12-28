@@ -11,7 +11,7 @@ noira 1
 # What this keeps track of: where new pieces start (0) and end (8), records that still have to be freed (16), how many
 # those are (24), how many there is room for (32), whether they are being freed now (40), how many pieces are in use (48), how many were when
 # `main` began (56), and from 64 on the first free piece of each size. At the end are how many new pieces come before the next look for a
-# larger one (2024), and where the one that is being cut goes on (2032) and ends (2040). After that come how many pieces have a place of
+# larger one (2024), before that the first large piece whose memory the system has back (2016), and where the one that is being cut goes on (2032) and ends (2040). After that come how many pieces have a place of
 # their own (2048), and from 2064 on where each of them begins and how far it can get longer.
 fn pieces() -> int
   let at = load(globals() + 80)
@@ -81,6 +81,10 @@ fn new_piece(class: int) -> int
       let used_before = part_of_larger(all_pieces, class)
       if used_before != 0
         return used_before
+  if class >= 103
+    let rested = rested_piece(all_pieces, class)
+    if rested != 0
+      return rested
   let need = size_of_class(class)
   if need >= 4194304
     let alone = piece_alone(all_pieces, need)
@@ -97,6 +101,7 @@ fn new_piece(class: int) -> int
     if at != 0
       room = large
     else
+      keep_rest(all_pieces)
       at = more_memory(room)
     store(all_pieces + 8, at + room - 64)
     at += bits
@@ -188,27 +193,65 @@ fn free_large(at: int, class: int)
   let first = all_pieces + 64 + class * 8
   store(at, load(first))
   store(first, at)
-  if class >= 103
-    store(at + 8, 0)
-    if waits_unused(all_pieces, 0) > 33554432
-      waits_unused(all_pieces, at)
+  if class >= 103 and waits_unused(all_pieces) > 33554432
+    rest_others(all_pieces, at)
 
-# How many bytes are in free pieces of 1 MB and more that the system hasn't got back. With `but`, it gets all of them back except for that one.
-# So a program that needs a few large pieces again and again keeps them, and one that needed many different sizes for a moment doesn't hold on
-# to them. A 1 behind the chain marks what the system has already.
-fn waits_unused(all_pieces: int, but: int) -> int
+# How many bytes are in free pieces of 1 MB and more that still take memory.
+fn waits_unused(all_pieces: int) -> int
   let out = 0
   for class in 103..244
     let at = load(all_pieces + 64 + class * 8)
     while at != 0
-      if load(at + 8) != 1
-        let size = size_of_class(class)
-        out += size
-        if but != 0 and at != but
-          store(at + 8, 1)
-          rest_memory(at + 4096, size - 4096)
+      out += size_of_class(class)
       at = load(at)
   return out
+
+# The system gets the memory of all of them back, except for `but`. So a program that needs a few large pieces again and again keeps them,
+# and one that needed many different sizes for a moment doesn't hold on to them. They go into a chain of their own, with their class
+# behind the next one, because Windows ends a program that writes there before it has asked for the memory again.
+fn rest_others(all_pieces: int, but: int)
+  for class in 103..244
+    let first = all_pieces + 64 + class * 8
+    let at = load(first)
+    store(first, 0)
+    while at != 0
+      let next = load(at)
+      if at == but
+        store(at, 0)
+        store(first, at)
+      else
+        store(at, load(all_pieces + 2016))
+        store(at + 8, class)
+        store(all_pieces + 2016, at)
+        rest_memory(at + 16, size_of_class(class) - 16)
+      at = next
+
+# One of these pieces, with memory in it again, or 0.
+fn rested_piece(all_pieces: int, class: int) -> int
+  let before = all_pieces + 2016
+  let at = load(before)
+  while at != 0
+    if load(at + 8) == class
+      store(before, load(at))
+      wake_memory(at + 16, size_of_class(class) - 16)
+      return at
+    before = at
+    at = load(at)
+  return 0
+
+# What is left of a large area when the next one begins. Without this, a program that asks for many large pieces would lose up to 16 MB
+# of memory that the system counts with each of them.
+fn keep_rest(all_pieces: int)
+  let at = load(all_pieces)
+  let left = load(all_pieces + 8) - at
+  if left < size_of_class(103)
+    return
+  let class = 103
+  while size_of_class(class + 1) <= left
+    class += 1
+  let first = all_pieces + 64 + class * 8
+  store(at, load(first))
+  store(first, at)
 
 # Nothing gets this piece again, and whoever still looks at it finds nonsense.
 fn spoil(at: int, class: int)
