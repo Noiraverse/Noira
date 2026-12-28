@@ -1,0 +1,33 @@
+# A match with many arms asks about the middle first. Ints become choices, and numbers bits.
+enum Op a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 b0 b1
+fn say(o: Op) -> text
+  match o
+    Op.a3
+      return "three"
+    Op.a0, Op.a1
+      return "low"
+    Op.a2
+      return "two"
+    Op.a5
+      return "five"
+    Op.a4
+      return "four"
+    Op.a6
+      return "six"
+    Op.a7, Op.a8
+      return "seven"
+    Op.a9
+      return "nine"
+    else
+      return "more"
+fn main()
+  for o in [Op.a0, Op.a1, Op.a2, Op.a3, Op.a4, Op.a5, Op.a6, Op.a7, Op.a8, Op.a9, Op.b0, Op.b1]
+    write(say(o) + " ")
+  print("")
+  for i in 0..12
+    write(f"{say(Op(i))} {int(Op(11 - i))} ")
+  let b: number64 = 0.1
+  let z: number64 = 0.0
+  let i: number64 = 1.0
+  print(f"{number64_bits(b)} {number64_of_bits(number64_bits(b))} {z / z} {-z} {-i / z} {number64_of_bits(4607182418800017408)}")
+  print(text(Op(length(args()) + 12)))

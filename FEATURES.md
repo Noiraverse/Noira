@@ -27,7 +27,7 @@ A test fails when a word or function is missing here.
 | Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
 | Many letters at once | `mask_of`, `mask_between`, `first_one`, `count_ones`, `eight_bytes`, for programs that read a lot of text |
 | Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
-| Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)` |
+| Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)`. `number64_bits(x)` is the 64 bits of a `number64` as an int, and `number64_of_bits(n)` turns them back |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
@@ -117,7 +117,7 @@ fn main()
 - `match` runs the lines under the choice that fits. `noira check` names every choice that has none, so after adding one to an `enum`, it lists each `match` that has to know it. An `else` at the end stands for all the others.
 - A misspelled choice is a mistake, which a misspelled text isn't.
 - `==` and `!=` compare two. `sort` puts them in the order of their line.
-- `text(page)` is the name of the choice, such as `new`. `Page(word)` finds the one with this name, and needs a `try` or `else` like `int(word)`.
+- `text(page)` is the name of the choice, such as `new`. `Page(word)` finds the one with this name, and needs a `try` or `else` like `int(word)`. `int(page)` is how many choices come before it, and `Page(2)` is the one with two before it. An int that fits no choice stops the program.
 - Fields can start with a choice, and functions and lists can have the type: `[Page]`. There is no `Page?`, so add a choice such as `unknown` instead. Functions with `export` can't take or give one.
 - From a library, it's `noice.Page.list`.
 
@@ -584,6 +584,12 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.161
+
+- **New:** `Page(2)` is the choice of an `enum` with two before it, so a program can keep choices in ints and read them back. `int(page)` was there already.
+- **New:** `number64_bits(x)` gives the 64 bits of a `number64` as an int, and `number64_of_bits(n)` turns them back. Neither takes any time.
+- **Faster:** a `match` with 8 arms or more asks about the middle first, so the last of 100 arms takes 7 questions instead of 99.
 
 ### 0.3.160
 

@@ -2682,6 +2682,9 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return both(m, "xor", false, args[0], args[1])
   if name == "rotate_right"
     return both(m, "turn", false, args[0], args[1])
+  # A `number64` is kept as its bits.
+  if name == "number64_bits" or name == "number64_of_bits"
+    return args[0]
   if name == "unsigned_less"
     let turned = whole_number(m, shift_left(1, 63))
     return both(m, "lt", false, both(m, "xor", false, args[0], turned), both(m, "xor", false, args[1], turned))

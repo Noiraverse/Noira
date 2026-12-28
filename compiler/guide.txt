@@ -58,7 +58,7 @@ fn test_find_task()
 
 - Types: `int` (64 bits, stops on overflow), `number` (32 bits, `1.0`), `bool`, `text`, `bytes`, `[int]`, `{text: int}`, records, enums, and `Task?` for a record or `none`. `number64` has 64 bits, for `let x: number64 = 0.1`, params, fields `x:number64=0.1`, lists and dictionaries. `0.5` fits both. `int` and `number` don't mix: `number(i)`, `int(x)`, `number64(x)`. `7 / 2` is `3.5`. `//` and `%` round down.
 - Every field has a default: `next:Task` (`none`) or `items:[int]` (empty).
-- `match` needs every choice, or `else`. `text(state)` is `"open"`, and `State(word)` can go wrong.
+- `match` needs every choice, or `else`. `text(state)` is `"open"`, and `State(word)` can go wrong. `State(1)` is `done`, and `int(state)` gives the 1.
 - A missing key in `ages["An"]` stops the program. Keys are ints, texts or choices, and keep the order of adding.
 - `const width = 80` stands at the left edge. No lists or records.
 - `f"{n + 1}"` has no formats such as `:.2f`.
@@ -77,7 +77,7 @@ Dictionaries: get(d, key, value) contains(d, key) remove(d, key) clear(d) length
 Text: split(t) split(t, ",") lines(t) join(list, ", ") find(t, part) contains starts_with ends_with replace(t, old, new) trim lower upper
 64 letters at once, as bits: mask_of(t, at, letter) mask_between(t, at, low, high) first_one(mask) count_ones(mask) eight_bytes(t, at)
 Math: abs min max clamp(x, low, high) floor round sqrt sin cos atan2 hypot
-Bits: bit_and(a, b) bit_or bit_xor shift_left(n, by) shift_right rotate_right(n, by) unsigned_shift_right(n, by)
+Bits: bit_and(a, b) bit_or bit_xor shift_left(n, by) shift_right rotate_right(n, by) unsigned_shift_right(n, by) number64_bits(x) number64_of_bits(n)
 Hashes and random numbers: wrapping_add(a, b) wrapping_sub wrapping_mul unsigned_div unsigned_rem unsigned_less
 Files: read_file(path) write_file(path, t) exists is_folder list_folder create_folder rename_file(old, new) delete_file
 System: args() read_line() read_input() print print_error write flush() environment(name) run(program, [words]) clock() sleep(time) exit(1)

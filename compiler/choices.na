@@ -81,7 +81,7 @@ fn type_of_choice(c: Checker, e: Expr) -> text
       return "#" + home
   return wrong_value(c, e, "`" + home + "` has no `" + name + "`." + did_you_mean(name, names) + " It has " + listed(r, names) + ".")
 
-# `Page(word)` finds the choice with this name, and can go wrong.
+# `Page(word)` finds the choice with this name, and can go wrong. `Page(2)` is the one with two before it.
 fn type_of_named_choice(c: Checker, e: Expr) -> text
   let r = find_enum(c.program, e.name)
   if not r
@@ -89,7 +89,18 @@ fn type_of_named_choice(c: Checker, e: Expr) -> text
       return wrong_value(c, e, "a new record gets its fields by name, as in `" + e.name + "(name=\"tea\")`." )
     return wrong_value(c, e, "there is no record or enum `" + e.name + "`." + did_you_mean(e.name, record_names(c.program)))
   let covered = c.covered
-  if wanted(c, e.args[0], plain("text")) == ""
+  let got = value_of(c, e.args[0], "")
+  if got != "" and kind_of(got) == "int"
+    # The choice with so many before it.
+    use_choices(c)
+    e.kind = "call"
+    e.name = "@choice_at"
+    push(e.args, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=length(r.fields), type=plain("int")))
+    # As `packed_place` in `lower.na` writes down where it is.
+    let place = shift_left(e.file + 1, 48) + shift_left(e.line, 24) + e.col
+    push(e.args, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=place, type=plain("int")))
+    return "#" + r.name
+  if got == "" or not must_fit(c, e.args[0], plain("text"), got)
     return ""
   note_risk(c, e, false, covered)
   use_choices(c)
@@ -182,6 +193,99 @@ fn check_match(c: Checker, s: Stmt)
     push(c.locals, Local(name=name, type=plain("bool"), used=true))
   check_if(c, inner)
   drop_locals(c, outer)
+  if type != "" and r
+    split_match(inner, length(r.fields))
+
+# From this many arms on, a `match` asks about the middle first.
+fn many_arms() -> int
+  return 8
+
+# With many arms, asking for one choice after the other takes long for the last ones. So this turns the `if` into
+#
+#   if match 1 < Page.new
+#     (the same for the first half)
+#   else
+#     (the same for the second half)
+#
+# when the choices of each arm stand next to each other, also those that nobody named and that belong to the `else`.
+fn split_match(s: Stmt, count: int)
+  if length(s.arms) < many_arms()
+    return
+  let owners: [int] = []
+  for i in 0..count
+    push(owners, -1)
+  let last = length(s.arms) - 1
+  for i in 0..length(s.arms)
+    let condition = s.arms[i].condition
+    if condition and not note_owners(owners, condition, i)
+      return
+  let order: [int] = []
+  let firsts: [int] = []
+  for choice in 0..count
+    let owner = owners[choice]
+    if owner < 0
+      if s.arms[last].condition
+        return
+      owner = last
+    if length(order) == 0 or order[length(order) - 1] != owner
+      for other in order
+        if other == owner
+          return
+      push(order, owner)
+      push(firsts, choice)
+  if length(order) != length(s.arms)
+    return
+  let one = first_question(s.arms[order[0]], s.arms[order[1]])
+  s.arms = split_arms(s.arms, order, firsts, 0, length(order), one).arms
+
+# Notes which arm has the lines for each choice in its condition. Gives back false when there is something else in it.
+fn note_owners(owners: [int], e: Expr, arm: int) -> bool
+  if e.kind == "or"
+    return note_owners(owners, e.args[0], arm) and note_owners(owners, e.args[1], arm)
+  if e.kind != "==" or e.args[1].kind != "choice"
+    return false
+  let choice = e.args[1].value
+  if choice < 0 or choice >= length(owners) or owners[choice] >= 0
+    return false
+  owners[choice] = arm
+  return true
+
+# A question about one choice, as `match 1 == Page.list`. One of the first two arms has one, because only the last can be without.
+fn first_question(a: Arm, b: Arm) -> Expr
+  let e = Expr()
+  let first = a.condition
+  let second = b.condition
+  if first
+    e = first
+  else if second
+    e = second
+  while e.kind == "or"
+    e = e.args[0]
+  return e
+
+# An `if` for the arms from `low` to before `high`.
+fn split_arms(arms: [Arm], order: [int], firsts: [int], low: int, high: int, one: Expr) -> Stmt
+  let out = Stmt(file=one.file, line=one.line, col=one.col, kind="if")
+  if high - low == 1
+    push(out.arms, Arm(body=arms[order[low]].body))
+    return out
+  let middle = (low + high) // 2
+  let name = one.args[0]
+  let choice = one.args[1]
+  let question = Expr(file=one.file, line=one.line, col=one.col, kind="<", type=one.type)
+  push(question.args, Expr(file=one.file, line=one.line, col=one.col, kind="name", name=name.name, type=name.type))
+  push(question.args, Expr(file=one.file, line=one.line, col=one.col, kind="choice", name=choice.name, type=choice.type, value=firsts[middle]))
+  let before = split_arms(arms, order, firsts, low, middle, one)
+  let after = split_arms(arms, order, firsts, middle, high, one)
+  push(out.arms, Arm(condition=question, body=body_of(before)))
+  push(out.arms, Arm(body=body_of(after)))
+  return out
+
+# An `if` that only has an `else` is the lines in it.
+fn body_of(s: Stmt) -> [Stmt]
+  if length(s.arms) == 1
+    return s.arms[0].body
+  return [s]
 
 # One of the choices in front of an arm. After a mistake it is something that fits.
 fn case_of(c: Checker, e: Expr, r: Record?, seen: [text]) -> Expr
