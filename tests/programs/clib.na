@@ -19,6 +19,8 @@ library "libc.so.6", "libSystem.B.dylib"
 library "ucrtbase.dll", "libc.so.6", "libSystem.B.dylib"
   fn copy_out(to: bytes, from: [number], size: int) -> int = "memcpy"
   fn copy_in(to: [number], from: bytes, size: int) -> int = "memcpy"
+  fn copy_ints(to: [int], from: [int], size: int) -> int = "memcpy"
+  fn copy_small(to: [int32], from: [int32], size: int) -> int = "memcpy"
 
 library "ucrtbase.dll", "libm.so.6", "libSystem.B.dylib"
   fn power(a: number, b: number) -> number = "powf"
@@ -91,6 +93,7 @@ fn main()
   lists_for_c()
   doubles_for_c(length(args()))
   values_after_eight(length(args()))
+  ints_for_c(length(args()))
   if platform() == "mac"
     if class_place("NSObject") == 0 or class_place("NoSuchThing") != 0
       print("libobjc.A.dylib doesn't answer")
@@ -106,6 +109,15 @@ fn lists_for_c()
   # A value after the slice changes the list, so the slice is a list of its own.
   copy_out(b, slice(l, 0, 2), grown(l))
   print(f"{get_number(b, 0)} {l[0]}")
+
+fn ints_for_c(start: int)
+  let some = [start + 1, start + 5000000000, start + 3]
+  let there = filled(3, 0)
+  copy_ints(there, slice(some, 1, 3), 16)
+  let small: [int32] = [7, start + 8]
+  let others: [int32] = [0, 0]
+  copy_small(others, small, 8)
+  print(f"{there[0]} {there[1]} {there[2]} {others[0]} {others[1]}")
 
 fn doubles_for_c(start: int)
   let half = 0.5 + number(start)

@@ -379,10 +379,10 @@ Building for Linux leaves out the call, the library and every function that only
 
 The program looks for the file next to itself first, and then where the system keeps its libraries. It doesn't start if the file or one of the functions is missing. Functions that nothing in the program calls may be missing, and so may a library that has only those.
 
-- A function can take `int`, `int32`, `number`, `number64`, `bool`, `text`, `bytes` and `[number]`, and give back all of these except the last two. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`. `number64` is for C's `double` and only works here: `number` is a `float`, and what comes back as a `number64` is rounded to one. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
+- A function can take `int`, `int32`, `number`, `number64`, `bool`, `text`, `bytes`, `[number]`, `[int]` and `[int32]`, and give back all of these except bytes and lists. `int` is for 64 bits and for addresses, where 0 is none. `int32` is for C's `int` and `Uint32`. `number64` is for C's `double` and only works here: `number` is a `float`, and what comes back as a `number64` is rounded to one. `bool` is C's `bool`. The `BOOL` of Windows is an `int32`.
 - A library gets a copy of a text, and only for this call. A text with a 0 in it stops the program. A text that comes back is copied too.
 - `bytes(96)` makes 96 bytes that start as 0. `put_number(corners, 8, 0.5)` writes a number at byte 8, and `get_int32(event, 0)` reads 32 bits at byte 0. They stop the program when the place isn't inside. `length(corners)` is 96.
-- `corners: [number]` gives the library the numbers themselves, in 32 bits each, without a copy. `draw(slice(corners, 80, 160), 10)` hands over a part, also without one. The library doesn't learn how many there are, so tell it, and it can't make the list longer. It may only use the address during the call.
+- `corners: [number]` gives the library the numbers themselves, in 32 bits each, without a copy. `[int]` does the same with 64 bits and `[int32]` with 32. `draw(slice(corners, 80, 160), 10)` hands over a part, also without one. The library doesn't learn how many there are, so tell it, and it can't make the list longer. It may only use the address during the call.
 - `get_text(event, 24)` is the text at an address that the library wrote at byte 24.
 - Noira can't check what a library does. A wrong type or an old address can crash the program.
 - On Linux, a program with such a library also needs the usual C library of Linux, `glibc`. Alpine Linux has another one. Programs without such libraries need nothing.
@@ -598,6 +598,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.180
+
+- **A library of C can take lists of ints too**, as `cells: [int]` or `small: [int32]`, and gets them without a copy, as it does `[number]`.
 
 ### 0.3.179
 
