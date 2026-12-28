@@ -29,7 +29,7 @@ A test fails when a word or function is missing here.
 | Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)`. `number64_bits(x)` is the 64 bits of a `number64` as an int, and `number64_of_bits(n)` turns them back |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
+| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `free_unused`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
 | Can't be names | The words in this table that begin a line or stand between values |
@@ -598,6 +598,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.178
+
+- **New in programs:** `free_unused()` gives the memory that a program has free back to the system, in pieces of 256 KB and more. It's for programs that worked a lot and now rest, such as a page in a browser that has loaded. The program can go on afterwards as before, and the first use of that memory takes a little longer.
 
 ### 0.3.177
 

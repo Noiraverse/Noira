@@ -1,0 +1,26 @@
+# After `free_unused`, everything that is still in use keeps its values, and the memory can be used again.
+fn fill(count: int, value: int) -> int
+  let a = filled(count, value)
+  let b = filled(50000, value + 1)
+  let sum = 0
+  for i in 0..count // 1000
+    sum += a[i * 1000]
+  return sum + a[count - 1] + b[49999]
+
+fn main()
+  let kept = filled(200000, 5)
+  let names: [text] = []
+  for i in 0..20000
+    push(names, f"name {i}")
+  let sum = 0
+  for round in 0..30
+    sum += fill(100000 * (round % 7 + 1), round)
+    free_unused()
+    if round % 3 == 0
+      push(kept, round)
+  free_unused()
+  free_unused()
+  let good = true
+  for i in 0..200000
+    good = good and kept[i] == 5
+  print(f"{sum} {length(kept)} {good} {names[19999]}")

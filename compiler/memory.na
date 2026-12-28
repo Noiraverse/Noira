@@ -81,7 +81,7 @@ fn new_piece(class: int) -> int
       let used_before = part_of_larger(all_pieces, class)
       if used_before != 0
         return used_before
-  if class >= 103
+  if class >= 95
     let rested = rested_piece(all_pieces, class)
     if rested != 0
       return rested
@@ -194,7 +194,7 @@ fn free_large(at: int, class: int)
   store(at, load(first))
   store(first, at)
   if class >= 103 and waits_unused(all_pieces) > 33554432
-    rest_others(all_pieces, at)
+    rest_others(all_pieces, at, 103)
 
 # How many bytes are in free pieces of 1 MB and more that still take memory.
 fn waits_unused(all_pieces: int) -> int
@@ -209,8 +209,8 @@ fn waits_unused(all_pieces: int) -> int
 # The system gets the memory of all of them back, except for `but`. So a program that needs a few large pieces again and again keeps them,
 # and one that needed many different sizes for a moment doesn't hold on to them. They go into a chain of their own, with their class
 # behind the next one, because Windows ends a program that writes there before it has asked for the memory again.
-fn rest_others(all_pieces: int, but: int)
-  for class in 103..244
+fn rest_others(all_pieces: int, but: int, least_class: int)
+  for class in least_class..244
     let first = all_pieces + 64 + class * 8
     let at = load(first)
     store(first, 0)
@@ -225,6 +225,12 @@ fn rest_others(all_pieces: int, but: int)
         store(all_pieces + 2016, at)
         rest_memory(at + 16, size_of_class(class) - 16)
       at = next
+
+# `free_unused()` of a program: all free pieces of 256 KB and more, also the one that was used last.
+fn rest_all()
+  let all_pieces = load(globals() + 80)
+  if all_pieces != 0 and not is_careful()
+    rest_others(all_pieces, 0, 95)
 
 # One of these pieces, with memory in it again, or 0.
 fn rested_piece(all_pieces: int, class: int) -> int
