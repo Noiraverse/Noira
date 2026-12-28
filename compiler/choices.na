@@ -269,7 +269,7 @@ fn split_arms(arms: [Arm], order: [int], firsts: [int], low: int, high: int, one
   if high - low == 1
     push(out.arms, Arm(body=arms[order[low]].body))
     return out
-  let middle = (low + high) // 2
+  let middle = (low + high) / 2
   let name = one.args[0]
   let choice = one.args[1]
   let question = Expr(file=one.file, line=one.line, col=one.col, kind="<", type=one.type)

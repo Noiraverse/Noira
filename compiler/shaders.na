@@ -939,7 +939,10 @@ fn called_builtin(g: Shading, e: Expr, name: text, line: text) -> Val
     to += 1
   let takes = slice(line, from, to)
   let gives = line[to + 1]
-  let what = int(slice(line, to + 3, length(line)))
+  # An older release builds this too, and `int` takes no text there.
+  let what = 0
+  for i in to + 3..length(line)
+    what = what * 10 + line[i] - 48
   if length(e.args) != length(takes)
     return wrong_count(g, e, length(takes))
   let given: [Val] = []

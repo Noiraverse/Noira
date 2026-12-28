@@ -585,6 +585,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.163
+
+- The compiler builds from the released 0.0.32 again. The last three versions used words in it that that one doesn't have.
+
 ### 0.3.162
 
 - A test of the compiler copies `app.txt` too. Nothing in Noira changed.
