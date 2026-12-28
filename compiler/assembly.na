@@ -52,12 +52,14 @@ fn assembly(program: Program, front: text, system: text) -> text
   if mac
     # The linker can take the code apart at every name that isn't an `.alt_entry` of this one.
     push(out, own + "code:")
+  settle_fixes(a)
+  let kinds = kinds_of_fixes()
   let at = 0
   let next = 0
   for i in 0..length(a.names)
     let start = a.labels[a.exports[i]]
-    while next < length(a.fixes) and a.fixes[next].at < start
-      at = add_fixed_place(out, a, a.fixes[next], at, own, mac)
+    while next < count_placed(a) and a.placed[next * 5] < start
+      at = add_fixed_place(out, a, placed_fix(a, next, kinds), at, own, mac)
       next += 1
     add_numbers(out, a.code, at, start)
     at = start
@@ -69,8 +71,8 @@ fn assembly(program: Program, front: text, system: text) -> text
       push(out, ".hidden " + name)
     push(out, ".globl " + name)
     push(out, name + ":")
-  while next < length(a.fixes)
-    at = add_fixed_place(out, a, a.fixes[next], at, own, mac)
+  while next < count_placed(a)
+    at = add_fixed_place(out, a, placed_fix(a, next, kinds), at, own, mac)
     next += 1
   add_numbers(out, a.code, at, length(a.code))
   push(out, fixed)

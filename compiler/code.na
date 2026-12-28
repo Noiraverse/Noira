@@ -12,7 +12,7 @@ use check
 # `registers.na`. `stops` are the functions in `stops_of_checks`. `pool` has the numbers in `fixed`, and `pool_at` where.
 # `lanes` are the labels of the functions in `lanes.na`. `callbacks` are what a library can call, `thread` is the instruction that
 # asks which thread this is, and `saves_depth` says that a call of a library could lead back into the program.
-record Code code:[int] labels:[int] fixes:[Fix] fixed:[int] texts:[Constant] arm=false windows=false leave=-1 exports:[int] names:[text] counted=false words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] pool:[int] pool_at:[int] heads:[int] marks:[Mark] callbacks:[Entry] thread="" saves_depth=false
+record Code code:[int] labels:[int] fixes:[Fix] placed:[int] fixed:[int] texts:[text] texts_at:[int] texts_next:[int] arm=false windows=false leave=-1 exports:[int] names:[text] counted=false words:[text] ends:[bool] stops:[int] lanes:[int] takes_ints:[int] takes_numbers:[int] pool:[int] pool_at:[int] heads:[int] marks:[Mark] callbacks:[Entry] thread="" saves_depth=false
 
 # Where a library comes in to call the function with this number. `written` is whether its code is there already.
 record Entry function=0 label=0 written=false
@@ -31,8 +31,6 @@ record Fix at=0 kind="" to=0 how=0 more=0
 # true, or a start that has to be `even`. `to` is the label, or what the address has to be divided by. The `old` bytes at `at`
 # become `size` bytes at `now`.
 record Mark kind="" at=0 to=0 old=0 size=0 now=0
-
-record Constant what="" at=0 next=-1
 
 # Bytes.
 
@@ -67,6 +65,39 @@ fn fix(a: Code, kind: text, to: int)
   push(a.fixes, Fix(at=length(a.code), kind=kind, to=to))
   add(a.code, 0, 4)
 
+# Once a function is there, its fixes go into `placed`, which has 5 ints for each: `at`, the place of `kind` in `kinds_of_fixes`,
+# `to`, `how` and `more`. Then nothing has to stay of the function but its bytes and ints.
+fn settle_fixes(a: Code)
+  for f in a.fixes
+    push(a.placed, f.at)
+    push(a.placed, kind_of_fix(f.kind))
+    push(a.placed, f.to)
+    push(a.placed, f.how)
+    push(a.placed, f.more)
+  while length(a.fixes) > 0
+    pop(a.fixes)
+
+fn kinds_of_fixes() -> [text]
+  return ["label", "entry", "fixed", "windows", "global"]
+
+fn kind_of_fix(kind: text) -> int
+  if kind == "label"
+    return 0
+  if kind == "entry"
+    return 1
+  if kind == "fixed"
+    return 2
+  if kind == "windows"
+    return 3
+  return 4
+
+fn count_placed(a: Code) -> int
+  return length(a.placed) / 5
+
+fn placed_fix(a: Code, i: int, kinds: [text]) -> Fix
+  let from = i * 5
+  return Fix(at=a.placed[from], kind=kinds[a.placed[from + 1]], to=a.placed[from + 2], how=a.placed[from + 3], more=a.placed[from + 4])
+
 fn new_label(a: Code) -> int
   push(a.labels, -1)
   return length(a.labels) - 1
@@ -100,7 +131,10 @@ fn jump(a: Code, bytes: text, label: int)
 # Fills in all distances, once it is known where everything will be in memory. They count from the end of their 4
 # bytes, which is also the end of the instruction.
 fn place_labels(a: Code, code_at: int, fixed_at: int, windows_at: int, globals_at: int)
-  for f in a.fixes
+  settle_fixes(a)
+  let kinds = kinds_of_fixes()
+  for i in 0..count_placed(a)
+    let f = placed_fix(a, i, kinds)
     let to = globals_at + f.to
     if f.kind == "label" or f.kind == "entry"
       to = code_at + a.labels[f.to] + f.more
@@ -112,8 +146,8 @@ fn place_labels(a: Code, code_at: int, fixed_at: int, windows_at: int, globals_a
       place_in_arm(a, f, code_at + f.at, to)
     else
       let far = to - (code_at + f.at + 4)
-      for i in 0..4
-        a.code[f.at + i] = bit_and(shift_right(far, i * 8), 255)
+      for k in 0..4
+        a.code[f.at + k] = bit_and(shift_right(far, k * 8), 255)
 
 fn place_in_arm(a: Code, f: Fix, from: int, to: int)
   let more = 0
@@ -142,9 +176,9 @@ fn constant(a: Code, what: text) -> int
   let hash = name_hash(what)
   let old = a.heads[hash]
   while old >= 0
-    if a.texts[old].what == what
-      return a.texts[old].at
-    old = a.texts[old].next
+    if a.texts[old] == what
+      return a.texts_at[old]
+    old = a.texts_next[old]
   while length(a.fixed) % 8 != 0
     push(a.fixed, 0)
   if a.counted
@@ -153,7 +187,9 @@ fn constant(a: Code, what: text) -> int
   add(a.fixed, length(what), 8)
   for i in 0..length(what)
     push(a.fixed, what[i])
-  push(a.texts, Constant(what=what, at=at, next=a.heads[hash]))
+  push(a.texts, kept_text(what))
+  push(a.texts_at, at)
+  push(a.texts_next, a.heads[hash])
   a.heads[hash] = length(a.texts) - 1
   return at
 

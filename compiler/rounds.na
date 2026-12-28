@@ -1,0 +1,173 @@
+noira 1
+# Memory for programs that begin with `noira 1`, which only this compiler still does. They never free anything by themselves, so
+# this has two ways to use memory again. `use_new_memory` puts these functions in place of those in `runtime.na`.
+#
+# A list that gets longer moves to a larger place, and the next list that needs one of that size gets the old one. These places are
+# apart from where `alloc` takes its memory, so `give_back` never touches them.
+#
+# And with `start_round` and `end_round`, the compiler gives back everything that it made for one function once its machine code is
+# there, so that the next one finds that memory in the cache of the processor. What was there before the round stays, also when it is a list
+# that got longer. Nothing else from before may lead to something new, apart from what `kept_text` gives.
+# `noira build compiler/main.na --careful` makes a compiler that fills this memory with nonsense and doesn't use it again.
+#
+# At `globals() + 80` is where this keeps track: where new places for lists start (0) and end (8), where the round began (16) and where
+# memory for it ends (24), from 32 on the first free place of each size, and from 544 on the same for lists that are from this round.
+
+fn is_careful() -> bool
+  return false
+
+fn all_places() -> int
+  let at = load(globals() + 80)
+  if at == 0
+    return first_places()
+  return at
+
+fn first_places() -> int
+  let room = shift_left(1, 30)
+  let at = large_memory(room, 1048576)
+  if at == 0
+    room = at_once()
+    at = more_memory(room)
+  let out = bit_and(at + 31, -32)
+  store(globals() + 80, out)
+  store(out, out + 1056)
+  store(out + 8, at + room - 64)
+  return out
+
+fn new_place(places: int, size: int) -> int
+  let at = load(places)
+  let need = bit_and(size + 31, -32)
+  if size >= 32768
+    # Otherwise the lowest 12 bits of the addresses of all long lists are the same, which slows processors down.
+    need += 576
+  if at + need > load(places + 8)
+    let room = need + at_once()
+    let from = more_memory(room)
+    at = bit_and(from + 31, -32)
+    store(places + 8, from + room - 64)
+  store(places, at + need)
+  return at
+
+# The smallest power of 2 that has room for `size` bytes, from 32 on.
+fn power_for(size: int) -> int
+  let power = 5
+  while shift_left(1, power) < size
+    power += 1
+  return power
+
+fn make_room(list: int, size: int)
+  let old = load(list + 16)
+  let room = load(list + 8)
+  move_items(list, size, 1)
+  let_go(old, room * size)
+
+fn move_items(list: int, size: int, more: int)
+  let count = load(list)
+  let need = count * 2
+  if need < count + more
+    need = count + more
+  let power = power_for(need * size)
+  let places = all_places()
+  let items = 0
+  if list >= load(places + 16) and list < load(places + 24)
+    let first = places + 544 + power * 8
+    items = load(first)
+    if items == 0
+      items = alloc(shift_left(1, power))
+    else
+      store(first, load(items))
+  else
+    items = place_of_power(places, power)
+  copy(load(list + 16), items, count * size)
+  store(list + 8, shift_left(1, power) / size)
+  store(list + 16, items)
+
+fn place_of_power(places: int, power: int) -> int
+  let first = places + 32 + power * 8
+  let at = load(first)
+  if at == 0
+    return new_place(places, shift_left(1, power))
+  store(first, load(at))
+  return at
+
+fn new_items(size: int) -> int
+  return place_of_power(all_places(), power_for(size))
+
+# `size` can be less than what is there. What is too small for a chain is lost.
+fn let_go(at: int, size: int)
+  if size < 32
+    return
+  let places = all_places()
+  let power = power_for(size)
+  if shift_left(1, power) > size
+    power -= 1
+  let first = places + 32 + power * 8
+  if at >= load(places + 16) and at < load(places + 24)
+    first += 512
+  store(at, load(first))
+  store(first, at)
+
+# The system only gives a page once a program uses it. With large pages, that happens less often.
+fn alloc_in_new(size: int) -> int
+  let places = all_places()
+  # A round can't go on in another place, so what is in it stays.
+  forget_round(places)
+  let need = whole_words(size) + 96
+  let room = shift_left(1, 30)
+  let from = 0
+  if need < 1048576
+    from = large_memory(room, 1048576)
+  if from == 0
+    room = need + at_once()
+    from = more_memory(room)
+  let at = bit_and(from + 31, -32)
+  store(globals(), at + whole_words(size))
+  store(globals() + 8, from + room)
+  return at
+
+fn start_round()
+  let places = all_places()
+  store(places + 16, load(globals()))
+  store(places + 24, load(globals() + 8))
+
+fn end_round()
+  let places = all_places()
+  let from = load(places + 16)
+  if load(places + 24) == 0
+    return
+  let at = load(globals())
+  if is_careful()
+    while from < at
+      store(from, -240105308920645357)
+      from += 8
+  else
+    # `alloc` only gives out what is 0.
+    clear_from(from, at)
+    store(globals(), from)
+  forget_round(places)
+
+fn forget_round(places: int)
+  store(places + 16, 0)
+  store(places + 24, 0)
+  for i in 68..132
+    store(places + i * 8, 0)
+
+fn clear_from(from: int, end: int)
+  let at = from
+  while at < end and at < from + 4096
+    store(at, 0)
+    at += 8
+  while at < end
+    let more = 4096
+    if more > end - at
+      more = end - at
+    copy(from, at, more)
+    at += more
+
+# A text that stays when the round ends.
+fn kept_text(what: text) -> text
+  let size = length(what)
+  let at = new_place(all_places(), size + 16)
+  store(at, size)
+  copy(address(what) + 8, at + 8, size)
+  return text_at(at)

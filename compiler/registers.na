@@ -57,7 +57,9 @@ fn lanes() -> [text]
   return ["near_places", "find_squares", "count_places", "find_targets", "pack", "both_bits", "move_along"]
 
 fn is_lanes(o: Op) -> bool
-  return is_in(lanes(), o.kind)
+  let kind = o.kind
+  # The same as in `lanes`. This is asked so often that a list would take too long.
+  return kind == "near_places" or kind == "find_squares" or kind == "count_places" or kind == "find_targets" or kind == "pack" or kind == "both_bits" or kind == "move_along"
 
 # Whether other registers can have something else after this op.
 fn is_call(o: Op) -> bool

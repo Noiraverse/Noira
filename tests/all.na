@@ -1021,6 +1021,15 @@ fn test_itself(t: Tests) or mistake
   t.compiler = once
   let twice = try built(t, "compiler/main.na", "itself/again")
   check_that(t, "the compiler builds itself", twice != "" and try read_file(once) == read_file(twice), "other bytes")
+  # This one fills the memory of each function with nonsense once its code is there, so a line that still needs some of it shows up.
+  let careful = t.folder + "/itself/careful"
+  try output_of(t, once, ["build", "compiler/main.na", "--out", careful, "--careful"], "", false)
+  for system in ["linux", "mac", "windows"]
+    let one = t.folder + "/itself/one-" + system
+    let other = t.folder + "/itself/other-" + system
+    try output_of(t, once, ["build", "compiler/main.na", "--out", one, "--for", system], "", false)
+    let said = try output_of(t, careful, ["build", "compiler/main.na", "--out", other, "--for", system], "", false)
+    check_that(t, "nothing from before `end_round` is needed later, for " + system, exists(one) and exists(other) and try read_file(one) == read_file(other), join(said, "\n"))
   # Windows looks for programs in the folder of the one that starts them first. This one isn't the right one.
   try write_file(t.folder + "/elsewhere/other.na", "fn main()\n  print(\"wrong\")\n")
   try built(t, t.folder + "/elsewhere/other.na", "itself/build/play-main.na-1a")

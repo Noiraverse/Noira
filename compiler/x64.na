@@ -102,6 +102,9 @@ fn compile(program: Program, system: text) -> Code
   if program.rules >= 2
     add_runtime(program, runtime, "memory.na", embed("memory.na"))
     use_new_memory(program, runtime)
+  else
+    add_runtime(program, runtime, "rounds.na", embed("rounds.na"))
+    use_new_memory(program, runtime)
   add_extras(program, runtime)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
@@ -173,20 +176,28 @@ fn compile(program: Program, system: text) -> Code
   while found
     found = false
     for i in 0..length(whole.functions)
-      while seen < length(a.fixes)
-        let to = a.fixes[seen].to
-        if a.fixes[seen].kind == "label" and to < length(called)
+      settle_fixes(a)
+      while seen < length(a.placed)
+        let to = a.placed[seen + 2]
+        if a.placed[seen + 1] == 0 and to < length(called)
           called[to] = true
-        seen += 1
+        seen += 5
       if called[i] and a.labels[i] < 0
         # A processor reads code in blocks, and a short function that lies in two of them can take a third longer.
         fill_up(a, 16)
         set_label(a, i)
+        found = true
+        let entries = length(a.callbacks)
+        start_round()
         let m = lower_function(whole, i)
         if only_calls_itself(whole, i)
           m.own = i
         write_code(a, m, r)
-        found = true
+        settle_fixes(a)
+        begin_short(a)
+        # The reasons of `noira check --speed` and what a library can call have to stay.
+        if not program.report and length(a.callbacks) == entries
+          end_round()
     for e in a.callbacks
       if not e.written
         e.written = true
@@ -2017,7 +2028,8 @@ fn write_number_op(f: Fast, a: Code, o: Op)
 fn find_longs(m: Maker)
   let some = false
   for o in m.ops
-    o.long = is_in(["f64_add", "f64_subtract", "f64_multiply", "f64_divide", "f64_root", "f64_of_number", "f64_of_int"], o.kind)
+    let kind = o.kind
+    o.long = kind == "f64_add" or kind == "f64_subtract" or kind == "f64_multiply" or kind == "f64_divide" or kind == "f64_root" or kind == "f64_of_number" or kind == "f64_of_int"
     some = some or o.long or o.kind == "f64_less" or o.kind == "f64_up_to" or o.kind == "f64_same" or o.kind == "f64_to_int" or o.kind == "f64_to_number"
   if not some
     return
@@ -2533,20 +2545,35 @@ fn write_late(f: Fast, a: Code, v: int, sum: int)
 
 # Which of `stops_of_checks` says what is wrong when this check fails.
 fn stop_of(o: Op) -> int
-  let kinds = ["", "check_index", "check_byte", "check_shift", "check_part", "check_fits", "", "", "check_zero", "check_depth"]
-  for i in 1..length(kinds)
-    if o.kind == kinds[i]
-      return i
+  let kind = o.kind
+  if kind == "check_index"
+    return 1
+  if kind == "check_byte"
+    return 2
+  if kind == "check_shift"
+    return 3
+  if kind == "check_part"
+    return 4
+  if kind == "check_fits"
+    return 5
+  if kind == "check_zero"
+    return 8
+  if kind == "check_depth"
+    return 9
   return 6
 
 # What comes after everything else in a function: for each check, what gets there when it fails. Those that end with the same call
 # are together, so that several can share one that a short jump reaches.
 fn write_lates(f: Fast, a: Code)
+  if length(f.late) == 0
+    return
+  let groups: [[Late]] = []
+  for stop in 0..length(a.stops)
+    push(groups, [])
+  for late in f.late
+    push(groups[stop_of(f.ops[late.op])], late)
   for stop in 1..length(a.stops)
-    let group: [Late] = []
-    for late in f.late
-      if stop_of(f.ops[late.op]) == stop
-        push(group, late)
+    let group = groups[stop]
     # Where the next call is, and where the first jump to it is.
     let shared = -1
     let from = 0

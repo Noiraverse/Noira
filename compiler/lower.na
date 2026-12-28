@@ -26,7 +26,7 @@ use private
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
 # `writes` says of each function what kinds of memory it changes, itself or through others, and `written` has those that it changes. `raw` says whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] raw:[bool] frees=false high=false choose=false arm=false flat_lists=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]] gives:[int] mixed:[int]
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] word_heads:[int] word_nexts:[int] raw:[bool] frees=false high=false choose=false arm=false flat_lists=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]] gives:[int] mixed:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -59,6 +59,7 @@ fn new_whole(program: Program, runtime: Program) -> Whole
   # The last one with a hash comes last here, so that the first one with a name is found first.
   for i in 0..4096
     push(w.heads, -1)
+    push(w.word_heads, -1)
   for i in 0..length(w.functions)
     push(w.nexts, -1)
   for i in 0..length(w.functions)
@@ -219,7 +220,7 @@ fn tag_of_list(w: Whole, type: text) -> int
       return w.lists_at + i * 2
   # Lists that find no room here share the last place.
   if length(w.lists) < 63
-    push(w.lists, name)
+    push(w.lists, kept_text(name))
     return w.lists_at + length(w.lists) * 2 - 2
   return w.lists_at + 126
 
@@ -501,7 +502,7 @@ fn lower_start(w: Whole, files: [text], inside: bool, last: text) -> Maker
   let program = w.program
   if program and program.app != ""
     call_function(w, m, p, function_named(w, true, "enter_app"), [], 0)
-  let careful = program and program.careful
+  let careful = program and program.careful and w.frees
   if careful
     call_function(w, m, p, function_named(w, true, "count_pieces"), [], 0)
   let first = function_named(w, false, "@start")
@@ -1331,10 +1332,15 @@ fn packed_place(e: Expr) -> int
   return shift_left(e.file + 1, 48) + shift_left(e.line, 24) + e.col
 
 fn words(w: Whole, m: Maker, what: text) -> int
-  for i in 0..length(w.words)
+  let hash = name_hash(what)
+  let i = w.word_heads[hash]
+  while i >= 0
     if w.words[i] == what
       return pure(m, Op(kind="words", n=i, address=true))
-  push(w.words, what)
+    i = w.word_nexts[i]
+  push(w.words, kept_text(what))
+  push(w.word_nexts, w.word_heads[hash])
+  w.word_heads[hash] = length(w.words) - 1
   return pure(m, Op(kind="words", n=length(w.words) - 1, address=true))
 
 fn length_of(w: Whole, m: Maker, list: int, tag: int) -> int

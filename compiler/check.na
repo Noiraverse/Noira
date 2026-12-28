@@ -146,6 +146,12 @@ fn check_with(program: Program, more: [text]) -> [Finding]
     push(c.builtins, builtin("copy:o:="))
   else if program.rules >= 2 or has_newer(program)
     push(c.builtins, builtin("@copy:o:="))
+  if program.rules == 1
+    # Only for this compiler. `rounds.na` has them, and the functions of `no_rounds.na` win.
+    for f in ["start_round::-", "end_round::-", "kept_text:t:t"]
+      let one = builtin(f)
+      one.group = "files"
+      push(c.builtins, one)
   for f in more
     push(c.builtins, builtin(f))
   if (program.rules >= 2 or has_newer(program)) and not find_record(program, "mistake")
