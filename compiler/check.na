@@ -12,6 +12,7 @@ use constants
 use dictionaries
 use load
 use names
+use shaders
 
 # `takes` has a letter for each value, and `gives` one for what comes back:
 #   i int, n number, b bool, t text, I list of ints, T list of texts, - nothing
@@ -26,7 +27,9 @@ record Local name="" type="" file=0 line=0 col=0 used=false
 
 # `checked` has the records that are known to be there, as written: `node.left`. `unsettled` counts the calls that
 # could have undone that.
-record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside=-1 covered=false trying=false risky=0 constant=false mistakes:[Finding] heads:[int] nexts:[int]
+record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside=-1 covered=false trying=false risky=0 constant=false shaders:[text] mistakes:[Finding] heads:[int] nexts:[int]
+
+# `shaders` are those that the program made SPIR-V of.
 
 # The records that are there when a condition holds, and when it doesn't.
 record Branch yes:[text] no:[text]
@@ -60,7 +63,7 @@ fn groups() -> [text]
 
 fn newer(group: text) -> [text]
   if group == "files"
-    return ["address_of:t:i", "is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
+    return ["spirv:t:t", "address_of:t:i", "is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
   if group == "texts"
     return for_texts()
   if group == "lists"
@@ -153,8 +156,8 @@ fn check_with(program: Program, more: [text]) -> [Finding]
   check_constants(c, program)
   for i in 0..length(program.functions)
     let f = program.functions[i]
-    if f.broken
-      # What is missing there would look like more mistakes.
+    if f.broken or f.shader != ""
+      # What is missing there would look like more mistakes. `shaders.na` looks at those for the graphics card.
       continue
     c.gives = f.gives
     for p in f.params
@@ -170,11 +173,13 @@ fn check_with(program: Program, more: [text]) -> [Finding]
       mistake(c, f.file, f.line, f.col, "`" + f.name + "` has to return a value, and can end without one.")
     c.locals = []
     c.checked = []
+  check_shaders(c, program)
   if length(c.mistakes) == 0
     check_steady(c, program)
   warn_of_unused(c, program)
   sorted(program.warnings)
   if length(c.mistakes) == 0 and not program.only_types
+    take_shaders_out(program)
     take_constants_out(program)
     take_choices_out(program)
     take_dictionaries_out(program)
@@ -206,6 +211,8 @@ fn check_records(c: Checker, program: Program)
           f.type = got
         if kind_of(got) == "list" or is_kind(got, "record")
           wrong_value(c, default, "a field starts as a number, true, false, text or a choice.")
+      else if is_shader_type(f.type)
+        r.shader = true
       else
         f.type = check_type(c, f.file, f.line, f.col, f.type)
         if default and is_kind(f.type, "number64")
@@ -229,6 +236,13 @@ fn check_signatures(c: Checker, program: Program, starts: bool)
     let b = find_builtin(c, short_name(f.name))
     if b and b.group == "" and not only_for_tools(program, f)
       mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` is a built-in function; pick another name.")
+    if f.shader != ""
+      if f.name == "main"
+        mistake(c, f.file, f.line, f.col, "`main` runs on the processor, so leave out `" + f.shader + "`.")
+      if twice and is_in(names, f.name)
+        mistake(c, f.file, f.line, f.col, "there is already a function `" + f.name + "`.")
+      push(names, f.name)
+      continue
     for p in f.params
       p.type = check_type(c, p.file, p.line, p.col, p.type)
     f.gives = check_type(c, f.file, f.line, f.col, f.gives)
@@ -533,7 +547,14 @@ fn check_type(c: Checker, file: int, line: int, col: int, type: text) -> text
     if kind == "maybe"
       mistake(c, file, line, col, "a `" + name_of(type) + "` is never missing. Leave out the `?`, and give the `enum` a choice for it, such as `unknown`.")
     return "#" + name_of(type)
-  if not find_record(c.program, name_of(type))
+  if is_shader_type(name_of(type))
+    mistake(c, file, line, col, "only shaders have `" + name_of(type) + "`, which are functions with `vertex fn`, `pixel fn` or `shader fn`.")
+    return ""
+  let r = find_record(c.program, name_of(type))
+  if r and has_shader_field(r)
+    mistake(c, file, line, col, only_in_shaders(r))
+    return ""
+  if not r
     let options = record_names(c.program)
     for name in enum_names(c.program)
       push(options, name)
@@ -543,6 +564,15 @@ fn check_type(c: Checker, file: int, line: int, col: int, type: text) -> text
     if type == "int32"
       return "int"
   return type
+
+fn has_shader_field(r: Record) -> bool
+  for f in r.fields
+    if is_shader_type(f.type)
+      return true
+  return false
+
+fn only_in_shaders(r: Record) -> text
+  return "only shaders can use `" + short_name(r.name) + "`, because it has vectors or matrices. Give this a record with numbers."
 
 # A type as it is written in a file.
 fn written(type: text) -> text
@@ -585,6 +615,8 @@ fn described(type: text) -> text
 
 # Whether a value of type `got` can go where `want` is expected. Reports it if not.
 fn must_fit(c: Checker, e: Expr, want: text, got: text) -> bool
+  if want == ""
+    return false
   if kind_of(want) == "maybe" and (kind_of(got) == "empty" or kind_of(got) == "record" and name_of(got) == name_of(want))
     return true
   if same_type(want, got)
@@ -994,6 +1026,8 @@ fn type_of_new(c: Checker, e: Expr) -> text
       return wrong_value(c, e, only_choices(choices))
     let hint = did_you_mean(e.name, record_names(c.program))
     return wrong_value(c, e, "there is no record `" + e.name + "`." + hint)
+  if has_shader_field(r)
+    return wrong_value(c, e, only_in_shaders(r))
   let seen: [text] = []
   for g in e.given
     let place = Expr(file=g.file, line=g.line, col=g.col)
@@ -1256,6 +1290,8 @@ fn type_of_call(c: Checker, e: Expr) -> text
       for known in program.functions
         push(options, known.name)
     return wrong_value(c, e, "there is no function `" + e.name + "`." + did_you_mean(e.name, options))
+  if f.shader != ""
+    return wrong_value(c, e, "`" + short_name(f.name) + "` runs on the graphics card, so only other shaders can call it. `spirv(...)` makes what the card needs of a `vertex fn` or `pixel fn`.")
   if length(e.args) == length(f.params)
     look_for_swap(c, e, f)
   if not has_count(c, e, length(f.params))
@@ -1509,6 +1545,8 @@ fn type_of_builtin(c: Checker, e: Expr, b: Builtin) -> text
       return wrong_value(c, file, "can't read `" + file.name + "`.")
   if b.name == "address_of"
     return type_of_address(c, e)
+  if b.name == "spirv"
+    return type_of_spirv(c, e)
   if b.name == "uses"
     return type_of_uses(c, e)
   if b.name == "expect"
@@ -1895,6 +1933,7 @@ fn warn_of_unused(c: Checker, program: Program)
   if program.runtime_functions
     return
   let called: [text] = []
+  add_all(called, c.shaders)
   let start = false
   for k in program.constants
     if k.value
@@ -1934,7 +1973,7 @@ fn add_called_in(body: [Stmt], out: [text])
 fn add_called(e: Expr, out: [text])
   if e.kind == "call" and not is_in(out, e.name)
     push(out, e.name)
-  if e.kind == "call" and without_mark(e.name) == "address_of" and length(e.args) == 1
+  if e.kind == "call" and is_in(["address_of", "spirv"], without_mark(e.name)) and length(e.args) == 1
     push(out, e.args[0].name)
   for arg in e.args
     add_called(arg, out)

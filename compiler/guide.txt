@@ -91,4 +91,14 @@ In a program you don't know, start with `noira outline`, then `noira outline FIL
 
 A C library is called through `library "user32.dll"` with lines such as `  fn beep(kind: int32) -> int32 = "MessageBeep"` below it. For one that calls back, write `callback fn done(id: int, code: int32) -> int32` and give it `address_of(done)`.
 
+Shaders for Vulkan: `vertex fn` and `pixel fn` run on the graphics card and can call `shader fn`. `spirv(sky)` is a text with the finished shader. They have `vec2`-`vec4`, `ivec2`-`ivec4`, `mat3`, `mat4`, `.xy`, 32-bit ints, `sample(photo, at)`, `pick(yes, a, b)`, `dot`, `normalize` and so on, and no texts or lists. `bind sun: Sun at 0` hands over a record, `[vec4]`, `picture` or `reader`.
+
+```
+record Dot position:vec4 at:vec2
+vertex fn corners(place: vec2, at: vec2) -> Dot
+  return Dot(position=vec4(place, 0.0, 1.0), at=at)
+pixel fn sky(d: Dot) -> vec4
+  return vec4(d.at, 1.0, 1.0)
+```
+
 There are no functions as values, classes, network or threads.

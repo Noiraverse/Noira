@@ -4,8 +4,11 @@ noira 1
 use lex
 use parse
 use check
+use shaders
+use types
 
-record Names program:Program known:[Builtin] mistakes:[Finding]
+# `shader` is whether this is in a function for the graphics card.
+record Names program:Program known:[Builtin] shader=false mistakes:[Finding]
 
 # Gives back what is wrong with the names. A program without libraries has none of that.
 fn settle_names(program: Program) -> [Finding]
@@ -20,6 +23,8 @@ fn settle_names(program: Program) -> [Finding]
     r.name = full_name(program, r.file, r.name)
   for k in program.constants
     k.name = full_name(program, k.file, k.name)
+  for b in program.bindings
+    b.name = full_name(program, b.file, b.name)
   forget_places(program)
   for k in program.constants
     k.type = settled_type(n, k.file, k.line, k.col, k.type)
@@ -31,7 +36,11 @@ fn settle_names(program: Program) -> [Finding]
       if default
         settle_expr(n, default)
       f.type = settled_type(n, f.file, f.line, f.col, f.type)
+  for b in program.bindings
+    if b.type != "picture" and b.type != "reader"
+      b.type = settled_type(n, b.file, b.line, b.col, b.type)
   for f in program.functions
+    n.shader = f.shader != ""
     for p in f.params
       p.type = settled_type(n, p.file, p.line, p.col, p.type)
     f.gives = settled_type(n, f.file, f.line, f.col, f.gives)
@@ -80,7 +89,7 @@ fn settle_expr(n: Names, e: Expr)
 # `uses(play)`, `uses(sounds.play)` and `address_of(play)` ask for a function, and nothing else has its name there.
 fn asks_for_function(n: Names, e: Expr) -> bool
   let asked = without_mark(e.name)
-  if asked != "uses" and asked != "address_of" or asked == e.name and find_function(n.program, e.name) or length(e.args) != 1
+  if asked != "uses" and asked != "address_of" and asked != "spirv" or asked == e.name and find_function(n.program, e.name) or length(e.args) != 1
     return false
   let what = e.args[0]
   let name = what.name
@@ -90,7 +99,7 @@ fn asks_for_function(n: Names, e: Expr) -> bool
     return false
   what.name = settled_name(n, what.file, what.line, what.col, name, true)
   what.kind = "used"
-  if asked == "address_of"
+  if asked == "address_of" or asked == "spirv"
     what.value = 2
   what.args = []
   return true
@@ -101,7 +110,7 @@ fn settled_type(n: Names, file: int, line: int, col: int, type: text) -> text
     let item = settled_type(n, file, line, col, item_of(type))
     return rebuilt(type, settled_type(n, file, line, col, key_of(type)), item)
   # Noira has `mistake` itself.
-  if kind != "record" and kind != "maybe" or name_of(type) == "mistake"
+  if kind != "record" and kind != "maybe" or name_of(type) == "mistake" or is_shader_type(type)
     return type
   let name = settled_name(n, file, line, col, name_of(type), false)
   if kind == "maybe"
@@ -129,6 +138,11 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
       # The program may have a `copy` of its own.
       return "@copy"
     let full = home + "." + name
+    if n.shader and call and is_shader_function(name)
+      # The library can have another one of that name for the processor.
+      let own = find_function(program, full)
+      if not own or own.shader == ""
+        return name
     if is_name_in(program, home, name, call, false)
       return full
     if call

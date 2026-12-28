@@ -12,6 +12,7 @@ A test fails when a word or function is missing here.
 | Libraries of Noira | `use physics` also finds `libraries/physics.na`, and then its names are `physics.load()` and `physics.Body` |
 | Libraries in C | `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`, or `library "Metal.framework"` for one of macOS, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use |
 | Functions that a C library calls | `callback fn closed(window: int, code: int32) -> int32`, and `address_of(closed)`. "Libraries in C" below says how |
+| Shaders for the graphics card | `vertex fn`, `pixel fn`, `shader fn`, `bind`, and `spirv(sky)`, which is the finished shader as a text. "Shaders" below says how |
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)`. The fields can also stand on lines of their own below, indented |
 | Choices | `enum Page list new import`, used as `Page.list`, and `match`. "Choices" below says how |
@@ -28,7 +29,7 @@ A test fails when a word or function is missing here.
 | Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)` |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
+| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
 | Can't be names | The words in this table that begin a line or stand between values |
@@ -419,6 +420,50 @@ fn main()
 - Only the thread that runs `main` can call it. When a library calls it from another one, the program stops and says so.
 - In a program for browsers, `address_of` has to be under `if platform() == ...`, because nothing there could call the function.
 
+### Shaders
+
+A shader is a small program that runs on the graphics card, for each corner of a shape or each pixel. It is written in Noira too, and Noira turns it into SPIR-V itself, which Vulkan takes. No other compiler is needed for that.
+
+```
+record Sky position:vec4 at:vec2
+record Weather time=0.0 clouds=0.5
+
+bind weather: Weather at 0
+bind photo: picture at 1
+
+vertex fn corners(vertex_index: int) -> Sky
+  let at = vec2(pick(vertex_index == 1, 2.0, 0.0), pick(vertex_index == 2, 2.0, 0.0))
+  return Sky(position=vec4(at * 2.0 - 1.0, 0.0, 1.0), at=at)
+
+shader fn haze(color: vec3, much: number) -> vec3
+  return lerp(color, vec3(0.8, 0.9, 1.0), much)
+
+pixel fn sky(d: Sky) -> vec4
+  let color = sample(photo, d.at + vec2(weather.time * 0.01, 0.0))
+  color.rgb = haze(color.rgb, weather.clouds)
+  return color
+
+fn main()
+  try write_file("corners.spv", spirv(corners))
+  try write_file("sky.spv", spirv(sky))
+```
+
+- `vertex fn` runs for each corner and `pixel fn` for each pixel. The card calls those, and `shader fn` is for what they share. `spirv(sky)` is a text with the shader and all that it calls, and its first function is called `sky` in there. Noice's `StagePlan` takes such texts. `noira check` looks at every shader, also at those that nothing uses yet.
+- The params of a `vertex fn` come from the lists of corners, in their order: the first one is at location 0. `vertex_index` and `instance_index` are the numbers of the corner and of the copy. It gives back a `vec4` with the place on the screen, or a record with `position: vec4`. The other fields go on to the `pixel fn`, which takes the same record. Numbers change evenly between the corners, and ints stay as they are at the first one. In a `pixel fn`, `position` is the pixel.
+- A `pixel fn` gives back a `vec4`, or a record with one color for each picture that it draws into. A field `depth=0.0` there says how far away the pixel is. `discard()` leaves the pixel out.
+- `bind weather: Weather at 0` is what the program hands over: a record with values, a list such as `[ivec4]`, a `picture` or a `reader`. The number is Vulkan's binding, and `at 1, 0` is binding 0 of set 1. Shaders can only read it.
+- `vec2`, `vec3` and `vec4` are numbers side by side, `ivec2` to `ivec4` ints, and `mat3` and `mat4` matrices, made of their columns. `vec4(at, 0.0, 1.0)` puts parts together, and `vec3(1.0)` is the same number three times. `place.xy` and `color.rgb` are some of the parts, and can be set too. `+`, `-`, `*` and `/` work part by part, also with a single number, and `==` compares all parts. `m * v` turns a vector by a matrix, and `v * m` does it with rows and columns the other way round.
+- Shaders have most functions for math and bits that programs have, and they also take vectors. New are `sample`, `sample_level`, `picture_size`, `dot`, `cross`, `length`, `distance`, `normalize`, `reflect`, `pow`, `exp`, `log`, `tan`, `asin`, `acos`, `ceil`, `fract`, `step`, `smoothstep`, `transpose`, `inverse`, `ddx`, `ddy`, `fwidth`, `as_int` and `as_number` for the bits of a number, and `pick(yes, a, b)`, which works out both.
+- `sample(photo, at)` reads a picture that has its reader with it, which Vulkan calls a combined image sampler. `sample(photo, smooth, at)` uses a `reader` of its own.
+- Records are shared as everywhere in Noira, so a `shader fn` can change one that it gets.
+
+What is different on the card:
+
+- An `int` has 32 bits there and starts again at the other end when it gets too large. Nothing stops a shader: a division of ints by 0 and an item outside of a list give anything.
+- Cards may round numbers in their own way, so the last digits can differ from one card to the next.
+- There are no texts, dictionaries, `match`, `take` or mistakes, no lists of its own, and no function that calls itself.
+- Only shaders have vectors and matrices, and only they can use a record with them. A program fills the memory for a `bind` with `put_number` and `put_int32`. A value begins where its size divides: numbers and ints at every 4 bytes, `vec2` at 8, `vec3`, `vec4` and matrices at 16. A `mat3` has 4 bytes of room after each column. Those are the rules `std140` and, for lists, `std430`.
+
 ### Apps for Android
 
 `noira build notes.na --for android` makes `build/notes.apk`, which phones and tablets with a 64-bit ARM processor and Android 8 or newer can install. The app also runs on Android for Intel and AMD processors with 64 bits, such as a virtual phone on a PC, because it has the program for both. `--for android-x64 --out libmain.so` makes only the second one, as a library. It needs neither Android Studio nor Java.
@@ -539,6 +584,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.160
+
+- **New:** shaders are written in Noira. `vertex fn`, `pixel fn` and `shader fn` run on the graphics card, `bind` names what the program hands over, and `spirv(sky)` gives the finished shader as SPIR-V. "Shaders" above says how.
 
 ### 0.3.159
 

@@ -1,0 +1,51 @@
+# What shaders become. A changed hash is no mistake by itself, but then `spirv-val --target-env vulkan1.0` has to accept both files
+# that this program writes, and shader_test.na of Noice has to pass. That one lets a graphics card work out what the lines mean.
+record Dot position:vec4 at:vec3 color:vec4 kind=0
+record Frame area:vec4 from:ivec4 turn:mat4 time=0.0
+record Copy place:vec3 size=1.0 color:vec4
+
+const half = 0.5
+
+bind copies: [Copy] at 0, 0
+bind lists: [ivec4] at 0, 1
+bind frame: Frame at 1, 0
+bind photo: picture at 2, 0
+bind noise: picture at 2, 1
+bind smooth: reader at 2, 2
+
+shader fn moved(d: Dot, by: number)
+  d.at.x += by
+  d.at.yz = d.at.zy * by
+
+vertex fn corners(vertex_index: int, instance_index: int, place: vec3, what: ivec4) -> Dot
+  let c = copies[instance_index]
+  let d = Dot(color=c.color, at=c.place * c.size + place)
+  if vertex_index >= 4 and lists[vertex_index].x > 3
+    return Dot()
+  moved(d, half)
+  for i in 0..4
+    if what[i] == 2
+      continue
+    d.kind += what[i] // 4
+  d.position = frame.turn * vec4(d.at, 1.0)
+  return d
+
+pixel fn sky(d: Dot) -> vec4
+  if d.kind == 1
+    discard()
+  let normal = normalize(cross(ddx(d.at), ddy(d.at)))
+  let color = sample(photo, d.at.xy) * sample_level(noise, smooth, d.at.xy, round(frame.time))
+  while color.r > 1.0
+    color.rgb /= 2.0
+  return color * dot(normal, vec3(1.0))
+
+fn main()
+  for code in [spirv(corners), spirv(sky)]
+    # The first word says what the file is, and the last four before the code how large it is.
+    print(f"{code[0]} {code[1]} {code[2]} {code[3]} {length(code) % 4}")
+    let hash = 0
+    for i in 0..length(code)
+      hash = bit_and(hash * 31 + code[i], 4294967295)
+    print(hash)
+  try write_file("corners.spv", spirv(corners))
+  try write_file("sky.spv", spirv(sky))

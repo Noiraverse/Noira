@@ -1,0 +1,1859 @@
+noira 1
+# Checks `vertex fn`, `pixel fn` and `shader fn`, which run on a graphics card, and turns them into SPIR-V. `spirv(sky)` in a
+# program becomes a text with that, and after the checker nothing is left of the shaders themselves.
+#
+# Values here are numbers and ints with 32 bits, bools, and up to four of them together: `vec2` to `vec4` and `ivec2` to
+# `ivec4`. `mat3` and `mat4` are 3 and 4 columns. Records stay in variables, and functions get the address of theirs, so a
+# function can change a record that it was given, as anywhere in Noira.
+use check
+use constants
+use lex
+use names
+use parse
+use spirv
+use types
+
+# `quiet` is for shaders that were checked already. With `alone`, only one function is written, to see what is wrong with it.
+# `waiting` are the functions that others called and that still have to be written. `used` are the names of `bind` that the shader needs,
+# `with_reader` the pictures that it reads with a reader of their own, and `asks_place` whether it uses `position`.
+record Shading c:Checker program:Program s:Spirv quiet=false alone=false waiting:[Function] made:[text] places:[CardNamed] f:Function rounds:[CardRound] used:[text] with_reader:[text] asks_place=false
+
+# What a name stands for. `at` is the number of its value, or with `held` that of the variable that has it.
+record CardNamed name="" type="" at=0 held=false
+
+# A value. Without a type, something was wrong with it.
+record Val id=0 type=""
+
+# Something in memory. `kind` says which: 2 is what the program hands over, 7 a variable, and -1 is after a mistake.
+record CardSpot at=0 type="" kind=7
+
+# Where `break` and `continue` go.
+record CardRound out=0 next=0
+
+fn program_of(g: Shading) -> Program
+  let out = g.program
+  if out
+    return out
+  return Program()
+
+fn spirv_of(g: Shading) -> Spirv
+  let out = g.s
+  if out
+    return out
+  return Spirv()
+
+# Types.
+
+fn part_type(type: text) -> text
+  if starts_with(type, "vec")
+    return "number"
+  if starts_with(type, "ivec")
+    return "int"
+  return type
+
+# How many numbers it has, or 0 for what isn't numbers side by side.
+fn part_count(type: text) -> int
+  if type == "number" or type == "int" or type == "bool"
+    return 1
+  if starts_with(type, "vec") or starts_with(type, "ivec")
+    return type[length(type) - 1] - 48
+  return 0
+
+fn parts_type(part: text, count: int) -> text
+  if count == 1
+    return part
+  if part == "int"
+    return "ivec" + text(count)
+  return "vec" + text(count)
+
+fn is_matrix(type: text) -> bool
+  return type == "mat3" or type == "mat4"
+
+fn side_of(type: text) -> int
+  return type[3] - 48
+
+# The type of a field as it is on the card.
+fn card_field(f: Field) -> text
+  if f.type == "@int32"
+    return "int"
+  return f.type
+
+fn is_card_value(type: text) -> bool
+  return part_count(type) > 0 or is_matrix(type)
+
+fn shown_type(type: text) -> text
+  if type == "int"
+    return "an int"
+  if type == "number"
+    return "a number"
+  if type == "bool"
+    return "true or false"
+  if starts_with(type, "ivec")
+    return "an `" + type + "`"
+  if kind_of(type) == "nothing"
+    return "nothing"
+  return "a `" + written(type) + "`"
+
+# Mistakes.
+
+fn say_wrong(g: Shading, file: int, line: int, col: int, message: text)
+  let c = g.c
+  if c and not g.quiet
+    mistake(c, file, line, col, message)
+
+fn card_wrong(g: Shading, e: Expr, message: text) -> Val
+  say_wrong(g, e.file, e.line, e.col, message)
+  return Val()
+
+# How everything lies in memory.
+
+# With these rules, `std140` and `std430`, a value begins where its own size divides, and three numbers begin like four.
+fn card_align(g: Shading, type: text) -> int
+  let count = part_count(type)
+  if count == 1
+    return 4
+  if count == 2
+    return 8
+  if count > 0 or is_matrix(type)
+    return 16
+  let most = 4
+  let r = find_record(program_of(g), type)
+  if r
+    for f in r.fields
+      most = max_of(most, card_align(g, card_field(f)))
+  return most
+
+fn max_of(a: int, b: int) -> int
+  if a > b
+    return a
+  return b
+
+fn card_size(g: Shading, type: text) -> int
+  if part_count(type) > 0
+    return part_count(type) * 4
+  if is_matrix(type)
+    return side_of(type) * 16
+  let at = 0
+  let r = find_record(program_of(g), type)
+  if r
+    for f in r.fields
+      at = moved_up(at, card_align(g, card_field(f))) + card_size(g, card_field(f))
+  return at
+
+fn moved_up(at: int, by: int) -> int
+  return bit_and(at + by - 1, -by)
+
+# The number of a type.
+fn type_id(g: Shading, type: text) -> int
+  let s = spirv_of(g)
+  let known = id_of(s, type)
+  if known > 0
+    return known
+  if type == "number"
+    return shape(s, type, 22, [32])
+  if type == "int"
+    return shape(s, type, 21, [32, 1])
+  if type == "bool"
+    return shape(s, type, 20, [])
+  if type == "@nothing"
+    return shape(s, type, 19, [])
+  if part_count(type) > 0
+    return shape(s, type, 23, [type_id(g, part_type(type)), part_count(type)])
+  if is_matrix(type)
+    return shape(s, type, 24, [type_id(g, "vec" + text(side_of(type))), side_of(type)])
+  if type == "picture"
+    # One with two sides, whose colors are numbers, and that is read with a reader.
+    let image = shape(s, "@image", 25, [type_id(g, "number"), 1, 0, 0, 0, 1, 0])
+    return shape(s, type, 27, [image])
+  if type == "@image"
+    type_id(g, "picture")
+    return id_of(s, type)
+  if type == "reader"
+    return shape(s, type, 26, [])
+  return struct_id(g, type)
+
+# `Dot` is one in a variable. `@block Dot` is one that the program hands over, `@list Dot` a list of them, and `@item Dot` one
+# in such a list. Those say where each field is.
+fn struct_id(g: Shading, type: text) -> int
+  let s = spirv_of(g)
+  if starts_with(type, "@list ")
+    let item = slice(type, 6, length(type))
+    let inner = item
+    if not is_card_value(item)
+      inner = "@item " + item
+    let many = shape(s, "@many " + item, 29, [type_id(g, inner)])
+    put_step(s.marks, 71, [many, 6, moved_up(card_size(g, item), card_align(g, item))])
+    let id = shape(s, type, 30, [many])
+    put_step(s.marks, 72, [id, 0, 35, 0])
+    # The card may only read it.
+    put_step(s.marks, 72, [id, 0, 24])
+    put_step(s.marks, 71, [id, 3])
+    return id
+  let name = type
+  let laid = false
+  for front in ["@block ", "@item "]
+    if starts_with(type, front)
+      name = slice(type, length(front), length(type))
+      laid = true
+  let fields: [int] = []
+  let r = find_record(program_of(g), name)
+  if r
+    for f in r.fields
+      push(fields, type_id(g, card_field(f)))
+  let id = shape(s, type, 30, fields)
+  if laid and r
+    let at = 0
+    for i in 0..length(r.fields)
+      let own = card_field(r.fields[i])
+      at = moved_up(at, card_align(g, own))
+      put_step(s.marks, 72, [id, i, 35, at])
+      if is_matrix(own)
+        put_step(s.marks, 72, [id, i, 5])
+        put_step(s.marks, 72, [id, i, 7, 16])
+      at += card_size(g, own)
+    if starts_with(type, "@block ")
+      put_step(s.marks, 71, [id, 2])
+  return id
+
+# The type of an address.
+fn pointer_id(g: Shading, kind: int, type: text) -> int
+  let to = type_id(g, type)
+  return shape(spirv_of(g), "@to " + text(kind) + " " + type, 32, [kind, to])
+
+fn int_id(g: Shading, n: int) -> int
+  return constant_shape(spirv_of(g), "@int " + text(n), 43, type_id(g, "int"), [n])
+
+fn number_id(g: Shading, bits: int) -> int
+  return constant_shape(spirv_of(g), "@number " + text(bits), 43, type_id(g, "number"), [bits])
+
+fn bool_id(g: Shading, yes: bool) -> int
+  if yes
+    return constant_shape(spirv_of(g), "@yes", 41, type_id(g, "bool"), [])
+  return constant_shape(spirv_of(g), "@no", 42, type_id(g, "bool"), [])
+
+# 0 of any type.
+fn empty_id(g: Shading, type: text) -> int
+  return constant_shape(spirv_of(g), "@empty " + type, 46, type_id(g, type), [])
+
+fn half_bits() -> int
+  return 1056964608
+
+fn step(g: Shading, what: int, type: text, words: [int]) -> Val
+  return Val(id=worked_step(spirv_of(g), what, type_id(g, type), words), type=type)
+
+# One of the functions of GLSL.std.450, which every card has.
+fn math_step(g: Shading, what: int, type: text, words: [int]) -> Val
+  let s = spirv_of(g)
+  let math = id_of(s, "math")
+  if math == 0
+    math = keep_id(s, "math", card_new_id(s))
+  let list = [math, what]
+  for word in words
+    push(list, word)
+  return step(g, 12, type, list)
+
+# The same number `count` times.
+fn spread(g: Shading, v: Val, count: int) -> Val
+  if count == 1 or part_count(v.type) != 1
+    return v
+  let list: [int] = []
+  for i in 0..count
+    push(list, v.id)
+  return step(g, 80, parts_type(v.type, count), list)
+
+fn load_from(g: Shading, from: CardSpot) -> Val
+  if is_card_value(from.type) or from.kind == 7
+    return step(g, 61, from.type, [from.at])
+  # A record of the program has another type than one in a variable, so it goes field by field.
+  let parts: [int] = []
+  let r = find_record(program_of(g), from.type)
+  if r
+    for i in 0..length(r.fields)
+      let own = card_field(r.fields[i])
+      let at = worked_step(spirv_of(g), 65, pointer_id(g, from.kind, own), [from.at, int_id(g, i)])
+      push(parts, step(g, 61, own, [at]).id)
+  return step(g, 80, from.type, parts)
+
+fn store_in(g: Shading, to: int, v: int)
+  put_step(spirv_of(g).body, 62, [to, v])
+
+fn new_variable(g: Shading, type: text) -> int
+  let id = card_new_id(spirv_of(g))
+  put_step(spirv_of(g).variables, 59, [pointer_id(g, 7, type), id, 7])
+  return id
+
+# Names.
+
+fn find_named(g: Shading, name: text) -> CardNamed?
+  for one in g.places
+    if one.name == name
+      return one
+  return none
+
+fn add_named(g: Shading, file: int, line: int, col: int, one: CardNamed)
+  let c = g.c
+  if find_named(g, one.name)
+    say_wrong(g, file, line, col, "there is already a `" + one.name + "` here. Leave out `let` to change it, or pick another name.")
+  else if c and constant_here(c, file, one.name) or bound_here(g, file, one.name)
+    say_wrong(g, file, line, col, "`" + one.name + "` has a meaning outside of this function already. Pick another name.")
+  if is_capital(one.name)
+    say_wrong(g, file, line, col, "variable names start with a small letter.")
+  push(g.places, one)
+
+# What `bind` calls `name` in this file.
+fn bound_here(g: Shading, file: int, name: text) -> Binding?
+  return find_bound(g, full_name(program_of(g), file, name))
+
+fn find_bound(g: Shading, name: text) -> Binding?
+  for b in program_of(g).bindings
+    if b.name == name
+      return b
+  return none
+
+# `noice.values`, or `values` in the same program or library.
+fn bound_of(g: Shading, e: Expr) -> Binding?
+  if e.kind == "name" and not find_named(g, e.name)
+    return bound_here(g, e.file, e.name)
+  if e.kind == "field" and e.args[0].kind == "name" and not find_named(g, e.args[0].name)
+    let program = program_of(g)
+    let front = e.args[0].name
+    for u in program.uses
+      if u.name == front and program.homes[u.file] == program.homes[e.file]
+        if not u.library
+          return bound_here(g, e.file, e.name)
+        let b = find_bound(g, front + "." + e.name)
+        if b and program.fronts[b.file] == 1
+          return b
+  return none
+
+# The variable of something that the program hands over. It is there once, whoever asks for it.
+fn bound_id(g: Shading, b: Binding) -> int
+  let s = spirv_of(g)
+  let known = id_of(s, "@bound " + b.name)
+  if known > 0
+    return known
+  let kind = 2
+  let type = "@block " + b.type
+  if b.type == "picture" or b.type == "reader"
+    kind = 0
+    type = b.type
+    if is_in(g.with_reader, b.name)
+      type = "@image"
+  if kind_of(b.type) == "list"
+    type = "@list " + item_of(b.type)
+  let to = pointer_id(g, kind, type)
+  let id = card_new_id(s)
+  put_step(s.shapes, 59, [to, id, kind])
+  put_step(s.marks, 71, [id, 34, b.group])
+  put_step(s.marks, 71, [id, 33, b.at])
+  return keep_id(s, "@bound " + b.name, id)
+
+# Where something is, for what can be read or changed in its place. `at` is 0 for a value that is nowhere.
+fn card_spot_of(g: Shading, e: Expr) -> CardSpot
+  if e.kind == "name"
+    let one = find_named(g, e.name)
+    if one and one.held
+      return CardSpot(at=one.at, type=one.type)
+  let b = bound_of(g, e)
+  if b
+    if b.type == "picture" or b.type == "reader" or kind_of(b.type) == "list"
+      return CardSpot()
+    return CardSpot(at=bound_id(g, b), type=b.type, kind=2)
+  if e.kind == "field"
+    return spot_inside(g, e, card_spot_of(g, e.args[0]))
+  if e.kind == "index"
+    let list = bound_of(g, e.args[0])
+    if list and kind_of(list.type) == "list"
+      let which = wanted_value(g, e.args[1], "int")
+      if which.type == ""
+        return CardSpot(kind=-1)
+      let item = item_of(list.type)
+      let own = item
+      if not is_card_value(item)
+        own = "@item " + item
+      return CardSpot(at=worked_step(spirv_of(g), 65, pointer_id(g, 2, own), [bound_id(g, list), int_id(g, 0), which.id]), type=item, kind=2)
+  return CardSpot()
+
+# A field of what is there. Two or more parts of a vector are nowhere by themselves.
+fn spot_inside(g: Shading, e: Expr, inner: CardSpot) -> CardSpot
+  if inner.at == 0
+    return inner
+  let r = find_record(program_of(g), inner.type)
+  if r
+    for i in 0..length(r.fields)
+      if r.fields[i].name == e.name
+        return part_spot(g, inner, card_field(r.fields[i]), i)
+  if part_count(inner.type) > 1 and length(e.name) == 1
+    for letters in ["xyzw", "rgba"]
+      for i in 0..part_count(inner.type)
+        if letters[i] == e.name[0]
+          return part_spot(g, inner, part_type(inner.type), i)
+  return CardSpot()
+
+fn part_spot(g: Shading, inner: CardSpot, type: text, i: int) -> CardSpot
+  return CardSpot(at=worked_step(spirv_of(g), 65, pointer_id(g, inner.kind, type), [inner.at, int_id(g, i)]), type=type, kind=inner.kind)
+
+# Values.
+
+fn wanted_value(g: Shading, e: Expr, want: text) -> Val
+  let got = card_value(g, e)
+  if got.type == "" or got.type == want
+    return got
+  return wrong_type(g, e, want, got.type)
+
+fn wrong_type(g: Shading, e: Expr, want: text, got: text) -> Val
+  let hint = ""
+  if want == "number" and got == "int"
+    hint = " `number(...)` turns it into one, and `1.0` is a number."
+  else if want == "int" and got == "number"
+    hint = " `int(...)` drops the part after the dot."
+  else if want == "bool" and is_card_value(got)
+    hint = " Compare it with something, as in `!= 0`."
+  else if part_count(got) > 0 and part_count(got) == part_count(want) and part_count(want) > 1
+    hint = " `" + want + "(...)` turns it into one."
+  return card_wrong(g, e, "expected " + shown_type(want) + ", but this is " + shown_type(got) + "." + hint)
+
+fn card_value(g: Shading, e: Expr) -> Val
+  let kind = e.kind
+  if kind == "int"
+    if e.value > 4294967295 or e.value < -2147483648
+      return card_wrong(g, e, "an int has 32 bits in a shader, so it goes from -2147483648 to 2147483647.")
+    return Val(id=int_id(g, bit_and(e.value, 4294967295)), type="int")
+  if kind == "number"
+    return Val(id=number_id(g, bit_and(e.value, 4294967295)), type="number")
+  if kind == "bool"
+    return Val(id=bool_id(g, e.value == 1), type="bool")
+  if kind == "name" or kind == "field"
+    return named_value(g, e)
+  if kind == "index"
+    return item_value(g, e)
+  if kind == "call"
+    return called_value(g, e)
+  if kind == "new"
+    return new_value(g, e)
+  if kind == "neg"
+    let v = card_value(g, e.args[0])
+    if v.type == ""
+      return v
+    if part_type(v.type) == "int"
+      return step(g, 126, v.type, [v.id])
+    if v.type == "bool" or not is_card_value(v.type)
+      return card_wrong(g, e, "`-` doesn't work on " + shown_type(v.type) + ".")
+    if is_matrix(v.type)
+      return step(g, 143, v.type, [v.id, number_id(g, 3212836864)])
+    return step(g, 127, v.type, [v.id])
+  if kind == "not"
+    let v = wanted_value(g, e.args[0], "bool")
+    if v.type == ""
+      return v
+    return step(g, 168, "bool", [v.id])
+  if kind == "and" or kind == "or"
+    return both_true(g, e)
+  if kind == "==" or kind == "!="
+    return same_value(g, e)
+  if kind == "text" or kind == "fill"
+    return card_wrong(g, e, "a shader has no texts.")
+  if kind == "list" or kind == "dictionary"
+    return card_wrong(g, e, "a shader can't make lists. It can read those that the program hands over with `bind`.")
+  if is_in(["+", "-", "*", "/", "//", "mod", "%", "over", "<", "<=", ">", ">="], kind)
+    return sum_value(g, e)
+  return card_wrong(g, e, "a shader can't do this. It has numbers, ints, bools, vectors, matrices and records.")
+
+fn named_value(g: Shading, e: Expr) -> Val
+  if e.kind == "name"
+    let one = find_named(g, e.name)
+    if one and not one.held
+      return Val(id=one.at, type=one.type)
+  let b = bound_of(g, e)
+  if b
+    if b.type == "picture" or b.type == "reader"
+      return card_wrong(g, e, "`" + e.name + "` is a " + b.type + ", and only `sample` and the like can use it.")
+    if kind_of(b.type) == "list"
+      return card_wrong(g, e, "take one item of this list, as in `" + e.name + "[0]`.")
+  let spot = CardSpot()
+  if e.kind == "field"
+    let inner = card_spot_of(g, e.args[0])
+    if inner.kind < 0
+      return Val()
+    spot = spot_inside(g, e, inner)
+    if inner.at > 0 and spot.at == 0
+      return part_value(g, e, load_from(g, inner))
+  else
+    spot = card_spot_of(g, e)
+  if spot.at > 0
+    return load_from(g, spot)
+  let c = g.c
+  if c and e.kind == "name"
+    let k = constant_here(c, e.file, e.name)
+    if k
+      return constant_value(g, e, k)
+    let known: [text] = constant_names(c, e.file)
+    for one in g.places
+      push(known, one.name)
+    for other in program_of(g).bindings
+      if program_of(g).homes[other.file] == program_of(g).homes[e.file]
+        push(known, short_name(other.name))
+    return card_wrong(g, e, "there is no `" + e.name + "` here." + did_you_mean(e.name, known))
+  if c and e.args[0].kind == "name" and not find_named(g, e.args[0].name) and not bound_of(g, e.args[0])
+    let k = constant_of_library(c, e)
+    if k
+      return constant_value(g, e, k)
+  return part_value(g, e, card_value(g, e.args[0]))
+
+fn constant_value(g: Shading, e: Expr, k: Fixed) -> Val
+  let c = g.c
+  if c
+    let copied = Expr(file=e.file, line=e.line, col=e.col)
+    if use_constant(c, copied, k) == ""
+      # Something is wrong with the constant, and that is said there.
+      return Val()
+    if copied.kind == "call" and k.value
+      copied = k.value
+    if not is_in(["int", "number", "bool"], kind_of(k.type))
+      return card_wrong(g, e, "a shader can use constants that are ints, numbers, true or false, and `" + short_name(k.name) + "` is " + described(k.type) + ".")
+    return card_value(g, copied)
+  return Val()
+
+# A field of a record that is no variable, or parts of a vector, such as `place.xy`.
+fn part_value(g: Shading, e: Expr, v: Val) -> Val
+  if v.type == ""
+    return v
+  if not is_card_value(v.type)
+    let r = find_record(program_of(g), v.type)
+    if r
+      for i in 0..length(r.fields)
+        if r.fields[i].name == e.name
+          return step(g, 81, card_field(r.fields[i]), [v.id, i])
+      return card_wrong(g, e, no_field(r, e.name))
+  if part_count(v.type) < 2
+    return card_wrong(g, e, "only records and vectors have parts, and this is " + shown_type(v.type) + ".")
+  let parts = parts_named(g, e, v.type)
+  if length(parts) == 0
+    return Val()
+  if length(parts) == 1
+    return step(g, 81, part_type(v.type), [v.id, parts[0]])
+  let words = [v.id, v.id]
+  for part in parts
+    push(words, part)
+  return step(g, 79, parts_type(part_type(v.type), length(parts)), words)
+
+fn no_field(r: Record, name: text) -> text
+  let names: [text] = []
+  for f in r.fields
+    push(names, f.name)
+  return "`" + short_name(r.name) + "` has no field `" + name + "`." + did_you_mean(name, names) + every_field(r)
+
+# Which parts of a vector `xy` or `rgb` are. Empty after a mistake.
+fn parts_named(g: Shading, e: Expr, type: text) -> [int]
+  let nothing: [int] = []
+  for letters in ["xyzw", "rgba"]
+    let out: [int] = []
+    for i in 0..length(e.name)
+      for k in 0..part_count(type)
+        if letters[k] == e.name[i]
+          push(out, k)
+    if length(out) == length(e.name) and length(out) <= 4
+      return out
+  card_wrong(g, e, "`" + type + "` has no `" + e.name + "`. Its parts are `" + slice("xyzw", 0, part_count(type)) + "` or `" + slice("rgba", 0, part_count(type)) + "`, and up to four of them make a new vector, as in `.xy`.")
+  return nothing
+
+fn item_value(g: Shading, e: Expr) -> Val
+  let list = bound_of(g, e.args[0])
+  if list and kind_of(list.type) == "list"
+    let spot = card_spot_of(g, e)
+    if spot.at == 0
+      return Val()
+    return load_from(g, spot)
+  let v = card_value(g, e.args[0])
+  if v.type == ""
+    return v
+  if part_count(v.type) < 2 and not is_matrix(v.type)
+    return card_wrong(g, e, "only a list, a vector or a matrix has items, and this is " + shown_type(v.type) + ".")
+  let count = part_count(v.type)
+  let type = part_type(v.type)
+  if is_matrix(v.type)
+    count = side_of(v.type)
+    type = "vec" + text(count)
+  let at = e.args[1]
+  if at.kind == "int"
+    if at.value < 0 or at.value >= count
+      return card_wrong(g, at, "the items of " + shown_type(v.type) + " are 0 to " + text(count - 1) + ".")
+    return step(g, 81, type, [v.id, at.value])
+  let which = wanted_value(g, at, "int")
+  if which.type == ""
+    return which
+  if is_matrix(v.type)
+    # Only a matrix in memory has columns that can be picked while the shader runs.
+    let there = new_variable(g, v.type)
+    store_in(g, there, v.id)
+    return step(g, 61, type, [worked_step(spirv_of(g), 65, pointer_id(g, 7, type), [there, which.id])])
+  return step(g, 77, type, [v.id, which.id])
+
+fn new_value(g: Shading, e: Expr) -> Val
+  let r = find_record(program_of(g), e.name)
+  if not r
+    return card_wrong(g, e, "there is no record `" + e.name + "`." + did_you_mean(e.name, record_names(program_of(g))))
+  if not is_card_record(g, r, e.file, e.line, e.col)
+    return Val()
+  let seen: [text] = []
+  let given: [int] = []
+  for f in r.fields
+    push(given, 0)
+  for one in e.given
+    let place = Expr(file=one.file, line=one.line, col=one.col, name=one.name)
+    let at = -1
+    for i in 0..length(r.fields)
+      if r.fields[i].name == one.name
+        at = i
+    if at < 0
+      return card_wrong(g, place, no_field(r, one.name))
+    if is_in(seen, one.name)
+      return card_wrong(g, place, "`" + one.name + "` is already set here.")
+    push(seen, one.name)
+    let value = one.value
+    if value
+      let v = wanted_value(g, value, card_field(r.fields[at]))
+      if v.type == ""
+        return v
+      given[at] = v.id
+  for i in 0..length(r.fields)
+    let own = card_field(r.fields[i])
+    let default = r.fields[i].default
+    if given[i] == 0 and default
+      let v = wanted_value(g, default, own)
+      if v.type == ""
+        return v
+      given[i] = v.id
+    else if given[i] == 0
+      given[i] = empty_id(g, own)
+  return step(g, 80, r.name, given)
+
+# Whether a card can have this record. Says why not.
+fn is_card_record(g: Shading, r: Record, file: int, line: int, col: int) -> bool
+  for f in r.fields
+    if not is_card_value(card_field(f))
+      say_wrong(g, file, line, col, "a shader can't use `" + short_name(r.name) + "`, because its field `" + f.name + "` is " + described(f.type) + ". Its fields can be numbers, ints, bools, vectors and matrices.")
+      return false
+  if length(r.fields) == 0
+    say_wrong(g, file, line, col, "a shader can't use `" + short_name(r.name) + "`, because it has no fields.")
+    return false
+  return true
+
+# Whether something in there must not run when the left side of an `and` settled it: reading a list at a place that may not be there,
+# and functions.
+fn has_to_wait(g: Shading, e: Expr) -> bool
+  if e.kind == "index" or e.kind == "call" and find_function(program_of(g), e.name)
+    return true
+  for arg in e.args
+    if has_to_wait(g, arg)
+      return true
+  return false
+
+fn both_true(g: Shading, e: Expr) -> Val
+  let s = spirv_of(g)
+  let a = wanted_value(g, e.args[0], "bool")
+  if a.type == ""
+    return a
+  if not has_to_wait(g, e.args[1])
+    let b = wanted_value(g, e.args[1], "bool")
+    if b.type == ""
+      return b
+    if e.kind == "and"
+      return step(g, 167, "bool", [a.id, b.id])
+    return step(g, 166, "bool", [a.id, b.id])
+  let from = s.block
+  let more = card_new_id(s)
+  let after = card_new_id(s)
+  put_step(s.body, 247, [after, 0])
+  if e.kind == "and"
+    end_piece(s, 250, [a.id, more, after])
+  else
+    end_piece(s, 250, [a.id, after, more])
+  card_begin_piece(s, more)
+  let b = wanted_value(g, e.args[1], "bool")
+  let last = s.block
+  end_piece(s, 249, [after])
+  card_begin_piece(s, after)
+  if b.type == ""
+    return b
+  return step(g, 245, "bool", [bool_id(g, e.kind == "or"), from, b.id, last])
+
+fn same_value(g: Shading, e: Expr) -> Val
+  let a = card_value(g, e.args[0])
+  let b = card_value(g, e.args[1])
+  if a.type == "" or b.type == ""
+    return Val()
+  if a.type != b.type
+    return wrong_type(g, e.args[1], a.type, b.type)
+  let count = part_count(a.type)
+  if count == 0
+    return card_wrong(g, e, "a shader can compare numbers, ints, bools and vectors, and not " + shown_type(a.type) + ".")
+  let what = 170
+  if part_type(a.type) == "number"
+    what = 180
+  if a.type == "bool"
+    what = 164
+  if e.kind == "!="
+    what += 1
+    if part_type(a.type) == "number"
+      # One that is no number at all differs from everything.
+      what = 183
+  if count == 1
+    return step(g, what, "bool", [a.id, b.id])
+  let many = shape(spirv_of(g), "@bools " + text(count), 23, [type_id(g, "bool"), count])
+  let each = worked_step(spirv_of(g), what, many, [a.id, b.id])
+  if e.kind == "!="
+    return step(g, 154, "bool", [each])
+  return step(g, 155, "bool", [each])
+
+fn sum_value(g: Shading, e: Expr) -> Val
+  let a = card_value(g, e.args[0])
+  return card_sum(g, e, a, card_value(g, e.args[1]))
+
+fn card_sum(g: Shading, e: Expr, a: Val, b: Val) -> Val
+  if a.type == "" or b.type == ""
+    return Val()
+  let op = e.kind
+  if is_matrix(a.type) or is_matrix(b.type)
+    return matrix_sum(g, e, a, b)
+  let sign = sign_of(op)
+  for i in 0..2
+    let type = a.type
+    if i == 1
+      type = b.type
+    if part_count(type) == 0 or type == "bool"
+      return card_wrong(g, e.args[i], "`" + sign + "` doesn't work on " + shown_type(type) + ".")
+  let own = part_type(a.type)
+  let left = part_count(a.type)
+  let right = part_count(b.type)
+  if part_type(b.type) != own
+    return wrong_type(g, e.args[1], parts_type(own, right), b.type)
+  if left != right and left != 1 and right != 1
+    return card_wrong(g, e, "`" + sign + "` needs two vectors with as many parts, and these are " + shown_type(a.type) + " and " + shown_type(b.type) + ".")
+  if is_in(["<", "<=", ">", ">="], op)
+    if left != 1 or right != 1
+      return card_wrong(g, e, "`" + sign + "` compares two numbers or ints. Compare the parts of vectors one by one.")
+    let what = 177
+    if op == "<="
+      what = 179
+    if op == ">"
+      what = 173
+    if op == ">="
+      what = 175
+    if own == "number"
+      what = 184
+      if op == "<="
+        what = 188
+      if op == ">"
+        what = 186
+      if op == ">="
+        what = 190
+    return step(g, what, "bool", [a.id, b.id])
+  if op == "*" and own == "number" and left != right
+    if left == 1
+      return step(g, 142, b.type, [b.id, a.id])
+    return step(g, 142, a.type, [a.id, b.id])
+  let count = max_of(left, right)
+  let type = parts_type(own, count)
+  a = spread(g, a, count)
+  b = spread(g, b, count)
+  if own == "int"
+    if op == "/" or op == "over"
+      # As everywhere in Noira, that is a number.
+      let half = parts_type("number", count)
+      return step(g, 136, half, [step(g, 111, half, [a.id]).id, step(g, 111, half, [b.id]).id])
+    if op == "+"
+      return step(g, 128, type, [a.id, b.id])
+    if op == "-"
+      return step(g, 130, type, [a.id, b.id])
+    if op == "*"
+      return step(g, 132, type, [a.id, b.id])
+    if op == "//" and e.args[1].kind == "int" and e.args[1].value > 0 and bit_and(e.args[1].value, e.args[1].value - 1) == 0
+      let by = 0
+      while shift_left(1, by) < e.args[1].value
+        by += 1
+      return step(g, 195, type, [a.id, spread(g, Val(id=int_id(g, by), type="int"), count).id])
+    # What is left has the sign of the second one, so both round down.
+    let rest = step(g, 139, type, [a.id, b.id])
+    if op != "//"
+      return rest
+    return step(g, 135, type, [step(g, 130, type, [a.id, rest.id]).id, b.id])
+  if op == "//"
+    return card_wrong(g, e, "`//` is for ints. For numbers, write `floor(a / b)`.")
+  if op == "+"
+    return step(g, 129, type, [a.id, b.id])
+  if op == "-"
+    return step(g, 131, type, [a.id, b.id])
+  if op == "*"
+    return step(g, 133, type, [a.id, b.id])
+  if op == "/"
+    return step(g, 136, type, [a.id, b.id])
+  return step(g, 141, type, [a.id, b.id])
+
+fn matrix_sum(g: Shading, e: Expr, a: Val, b: Val) -> Val
+  if e.kind == "*"
+    if a.type == b.type
+      return step(g, 146, a.type, [a.id, b.id])
+    if is_matrix(a.type) and b.type == "vec" + text(side_of(a.type))
+      return step(g, 145, b.type, [a.id, b.id])
+    if is_matrix(b.type) and a.type == "vec" + text(side_of(b.type))
+      return step(g, 144, a.type, [a.id, b.id])
+    if is_matrix(a.type) and b.type == "number"
+      return step(g, 143, a.type, [a.id, b.id])
+    if is_matrix(b.type) and a.type == "number"
+      return step(g, 143, b.type, [b.id, a.id])
+  return card_wrong(g, e, "`" + sign_of(e.kind) + "` doesn't work on " + shown_type(a.type) + " and " + shown_type(b.type) + ". A matrix can be multiplied by a number, a vector with as many parts or a matrix of the same size.")
+
+# Calls.
+
+# The built-in functions of shaders. A letter says what each one takes: n is a number or a vector, x also an int or a
+# vector of ints, i an int or a vector of ints, b a bool, 3 a `vec3`, m a matrix. The last one is what it gives, where = is the
+# type of the first values and 1 a single number. The number is that of GLSL.std.450, and 0 is for what `called_builtin` does by itself.
+fn shader_builtins() -> [text]
+  return ["abs:x:=:4", "acos:n:=:17", "as_int:n:i:0", "as_number:i:n:0", "asin:n:=:16", "atan2:nn:=:25", "bit_and:ii:=:0", "bit_or:ii:=:0", "bit_xor:ii:=:0", "ceil:n:=:9", "clamp:xxx:=:43", "cos:n:=:14", "cross:33:=:68", "ddx:n:=:0", "ddy:n:=:0", "distance:nn:1:67", "dot:nn:1:0", "exp:n:=:27", "floor:n:=:8", "fract:n:=:10", "fwidth:n:=:0", "hypot:nn:=:0", "inverse:m:=:34", "length:n:1:66", "lerp:nnn:=:46", "log:n:=:28", "max:xx:=:40", "min:xx:=:37", "normalize:n:=:69", "pow:nn:=:26", "reflect:nn:=:71", "round:n:=:0", "shift_left:ii:=:0", "shift_right:ii:=:0", "sign:x:=:6", "sin:n:=:13", "smoothstep:nnn:=:49", "sqrt:n:=:31", "step:nn:=:48", "tan:n:=:15", "transpose:m:=:84", "unsigned_less:ii:b:0", "unsigned_shift_right:ii:=:0"]
+
+# What else can be called in a shader.
+fn shader_words() -> [text]
+  return ["discard", "int", "ivec2", "ivec3", "ivec4", "mat3", "mat4", "number", "pick", "picture_size", "sample", "sample_level", "vec2", "vec3", "vec4"]
+
+fn shader_builtin(name: text) -> text
+  for line in shader_builtins()
+    if starts_with(line, name + ":")
+      return line
+  return ""
+
+fn is_shader_function(name: text) -> bool
+  return is_in(shader_words(), name) or shader_builtin(name) != ""
+
+fn called_value(g: Shading, e: Expr) -> Val
+  let name = without_mark(e.name)
+  let f = find_function(program_of(g), name)
+  # In a library, one of the program has no meaning.
+  if f and (f.shader != "" or not is_shader_function(name)) and (name != short_name(name) or program_of(g).homes[e.file] == "")
+    return called_function(g, e, f)
+  let line = shader_builtin(name)
+  if line != ""
+    return called_builtin(g, e, name, line)
+  if name == "pick"
+    return picked(g, e)
+  if name == "int" or name == "number"
+    if length(e.args) != 1
+      return wrong_count(g, e, 1)
+    let v = card_value(g, e.args[0])
+    if v.type == ""
+      return v
+    if part_count(v.type) != 1 or v.type == "bool"
+      return card_wrong(g, e.args[0], "`" + name + "` takes a number or an int, and this is " + shown_type(v.type) + ".")
+    return card_turned(g, v, name)
+  if is_shader_type(name) and (part_count(name) > 1 or is_matrix(name))
+    return made_vector(g, e, name)
+  if name == "sample" or name == "sample_level" or name == "picture_size"
+    return sampled(g, e, name)
+  if name == "discard"
+    return card_wrong(g, e, "`discard()` is a line of its own.")
+  let known: [text] = shader_words()
+  for one in shader_builtins()
+    push(known, slice(one, 0, find_colon(one)))
+  for other in program_of(g).functions
+    if other.shader == "shader"
+      push(known, other.name)
+  if find_builtin_here(g, name)
+    return card_wrong(g, e, "`" + name + "` doesn't work in a shader, which runs on the graphics card.")
+  return card_wrong(g, e, "there is no function `" + e.name + "` for shaders." + did_you_mean(e.name, known))
+
+fn find_builtin_here(g: Shading, name: text) -> bool
+  let c = g.c
+  if c and find_builtin(c, name)
+    return true
+  return false
+
+fn find_colon(line: text) -> int
+  let at = 0
+  while line[at] != 58
+    at += 1
+  return at
+
+fn wrong_count(g: Shading, e: Expr, takes: int) -> Val
+  let s = "s"
+  if takes == 1
+    s = ""
+  return card_wrong(g, e, "`" + without_mark(e.name) + "` takes " + text(takes) + " value" + s + ", but this gives it " + text(length(e.args)) + ".")
+
+fn card_turned(g: Shading, v: Val, part: text) -> Val
+  let to = parts_type(part, part_count(v.type))
+  if to == v.type
+    return v
+  if part == "int"
+    return step(g, 110, to, [v.id])
+  return step(g, 111, to, [v.id])
+
+fn called_function(g: Shading, e: Expr, f: Function) -> Val
+  if f.shader == ""
+    return card_wrong(g, e, "a shader can only call functions with `shader`. Write `shader fn " + short_name(f.name) + "` where it begins.")
+  if f.shader != "shader"
+    return card_wrong(g, e, "only the graphics card calls `" + short_name(f.name) + "`. Put what both need into a `shader fn`.")
+  if f.broken
+    return Val()
+  if length(e.args) != length(f.params)
+    return wrong_count(g, e, length(f.params))
+  let words = [function_id(g, f)]
+  let fine = true
+  for i in 0..length(e.args)
+    let type = f.params[i].type
+    let arg = e.args[i]
+    if is_card_value(type)
+      let v = wanted_value(g, arg, type)
+      fine = fine and v.type != ""
+      push(words, v.id)
+      continue
+    # It gets the address, so that both have the same record.
+    let one: CardNamed? = none
+    if arg.kind == "name"
+      one = find_named(g, arg.name)
+    if one and one.held and one.type == type
+      push(words, one.at)
+      continue
+    let v = wanted_value(g, arg, type)
+    fine = fine and v.type != ""
+    if v.type != ""
+      let there = new_variable(g, type)
+      store_in(g, there, v.id)
+      push(words, there)
+  if not fine
+    return Val()
+  if not g.alone and not is_in(g.made, f.name)
+    push(g.made, f.name)
+    push(g.waiting, f)
+  return step(g, 57, f.gives, words)
+
+fn function_id(g: Shading, f: Function) -> int
+  let known = id_of(spirv_of(g), "@fn " + f.name)
+  if known > 0
+    return known
+  return keep_id(spirv_of(g), "@fn " + f.name, card_new_id(spirv_of(g)))
+
+fn called_builtin(g: Shading, e: Expr, name: text, line: text) -> Val
+  let from = length(name) + 1
+  let to = from
+  while line[to] != 58
+    to += 1
+  let takes = slice(line, from, to)
+  let gives = line[to + 1]
+  let what = int(slice(line, to + 3, length(line)))
+  if length(e.args) != length(takes)
+    return wrong_count(g, e, length(takes))
+  let given: [Val] = []
+  let count = 1
+  let part = ""
+  for i in 0..length(e.args)
+    let arg = e.args[i]
+    let letter = slice(takes, i, i + 1)
+    let v = card_value(g, arg)
+    if v.type == ""
+      return v
+    push(given, v)
+    let own = part_type(v.type)
+    if letter == "m"
+      if not is_matrix(v.type)
+        return card_wrong(g, arg, "`" + name + "` takes a matrix, and this is " + shown_type(v.type) + ".")
+      continue
+    if letter == "3" and v.type != "vec3"
+      return wrong_type(g, arg, "vec3", v.type)
+    let fits = own == "number" and letter != "i" or own == "int" and (letter == "i" or letter == "x")
+    if i > 0 and part != own or not fits
+      let want = "number"
+      if letter == "i" or i > 0 and part == "int"
+        want = "int"
+      return wrong_type(g, arg, want, v.type)
+    part = own
+    let size = part_count(v.type)
+    if size > 1 and count > 1 and size != count
+      return card_wrong(g, arg, "`" + name + "` needs vectors with as many parts, and this is " + shown_type(v.type) + ".")
+    count = max_of(count, size)
+  if takes == "m"
+    if name == "transpose"
+      return step(g, 84, given[0].type, [given[0].id])
+    return math_step(g, what, given[0].type, [given[0].id])
+  let words: [int] = []
+  for v in given
+    push(words, spread(g, v, count).id)
+  let type = parts_type(part, count)
+  if name == "dot"
+    if count == 1
+      return step(g, 133, "number", words)
+    return step(g, 148, "number", words)
+  if gives == 49
+    return math_step(g, what, "number", words)
+  if what > 0
+    if part == "int"
+      if name == "abs" or name == "sign"
+        what += 1
+      else
+        # Those for ints with a sign come two after the ones for numbers.
+        what += 2
+    return math_step(g, what, type, words)
+  if name == "as_int"
+    return step(g, 124, parts_type("int", count), words)
+  if name == "as_number"
+    return step(g, 124, parts_type("number", count), words)
+  if name == "ddx"
+    return for_pixels(g, e, 207, type, words)
+  if name == "ddy"
+    return for_pixels(g, e, 208, type, words)
+  if name == "fwidth"
+    return for_pixels(g, e, 209, type, words)
+  if name == "hypot"
+    let both = step(g, 129, type, [step(g, 133, type, [words[0], words[0]]).id, step(g, 133, type, [words[1], words[1]]).id])
+    return math_step(g, 31, type, [both.id])
+  if name == "round"
+    # Away from 0 when two are as near. A card may do that in another way by itself.
+    let half = spread(g, Val(id=number_id(g, half_bits()), type="number"), count)
+    let size = step(g, 129, type, [math_step(g, 4, type, words).id, half.id])
+    return step(g, 133, type, [math_step(g, 8, type, [size.id]).id, math_step(g, 6, type, words).id])
+  if name == "unsigned_less"
+    if count > 1
+      return card_wrong(g, e, "`unsigned_less` compares two ints.")
+    return step(g, 176, "bool", words)
+  let bits = 199
+  if name == "bit_or"
+    bits = 197
+  if name == "bit_xor"
+    bits = 198
+  if name == "shift_left"
+    bits = 196
+  if name == "shift_right"
+    bits = 195
+  if name == "unsigned_shift_right"
+    bits = 194
+  return step(g, bits, type, words)
+
+# Only between neighbouring pixels is there something to compare. A `shader fn` can be for both, so `check_shaders` looks at that
+# again once it knows who calls it.
+fn for_pixels(g: Shading, e: Expr, what: int, type: text, words: [int]) -> Val
+  if not only_in_pixels(g, e, "compares a pixel with those next to it")
+    return Val()
+  return step(g, what, type, words)
+
+fn only_in_pixels(g: Shading, e: Expr, why: text) -> bool
+  let f = g.f
+  if f and f.shader == "vertex"
+    card_wrong(g, e, "`" + without_mark(e.name) + "` " + why + ", so it only works in a `pixel fn`.")
+    return false
+  if f and f.shader == "shader"
+    f.pixels = without_mark(e.name)
+  return true
+
+# `pick(yes, a, b)` works out both.
+fn picked(g: Shading, e: Expr) -> Val
+  if length(e.args) != 3
+    return wrong_count(g, e, 3)
+  let yes = wanted_value(g, e.args[0], "bool")
+  let a = card_value(g, e.args[1])
+  if yes.type == "" or a.type == ""
+    return Val()
+  let b = wanted_value(g, e.args[2], a.type)
+  if b.type == ""
+    return b
+  let count = part_count(a.type)
+  if count == 0
+    return card_wrong(g, e, "`pick` gives a number, an int, a bool or a vector, and not " + shown_type(a.type) + ". Use `if`.")
+  let which = yes.id
+  if count > 1
+    let many = shape(spirv_of(g), "@bools " + text(count), 23, [type_id(g, "bool"), count])
+    let each: [int] = []
+    for i in 0..count
+      push(each, which)
+    which = worked_step(spirv_of(g), 80, many, each)
+  return step(g, 169, a.type, [which, a.id, b.id])
+
+# `vec4(at, 0.0, 1.0)`: the parts of all values one after the other, or one number for all of them.
+fn made_vector(g: Shading, e: Expr, type: text) -> Val
+  let given: [Val] = []
+  let own = part_type(type)
+  let count = part_count(type)
+  if is_matrix(type)
+    own = "number"
+    count = side_of(type)
+  let has = 0
+  for arg in e.args
+    let v = card_value(g, arg)
+    if v.type == ""
+      return v
+    push(given, v)
+    if is_matrix(type)
+      if v.type == "mat4" and type == "mat3" and length(e.args) == 1
+        # What a `mat4` turns, without where it moves things.
+        let columns: [int] = []
+        for i in 0..3
+          let whole = step(g, 81, "vec4", [v.id, i])
+          push(columns, step(g, 79, "vec3", [whole.id, whole.id, 0, 1, 2]).id)
+        return step(g, 80, type, columns)
+      if v.type != "vec" + text(count)
+        return card_wrong(g, arg, "`" + type + "` takes its " + text(count) + " columns, each a `vec" + text(count) + "`, and this is " + shown_type(v.type) + ".")
+      has += 1
+      continue
+    if part_count(v.type) == 0 or v.type == "bool"
+      return card_wrong(g, arg, "`" + type + "` takes numbers, ints and vectors, and this is " + shown_type(v.type) + ".")
+    if part_type(v.type) != own and part_count(v.type) != count
+      return wrong_type(g, arg, own, part_type(v.type))
+    has += part_count(v.type)
+  if length(given) == 1 and part_count(given[0].type) == count and not is_matrix(type)
+    return card_turned(g, given[0], own)
+  if length(given) == 1 and part_count(given[0].type) == 1 and not is_matrix(type)
+    return spread(g, given[0], count)
+  if has != count
+    return card_wrong(g, e, "`" + type + "` needs " + text(count) + " parts, and this gives it " + text(has) + ".")
+  let words: [int] = []
+  for v in given
+    push(words, v.id)
+  return step(g, 80, type, words)
+
+# `sample(photo, at)` and `sample(photo, smooth, at)`, where `smooth` is a reader of its own.
+fn sampled(g: Shading, e: Expr, name: text) -> Val
+  if length(e.args) == 0
+    return wrong_count(g, e, 2)
+  let b = bound_of(g, e.args[0])
+  if not b or b.type != "picture"
+    return card_wrong(g, e.args[0], "`" + name + "` needs a picture that the program hands over, such as `bind photo: picture at 0`.")
+  let s = spirv_of(g)
+  if name == "picture_size"
+    if length(e.args) != 2
+      return wrong_count(g, e, 2)
+    let level = wanted_value(g, e.args[1], "int")
+    if level.type == ""
+      return level
+    if not card_has_number(s.asks, 50)
+      push(s.asks, 50)
+    let there = bound_id(g, b)
+    if is_in(g.with_reader, b.name)
+      there = worked_step(s, 61, type_id(g, "@image"), [there])
+    else
+      there = worked_step(s, 100, type_id(g, "@image"), [worked_step(s, 61, type_id(g, "picture"), [there])])
+    return step(g, 103, "ivec2", [there, level.id])
+  let takes = 2
+  if name == "sample_level"
+    takes = 3
+  let reader: Binding? = none
+  if length(e.args) > 1
+    reader = bound_of(g, e.args[1])
+  let first = 1
+  if reader and reader.type == "reader"
+    first = 2
+  if length(e.args) != takes + first - 1
+    return wrong_count(g, e, takes)
+  if (first == 2) != is_in(g.with_reader, b.name)
+    return card_wrong(g, e, "`" + e.args[0].name + "` is read with a reader of its own in one place, and without one in another. The program can only hand it over in one way.")
+  let at = wanted_value(g, e.args[first], "vec2")
+  if at.type == ""
+    return at
+  let there = 0
+  if first == 2 and reader
+    let image = worked_step(s, 61, type_id(g, "@image"), [bound_id(g, b)])
+    there = worked_step(s, 86, type_id(g, "picture"), [image, worked_step(s, 61, type_id(g, "reader"), [bound_id(g, reader)])])
+  else
+    there = worked_step(s, 61, type_id(g, "picture"), [bound_id(g, b)])
+  if name == "sample"
+    if not only_in_pixels(g, e, "picks the size of the picture from the pixels next to this one")
+      return Val()
+    return step(g, 87, "vec4", [there, at.id])
+  let level = wanted_value(g, e.args[first + 1], "number")
+  if level.type == ""
+    return level
+  return step(g, 88, "vec4", [there, at.id, 2, level.id])
+
+fn card_has_number(items: [int], item: int) -> bool
+  for other in items
+    if other == item
+      return true
+  return false
+
+# Lines.
+
+# Whether a line in there gives this name another value.
+fn is_changed(body: [Stmt], name: text) -> bool
+  for s in body
+    if s.kind == "set"
+      let to = s.args[0]
+      while (to.kind == "field" or to.kind == "index") and length(to.args) > 0
+        to = to.args[0]
+      if to.kind == "name" and to.name == name
+        return true
+    if is_changed(s.body, name)
+      return true
+    for arm in s.arms
+      if is_changed(arm.body, name)
+        return true
+  return false
+
+fn write_body(g: Shading, body: [Stmt])
+  let count = length(g.places)
+  for line in body
+    if not spirv_of(g).open
+      say_wrong(g, line.file, line.line, line.col, "this line is never reached, because the line before it never goes on.")
+      # What comes now goes nowhere.
+      card_begin_piece(spirv_of(g), card_new_id(spirv_of(g)))
+      write_line(g, line)
+      end_piece(spirv_of(g), 255, [])
+    else
+      write_line(g, line)
+  while length(g.places) > count
+    pop(g.places)
+
+fn write_line(g: Shading, line: Stmt)
+  let s = spirv_of(g)
+  if line.kind == "let" or line.kind == "set" or line.kind == "call" or line.kind == "return"
+    if length(line.arms) > 0
+      say_wrong(g, line.file, line.line, line.col, "nothing can go wrong in a shader, so leave out `else`.")
+      return
+  if line.kind == "let"
+    write_let(g, line)
+  else if line.kind == "set"
+    write_set(g, line)
+  else if line.kind == "if"
+    write_if(g, line, 0)
+  else if line.kind == "while" or line.kind == "range"
+    card_write_loop(g, line)
+  else if line.kind == "break" or line.kind == "continue"
+    if length(g.rounds) == 0
+      say_wrong(g, line.file, line.line, line.col, "`" + line.kind + "` only works inside a loop.")
+      return
+    let round = g.rounds[length(g.rounds) - 1]
+    if line.kind == "break"
+      end_piece(s, 249, [round.out])
+    else
+      end_piece(s, 249, [round.next])
+  else if line.kind == "return"
+    card_write_return(g, line)
+  else if line.kind == "call"
+    let e = line.args[0]
+    if e.kind == "call" and e.name == "discard"
+      if length(e.args) > 0
+        wrong_count(g, e, 0)
+      else if only_in_pixels(g, e, "leaves out a pixel")
+        end_piece(s, 252, [])
+      return
+    if e.kind == "call" and e.name != "discard"
+      let v = card_value(g, e)
+      if v.type != "" and kind_of(v.type) != "nothing"
+        card_wrong(g, e, "nothing uses what this gives back.")
+      return
+    card_value(g, e)
+  else if line.kind == "each"
+    say_wrong(g, line.file, line.line, line.col, "a shader can only count in a loop, as in `for i in 0..4`.")
+  else if line.kind == "match"
+    say_wrong(g, line.file, line.line, line.col, "`match` doesn't work in a shader yet. Use `if` and `else if`.")
+  else
+    say_wrong(g, line.file, line.line, line.col, "nothing can go wrong in a shader, so `fail` doesn't work there.")
+
+fn write_let(g: Shading, line: Stmt)
+  let from = line.args[0]
+  let body: [Stmt] = []
+  let f = g.f
+  if f
+    body = f.body
+  if from.kind == "name"
+    let other = find_named(g, from.name)
+    if other and other.held and not is_card_value(other.type)
+      # Both names are for the same record.
+      add_named(g, line.file, line.line, line.col, CardNamed(name=line.name, type=other.type, at=other.at, held=true))
+      return
+  let v = Val()
+  if kind_of(line.type) == "nothing"
+    v = card_value(g, from)
+  else
+    v = wanted_value(g, from, line.type)
+  if kind_of(v.type) == "nothing"
+    card_wrong(g, from, "this function gives no value back.")
+    v = Val()
+  let one = CardNamed(name=line.name, type=v.type, at=v.id)
+  # Records are always in a variable, so that a function can get them.
+  if v.type != "" and (not is_card_value(v.type) or is_changed(body, line.name))
+    one.held = true
+    one.at = new_variable(g, v.type)
+    store_in(g, one.at, v.id)
+  if v.type == ""
+    # Without a type, nobody hears about it again wherever it is used.
+    push(g.places, one)
+    return
+  add_named(g, line.file, line.line, line.col, one)
+
+fn write_set(g: Shading, line: Stmt)
+  let s = spirv_of(g)
+  let to = line.args[0]
+  let from = line.args[1]
+  let inner = to
+  while (inner.kind == "field" or inner.kind == "index") and length(inner.args) > 0 and not bound_of(g, inner)
+    inner = inner.args[0]
+  if bound_of(g, inner)
+    card_wrong(g, to, "a shader can only read what the program hands over with `bind`.")
+    return
+  if inner.kind != "name"
+    card_wrong(g, to, "this can't get another value.")
+    return
+  let one = find_named(g, inner.name)
+  if not one
+    card_value(g, inner)
+    return
+  if one.type == ""
+    return
+  if to.kind == "name" and not is_card_value(one.type)
+    card_wrong(g, to, "`" + to.name + "` stays the same record in a shader. Set its fields one by one, or make a new one with `let`.")
+    return
+  if not one.held
+    card_wrong(g, to, "this can't get another value.")
+    return
+  let value = from
+  if line.op != "="
+    # `a += b` is `a = a + b`.
+    value = Expr(file=to.file, line=to.line, col=to.col, kind=slice(line.op, 0, length(line.op) - 1), args=[to, from], sign_line=line.sign_line, sign_col=line.sign_col)
+  let spot = card_spot_of(g, to)
+  if spot.kind < 0
+    return
+  if spot.at > 0
+    let v = Val()
+    if line.op == "="
+      v = wanted_value(g, from, spot.type)
+    else
+      let before = load_from(g, spot)
+      v = card_sum(g, value, before, card_value(g, from))
+      if v.type != "" and v.type != spot.type
+        v = wrong_type(g, from, spot.type, v.type)
+    if v.type != ""
+      store_in(g, spot.at, v.id)
+    return
+  # A part of a vector.
+  let whole = card_spot_of(g, to.args[0])
+  if whole.at == 0 or not is_card_value(whole.type)
+    let v = card_value(g, to)
+    if v.type != ""
+      card_wrong(g, to, "this can't get another value. Set the whole vector or matrix instead.")
+    return
+  if to.kind == "index"
+    let got = card_value(g, to)
+    if got.type == ""
+      return
+    let which = wanted_value(g, to.args[1], "int")
+    let v = wanted_value(g, value, got.type)
+    if v.type != ""
+      store_in(g, worked_step(s, 65, pointer_id(g, 7, got.type), [whole.at, which.id]), v.id)
+    return
+  if part_count(whole.type) < 2
+    card_value(g, to)
+    return
+  let parts = parts_named(g, to, whole.type)
+  if length(parts) == 0
+    return
+  for i in 0..length(parts)
+    for k in 0..i
+      if parts[i] == parts[k]
+        card_wrong(g, to, "`" + to.name + "` has the same part twice.")
+        return
+  let v = wanted_value(g, value, parts_type(part_type(whole.type), length(parts)))
+  if v.type == ""
+    return
+  if length(parts) == 1
+    store_in(g, worked_step(s, 65, pointer_id(g, 7, v.type), [whole.at, int_id(g, parts[0])]), v.id)
+    return
+  let before = load_from(g, whole)
+  let words = [before.id, v.id]
+  for i in 0..part_count(whole.type)
+    let from_there = i
+    for k in 0..length(parts)
+      if parts[k] == i
+        from_there = part_count(whole.type) + k
+    push(words, from_there)
+  store_in(g, whole.at, step(g, 79, whole.type, words).id)
+
+fn write_if(g: Shading, line: Stmt, at: int)
+  let s = spirv_of(g)
+  let arm = line.arms[at]
+  if not arm.condition
+    write_body(g, arm.body)
+    return
+  let yes = wanted_value(g, arm.condition, "bool")
+  if yes.type == ""
+    yes = Val(id=bool_id(g, true), type="bool")
+  let first = card_new_id(s)
+  let after = card_new_id(s)
+  let other = after
+  let more = at + 1 < length(line.arms)
+  if more
+    other = card_new_id(s)
+  put_step(s.body, 247, [after, 0])
+  end_piece(s, 250, [yes.id, first, other])
+  card_begin_piece(s, first)
+  write_body(g, arm.body)
+  let goes_on = s.open or not more
+  end_piece(s, 249, [after])
+  if more
+    card_begin_piece(s, other)
+    write_if(g, line, at + 1)
+    goes_on = goes_on or s.open
+    end_piece(s, 249, [after])
+  card_begin_piece(s, after)
+  if not goes_on
+    end_piece(s, 255, [])
+
+fn card_write_loop(g: Shading, line: Stmt)
+  let s = spirv_of(g)
+  let counter = 0
+  let last = Val()
+  if line.kind == "range"
+    let from = wanted_value(g, line.args[0], "int")
+    last = wanted_value(g, line.args[1], "int")
+    if from.type == "" or last.type == ""
+      return
+    counter = new_variable(g, "int")
+    store_in(g, counter, from.id)
+  let head = card_new_id(s)
+  let ask = card_new_id(s)
+  let inside = card_new_id(s)
+  let round = CardRound(out=card_new_id(s), next=card_new_id(s))
+  end_piece(s, 249, [head])
+  card_begin_piece(s, head)
+  put_step(s.body, 246, [round.out, round.next, 0])
+  end_piece(s, 249, [ask])
+  card_begin_piece(s, ask)
+  let yes = Val()
+  if line.kind == "range"
+    yes = step(g, 177, "bool", [step(g, 61, "int", [counter]).id, last.id])
+  else
+    yes = wanted_value(g, line.args[0], "bool")
+    if yes.type == ""
+      yes = Val(id=bool_id(g, true), type="bool")
+  end_piece(s, 250, [yes.id, inside, round.out])
+  card_begin_piece(s, inside)
+  push(g.rounds, round)
+  let count = length(g.places)
+  if line.kind == "range"
+    let one = CardNamed(name=line.name, type="int", at=step(g, 61, "int", [counter]).id)
+    if is_changed(line.body, line.name)
+      let there = new_variable(g, "int")
+      store_in(g, there, one.at)
+      one.at = there
+      one.held = true
+    add_named(g, line.file, line.line, line.col, one)
+  write_body(g, line.body)
+  while length(g.places) > count
+    pop(g.places)
+  pop(g.rounds)
+  end_piece(s, 249, [round.next])
+  card_begin_piece(s, round.next)
+  if line.kind == "range"
+    store_in(g, counter, step(g, 128, "int", [step(g, 61, "int", [counter]).id, int_id(g, 1)]).id)
+  end_piece(s, 249, [head])
+  card_begin_piece(s, round.out)
+  if never_goes_on([line], false)
+    end_piece(s, 255, [])
+
+fn card_write_return(g: Shading, line: Stmt)
+  let s = spirv_of(g)
+  let f = g.f
+  if not f
+    return
+  if kind_of(f.gives) == "nothing"
+    if length(line.args) > 0
+      card_wrong(g, line.args[0], "`" + short_name(f.name) + "` gives nothing back, because its first line has no `->`.")
+    end_piece(s, 253, [])
+    return
+  if length(line.args) == 0
+    say_wrong(g, line.file, line.line, line.col, "`" + short_name(f.name) + "` has to give back " + shown_type(f.gives) + ".")
+    end_piece(s, 255, [])
+    return
+  let v = wanted_value(g, line.args[0], f.gives)
+  if v.type == ""
+    end_piece(s, 255, [])
+    return
+  end_piece(s, 254, [v.id])
+
+# Functions.
+
+# Whether a card can have this type, and a mistake when it can't.
+fn is_card_type(g: Shading, file: int, line: int, col: int, type: text) -> bool
+  if is_card_value(type)
+    return true
+  let r = find_record(program_of(g), type)
+  if r
+    return is_card_record(g, r, file, line, col)
+  let hint = ""
+  if type == "picture" or type == "reader" or kind_of(type) == "list"
+    hint = " Write `bind` at the left edge for what the program hands over, and every shader can use that name."
+  else if kind_of(type) == "record"
+    hint = did_you_mean(type, record_names(program_of(g)))
+  say_wrong(g, file, line, col, "a shader has no `" + written(type) + "` here." + hint)
+  return false
+
+fn write_function(g: Shading, f: Function)
+  let s = spirv_of(g)
+  g.f = f
+  s.variables = []
+  s.body = []
+  g.places = []
+  g.rounds = []
+  let id = function_id(g, f)
+  let fine = kind_of(f.gives) == "nothing" or is_card_type(g, f.file, f.line, f.col, f.gives)
+  for p in f.params
+    if p.taken
+      say_wrong(g, p.file, p.line, p.col, "a shader has no owners, so leave out `take`.")
+    fine = is_card_type(g, p.file, p.line, p.col, p.type) and fine
+  if f.fails
+    say_wrong(g, f.file, f.line, f.col, "nothing can go wrong in a shader, so leave out `or mistake`.")
+  if not fine
+    return
+  let kinds: [int] = [type_id(g, f.gives)]
+  let shown = "@takes " + f.gives
+  for p in f.params
+    if is_card_value(p.type)
+      push(kinds, type_id(g, p.type))
+    else
+      push(kinds, pointer_id(g, 7, p.type))
+    shown += " " + p.type
+  let whole = shape(s, shown, 33, kinds)
+  let params: [int] = []
+  let start = card_new_id(s)
+  s.block = start
+  s.open = true
+  for i in 0..length(f.params)
+    let p = f.params[i]
+    let there = card_new_id(s)
+    put_step(params, 55, [kinds[i + 1], there])
+    let one = CardNamed(name=p.name, type=p.type, at=there, held=not is_card_value(p.type))
+    if not one.held and is_changed(f.body, p.name)
+      one.at = new_variable(g, p.type)
+      one.held = true
+      store_in(g, one.at, there)
+    add_named(g, p.file, p.line, p.col, one)
+  write_body(g, f.body)
+  if s.open and kind_of(f.gives) != "nothing"
+    say_wrong(g, f.file, f.line, f.col, "`" + short_name(f.name) + "` has to return a value, and can end without one.")
+  end_piece(s, 253, [])
+  put_step(s.functions, 54, [type_id(g, f.gives), id, 0, whole])
+  finish_function(g, params, start)
+
+fn finish_function(g: Shading, params: [int], start: int)
+  let s = spirv_of(g)
+  for word in params
+    push(s.functions, word)
+  put_step(s.functions, 248, [start])
+  for word in s.variables
+    push(s.functions, word)
+  for word in s.body
+    push(s.functions, word)
+  put_step(s.functions, 56, [])
+
+# A variable for what comes in from the step before, kind 1, or goes on to the next one, kind 3. `at` is its number there, or
+# `built_in` says that the card itself knows it.
+fn passing(g: Shading, kind: int, type: text, at: int, built_in: int, flat: bool) -> int
+  let s = spirv_of(g)
+  let to = pointer_id(g, kind, type)
+  let id = card_new_id(s)
+  put_step(s.shapes, 59, [to, id, kind])
+  if built_in >= 0
+    put_step(s.marks, 71, [id, 11, built_in])
+  else
+    put_step(s.marks, 71, [id, 30, at])
+  if flat
+    put_step(s.marks, 71, [id, 14])
+  push(s.links, id)
+  return id
+
+fn can_pass(g: Shading, file: int, line: int, col: int, type: text) -> bool
+  if part_count(type) > 0 and type != "bool"
+    return true
+  say_wrong(g, file, line, col, "numbers, ints and vectors can go from one shader to the next, and this is " + shown_type(type) + ".")
+  return false
+
+# What the card calls: it gets everything that comes in, calls the function and hands on what that gives.
+fn card_write_entry(g: Shading, f: Function)
+  let s = spirv_of(g)
+  s.variables = []
+  s.body = []
+  let start = card_new_id(s)
+  s.block = start
+  s.open = true
+  let pixel = f.shader == "pixel"
+  let place = 0
+  let words = [function_id(g, f)]
+  for p in f.params
+    if is_card_value(p.type)
+      if not pixel and (p.name == "vertex_index" or p.name == "instance_index")
+        if p.type != "int"
+          say_wrong(g, p.file, p.line, p.col, "`" + p.name + "` is an int.")
+          return
+        let which = 42
+        if p.name == "instance_index"
+          which = 43
+        push(words, step(g, 61, "int", [passing(g, 1, "int", 0, which, false)]).id)
+        continue
+      if not can_pass(g, p.file, p.line, p.col, p.type)
+        return
+      push(words, step(g, 61, p.type, [passing(g, 1, p.type, place, -1, pixel and part_type(p.type) == "int")]).id)
+      place += 1
+      continue
+    let r = find_record(program_of(g), p.type)
+    if not r
+      return
+    let parts: [int] = []
+    for field in r.fields
+      let own = card_field(field)
+      if not can_pass(g, p.file, p.line, p.col, own)
+        return
+      if pixel and field.name == "position" and own == "vec4"
+        # Most shaders don't ask, and then the card has less to do.
+        if g.asks_place
+          push(parts, step(g, 61, own, [passing(g, 1, own, 0, 15, false)]).id)
+        else
+          push(parts, empty_id(g, own))
+      else
+        push(parts, step(g, 61, own, [passing(g, 1, own, place, -1, pixel and part_type(own) == "int")]).id)
+        place += 1
+    let there = new_variable(g, p.type)
+    store_in(g, there, step(g, 80, p.type, parts).id)
+    push(words, there)
+  let out = step(g, 57, f.gives, words)
+  place = 0
+  let deep = false
+  if is_card_value(f.gives)
+    if f.gives != "vec4"
+      say_wrong(g, f.file, f.line, f.col, entry_gives(f))
+      return
+    if pixel
+      store_in(g, passing(g, 3, "vec4", 0, -1, false), out.id)
+    else
+      store_in(g, passing(g, 3, "vec4", 0, 0, false), out.id)
+  else if kind_of(f.gives) == "nothing"
+    if not pixel
+      say_wrong(g, f.file, f.line, f.col, entry_gives(f))
+      return
+  else
+    let r = find_record(program_of(g), f.gives)
+    let placed = false
+    if r
+      for i in 0..length(r.fields)
+        let own = card_field(r.fields[i])
+        if not can_pass(g, f.file, f.line, f.col, own)
+          return
+        let part = step(g, 81, own, [out.id, i])
+        if pixel and r.fields[i].name == "depth" and own == "number"
+          deep = true
+          store_in(g, passing(g, 3, own, 0, 22, false), part.id)
+        else if not pixel and r.fields[i].name == "position" and own == "vec4"
+          placed = true
+          store_in(g, passing(g, 3, own, 0, 0, false), part.id)
+        else
+          store_in(g, passing(g, 3, own, place, -1, not pixel and part_type(own) == "int"), part.id)
+          place += 1
+    if not pixel and not placed
+      say_wrong(g, f.file, f.line, f.col, entry_gives(f))
+      return
+  end_piece(s, 253, [])
+  let id = card_new_id(s)
+  let nothing = type_id(g, "@nothing")
+  put_step(s.functions, 54, [nothing, id, 0, shape(s, "@takes @nothing", 33, [nothing])])
+  finish_function(g, [], start)
+  let entry = [0, id]
+  if pixel
+    entry[0] = 4
+    put_step(s.modes, 16, [id, 7])
+    if deep
+      put_step(s.modes, 16, [id, 12])
+  for word in letters_as_words(short_name(f.name))
+    push(entry, word)
+  for link in s.links
+    push(entry, link)
+  put_step(s.entry, 15, entry)
+
+fn entry_gives(f: Function) -> text
+  if f.shader == "pixel"
+    return "a `pixel fn` gives back its color as a `vec4`, or a record with several of them, in the order in which the program draws into them."
+  return "a `vertex fn` gives back where the corner is on the screen: a `vec4`, or a record with `position: vec4` and what goes on to the `pixel fn`."
+
+# Whether these get to each other again, which a card can't do. Gives the call that does it.
+fn circle_of(g: Shading, f: Function, body: [Stmt], way: [text]) -> Expr?
+  let calls: [Expr] = []
+  find_calls(body, calls)
+  for e in calls
+    let other = find_function(program_of(g), without_mark(e.name))
+    if other and other.shader != ""
+      if other.name == f.name
+        return e
+      if not is_in(way, other.name)
+        push(way, other.name)
+        let found = circle_of(g, f, other.body, way)
+        if found
+          return e
+  return none
+
+fn find_every(body: [Stmt], out: [Expr])
+  for s in body
+    for e in s.args
+      find_inside(e, out)
+    for arm in s.arms
+      if arm.condition
+        find_inside(arm.condition, out)
+      find_every(arm.body, out)
+    find_every(s.body, out)
+
+fn find_inside(e: Expr, out: [Expr])
+  push(out, e)
+  for arg in e.args
+    find_inside(arg, out)
+  for given in e.given
+    if given.value
+      find_inside(given.value, out)
+
+fn find_calls(body: [Stmt], out: [Expr])
+  let whole: [Expr] = []
+  find_every(body, whole)
+  for e in whole
+    if e.kind == "call"
+      push(out, e)
+
+# Looks through a shader and all that it calls: which names of `bind` it uses, which pictures it reads with a reader of their own, and
+# whether it asks where it is on the screen.
+fn look_through(g: Shading, f: Function, seen: [text])
+  push(seen, f.name)
+  let whole: [Expr] = []
+  find_every(f.body, whole)
+  for e in whole
+    if e.kind == "field" and e.name == "position"
+      g.asks_place = true
+    let b = bound_of(g, e)
+    if b and not is_in(g.used, b.name)
+      push(g.used, b.name)
+    if e.kind != "call"
+      continue
+    let name = without_mark(e.name)
+    if (name == "sample" or name == "sample_level") and length(e.args) > 1
+      let picture = bound_of(g, e.args[0])
+      let reader = bound_of(g, e.args[1])
+      if picture and reader and reader.type == "reader" and not is_in(g.with_reader, picture.name)
+        push(g.with_reader, picture.name)
+    let other = find_function(program_of(g), name)
+    if other and other.shader == "shader" and not is_in(seen, other.name)
+      look_through(g, other, seen)
+
+# The variables in the order of the program, so that other tools number them the same way each time.
+fn declare_used(g: Shading)
+  for b in program_of(g).bindings
+    if is_in(g.used, b.name)
+      bound_id(g, b)
+
+# What is wrong with the shaders, each function by itself.
+fn check_shaders(c: Checker, program: Program)
+  check_bindings(c, program)
+  for f in program.functions
+    if f.shader == "" or f.broken
+      continue
+    let before = length(c.mistakes)
+    let g = Shading(c=c, program=program, s=Spirv(), alone=true)
+    let circle = circle_of(g, f, f.body, [])
+    if circle
+      card_wrong(g, circle, "`" + short_name(f.name) + "` calls itself here, also through others, and a graphics card can't do that. Use a loop.")
+      continue
+    look_through(g, f, [])
+    write_function(g, f)
+    if f.shader != "shader" and length(c.mistakes) == before
+      card_write_entry(g, f)
+  # Only now is it known what works in pixels alone.
+  for f in program.functions
+    if f.shader == "vertex" and not f.broken
+      let g = Shading(c=c, program=program, s=Spirv())
+      let why = asks_for_pixels(g, f, [])
+      if why != ""
+        mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` uses `" + why + "` in a function that it calls, and that only works in a `pixel fn`.")
+
+fn asks_for_pixels(g: Shading, f: Function, seen: [text]) -> text
+  if f.pixels != ""
+    return f.pixels
+  push(seen, f.name)
+  let calls: [Expr] = []
+  find_calls(f.body, calls)
+  for e in calls
+    let other = find_function(program_of(g), without_mark(e.name))
+    if other and other.shader == "shader" and not is_in(seen, other.name)
+      let why = asks_for_pixels(g, other, seen)
+      if why != ""
+        return why
+  return ""
+
+fn check_bindings(c: Checker, program: Program)
+  let g = Shading(c=c, program=program, s=Spirv())
+  let names: [text] = []
+  for b in program.bindings
+    check_small(c, b.file, b.line, b.col, "binding", short_name(b.name))
+    if is_in(names, b.name) or find_constant(program, b.name) or find_function(program, b.name)
+      mistake(c, b.file, b.line, b.col, "there is already something called `" + short_name(b.name) + "`.")
+    push(names, b.name)
+    if b.type == "picture" or b.type == "reader"
+      continue
+    let type = b.type
+    if kind_of(type) == "list"
+      type = item_of(type)
+      if type == "@int32"
+        type = "int"
+        b.type = "[int]"
+      if is_card_value(type) and type != "bool"
+        continue
+    let r = find_record(program, type)
+    if not r
+      mistake(c, b.file, b.line, b.col, "a program can hand over a record, a list of records, numbers, ints or vectors, a `picture` and a `reader`, and this is " + shown_type(b.type) + ".")
+    else if is_card_record(g, r, b.file, b.line, b.col)
+      for f in r.fields
+        if card_field(f) == "bool"
+          mistake(c, b.file, b.line, b.col, "a program can't hand over `" + short_name(r.name) + "`, because its field `" + f.name + "` is true or false. Make it an int, and compare that with 0.")
+
+# `spirv(sky)` becomes a text with the shader and all that it needs.
+fn type_of_spirv(c: Checker, e: Expr) -> text
+  let program = c.program
+  if not program or not has_count(c, e, 1)
+    return ""
+  let what = e.args[0]
+  if what.kind != "used"
+    return wrong_value(c, what, "`spirv` needs the name of a `vertex fn` or a `pixel fn`, such as `spirv(sky)`.")
+  let f = find_function(program, what.name)
+  if not f
+    return wrong_value(c, what, "there is no function `" + what.name + "`. `spirv` needs a `vertex fn` or a `pixel fn`.")
+  if f.shader != "vertex" and f.shader != "pixel"
+    return wrong_value(c, what, "`spirv` needs a function that the graphics card calls. Write `vertex fn " + short_name(f.name) + "` or `pixel fn " + short_name(f.name) + "` where it begins.")
+  if not is_in(c.shaders, f.name)
+    push(c.shaders, f.name)
+  if length(c.mistakes) == 0 and not program.only_types
+    e.kind = "text"
+    e.name = shader_file(c, program, f)
+    e.args = []
+  return plain("text")
+
+fn shader_file(c: Checker, program: Program, f: Function) -> text
+  let s = Spirv()
+  let g = Shading(c=c, program=program, s=s, quiet=true)
+  if circle_of(g, f, f.body, [])
+    # `check_shaders` says that.
+    return ""
+  look_through(g, f, [])
+  declare_used(g)
+  write_function(g, f)
+  let i = 0
+  while i < length(g.waiting)
+    if circle_of(g, g.waiting[i], g.waiting[i].body, [])
+      return ""
+    write_function(g, g.waiting[i])
+    i += 1
+  card_write_entry(g, f)
+  return spirv_file(s)
+
+# After the checker, only the texts with SPIR-V are left.
+fn take_shaders_out(program: Program)
+  let functions: [Function] = []
+  for f in program.functions
+    if f.shader == ""
+      push(functions, f)
+  let records: [Record] = []
+  for r in program.records
+    if not r.shader
+      push(records, r)
+  if length(functions) == length(program.functions) and length(records) == length(program.records)
+    return
+  program.functions = functions
+  program.records = records
+  forget_places(program)

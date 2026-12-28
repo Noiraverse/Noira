@@ -13,7 +13,7 @@ use types
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that. `heads` and `nexts`
 # are for `find_function`: the last function for each hash of a name, and the one before it with the same hash. The four at
 # the end are the same for records and constants. `only_types` is for `graph.na`, which needs the types and the lines as they are written.
-record Program runtime_functions=false raw=0 window=false part=false app="" sealed:[int] rules=0 newer:[int] extras:[text] careful=false older=false loose=false only_types=false kinds:[text] knows_made=false made:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] functions:[Function] exports:[text] broken=false warnings:[Finding] heads:[int] nexts:[int] record_heads:[int] record_nexts:[int] constant_heads:[int] constant_nexts:[int] report:Report
+record Program runtime_functions=false raw=0 window=false part=false app="" sealed:[int] rules=0 newer:[int] extras:[text] careful=false older=false loose=false only_types=false kinds:[text] knows_made=false made:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] bindings:[Binding] functions:[Function] exports:[text] broken=false warnings:[Finding] heads:[int] nexts:[int] record_heads:[int] record_nexts:[int] constant_heads:[int] constant_nexts:[int] report:Report
 
 # For `noira check --speed`, as `slow.na` says: the loops that were built, those that `open` is in the middle of, and lines that set two fields
 # one after the other. `done` are the loops inside of one that runs for several places at once. `tags` names each kind of memory,
@@ -35,7 +35,11 @@ record Library file=0 line=0 col=0 name="" linux="" mac="" functions:[text]
 # `library` says that this isn't another file of the same program or library.
 record Use file=0 line=0 col=0 name="" library=false
 
-record Record file=0 line=0 col=0 name="" fields:[Field] places:[int] flat=false holds=false why:Slow
+# `shader` is for one with a field that only shaders have, so nothing else can use it.
+record Record file=0 line=0 col=0 name="" fields:[Field] places:[int] flat=false holds=false shader=false why:Slow
+
+# `bind name: type at group, at`, for what a program hands over to its shaders.
+record Binding file=0 line=0 col=0 name="" type="" group=0 at=0
 
 # Without a starting value a record starts empty, and a list without items. The choices of an `enum` are fields without a
 # type.
@@ -48,7 +52,8 @@ record Fixed file=0 line=0 col=0 name="" type="" value:Expr state=0 used=false
 # `pe.na` makes of all libraries, where a 0 follows each one. `exported` is for one with `export`, which other programs can call.
 # `callback` is for one with that word, whose address a library can call.
 # `fails` is for one with `or mistake`, and `reached` is what `uses` says about it.
-record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false callback=false broken=false effects=0 fails=false fresh=false reached=false
+# `shader` is `vertex`, `pixel` or `shader` for those that run on the graphics card, and `pixels` what it uses that only works in pixels.
+record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false callback=false shader="" pixels="" broken=false effects=0 fails=false fresh=false reached=false
 
 # `taken` is whether the function becomes the owner.
 record Param file=0 line=0 col=0 name="" type="" taken=false
@@ -139,7 +144,7 @@ fn parse_all(lines: [Line], file: int, program: Program) -> [Finding]
   while p.line < length(lines)
     p.at = 0
     let start = p.line
-    let known = is(p, "use") or is(p, "record") or is(p, "enum") or is(p, "const") or is(p, "fn") or is(p, "export") or is(p, "callback") or is(p, "library") or is_other_start(p)
+    let known = is(p, "use") or is(p, "record") or is(p, "enum") or is(p, "const") or is(p, "fn") or is(p, "export") or is(p, "callback") or is(p, "bind") or shader_word(p) != "" or is(p, "library") or is_other_start(p)
     p.broken = false
     read_top(p, program)
     let mistake = p.mistake
@@ -160,6 +165,14 @@ fn is_other_start(p: Parser) -> bool
     if is(p, word)
       return true
   return false
+
+# `vertex`, `pixel` or `shader` in front of `fn`, or "".
+fn shader_word(p: Parser) -> text
+  if p.rules == newest_rules() and is_next(p, "fn")
+    for word in ["vertex", "pixel", "shader"]
+      if is(p, word)
+        return word
+  return ""
 
 # Whether a tool wrote this file. What such a file does with memory isn't checked, and nothing in it is freed.
 fn is_raw(program: Program, file: int) -> bool
@@ -240,6 +253,15 @@ fn read_top(p: Parser, program: Program)
     f.callback = true
     f.broken = p.broken
     push(program.functions, f)
+  else if shader_word(p) != ""
+    let kind = shader_word(p)
+    p.at += 2
+    let f = read_function(p, start, false, false)
+    f.shader = kind
+    f.broken = p.broken
+    push(program.functions, f)
+  else if p.rules == newest_rules() and eat(p, "bind")
+    push(program.bindings, read_binding(p, start))
   else if eat(p, "library")
     read_library(p, start, program)
   else if is(p, "on") or is(p, "component")
@@ -259,7 +281,7 @@ fn keep_wrong(p: Parser, mistake: Finding)
 fn go_past(p: Parser, start: int, level: int)
   p.at = 0
   if p.line == start
-    let head = is(p, "if") or is(p, "else") or is(p, "for") or is(p, "while") or is(p, "fn") or is(p, "export") or is(p, "callback") or is_other_start(p)
+    let head = is(p, "if") or is(p, "else") or is(p, "for") or is(p, "while") or is(p, "fn") or is(p, "export") or is(p, "callback") or shader_word(p) != "" or is_other_start(p)
     p.line += 1
     if head
       look_below(p, level + 1)
@@ -488,6 +510,9 @@ fn read_record(p: Parser, start: Token) -> Record
         field.default = Expr(file=p.file, line=place.line, col=place.col, kind="number", name="0.0")
         if eat(p, "=")
           field.default = read_unary(p)
+      else if is_shader_type(type)
+        # These start with 0 in all parts.
+        field.type = type
       else if kind_of(type) == "record"
         type += "?"
       else if kind_of(type) != "list" and kind_of(type) != "dictionary" and kind_of(type) != "maybe" and kind_of(type) != "bytes"
@@ -540,6 +565,26 @@ fn read_constant(p: Parser, start: Token) -> Fixed
   out.value = read_expr(p)
   next_line(p)
   return out
+
+# `at 2` is place 2 of group 0, and `at 1, 2` place 2 of group 1. Vulkan calls those the binding and the set.
+fn read_binding(p: Parser, start: Token) -> Binding
+  let out = Binding(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
+  need(p, ":")
+  out.type = read_small_type(p)
+  need(p, "at")
+  out.at = read_place(p)
+  if eat(p, ",")
+    out.group = out.at
+    out.at = read_place(p)
+  next_line(p)
+  return out
+
+fn read_place(p: Parser) -> int
+  let place = peek(p)
+  if place.kind != "int" or place.value > 65535
+    fail(p, place, "expected the number of its place, as in `bind photo: picture at 0`" + found(p) + ".")
+  p.at += 1
+  return place.value
 
 fn type_of_default(p: Parser, default: Expr) -> text
   let place = Token(line=default.line, col=default.col)

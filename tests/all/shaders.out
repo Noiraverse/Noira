@@ -1,0 +1,178 @@
+@ bad.na
+|record Dot position:vec4 at:vec2
+|record Bad name="" n=0
+|bind list: [ivec4] at 0
+|bind bad: Bad at 1
+|bind pic: picture at 2
+|bind words: text at 3
+|fn main()
+|  print(spirv(nothing))
+|  print(spirv(helper))
+|  print(spirv(v1))
+|  let d = Dot()
+|  helper()
+|  let v = vec3(1.0)
+|fn take_it(d: Dot, v: vec2)
+|  print("a")
+|shader fn helper() -> number
+|  return ddx(1.0)
+|vertex fn v1(at: vec3) -> Dot
+|  let x = 1 + 2.0
+|  let y = at * 2
+|  let z = y + 1.0
+|  let q = at.xyzz.w + at.q
+|  let l = list[0.5].x + list[1].xy
+|  list[0] = ivec4(1)
+|  let s = "hi"
+|  print("x")
+|  let w = vec2(1.0, 2.0, 3.0)
+|  let t = sin(1)
+|  let n = nosuch(3)
+|  let m = clam(1.0, 0.0, 1.0)
+|  let d = Dot(psition=vec4(1.0))
+|  d.at.zz = vec2(1.0)
+|  d.at.xx = vec2(1.0)
+|  if at.x
+|    return d
+|  for a in [1, 2]
+|    break
+|  let p = helper()
+|  let p = 2
+|  p = 1.0
+|  return d
+|vertex fn v2(at: vec3) -> vec3
+|  return at
+|pixel fn p1() -> vec4
+|  let a = p2()
+|  while true
+|    return vec4(a.x)
+|  a = vec4(1.0)
+|shader fn p2() -> vec4
+|  return p3()
+|shader fn p3() -> vec4
+|  return p2()
+|pixel fn p4(i: int) -> vec4
+|  if i > 3
+|    return pic
+|  let c = sample(pic, 1.0)
+|  let e = main()
+|  break
+$ noira check bad.na
+bad.na:4:1: a shader can't use `Bad`, because its field `name` is text. Its fields can be numbers, ints, bools, vectors and matrices.
+bad.na:6:1: a program can hand over a record, a list of records, numbers, ints or vectors, a `picture` and a `reader`, and this is a `text`.
+bad.na:8:15: there is no function `nothing`. `spirv` needs a `vertex fn` or a `pixel fn`.
+bad.na:9:15: `spirv` needs a function that the graphics card calls. Write `vertex fn helper` or `pixel fn helper` where it begins.
+bad.na:11:11: only shaders can use `Dot`, because it has vectors or matrices. Give this a record with numbers. The same: line 14.
+bad.na:12:3: `helper` runs on the graphics card, so only other shaders can call it. `spirv(...)` makes what the card needs of a `vertex fn` or `pixel fn`.
+bad.na:13:11: there is no function `vec3`.
+bad.na:14:20: only shaders have `vec2`, which are functions with `vertex fn`, `pixel fn` or `shader fn`.
+bad.na:18:1: `v1` uses `ddx` in a function that it calls, and that only works in a `pixel fn`.
+bad.na:19:15: expected an int, but this is a number. `int(...)` drops the part after the dot. The same: line 23.
+bad.na:20:16: expected a number, but this is an int. `number(...)` turns it into one, and `1.0` is a number. The same: line 28.
+bad.na:22:26: `vec3` has no `q`. Its parts are `xyz` or `rgb`, and up to four of them make a new vector, as in `.xy`.
+bad.na:24:3: a shader can only read what the program hands over with `bind`.
+bad.na:25:11: a shader has no texts.
+bad.na:26:3: `print` doesn't work in a shader, which runs on the graphics card.
+bad.na:27:11: `vec2` needs 2 parts, and this gives it 3.
+bad.na:29:11: there is no function `nosuch` for shaders.
+bad.na:30:11: there is no function `clam` for shaders. Did you mean `clamp`?
+bad.na:31:15: `Dot` has no field `psition`. Did you mean `position`? Its fields are position, at.
+bad.na:34:9: expected true or false, but this is a number. Compare it with something, as in `!= 0`.
+bad.na:36:3: a shader can only count in a loop, as in `for i in 0..4`.
+bad.na:39:3: there is already a `p` here. Leave out `let` to change it, or pick another name.
+bad.na:42:1: a `vertex fn` gives back where the corner is on the screen: a `vec4`, or a record with `position: vec4` and what goes on to the `pixel fn`.
+bad.na:48:3: this line is never reached, because the line before it never goes on.
+bad.na:50:10: `p2` calls itself here, also through others, and a graphics card can't do that. Use a loop.
+bad.na:52:10: `p3` calls itself here, also through others, and a graphics card can't do that. Use a loop.
+bad.na:53:1: `p4` has to return a value, and can end without one.
+bad.na:55:12: `pic` is a picture, and only `sample` and the like can use it.
+bad.na:56:23: expected a `vec2`, but this is a number.
+bad.na:57:11: a shader can only call functions with `shader`. Write `shader fn main` where it begins.
+and 1 more.
+exit 1
+@ words.na
+|# These words are only special in front of `fn` and at the left edge.
+|record Shader vertex=0 bind=1
+|fn main()
+|  let pixel = Shader()
+|  let shader = pixel.bind
+|  print(shader + pixel.vertex)
+$ noira run words.na
+1
+exit 0
+@ libraries/sun.na
+|record Ray position:vec4 color:vec3
+|bind strength: [number] at 0
+|const warm = 0.75
+|shader fn dot(v: vec3) -> number
+|  return length(v)
+|shader fn shine(v: vec3) -> vec3
+|  return v * dot(v) * strength[0] * warm
+|fn sample(what: text) -> int
+|  return 3
+|pixel fn light(r: Ray) -> vec4
+|  return vec4(shine(r.color), 1.0)
+|fn code() -> text
+|  return spirv(light)
+@ main.na
+|use sun
+|const wide = 2.0 * 2.0
+|vertex fn corners(place: vec3) -> sun.Ray
+|  return sun.Ray(position=vec4(place, wide), color=sun.shine(place) * sun.warm * sun.strength[1])
+|fn main()
+|  print(slice(sun.code(), 0, 4) == slice(spirv(corners), 0, 4))
+|  print(sun.sample("a"))
+$ noira run main.na
+true
+3
+exit 0
+@ places.na
+|bind sun number at 1
+|bind sun: number
+|bind moon: Moon at x
+|vertex fn
+|fn main()
+|  print("a")
+$ noira check places.na
+places.na:1:10: expected `:`, not `number`.
+places.na:2:17: expected `at`, but the line ends here.
+places.na:3:20: expected the number of its place, as in `bind photo: picture at 0`, not `x`.
+places.na:4:10: expected a name, but the line ends here.
+exit 1
+@ twice.na
+|record Values size=1.0
+|bind sun: Values at 0
+|bind sun: [bool] at 1
+|bind photo: picture at 2
+|bind smooth: reader at 3
+|pixel fn both(at: vec2) -> vec4
+|  return sample(photo, at) + sample(photo, smooth, at)
+|pixel fn wide(at: vec2, on: bool) -> vec4
+|  let sun = 1.0
+|  return sample_level(photo, at)
+|pixel fn unused(v: vec4) -> vec4
+|  v.xy = v.xyz
+|  v.w = 1
+|  v.x -= 1
+|  let m = mat3(1.0)
+|  let k = v < v
+|  let big = 5000000000
+|  let one = v.x.y
+|  return v[4] + v
+|fn main()
+|  let x: vec2 = 1.0
+$ noira check twice.na
+twice.na:3:1: there is already something called `sun`.
+twice.na:3:1: a program can hand over a record, a list of records, numbers, ints or vectors, a `picture` and a `reader`, and this is a `[bool]`.
+twice.na:7:10: `photo` is read with a reader of its own in one place, and without one in another. The program can only hand it over in one way.
+twice.na:9:3: `sun` has a meaning outside of this function already. Pick another name.
+twice.na:10:10: `sample_level` takes 3 values, but this gives it 2.
+twice.na:12:12: expected a `vec2`, but this is a `vec3`.
+twice.na:13:9: expected a number, but this is an int. `number(...)` turns it into one, and `1.0` is a number. The same: line 14.
+twice.na:15:16: `mat3` takes its 3 columns, each a `vec3`, and this is a number.
+twice.na:16:11: `<` compares two numbers or ints. Compare the parts of vectors one by one.
+twice.na:17:13: an int has 32 bits in a shader, so it goes from -2147483648 to 2147483647.
+twice.na:18:17: only records and vectors have parts, and this is a number.
+twice.na:19:12: the items of a `vec4` are 0 to 3.
+twice.na:21:3: only shaders have `vec2`, which are functions with `vertex fn`, `pixel fn` or `shader fn`.
+exit 1

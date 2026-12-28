@@ -9,6 +9,7 @@ noira 1
 #   @int32                            an int that a field, a list or a library keeps in 32 bits. Programs write `int32`
 #   number64                          a number with 64 bits
 #   @number64                         a number that a library keeps in 64 bits, and that is a `number` in the program
+#   vec3, ivec4, mat4                 numbers side by side, only in shaders
 #   @nothing                          what a function gives back that gives nothing back
 #   @empty                            that of `none`, where nothing says yet which record it stands for
 #
@@ -40,6 +41,13 @@ fn kind_of(type: text) -> text
 
 fn is_written_type(type: text) -> bool
   return type == "int" or type == "text" or type == "number" or type == "number64" or type == "bool" or type == "bytes"
+
+# What only shaders have. `shaders.na` says more.
+fn is_shader_type(type: text) -> bool
+  for name in ["vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4", "mat3", "mat4"]
+    if type == name
+      return true
+  return false
 
 # A type that has only its kind.
 fn plain(kind: text) -> text

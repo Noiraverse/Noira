@@ -1,0 +1,113 @@
+noira 1
+# Writes SPIR-V, the form in which a graphics card gets its programs. `shaders.na` says what goes into it.
+#
+# A file is a list of words with 32 bits, and each step in it says how many it has. Every type, constant and value has a
+# number. Types and constants are there once, so `known` has a name for each of them and `numbers` its number.
+
+# The parts are in the order that a file has them in. `variables` are those of the function that is being written, because
+# they have to stand at its start, and `body` is the rest of it. `block` is the number of the piece that steps go to now,
+# and `open` whether anything still gets there.
+record Spirv last=1 known:[text] numbers:[int] asks:[int] entry:[int] modes:[int] marks:[int] shapes:[int] functions:[int] variables:[int] body:[int] block=0 open=false links:[int]
+
+fn card_new_id(s: Spirv) -> int
+  s.last += 1
+  return s.last
+
+# One step: how many words it has, what it does, and what with.
+fn put_step(out: [int], what: int, words: [int])
+  push(out, (length(words) + 1) * 65536 + what)
+  for word in words
+    push(out, bit_and(word, 4294967295))
+
+fn id_of(s: Spirv, name: text) -> int
+  for i in 0..length(s.known)
+    if s.known[i] == name
+      return s.numbers[i]
+  return 0
+
+fn keep_id(s: Spirv, name: text, id: int) -> int
+  push(s.known, name)
+  push(s.numbers, id)
+  return id
+
+# A type or a constant whose step begins with its own number.
+fn shape(s: Spirv, name: text, what: int, words: [int]) -> int
+  let id = id_of(s, name)
+  if id > 0
+    return id
+  id = card_new_id(s)
+  let list = [id]
+  for word in words
+    push(list, word)
+  put_step(s.shapes, what, list)
+  return keep_id(s, name, id)
+
+# A constant, where the type comes before its number.
+fn constant_shape(s: Spirv, name: text, what: int, type: int, words: [int]) -> int
+  let id = id_of(s, name)
+  if id > 0
+    return id
+  id = card_new_id(s)
+  let list = [type, id]
+  for word in words
+    push(list, word)
+  put_step(s.shapes, what, list)
+  return keep_id(s, name, id)
+
+# A step that gives a value.
+fn worked_step(s: Spirv, what: int, type: int, words: [int]) -> int
+  let id = card_new_id(s)
+  let list = [type, id]
+  for word in words
+    push(list, word)
+  put_step(s.body, what, list)
+  return id
+
+fn card_begin_piece(s: Spirv, id: int)
+  put_step(s.body, 248, [id])
+  s.block = id
+  s.open = true
+
+# The last step of a piece.
+fn end_piece(s: Spirv, what: int, words: [int])
+  if s.open
+    put_step(s.body, what, words)
+  s.open = false
+
+# Letters end with a 0, and what is left of the last word is 0 too.
+fn letters_as_words(what: text) -> [int]
+  let out: [int] = []
+  let i = 0
+  while i <= length(what)
+    let word = 0
+    for k in 0..4
+      if i + k < length(what)
+        word += shift_left(what[i + k], k * 8)
+    push(out, word)
+    i += 4
+  return out
+
+# The whole file.
+fn spirv_file(s: Spirv) -> text
+  let words = [119734787, 65536, 0, s.last + 1, 0]
+  # What a card has to know: shaders, and what they use besides.
+  put_step(words, 17, [1])
+  for ask in s.asks
+    put_step(words, 17, [ask])
+  let math = id_of(s, "math")
+  if math > 0
+    let named = [math]
+    for word in letters_as_words("GLSL.std.450")
+      push(named, word)
+    put_step(words, 11, named)
+  put_step(words, 14, [0, 1])
+  for part in [s.entry, s.modes, s.marks, s.shapes, s.functions]
+    for word in part
+      push(words, word)
+  let out: [int] = []
+  for word in words
+    push(out, bit_and(word, 255))
+    push(out, bit_and(shift_right(word, 8), 255))
+    push(out, bit_and(shift_right(word, 16), 255))
+    push(out, bit_and(shift_right(word, 24), 255))
+  return from_bytes(out)
