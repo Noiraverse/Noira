@@ -1,0 +1,24 @@
+# Large texts that fill their memory to the last byte. The eighth once ended exactly where the memory of Windows ends, and
+# a search looks a little further.
+fn full(size: int) -> text
+  let out = "ab"
+  while length(out) < size
+    out += out
+  return slice(out, 0, size)
+
+fn main()
+  let kept: [text] = []
+  for i in 0..9
+    push(kept, full(5242880 - 17 - i % 2))
+    let t = kept[i]
+    let ends = 0
+    for k in length(t) - 40..length(t)
+      let s = slice(t, k, length(t))
+      if ends_with(t, s) and find(s, "z") < 0
+        ends += 1
+    print(f"{length(t)} {find(t, "zq")} {ends} {length(split(t, "zz"))} {length(upper(t))} {t == kept[0]}")
+  # They get longer where they are.
+  for t in kept
+    while length(t) < 6291456 - 17
+      t += "c"
+    print(f"{length(t)} {find(t, "zq")} {ends_with(t, "ccc")}")

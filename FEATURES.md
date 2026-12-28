@@ -600,6 +600,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.186
+
+- Programs built for Windows with 0.3.184 or 0.3.185 could stop with an access violation when they searched, cut or compared a text of 4 MB or more that filled its memory to the end. Build them again.
+
 ### 0.3.185
 
 - `noira --version` names the version again. In 0.3.184 it was missing.

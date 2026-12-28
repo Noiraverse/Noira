@@ -226,7 +226,8 @@ fn piece_alone(all_pieces: int, need: int) -> int
     at = set_aside(need * 32)
     if at == 0
       return 0
-    wake_memory(at, bit_and(need + 8191, -4096))
+    # The eighth begins 4096 bytes behind the others, and a search in a text looks up to 15 bytes past its end.
+    wake_memory(at, bit_and(need + 4096 + 64 + 4095, -4096))
   # Not all at the same place in a page, for the reason below.
   let first = at + 64 + bit_and(count, 7) * 576
   store(all_pieces + 2048, count + 1)
@@ -833,9 +834,9 @@ fn grows_in_place(at: int, class: int, wanted: int) -> bool
       if load(all_pieces + 2064 + i * 16) == at
         if at + size_of_class(wanted) > load(all_pieces + 2072 + i * 16)
           return false
-        # Whole pages, also those that are partly there.
+        # Whole pages, also those that are partly there, and 64 bytes more for the searches that look past the end.
         let from = bit_and(at + size_of_class(class), -4096)
-        wake_memory(from, bit_and(at + size_of_class(wanted) + 4095, -4096) - from)
+        wake_memory(from, bit_and(at + size_of_class(wanted) + 64 + 4095, -4096) - from)
         return true
   let size = size_of_class(class)
   let larger = size_of_class(wanted)
