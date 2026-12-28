@@ -57,9 +57,9 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
         w.name = what
       else if word == "id" and is_app_id(what)
         w.id = what
-      else if word == "version" and app_count(what) > 0
-        w.version = what
-        w.count = app_count(what)
+      else if word == "version" and app_count(version_said(folder, what)) > 0
+        w.version = version_said(folder, what)
+        w.count = app_count(w.version)
       else if word == "files" and stays_there(what)
         if not exists(folder + what)
           bad_wish(path + ":" + text(i + 1) + ": there is no file or folder " + folder + what)
@@ -67,7 +67,7 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
       else if word == "icon" and what != ""
         w.icon = app_icon(folder + what, path)
       else
-        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper`, `sets_wallpaper`, `opens_notifications`, `locks_phone`, `shows_widgets`, `switches_phone`, `upright` and `owner` alone.")
+        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3 or a file next to this one with that in it, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper`, `sets_wallpaper`, `opens_notifications`, `locks_phone`, `shows_widgets`, `switches_phone`, `upright` and `owner` alone.")
   if w.id == ""
     w.id = id_of_app(w.name)
     if w.id == "noira.app_"

@@ -156,6 +156,7 @@ fn run_group(t: Tests, group: text) or mistake
   else if name == "texts"
     try test_version(t)
     try test_window(t)
+    try test_about(t)
     try test_readme(t)
     try test_guide(t)
     try test_habits(t)
@@ -675,6 +676,25 @@ fn test_window(t: Tests) or mistake
       kind = 2
     let said = join(try output_of(t, t.compiler, words, "", false), "\n")
     check_that(t, "a program built with " + how, says(said, "exit 0") and try read_file(t.folder + "/window.exe")[156] == kind, said)
+
+# The name and the version from `app.txt` in a program for Windows, and nothing without that file.
+fn test_about(t: Tests) or mistake
+  let out = t.folder + "/about.exe"
+  let words = ["build", "tests/app/main.na", "--out", out, "--for", "windows"]
+  let said = join(try output_of(t, t.compiler, words, "", false), "\n")
+  let file = try read_file(out)
+  let name = ""
+  for i in 0..9
+    name += slice("One & Two", i, i + 1) + from_bytes([0])
+  # Byte 70 is how many parts the program has, and the fourth is what it says about itself.
+  check_that(t, "a program for Windows with a name", says(said, "exit 0") and file[70] == 4 and says(file, name), said)
+  if on_windows()
+    let ask = "$v = (Get-Item '" + out + "').VersionInfo; $v.ProductName + '|' + $v.FileDescription + '|' + $v.FileVersion + '|' + $v.FileVersionRaw"
+    let answer = try output_of(t, "powershell", ["-NoProfile", "-Command", ask], "", false)
+    check_that(t, "what Windows reads in it", answer[0] == "One & Two|One & Two|1.2|1.2.0.0", join(answer, "\n"))
+  words[1] = "tests/programs/bytes.na"
+  let plain = join(try output_of(t, t.compiler, words, "", false), "\n")
+  check_that(t, "a program for Windows without a name", says(plain, "exit 0") and try read_file(out)[70] == 3, plain)
 
 # `FEATURES.md` has to name every word and function. They are the texts in these functions of the compiler, up to a colon.
 fn test_features(t: Tests) or mistake

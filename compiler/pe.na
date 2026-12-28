@@ -1,6 +1,7 @@
 noira 1
 # Writes a program for Windows: https://learn.microsoft.com/windows/win32/debug/pe-format. There is no time and no
 # folder in it, so the same program always gives the same bytes.
+use about
 use x64
 
 # Where the file starts in memory, and the sizes that everything is rounded up to there and in the file.
@@ -38,16 +39,22 @@ fn exe(program: Program) -> [int]
   place_labels(a, code_at, fixed_at, fixed_at + slots_at, globals_at)
   let code_size = round_up(length(a.code), block())
   let fixed_size = round_up(length(a.fixed), block())
+  let about_at = globals_at + page()
+  let about = about_program(program, about_at)
+  let about_size = round_up(length(about), block())
+  let parts = 3
+  if length(about) > 0
+    parts = 4
   let out: [int] = []
   # The start that DOS knows: `MZ`, and at 60 where the real start is.
   add(out, 23117, 2)
   add_zeros(out, 58)
   add(out, 64, 4)
-  # `PE`, a 64-bit program with 3 parts, no time and no symbols, the size of what comes next, and what it is: a program
+  # `PE`, a 64-bit program with 3 or 4 parts, no time and no symbols, the size of what comes next, and what it is: a program
   # that can be anywhere in memory.
   add(out, 17744, 4)
   add(out, 34404, 2)
-  add(out, 3, 2)
+  add(out, parts, 2)
   add_zeros(out, 12)
   add(out, 240, 2)
   add(out, kind, 2)
@@ -55,7 +62,7 @@ fn exe(program: Program) -> [int]
   add(out, 523, 2)
   add_zeros(out, 2)
   add(out, code_size, 4)
-  add(out, fixed_size, 4)
+  add(out, fixed_size + about_size, 4)
   add(out, page(), 4)
   add(out, start, 4)
   add(out, code_at, 4)
@@ -68,7 +75,7 @@ fn exe(program: Program) -> [int]
   add(out, 6, 2)
   add_zeros(out, 6)
   # The size in memory and that of the headers, and no checksum.
-  add(out, globals_at + page(), 4)
+  add(out, about_at + round_up(length(about), page()), 4)
   add(out, block() * 2, 4)
   add_zeros(out, 4)
   # A program for the console, or 2 for one with windows of its own. It can be anywhere in 64 bits, data can't run, and it knows about other sessions.
@@ -83,14 +90,19 @@ fn exe(program: Program) -> [int]
   add(out, 1048576, 8)
   add(out, page(), 8)
   add_zeros(out, 4)
-  # 16 tables: the first for the functions that others can call, the second for those of Windows, and the thirteenth for
-  # their addresses. The others are empty.
+  # 16 tables: the first for the functions that others can call, the second for those of Windows, the third for what
+  # the program says about itself, and the thirteenth for the addresses of those of Windows. The others are empty.
   add(out, 16, 4)
   add(out, names_at, 4)
   add(out, names_size, 4)
   add(out, fixed_at + imports_at, 4)
   add(out, 20 * length(libraries) + 20, 4)
-  add_zeros(out, 80)
+  if parts == 4
+    add(out, about_at, 4)
+    add(out, length(about), 4)
+  else
+    add_zeros(out, 8)
+  add_zeros(out, 72)
   add(out, fixed_at + slots_at, 4)
   add(out, slots_size, 4)
   add_zeros(out, 24)
@@ -98,9 +110,12 @@ fn exe(program: Program) -> [int]
   add_part(out, ".text", length(a.code), code_at, code_size, block() * 2, 1610612768)
   add_part(out, ".rdata", length(a.fixed), fixed_at, fixed_size, block() * 2 + code_size, 1073741888)
   add_part(out, ".data", globals_size(), globals_at, 0, 0, 3221225600)
+  if parts == 4
+    add_part(out, ".rsrc", length(about), about_at, about_size, block() * 2 + code_size + fixed_size, 1073741888)
   add_zeros(out, block() * 2 - length(out))
   add_all_bytes(out, a.code, code_size)
   add_all_bytes(out, a.fixed, fixed_size)
+  add_all_bytes(out, about, about_size)
   return out
 
 fn add_part(out: [int], name: text, size: int, at: int, in_file: int, from: int, what: int)

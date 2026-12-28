@@ -387,6 +387,7 @@ The program looks for the file next to itself first, and then where the system k
 - On Linux, a program with such a library also needs the usual C library of Linux, `glibc`. Alpine Linux has another one. Programs without such libraries need nothing.
 - On Macs with an ARM processor, what comes after the first 8 numbers and the first 8 other values can't be a `number`, an `int32` or a `bool`, but `number64` and `int` work. Functions such as `printf`, which take any number of values, look for those only after the first 8. So zeros have to fill the places before them. Programs for browsers can't use these libraries.
 - `noira build main.na --window` makes a program that opens no console next to its window.
+- With the lines `name` and `version` in an `app.txt` next to the program, as [for Android](#apps-for-android), a program for Windows has both in its file. The properties of the file and the task manager show them. The other lines change nothing there.
 
 Some libraries call a function of the program, such as `qsort` of C when it compares two items, or Windows when something happens to a window. Write `callback` in front of such a function, and `address_of` gives the library its address as an `int`:
 
@@ -433,7 +434,7 @@ fn main()
   home
   ```
 
-  The icon is a square PNG, such as 432 dots wide. Android tells apps apart by the `id`, which comes from the name when it isn't there, so an app with another `id` is another app. `files` is a file or a folder next to the program that the app brings with it, and there can be several such lines. `home` makes it one that the person can choose as the home screen, and lets it see which other apps are there.
+  The icon is a square PNG, such as 432 dots wide. Android tells apps apart by the `id`, which comes from the name when it isn't there, so an app with another `id` is another app. `version` can also name a file next to `app.txt` that has the version in it, such as `version version.txt`. `files` is a file or a folder next to the program that the app brings with it, and there can be several such lines. `home` makes it one that the person can choose as the home screen, and lets it see which other apps are there.
 
   Two more lines without anything behind them are about the wallpaper of the phone. `wallpaper` shows it behind the window, wherever the program draws nothing solid. `sets_wallpaper` lets the program change it, and Android asks the person nothing about that. In Noice, this is a faded `ui.back` and `set_wallpaper`.
 
@@ -538,6 +539,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.159
+
+- **New:** programs for Windows have their name and version in the file when an `app.txt` stands next to them, as apps for Macs and Android do. The properties of the file and the task manager show them. `noira.exe` has them too.
+- `version` in `app.txt` can also name a file that has the version in it, such as `version version.txt`.
 
 ### 0.3.158
 
