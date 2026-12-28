@@ -246,6 +246,15 @@ fn write_whole(path: text, what: text) -> bool
   let fine = wrote_all(file, address(what) + 8, length(what))
   return win_CloseHandle(file) and fine
 
+# The same at the end of what is in it.
+fn append_whole(path: text, what: text) -> bool
+  # FILE_APPEND_DATA and OPEN_ALWAYS
+  let file = open(path, 4, 4)
+  if file == -1
+    return false
+  let fine = wrote_all(file, address(what) + 8, length(what))
+  return win_CloseHandle(file) and fine
+
 # A file that is already there with the new name goes away.
 fn rename_file(old: text, new: text) -> bool
   return not has_zero(old) and not has_zero(new) and win_MoveFileExW(wide(old), wide(new), 1)

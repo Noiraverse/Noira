@@ -194,6 +194,8 @@ fn tried_in_runtime(name: text) -> text
     return "try_rename"
   if name == "run"
     return "try_run_program"
+  if name == "append_file"
+    return "try_append_text"
   if name == "write_bytes"
     return "@try_write_items"
   return "try_write_text"
@@ -247,6 +249,8 @@ fn in_runtime(name: text, kind: text) -> text
     return "hypotenuse"
   if is_in(["atan2", "cos", "floor", "lerp", "round", "sign", "sin"], name)
     return name + "_of"
+  if name == "append_file"
+    return "@append_text"
   if name == "args"
     return "words"
   if name == "bytes"

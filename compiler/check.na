@@ -47,7 +47,7 @@ fn builtins() -> [Builtin]
   let out: [Builtin] = []
   for f in ["args::T", "bit_and:ii:i", "bit_or:ii:i", "can_read:t:b", "changed_at:t:i", "clock::i", "embed:t:t", "exists:t:b", "exit:i:-", "expect:b:-"]
     push(out, builtin(f))
-  for f in ["create_folder:t:b", "delete_file:t:b", "environment:t:t"]
+  for f in ["append_file:tt:-", "create_folder:t:b", "delete_file:t:b", "environment:t:t"]
     push(out, builtin(f))
   for f in ["exit_code:i:i", "finished:i:b", "from_bytes:I:t", "int:C:i", "join:Tt:t", "kill:i:-"]
     push(out, builtin(f))
@@ -1489,7 +1489,7 @@ fn has_mark(name: text) -> bool
 fn can_go_wrong(name: text, kind: text) -> bool
   if name == "int" or name == "number" or name == "number64"
     return kind == "text"
-  return is_in(["create_folder", "delete_file", "list_folder", "read_file", "rename_file", "run", "write_bytes", "write_file"], name)
+  return is_in(["append_file", "create_folder", "delete_file", "list_folder", "read_file", "rename_file", "run", "write_bytes", "write_file"], name)
 
 fn is_mistake(type: text) -> bool
   return kind_of(type) == "record" and name_of(type) == "mistake"

@@ -118,9 +118,9 @@ fn environment_of(name: text) -> text
   return ""
 
 # Below 0 when it can't be opened. `can` is 2 for reading and 64 for writing.
-fn open(path: text, how: int, can: int) -> int
+fn open(path: text, how: int, can: int, way: int) -> int
   let out = globals() + 24
-  if web_path_open(folder(), 1, address(path) + 8, length(path), how, can, can, 0, out) != 0
+  if web_path_open(folder(), 1, address(path) + 8, length(path), how, can, can, way, out) != 0
     return -1
   return load_half(out)
 
@@ -133,7 +133,7 @@ fn cannot(what: text, path: text)
 
 # The address of its text, or 0.
 fn read_all(path: text) -> int
-  let file = open(path, 0, 2)
+  let file = open(path, 0, 2, 0)
   let part = globals() + 24
   let room = 65536
   let out = new_text(room)
@@ -161,7 +161,15 @@ fn read_all(path: text) -> int
 # Gives back whether all of it was written.
 fn write_whole(path: text, what: text) -> bool
   # Made when it isn't there, and emptied when it is.
-  let file = open(path, 9, 64)
+  let file = open(path, 9, 64, 0)
+  if file < 0
+    return false
+  let fine = write_all(file, what)
+  return web_fd_close(file) == 0 and fine
+
+# The same at the end of what is in it.
+fn append_whole(path: text, what: text) -> bool
+  let file = open(path, 1, 64, 1)
   if file < 0
     return false
   let fine = write_all(file, what)
@@ -226,7 +234,7 @@ fn is_readable(path: text) -> bool
   let fine = about != 0 and load_byte(about + 16) != 3
   give_back(from, end)
   if fine
-    let file = open(path, 0, 2)
+    let file = open(path, 0, 2, 0)
     fine = file >= 0
     if fine
       web_fd_close(file)

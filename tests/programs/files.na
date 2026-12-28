@@ -21,6 +21,13 @@ fn main()
     try write_file(place + ".new", what)
     try rename_file(place + ".new", place)
     print(text(exists(place + ".new")) + " [" + try read_file(place) + "]")
+  for what in [" one", "", " two"]
+    try append_file(place, what)
+    try append_file("ü files/log.txt", what)
+  print(try read_file(place) + "," + try read_file("ü files/log.txt"))
+  try delete_file("ü files/log.txt")
+  append_file("ü files", "x") else problem
+    print(problem.message)
   for name in ["z.txt", "É.txt", "a.txt", "🐱", "Z", ".hidden"]
     try write_file("ü files/" + name, name)
   print(join(try list_folder("ü files"), ", "))

@@ -1004,6 +1004,10 @@ fn try_write_text(path: text, what: text)
   if not write_whole(path, what)
     cannot_use("write", path)
 
+fn try_append_text(path: text, what: text)
+  if not append_whole(path, what)
+    cannot_use("write", path)
+
 fn try_write_items(path: text, items: [int], at: int)
   try_write_text(path, text_of_bytes(items, at))
 
@@ -1022,6 +1026,10 @@ fn try_run_program(program: text, given: [text]) -> int
 
 fn write_text(path: text, what: text, at: int)
   if not write_whole(path, what)
+    stop_file(at, "write", path)
+
+fn append_text(path: text, what: text, at: int)
+  if not append_whole(path, what)
     stop_file(at, "write", path)
 
 fn rename_or_stop(old: text, new: text, at: int)

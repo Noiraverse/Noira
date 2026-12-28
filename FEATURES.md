@@ -29,7 +29,7 @@ A test fails when a word or function is missing here.
 | Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)`. `number64_bits(x)` is the 64 bits of a `number64` as an int, and `number64_of_bits(n)` turns them back |
 | Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `free_unused`, `own_path` |
+| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `append_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `free_unused`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
 | Can't be names | The words in this table that begin a line or stand between values |
@@ -183,6 +183,7 @@ fn rgb(red: int, green: int, blue: int) -> int
 |---|---|
 | `read_file("notes.txt")` | The text of the file |
 | `write_file("notes.txt", what)` | Writes the file, over what was in it |
+| `append_file("notes.txt", more)` | Writes at the end of the file, and makes it when it isn't there |
 | `rename_file("a.txt", "b.txt")` | Gives a file or folder another name or place on the same disk. A file that already has the new name is replaced |
 | `list_folder("levels")` | The names of the files and folders in it, sorted |
 | `exists("levels")`, `is_folder("levels")` | Whether something with this name is there, and whether it is a folder |
@@ -192,7 +193,7 @@ fn rgb(red: int, green: int, blue: int) -> int
 | `platform()` | The system the program was built for, as `--for` calls it: `"windows"`, `"linux"`, `"linux-arm"`, `"android"`, `"mac"` or `"web"`. Empty in a library |
 | `uses(play_music)` | Whether something in the program can call this function. "Libraries" says what that is for |
 
-`read_file`, `write_file`, `rename_file`, `list_folder`, `delete_file` and `create_folder` can go wrong, as the next part explains. The message says why: `can't read `a.txt`, because it isn't there.` A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
+`read_file`, `write_file`, `append_file`, `rename_file`, `list_folder`, `delete_file` and `create_folder` can go wrong, as the next part explains. The message says why: `can't read `a.txt`, because it isn't there.` A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
 
 ```
 fn save(path: text, what: text) or mistake
@@ -204,7 +205,7 @@ Programs for browsers can't rename files or list folders yet.
 
 ### When something goes wrong
 
-Some calls can go wrong: `int` and `number` of a text, `read_file`, `write_file`, `write_bytes`, `rename_file`, `list_folder`, `run`, the choice of an `enum` with a name, and every function of your own that says `or mistake`. Each line with such a call has to say what happens then.
+Some calls can go wrong: `int` and `number` of a text, `read_file`, `write_file`, `append_file`, `write_bytes`, `rename_file`, `list_folder`, `run`, the choice of an `enum` with a name, and every function of your own that says `or mistake`. Each line with such a call has to say what happens then.
 
 ```
 fn load_size(path: text) -> int or mistake
@@ -598,6 +599,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.181
+
+- **New in programs:** `append_file("notes.txt", more)` writes at the end of a file, and makes it when it isn't there. It can go wrong, like `write_file`.
 
 ### 0.3.180
 

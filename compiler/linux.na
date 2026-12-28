@@ -200,6 +200,14 @@ fn write_whole(path: text, what: text) -> bool
   let fine = write_all(file, what)
   return system(close_call(), file, 0, 0, 0, 0, 0) == 0 and fine
 
+# The same at the end of what is in it.
+fn append_whole(path: text, what: text) -> bool
+  let file = open(path, 1089)
+  if file < 0
+    return false
+  let fine = write_all(file, what)
+  return system(close_call(), file, 0, 0, 0, 0, 0) == 0 and fine
+
 # A file that is already there with the new name goes away.
 fn rename_file(old: text, new: text) -> bool
   if has_zero(old) or has_zero(new)
