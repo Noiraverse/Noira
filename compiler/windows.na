@@ -555,3 +555,10 @@ fn rest_for(time: int)
   win_SetWaitableTimer(timer, until, 0, 0, 0, 0)
   win_WaitForSingleObject(timer, 4294967295)
   win_CloseHandle(timer)
+
+# Only this compiler on Linux needs these two.
+fn on_arm() -> bool
+  return false
+
+fn mark_program(path: text) -> bool
+  return false

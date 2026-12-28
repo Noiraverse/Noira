@@ -152,7 +152,9 @@ fn wasm(program: Program, inside: bool) -> [int]
     add_runtime(program, runtime, "memory.na", embed("memory.na"))
     use_new_memory(program, runtime)
   else
-    add_runtime(program, runtime, "rounds.na", embed("rounds.na"))
+    # Unused functions stay in here, so only programs with these rules get the two that only this compiler calls.
+    let two = "\nfn on_arm() -> bool\n  return false\n\nfn mark_program(path: text) -> bool\n  return false\n"
+    add_runtime(program, runtime, "rounds.na", embed("rounds.na") + two)
     use_new_memory(program, runtime)
   add_extras(program, runtime)
   for m in check_with(runtime, more)

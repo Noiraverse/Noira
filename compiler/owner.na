@@ -38,11 +38,15 @@ record Frees edges:[text] drops:[Drop] through:[[int]] changed=0 heads:[int] nex
 # Which parameters each name of a function could be inside of, by their numbers. `kept` is true when nothing borrowed can
 # be inside something new, and `calls` are all calls of functions,
 # with the numbers of those in `called`.
-record Reach names:[text] inside:[[int]] more=false kept=false calls:[Expr] called:[int] seen=0
+record Reach names:[text] inside:[[int]] more=false kept=false calls:[Expr] called:[int] given:[[Inside]] seen=0
+
+# What one value of a call could be inside of, once somebody asked for it.
+record Inside of:[int] known=false
 
 # What a function lends to whoever calls it: something of the parameters with the numbers in `roots`, on the way in `edges`.
 # `line` is where it does that first.
-record Lending roots:[int] edges:[text] line=0
+# `changed` is when it last got more.
+record Lending roots:[int] edges:[text] line=0 changed=0
 
 # Something that is only borrowed. `via` are the names that it was reached through.
 record Lent roots:[int] edges:[text] path:[text] exact=true via:[int]
@@ -54,7 +58,7 @@ record Moment held:[Held] reached=true
 record Round outer=0 depth=0 ends:[Moment] nexts:[Moment]
 
 # `frees` has for each function what it can free.
-record Owner program:Program frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Finding] kinds:[text] gives="" fresh_names=0 lendings:[Lending] at=0 owning:[bool] depth=0 sets:[text] more=false nothing:[text] nowhere:[int]
+record Owner program:Program frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Finding] kinds:[text] gives="" fresh_names=0 lendings:[Lending] at=0 owning:[bool] depth=0 sets:[text] more=false nothing:[text] nowhere:[int] called:[[int]] now=0
 
 # Everything that breaks the rules. `kinds` are the types that something frees, and more of them are added.
 fn check_owners(program: Program, kinds: [text]) -> [Finding]
@@ -68,25 +72,47 @@ fn check_owners(program: Program, kinds: [text]) -> [Finding]
     if f.outside == "" and not is_raw(program, f.file) and (program.rules >= 2 or not has_newer(program) or program.newer[f.file] >= 2)
       push(looked_at, i)
   # Which functions lend something depends on those that they call, so this goes on until nothing is new.
+  # Whoever calls nothing that lends more than the last time would find the same again.
+  let seen: [int] = []
+  for f in program.functions
+    push(seen, 0)
+  o.now = 1
   o.more = true
   while o.more
     o.more = false
     for i in looked_at
-      if has_owner(program.functions[i].gives)
+      if has_owner(program.functions[i].gives) and (seen[i] == 0 or calls_newer(o, i, seen[i]))
+        o.now += 1
+        seen[i] = o.now
         find_lending(o, program, i)
   for i in looked_at
-    find_lending(o, program, i)
+    if seen[i] == 0
+      find_lending(o, program, i)
+    else
+      start_with(o, program, i)
     write_owners(o, program.functions[i])
   return without_repeats(program, sorted(o.mistakes))
 
-# Looks at a function until nothing changes, and finds out what it lends.
-fn find_lending(o: Owner, program: Program, i: int)
+# Whether this function calls one that lends more since then.
+fn calls_newer(o: Owner, i: int, since: int) -> bool
+  for at in o.called[i]
+    if at >= 0 and o.lendings[at].changed >= since
+      return true
+  return false
+
+fn start_with(o: Owner, program: Program, i: int)
   let f = program.functions[i]
   let sets: [text] = []
   add_set_names(f.body, sets)
   o.sets = sets
   o.at = i
   o.gives = f.gives
+
+# Looks at a function until nothing changes, and finds out what it lends.
+fn find_lending(o: Owner, program: Program, i: int)
+  let f = program.functions[i]
+  start_with(o, program, i)
+  let sets = o.sets
   mark_lent(o, f.body, [])
   o.again = true
   while o.again
@@ -204,6 +230,9 @@ fn is_text(type: text) -> bool
 
 # The number of a type in `kinds`. One that may be missing is freed like one that can't.
 fn kind_number(kinds: [text], type: text) -> int
+  for i in 0..length(kinds)
+    if kinds[i] == type
+      return i
   for i in 0..length(kinds)
     if same_kind(kinds[i], type)
       return i
@@ -323,6 +352,8 @@ fn find_drops(o: Owner, program: Program)
   for r in reaches
     for call in r.calls
       push(r.called, number_of_function(program, call.name))
+      push(r.given, [])
+    push(o.called, r.called)
   # `changed` says when the drops of a function last got more, and `seen` when its caller last looked at all of them. Most don't change
   # any more after the first round.
   let now = 1
@@ -341,11 +372,20 @@ fn find_drops(o: Owner, program: Program)
         let frees = o.frees[r.called[j]]
         if frees.changed < before
           continue
+        let given = r.given[j]
+        while length(given) < length(call.args)
+          push(given, Inside())
         for k in 0..length(frees.edges)
           let through: [int] = []
           for p in frees.through[k]
             if p < length(call.args)
-              add_inside(r, call.args[p], through)
+              let inside = given[p]
+              if not inside.known
+                add_inside(r, call.args[p], inside.of)
+                inside.known = true
+              for number in inside.of
+                if not has_number(through, number)
+                  push(through, number)
           if add_drop(o.frees[i], frees.drops[k], through)
             more = true
             o.frees[i].changed = now
@@ -424,6 +464,7 @@ fn add_inside(r: Reach, e: Expr, out: [int])
         for p in r.inside[i]
           if not has_number(out, p)
             push(out, p)
+        return
     return
   # What was taken out of something isn't inside it any more, unless a line puts it back. The same goes for what a function
   # made.
@@ -560,10 +601,13 @@ fn moment(o: Owner) -> Moment
     push(out.held, copy_held(h))
   return out
 
+# The same without a copy, for when `go_to` comes next.
+fn last_moment(o: Owner) -> Moment
+  return Moment(held=o.held, reached=o.reached)
+
+# Nobody can use the moment after this, because its names are those of `o` then.
 fn go_to(o: Owner, m: Moment)
-  o.held = []
-  for h in m.held
-    push(o.held, copy_held(h))
+  o.held = m.held
   o.reached = m.reached
 
 # Adds another way to the names that both have. True when that changed something.
@@ -795,11 +839,7 @@ fn shown_place(e: Expr) -> text
 
 # Whether an expression makes something that has no owner yet.
 fn is_new(e: Expr) -> bool
-  if not needs_care(e.type)
-    return false
-  if e.own == "dup"
-    return true
-  return makes_new(e) or e.kind == "+"
+  return (e.own == "dup" or makes_new(e) or e.kind == "+") and needs_care(e.type)
 
 # Looks at an expression whose value is only used for a moment. When it is new, it is freed after that. Gives back where
 # something borrowed comes from.
@@ -876,6 +916,10 @@ fn look(o: Owner, e: Expr) -> Lent?
     return lent_by(h)
   if kind == "field" or kind == "index" or kind == "entry"
     return look_place(o, e)
+  if kind == "call"
+    return look_call(o, e)
+  if kind == "int" or kind == "text"
+    return none
   if kind == "take"
     look_take(o, e)
     return none
@@ -900,8 +944,6 @@ fn look(o: Owner, e: Expr) -> Lent?
       if g.value
         hand_over(o, g.value, "`" + g.name + "`")
     return none
-  if kind == "call"
-    return look_call(o, e)
   if kind == "and" or kind == "or"
     use_value_owned(o, e.args[0])
     let before = moment(o)
@@ -1203,7 +1245,7 @@ fn walk(o: Owner, body: [Stmt]) -> [Stmt]
   o.depth += 1
   for i in 0..length(body)
     if o.reached
-      walk_line(o, body[i], slice(body, i + 1, length(body)), out)
+      walk_line(o, body, i, out)
     else
       push(out, body[i])
   leave_block(o, outer, out, body)
@@ -1234,10 +1276,11 @@ fn add_drops(o: Owner, out: [Stmt], outer: int, file: int, line: int)
       call.type = plain("nothing")
       push(out, Stmt(file=file, line=line, col=1, kind="call", args=[call]))
 
-fn walk_line(o: Owner, s: Stmt, rest: [Stmt], out: [Stmt])
+fn walk_line(o: Owner, body: [Stmt], at: int, out: [Stmt])
+  let s = body[at]
   let kind = s.kind
   if kind == "let"
-    walk_let(o, s, rest)
+    walk_let(o, s, body, at)
   else if kind == "set"
     walk_set(o, s)
   else if kind == "call"
@@ -1334,9 +1377,11 @@ fn lends(o: Owner, e: Expr) -> bool
   for root in from.roots
     if not has_number(to.roots, root)
       push(to.roots, root)
+      to.changed = o.now
       o.more = true
   for edge in from.edges
     if add_once(to.edges, edge)
+      to.changed = o.now
       o.more = true
   return true
 
@@ -1346,13 +1391,14 @@ fn is_borrowed_parameter(o: Owner, number: int) -> bool
     return false
   return not f.params[number].taken
 
-fn walk_let(o: Owner, s: Stmt, rest: [Stmt])
+fn walk_let(o: Owner, s: Stmt, body: [Stmt], at: int)
   let value = s.args[0]
   let type = s.type
   if not needs_care(type)
     use_value_owned(o, value)
     add_held(o, s.name, "plain", type)
     return
+  let rest = slice(body, at + 1, length(body))
   if is_text(type)
     let sets: [text] = []
     add_set_names(rest, sets)
@@ -1469,7 +1515,7 @@ fn walk_if(o: Owner, s: Stmt)
       use_value_owned(o, arm.condition)
       let before = moment(o)
       put_body(o, arm, walk(o, arm.body))
-      push(ends, moment(o))
+      push(ends, last_moment(o))
       go_to(o, before)
     else
       otherwise = true
@@ -1597,7 +1643,7 @@ fn one_round(o: Owner, s: Stmt, first: Held?, list: text) -> Moment
   for next in round.nexts
     cut_owned(next, round.outer)
     join_moment(o, next)
-  let again = moment(o)
+  let again = last_moment(o)
   # The loop ends where its condition isn't true any more, or at a `break`.
   go_to(o, end)
   if s.kind == "while" and s.args[0].kind == "bool" and s.args[0].value == 1

@@ -13,9 +13,18 @@ fn kinds_of_mistakes() -> Record
 
 fn find_enum(program: Program?, name: text) -> Record?
   if program
-    for r in program.enums
-      if r.name == name
-        return r
+    make_heads(program.enum_heads)
+    while length(program.enum_nexts) < length(program.enums)
+      let at = length(program.enum_nexts)
+      add_place(program.enum_heads, program.enum_nexts, program.enums[at].name)
+    let i = program.enum_heads[name_hash(name)]
+    let first = -1
+    while i >= 0
+      if program.enums[i].name == name
+        first = i
+      i = program.enum_nexts[i]
+    if first >= 0
+      return program.enums[first]
   return none
 
 fn enum_names(program: Program?) -> [text]

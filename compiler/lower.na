@@ -25,8 +25,8 @@ use private
 # very many calls around them, and `sizes` how much is in each. `records` and `firsts` are
 # all records and the kind of memory that their first field is. `lists` are the types of lists. For each of them there
 # is one kind of memory for how long they are, and one for their items. `own` is the memory that only runtimes see.
-# `writes` says of each function what kinds of memory it changes, itself or through others, and `written` has those that it changes. `raw` says whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
-record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] word_heads:[int] word_nexts:[int] raw:[bool] frees=false high=false choose=false arm=false flat_lists=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]] gives:[int] mixed:[int]
+# `writes` says of each function what kinds of memory it changes, itself or through others, and `written` has those that it changes. `packed` is the same as `writes`, with 64 of them in each int. `raw` says whether a tool wrote it. `frees` is whether the program gives memory back. `scratch` says of each function whether it needs `alloc`: 1 yes, 0 no, -1 not known yet.
+record Whole program:Program runtime:Program functions:[Function] owners:[bool] writes:[[bool]] packed:[[int]] written:[[int]] flat:[bool] ends:[bool] deep:[bool] stops:[bool] sizes:[int] callees:[[int]] records:[Record] firsts:[int] lists:[text] lists_at=0 own=0 tags=0 words:[text] word_heads:[int] word_nexts:[int] raw:[bool] frees=false high=false choose=false arm=false flat_lists=false scratch:[int] heads:[int] nexts:[int] table:[int] pieces:[[int]] apart:[[int]] gives:[int] mixed:[int]
 
 # What is around the line at hand: the function that it is in, and where the names of that one start in `names`.
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
@@ -87,8 +87,8 @@ fn new_whole(program: Program, runtime: Program) -> Whole
       # This can start a part, as `part.na` says, and that changes the records and lists of this program.
       for j in 0..w.tags
         w.writes[i][j] = true
-  # What a function does through others. `some` has a bit for each kind of memory, 64 in each int.
-  let some: [[int]] = []
+  # What a function does through others.
+  let some = w.packed
   for writes in w.writes
     push(some, packed_bits(writes))
   let more = true
@@ -698,15 +698,19 @@ fn find_writes(w: Whole, p: Place, s: Stmt) -> [bool]
   look_at_body(w, p.function, s.body, out, callees)
   if s.kind == "while"
     look_at(w, p.function, s.args[0], out, callees)
+  if length(callees) == 0
+    return out
+  let many: [int] = []
+  for i in 0..length(w.packed[callees[0]])
+    push(many, 0)
   for callee in callees
-    add_writes(w, callee, out)
-  return out
-
-fn add_writes(w: Whole, callee: int, out: [bool])
-  let writes = w.writes[callee]
-  for tag in 0..length(writes)
-    if writes[tag]
+    let bits = w.packed[callee]
+    for i in 0..length(many)
+      many[i] = bit_or(many[i], bits[i])
+  for tag in 0..length(out)
+    if bit_and(shift_right(many[shift_right(tag, 6)], bit_and(tag, 63)), 1) == 1
       out[tag] = true
+  return out
 
 fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   let outer = length(m.values)

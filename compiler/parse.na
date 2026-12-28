@@ -11,9 +11,9 @@ use types
 # `window` is for a program that opens windows of its own, so Windows gives it no console. `rules` is the number
 # after `noira`, and `extras` are the files of the runtime that only some programs need, such as `math.na`. With 2, things are freed when nobody owns them any more. `newer` has that number for each file, because a
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that. `heads` and `nexts`
-# are for `find_function`: the last function for each hash of a name, and the one before it with the same hash. The four at
-# the end are the same for records and constants. `only_types` is for `graph.na`, which needs the types and the lines as they are written.
-record Program runtime_functions=false raw=0 window=false part=false app="" sealed:[int] rules=0 newer:[int] extras:[text] careful=false older=false loose=false only_types=false kinds:[text] knows_made=false made:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] bindings:[Binding] functions:[Function] exports:[text] broken=false warnings:[Finding] heads:[int] nexts:[int] record_heads:[int] record_nexts:[int] constant_heads:[int] constant_nexts:[int] report:Report
+# are for `find_function`: the last function for each hash of a name, and the one before it with the same hash. Those at
+# the end are the same for records, constants and enums. `only_types` is for `graph.na`, which needs the types and the lines as they are written.
+record Program runtime_functions=false raw=0 window=false part=false app="" sealed:[int] rules=0 newer:[int] extras:[text] careful=false older=false loose=false only_types=false kinds:[text] knows_made=false made:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] bindings:[Binding] functions:[Function] exports:[text] broken=false warnings:[Finding] heads:[int] nexts:[int] record_heads:[int] record_nexts:[int] constant_heads:[int] constant_nexts:[int] enum_heads:[int] enum_nexts:[int] report:Report
 
 # For `noira check --speed`, as `slow.na` says: the loops that were built, those that `open` is in the middle of, and lines that set two fields
 # one after the other. `done` are the loops inside of one that runs for several places at once. `tags` names each kind of memory,
@@ -336,7 +336,7 @@ fn found(p: Parser) -> text
 
 fn is(p: Parser, what: text) -> bool
   let token = peek(p)
-  return (token.kind == "word" or token.kind == "sign") and token.text == what
+  return token.text == what and (token.kind == "word" or token.kind == "sign")
 
 # Whether this sign comes after the next word.
 fn is_next(p: Parser, what: text) -> bool
@@ -960,25 +960,30 @@ fn read_expr(p: Parser) -> Expr
   p.depth -= 1
   return out
 
-# The operators of each level, loosest first.
-fn is_operator(sign: text, level: int) -> bool
-  if level == 0
-    return sign == "or"
-  if level == 1
-    return sign == "and"
-  if level == 2
-    return sign == "==" or sign == "!=" or sign == "<=" or sign == ">=" or sign == "<" or sign == ">"
-  if level == 3
-    return sign == "+" or sign == "-"
-  return sign == "*" or sign == "//" or sign == "/" or sign == "%"
+# How tightly an operator holds on to what is next to it, from 0 for the loosest. 5 is for everything else.
+fn level_of(token: Token) -> int
+  if token.kind != "sign" and token.kind != "word"
+    return 5
+  let sign = token.text
+  if sign == "or"
+    return 0
+  if sign == "and"
+    return 1
+  if sign == "==" or sign == "!=" or sign == "<=" or sign == ">=" or sign == "<" or sign == ">"
+    return 2
+  if sign == "+" or sign == "-"
+    return 3
+  if sign == "*" or sign == "//" or sign == "/" or sign == "%"
+    return 4
+  return 5
 
-fn eat_operator(p: Parser, level: int) -> text
-  let token = peek(p)
-  if (token.kind != "sign" and token.kind != "word") or not is_operator(token.text, level)
-    return ""
-  p.at += 1
-  return token.text
+# The first value of a chain. `opposite` is for one that begins with `not`, which holds on to a comparison.
+fn read_first(p: Parser, opposite: bool) -> Expr
+  if opposite
+    return read_binary(p, 2)
+  return read_unary(p)
 
+# Reads up to an operator that is looser than `level`.
 fn read_binary(p: Parser, level: int) -> Expr
   if level == 5
     return read_unary(p)
@@ -998,25 +1003,39 @@ fn read_binary(p: Parser, level: int) -> Expr
     else
       push(out.args, Expr())
     return out
-  let left = read_binary(p, level + 1)
-  for i in 0..longest(p)
+  let opposite = level < 2 and is(p, "not")
+  let left = read_first(p, opposite)
+  # The operators at hand, which only get looser, and how many of them there were.
+  let now = 4
+  if opposite
+    now = 1
+  let count = 0
+  while count < longest(p)
     let place = peek(p)
-    let sign = eat_operator(p, level)
-    if sign == ""
+    let next = level_of(place)
+    if next < level or next > now
       return left
+    if next < now
+      now = next
+      count = 0
+    count += 1
+    p.at += 1
+    let sign = place.text
     if sign == "%" and p.rules == newest_rules()
       sign = "mod"
     let both = new_expr(p, start, sign)
     both.sign_line = place.line
     both.sign_col = place.col
     push(both.args, left)
-    push(both.args, read_binary(p, level + 1))
+    push(both.args, read_binary(p, now + 1))
     left = both
   fail(p, peek(p), "this line is too long; split it up with `let`.")
   return left
 
 fn read_unary(p: Parser) -> Expr
   let start = peek(p)
+  if start.kind != "sign" and start.kind != "word"
+    return read_after(p, start, read_atom(p))
   if eat(p, "-")
     let out = new_expr(p, start, "neg")
     # There is always something in it, also after a mistake.
@@ -1051,6 +1070,8 @@ fn is_big(name: text) -> bool
 # The fields and items after a value.
 fn read_after(p: Parser, start: Token, value: Expr) -> Expr
   for i in 0..longest(p)
+    if peek(p).kind != "sign"
+      return value
     if eat(p, ".")
       # A field's own place is the useful one: that is where a typo is.
       let name = read_name(p)

@@ -114,7 +114,7 @@ fn write_program(out: text, program: Program, system: text)
     else
       write_bytes(out, elf(program, system))
     # Linux and Macs only run files that are marked as programs.
-    if this_system() != "windows" and run("chmod", ["+x", out]) != 0
+    if this_system() != "windows" and not mark_program(out) and run("chmod", ["+x", out]) != 0
       print_error("can't mark " + out + " as a program")
       exit(2)
   else

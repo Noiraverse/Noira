@@ -10,11 +10,10 @@ fn systems() -> [text]
 fn is_android(system: text) -> bool
   return system == "android" or system == "android-x64"
 
-# The system that this compiler runs on. Only Linux has the first file, which is the compiler itself. It says for which
-# processor it is.
+# The system that this compiler runs on. Only Linux has the first file.
 fn this_system() -> text
   if exists("/proc/self/exe")
-    if read_file("/proc/self/exe")[18] == 183
+    if on_arm()
       return "linux-arm"
     return "linux"
   # What loads every program on a Mac.

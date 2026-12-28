@@ -356,3 +356,11 @@ fn rest_for(time: int)
   store(left + 8, time % 1000000 * 1000)
   while system(nanosleep_call(), left, left, 0, 0, 0, 0) == -4
     left = left
+
+# Everybody who can read this file can also run it then. Macs don't have this one here, so it says no there.
+fn mark_program(path: text) -> bool
+  let about = alloc(144)
+  if has_zero(path) or ask(newfstatat_call(), here(), ended(path), about, 0) != 0
+    return false
+  let mode = bit_and(load(about + place_of_mode()), 4095)
+  return ask(fchmodat_call(), here(), ended(path), bit_or(mode, shift_right(bit_and(mode, 292), 2)), 0) == 0

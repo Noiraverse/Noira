@@ -586,6 +586,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.170
+
+- **Faster:** reading and checking a program takes about 40% less time than in 0.3.168, and small programs build in 16 milliseconds instead of 27. The notes app of Noice takes 1.1 seconds instead of 1.7. On Linux, the compiler marks what it built as a program by itself now, without starting `chmod`. The programs that it builds have the same bytes as before.
+
 ### 0.3.169
 
 - **Faster:** building a large program takes about a fifth less time, and a quarter of the memory. The compiler builds itself in 0.92 seconds instead of 1.15, with 222 MB instead of 795. It uses the memory of a function again for the next one. The programs that it builds have the same bytes as before.

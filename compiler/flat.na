@@ -18,9 +18,9 @@ fn most_flat() -> int
   return 64
 
 # `kinds` are the records that could be flat, by their numbers in the program, and `bad` those that can't. `grows` says for each function
-# in which lists it can move records, also through others, and `more` is for finding that out. `grown` counts how often that happened to each kind of list
-# up to here. `seen` are the names in reach.
-record Flats program:Program records:[Record] functions:[Function] kinds:[int] bad:[bool] grows:[[bool]] more=false grown:[int] seen:[Seen] at=0
+# in which lists it can move records, also through others. `grown` counts how often that happened to each kind of list
+# up to here. `seen` are the names in reach. `calls` has the functions that each one calls.
+record Flats program:Program records:[Record] functions:[Function] kinds:[int] bad:[bool] grows:[[bool]] grown:[int] seen:[Seen] at=0 calls:[[int]]
 
 # A name with such a record. `boxed` is for one that owns it, so that it has a place of its own. `stale` says that a list moved its records
 # since then, and `moved` that the name gave the record away.
@@ -51,11 +51,20 @@ fn find_flat(program: Program)
     if from.outside != ""
       for param in from.params
         rule_out(f, param.type, from.file, from.line, "gives it to a function of a library")
-  f.more = true
-  while f.more
-    f.more = false
-    for i in 0..length(program.functions)
-      note_growing(f, i, program.functions[i].body)
+  for i in 0..length(program.functions)
+    push(f.calls, [])
+    note_growing(f, i, program.functions[i].body)
+  let more = true
+  while more
+    more = false
+    for i in 0..length(f.calls)
+      let mine = f.grows[i]
+      for to in f.calls[i]
+        let theirs = f.grows[to]
+        for k in 0..length(mine)
+          if theirs[k] and not mine[k]
+            mine[k] = true
+            more = true
   for i in 0..length(program.functions)
     f.at = i
     f.seen = []
@@ -141,15 +150,12 @@ fn note_growing_in(f: Flats, at: int, e: Expr)
   if program
     to = number_of_function(program, e.name)
   if to >= 0
-    for i in 0..length(f.kinds)
-      if f.grows[to][i] and not f.grows[at][i]
-        f.grows[at][i] = true
-        f.more = true
+    if not has_number(f.calls[at], to)
+      push(f.calls[at], to)
   else if is_moving(e.name)
     let i = flat_list(f, e.args[0].type)
-    if i >= 0 and not f.grows[at][i]
+    if i >= 0
       f.grows[at][i] = true
-      f.more = true
 
 fn add_seen(f: Flats, name: text, type: text, boxed: bool)
   push(f.seen, Seen(name=name, kind=flat_kind(f, type), boxed=boxed))

@@ -110,9 +110,19 @@ fn extra_file(b: Builtin, kind: text) -> text
 fn is_newer(name: text) -> bool
   for group in groups()
     for f in newer(group)
-      if builtin(f).name == name
+      if begins_line(f, name)
         return true
   return false
+
+# Whether this line, as `builtin` takes it, is about the function with this name.
+fn begins_line(line: text, name: text) -> bool
+  let size = length(name)
+  if size >= length(line) or line[size] != 58
+    return false
+  for i in 0..size
+    if line[i] != name[i]
+      return false
+  return true
 
 # A name with a `@` in front is the built-in function, and the program has its own.
 fn without_mark(name: text) -> text
@@ -147,8 +157,8 @@ fn check_with(program: Program, more: [text]) -> [Finding]
   else if program.rules >= 2 or has_newer(program)
     push(c.builtins, builtin("@copy:o:="))
   if program.rules == 1
-    # Only for this compiler. `rounds.na` has them, and the functions of `no_rounds.na` win.
-    for f in ["start_round::-", "end_round::-", "kept_text:t:t"]
+    # Only for this compiler. `rounds.na` and the files for each system have them, and the functions of `no_rounds.na` win.
+    for f in ["start_round::-", "end_round::-", "kept_text:t:t", "on_arm::b", "mark_program:t:b"]
       let one = builtin(f)
       one.group = "files"
       push(c.builtins, one)
@@ -386,6 +396,8 @@ fn forget_places(program: Program)
   program.record_nexts = []
   program.constant_heads = []
   program.constant_nexts = []
+  program.enum_heads = []
+  program.enum_nexts = []
 
 fn find_function(program: Program?, name: text) -> Function?
   if program
