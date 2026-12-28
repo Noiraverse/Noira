@@ -1,0 +1,53 @@
+# Sums and questions that the processor can answer with fewer instructions.
+
+fn step(n: int) -> int
+  if bit_and(n, 1) == 1
+    return 3 * n + 1
+  return shift_right(n, 1)
+
+fn steps(from: int) -> int
+  let n = from
+  let out = 0
+  while n != 1
+    n = step(n)
+    out += 1
+  return out
+
+fn bits(n: int) -> text
+  let out = ""
+  for bit in [1, 4, 64, 128, 1073741824, 2147483648, 4294967296]
+    if bit_and(n, bit) == bit
+      out += "1"
+    else
+      out += "0"
+  if bit_and(n, 64) == 64 and bit_and(n, 128) != 128
+    out += "a"
+  if not (bit_and(n, 1073741824) == 1073741824)
+    out += "b"
+  let kept = 5
+  if bit_and(n, 128) == 128
+    kept = 0
+  let other = n
+  if bit_and(n, 4) == 4
+    other = 7
+  return out + " " + text(kept) + " " + text(other)
+
+fn sums(n: int) -> text
+  return text(n * 3 + 1) + " " + text(n * 5 - 7) + " " + text(n * 9 + 100000) + " " + text(n * 3) + " " + text(n * 9 - 2147483648)
+
+fn deep(n: int, wide: int) -> int
+  if n < 1
+    return wide
+  return deep(n - 1, wide) + deep(n - 2, wide + 1) - deep(n - 3, 1)
+
+fn picked(l: [int], i: int) -> int
+  return l[i * 3 + 1] + l[i * 3 + 2]
+
+fn main()
+  for n in [1, 27, 97, 871, 6171]
+    print(text(steps(n)))
+  for n in [0, 1, 4, 64, 192, 128, 1073741828, 2147483648, 4294967297, -1, -128]
+    print(bits(n))
+    print(sums(n))
+  print(text(deep(12, 2)))
+  print(text(picked([1, 2, 3, 4, 5, 6, 7, 8, 9], 2)))

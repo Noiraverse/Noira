@@ -27,7 +27,9 @@ fn begin_thread(own: int) -> bool
   if stack < 0 and stack > -4096
     return false
   # Nothing can use the last page, so too many calls inside each other can't get into other memory. 10 is mprotect.
-  system(10, stack, 4096, 0, 0, 0, 0)
+  if system(10, stack, 4096, 0, 0, 0, 0) != 0
+    system(munmap_call(), stack, size_of_stack(), 0, 0, 0, 0)
+    return false
   store(own + 208, 1)
   store(own + 216, stack)
   let top = stack + size_of_stack() - 64

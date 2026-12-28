@@ -11,7 +11,7 @@ noira 1
 # `noira build compiler/main.na --careful` makes a compiler that fills this memory with nonsense and doesn't use it again.
 #
 # At `globals() + 80` is where this keeps track: where new places for lists start (0) and end (8), where the round began (16) and where
-# memory for it ends (24), from 32 on the first free place of each size, and from 544 on the same for lists that are from this round.
+# memory for it ends (24), from 32 on the first free place of each size, and from 544 on the same for lists that are from this round. 1056 has the threads of `threads.na`.
 
 fn is_careful() -> bool
   return false
@@ -30,7 +30,7 @@ fn first_places() -> int
     at = more_memory(room)
   let out = bit_and(at + 31, -32)
   store(globals() + 80, out)
-  store(out, out + 1056)
+  store(out, out + 1088)
   store(out + 8, at + room - 64)
   return out
 

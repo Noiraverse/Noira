@@ -119,7 +119,9 @@ fn join_texts(e: Expr)
 
 # Makes `e` what the constant stands for.
 fn use_constant(c: Checker, e: Expr, k: Fixed) -> text
-  k.used = true
+  # All threads would write the same here.
+  if not k.used
+    k.used = true
   let type = type_of_constant(c, k)
   let value = k.value
   if type == "" or not value

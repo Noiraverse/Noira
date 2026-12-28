@@ -26,7 +26,7 @@ use pieces
 # A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
 # how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
 # The other lists come from `middle.na` and from `registers.na`.
-record Fast ops:[Op] parts:[Block] order:[int] slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] labels:[int] room=0 out=0 late:[Late] guests:[Guest] enters:[bool] homes:[int] bare:[int] times:Seat leader:[int] time=-1 steady:[int] steady_at:[int] own=-1 inner=-1
+record Fast ops:[Op] parts:[Block] order:[int] slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] labels:[int] room=0 out=0 late:[Late] guests:[Guest] enters:[bool] homes:[int] bare:[int] times:Seat leader:[int] time=-1 steady:[int] steady_at:[int] own=-1 inner=-1 owed=0
 
 # When `sum` isn't -1, that op has put its value over one of its own, which the message needs.
 record Late label=0 op=0 sum=-1 time=-1
@@ -924,6 +924,12 @@ fn write_code(a: Code, m: Maker, r: Registers)
   if not a.arm
     shorten(a, start, first_label, first_fix)
 
+# After a call, `owed` is what r15 still has to get back. Often another call follows that would only take the same away again.
+fn give_back(f: Fast, a: Code)
+  if f.owed > 0
+    count_calls(a, 0, f.owed)
+    f.owed = 0
+
 fn write_ops(f: Fast, a: Code, at: int)
   let sum = -1
   for v in f.parts[at].ops
@@ -942,6 +948,7 @@ fn write_ops(f: Fast, a: Code, at: int)
           write_op(f, a, v, at)
   if sum >= 0
     write_op(f, a, sum, at)
+  give_back(f, a)
 
 # Where calls from outside come in when the function has something in registers that its own calls leave there, as `find_steady`
 # says.
@@ -1746,6 +1753,8 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
   let kind = o.kind
   if is_silent(o) or kind == "phi" or kind == "param"
     return
+  if f.owed > 0 and kind != "call" and not is_sum_check(o) and not is_in(simple_ops(), kind)
+    give_back(f, a)
   if starts_with(kind, "check_")
     write_check(f, a, v)
   else if starts_with(kind, "wide_")
@@ -2002,6 +2011,13 @@ fn write_int_op(f: Fast, a: Code, o: Op)
     op_reg(a, 0, false, 4015, 0, held(f, a, right, 1))
     move(f, a, o.place, 0)
     return
+  if kind == "mul_add"
+    # lea to, [left + left * (by - 1) + n]
+    let to = target(f, a, o, -1)
+    let reg = held(f, a, left, 0)
+    op_spot(a, 0, true, 141, to, Spot(base=reg, index=reg, scale=power_of_two(by.n - 1), more=o.n), 0)
+    move(f, a, o.place, to)
+    return
   if kind == "mul" and by.kind == "const" and fits_half(by.n)
     let to = target(f, a, o, -1)
     let power = power_of_two(by.n)
@@ -2068,6 +2084,12 @@ fn write_choose(f: Fast, a: Code, o: Op)
     no = o.args[2]
     condition = opposite(condition)
   let to = o.place
+  if place_of(f, yes) < 0 and place_of(f, no) >= 0 and place_of(f, no) != to and place_of(f, o.args[0]) != to and place_of(f, o.args[1]) != to
+    # The constant can go right where the result belongs, which saves a move.
+    let old = yes
+    yes = no
+    no = old
+    condition = opposite(condition)
   let first = place_of(f, no) < 0
   if to >= 16 or to == place_of(f, yes) or first and (to == place_of(f, o.args[0]) or to == place_of(f, o.args[1]))
     to = 0
@@ -2825,21 +2847,27 @@ fn write_saves(f: Fast, a: Code, o: Op, before: bool)
 fn write_call(f: Fast, a: Code, v: int)
   let o = f.ops[v]
   let last = a.ends[o.n]
+  let ready = o.tag > 0 and f.owed == o.tag and o.bits
+  if ready
+    f.owed = 0
+  else
+    give_back(f, a)
   if not last
     write_saves(f, a, o, true)
-  if o.tag >= 0
+  if o.tag >= 0 and not ready
     # sub r15, n; jl late
     count_calls(a, 5, o.tag)
-    let late = new_label(a)
-    jump_when(f, a, less(), late)
-    push(f.ops, Op(kind="check_depth", version=o.version))
-    push(f.late, Late(label=late, op=length(f.ops) - 1, time=f.time))
+    if not o.bits
+      let late = new_label(a)
+      jump_when(f, a, less(), late)
+      push(f.ops, Op(kind="check_depth", version=o.version))
+      push(f.late, Late(label=late, op=length(f.ops) - 1, time=f.time))
   give_values(f, a, o.args, is_inner(f, o))
   jump(a, "e8", inner_label(f, o))
   if last
     return
   if o.tag >= 0
-    count_calls(a, 0, o.tag)
+    f.owed = o.tag
   write_saves(f, a, o, false)
   if o.place >= 0
     if o.number

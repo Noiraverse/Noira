@@ -19,6 +19,7 @@ use check
 #   add, sub, mul, and, or, shl, sar, neg, div, rem, eq, lt     ints. The last two give 1 or 0
 #   xor            the bits that are in only one of two ints
 #   turn           the lowest 32 bits, turned to the right. The others are 0 after that
+#   mul_add        `n` more than a product with 3, 5 or 9. `registers.na` makes these. Only for x64
 #   mul_low        the lowest 32 bits of a product, with 0 above them. `registers.na` makes these
 #   shr, udiv      the same as `sar` and `div` for ints without a sign
 #   mulh           the upper 64 bits of a product, with a sign. WebAssembly has no such thing
@@ -60,7 +61,8 @@ use check
 # and last, how often, and where it is.
 record Op kind="" number=false args:[int] n=0 size=8 tag=-1 version=0 part=-1 safe=false next=-1 used=false start=-1 end=-1 weight=0.0 place=-1 address=false wide=false most=-1 made=-1 drops=false long=false doubles=0 inside=false turned=false apart=false flat=false bits=false twin=false
 
-# With `bits`, a comparison asks whether the first value has none of the bits that are 1 in the second one.
+# With `bits`, a comparison asks whether the first value has none of the bits that are 1 in the second one, and a call is certain to
+# have room, because one that is inside as many others had it on the way there.
 #
 # `how` it ends: `jump` to `yes`, `branch` to `yes` or `no` by `by`, `return` with `by`, or `stop`, when nothing gets
 # there. Nothing at all gets to one that is `gone`. `above` is the part that is always run before this one, and `depth` counts those. `fact` is an op that is known
@@ -257,6 +259,11 @@ fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
     let by = m.ops[m.ops[a].args[1]].n
     if by > 0 and bit_and(by, by - 1) == 0
       return both(m, "eq", false, both(m, "and", false, m.ops[a].args[0], whole_number(m, by - 1)), b)
+  # Whether a single bit is there is the opposite of whether it is missing. That needs no other register.
+  if kind == "eq" and m.choose and not m.few and is_const(m, b) and m.ops[a].kind == "and" and is_const(m, m.ops[a].args[1])
+    let bit = m.ops[b].n
+    if bit > 0 and bit < 2147483648 and m.ops[m.ops[a].args[1]].n == bit and bit_and(bit, bit - 1) == 0
+      return one(m, "not", false, both(m, "eq", false, a, whole_number(m, 0)))
   if kind == "eq" and is_const(m, b) and m.ops[b].n == 0 and is_rest(m, m.ops[a])
     let times = m.ops[m.ops[a].args[1]]
     return divides(m, m.ops[a].args[0], m.ops[times.args[1]].n)

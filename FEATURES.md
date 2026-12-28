@@ -586,6 +586,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.174
+
+- **Faster:** programs with many calls to small functions, such as a recursive `fib`, take about a tenth less time, and those that ask about a single bit with `bit_and(n, 8) == 8` or work out `3 * n + 1` can take a fifth less. Noice's notes app is 2% smaller.
+- **Fixed:** the block after `else` can end with a function whose own last lines are a `match` that always ends with `exit`. Before, that depended on which function came first, and since 0.3.173 also on timing.
+- **Fixed:** building on several cores takes less memory on Windows, because threads use what earlier ones left over.
+
 ### 0.3.173
 
 - **Faster:** the compiler also reads and checks a program on all cores, on Windows and on Linux for x64. With 4 of them, `noira check` takes a third of the time for Noice's notes app, and `noira build` less than half.

@@ -181,12 +181,32 @@ fn mark(m: Maker, todo: [int], v: int)
     push(todo, v)
 
 # Finds what is needed at all. What only decides where to go on doesn't need a place, and is `fused` with the jump.
+# `lea` can work out `x * 3 + 1` at once. A sum whose check comes right before it stays, because the check has worked it out already.
+fn fold_product(m: Maker, before: int, o: Op)
+  if not m.choose or m.few or o.kind != "add" or o.number or not is_const(m, o.args[1]) or before >= 0 and starts_with(m.ops[before].kind, "check_")
+    return
+  let of = m.ops[o.args[0]]
+  let more = m.ops[o.args[1]].n
+  if of.kind != "mul" or not is_const(m, of.args[1]) or more < -2147483648 or more > 2147483647
+    return
+  let by = m.ops[of.args[1]].n
+  if by == 3 or by == 5 or by == 9
+    o.args = [of.args[0], of.args[1]]
+    o.kind = "mul_add"
+    o.n = more
+
 fn mark_used(m: Maker)
   let todo: [int] = []
   for at in m.order
-    let part = m.parts[at]
-    for v in part.ops
+    for v in m.parts[at].ops
       fold_address(m, m.ops[v])
+  # Addresses come first, because they can have more in them.
+  for at in m.order
+    let part = m.parts[at]
+    let before = -1
+    for v in part.ops
+      fold_product(m, before, m.ops[v])
+      before = v
       if has_effect(m.ops[v])
         mark(m, todo, v)
     if part.how == "branch" or part.how == "return"

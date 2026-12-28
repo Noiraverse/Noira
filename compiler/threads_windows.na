@@ -15,7 +15,11 @@ fn begin_thread(own: int) -> bool
   return thread != 0
 
 fn wait_for_thread(own: int)
-  win_WaitForSingleObject(load(own + 208), 4294967295)
+  if half(win_WaitForSingleObject(load(own + 208), 4294967295)) != 0
+    # Nobody knows whether it is done, so nothing can go on with what it makes.
+    let message = "Windows can't wait for a thread\n"
+    write_from(win_GetStdHandle(-12), address(message) + 8, length(message))
+    win_ExitProcess(101)
   win_CloseHandle(load(own + 208))
 
 fn end_thread()

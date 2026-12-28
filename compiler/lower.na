@@ -1291,11 +1291,16 @@ fn set_flat_item(w: Whole, m: Maker, p: Place, r: int, at: int, v: int)
   for each in old
     call_named(w, m, p, "drop_text", [each], Expr())
 
-# When as many calls had room on the way here, they still have.
-fn check_depth(m: Maker, depth: int, at: int)
+# Whether as many calls had room on the way here. Then they still have.
+fn has_room(m: Maker, depth: int) -> bool
   for v in m.depths
     if m.ops[v].tag >= depth and above(m, m.ops[v].part, m.at)
-      return
+      return true
+  return false
+
+fn check_depth(m: Maker, depth: int, at: int)
+  if has_room(m, depth)
+    return
   push(m.depths, add_op(m, Op(kind="check_depth", tag=depth, version=at)))
 
 # The op that was added last has changed memory of this kind.
@@ -2457,7 +2462,7 @@ fn inlined_function(w: Whole, m: Maker, p: Place, e: Expr) -> int
 fn can_inline(w: Whole, p: Place, callee: int) -> bool
   if w.functions[callee].outside != ""
     return false
-  if callee == p.function and (p.depth == 0 and w.sizes[callee] <= 40 or p.depth == 1 and w.sizes[callee] <= 20) and not w.owners[callee] and not w.raw[callee]
+  if callee == p.function and (p.depth == 0 and w.sizes[callee] <= 40 or p.depth <= 2 and w.sizes[callee] <= 20) and not w.owners[callee] and not w.raw[callee]
     return true
   if not w.flat[callee] or w.ends[callee] or w.sizes[callee] > largest_inlined()
     return false
@@ -2507,7 +2512,10 @@ fn call_function(w: Whole, m: Maker, p: Place, callee: int, args: [int], at: int
   let depth = -1
   if counts_calls(w, p, callee)
     depth = p.depth + 1
-  let out = add_op(m, Op(kind="call", number=is_number(f.gives), args=given, n=callee, tag=depth, version=at, address=is_address(f.gives), drops=w.owners[callee] and starts_with(f.name, "drop_")))
+  let sure = depth >= 0 and has_room(m, depth)
+  let out = add_op(m, Op(kind="call", bits=sure, number=is_number(f.gives), args=given, n=callee, tag=depth, version=at, address=is_address(f.gives), drops=w.owners[callee] and starts_with(f.name, "drop_")))
+  if depth >= 0 and not sure
+    push(m.depths, out)
   if w.owners[p.function]
     for tag in 0..w.tags
       if w.writes[callee][tag] or tag >= w.lists_at

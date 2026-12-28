@@ -11,9 +11,24 @@ noira 1
 # In the globals of a new thread, 24 has the work, 32 the number, and right behind the globals is what the system needs to end it.
 
 fn on_all_cores(work: int, count: int)
-  let first = alloc(count * 8 + 8)
+  # When a thread ends the program, what this one holds back would be lost.
+  pour_out()
+  # The threads of the last time have ended, but left memory that nobody used yet.
+  let places = all_places()
+  let old = load(places + 1056)
+  let ready = 1
+  if old != 0
+    ready = load(old)
+  let first = alloc(larger_count(count, ready) * 8 + 8)
+  store(first, larger_count(count, ready))
+  for i in count..ready
+    store(first + i * 8, load(old + i * 8))
+  store(places + 1056, first)
   for i in 1..count
-    let own = new_globals()
+    let own = 0
+    if i < ready
+      own = load(old + i * 8)
+    own = new_globals(own)
     store(own + 24, work)
     store(own + 32, i)
     if not begin_thread(own)
@@ -28,12 +43,29 @@ fn on_all_cores(work: int, count: int)
     else
       wait_for_thread(own)
 
-# It knows the same as this thread, but has no memory yet, and has started no programs. It holds back nothing that it prints.
-fn new_globals() -> int
+fn larger_count(a: int, b: int) -> int
+  if a > b
+    return a
+  return b
+
+# It knows the same as this thread, but has no memory yet, or what is left of the memory of a thread that had `own` before. It has
+# started no programs, and holds back nothing that it prints.
+fn new_globals(own: int) -> int
   let size = 208
-  let own = bit_and(alloc(size + 192) + 63, -64)
+  let from = 0
+  let end = 0
+  let places = 0
+  if own == 0
+    own = bit_and(alloc(size + 192) + 63, -64)
+  else
+    from = load(own)
+    end = load(own + 8)
+    places = load(own + 80)
   copy(globals(), own, size)
-  for i in [0, 8, 48, 56, 80, 96]
+  store(own, from)
+  store(own + 8, end)
+  store(own + 80, places)
+  for i in [48, 56, 96]
     store(own + i, 0)
   store(own + 120, 1)
   return own

@@ -235,6 +235,8 @@ fn check_together(work: Checking, each: int)
   let program = work.program
   if program
     ready_to_share(program)
+    if work.what == "check"
+      find_stops(program)
   run_job(Job(checking=work), count_threads(length(work.order), each))
 
 # Only the first one that asks makes these, and nobody can change them once there are several threads.
@@ -243,6 +245,16 @@ fn ready_to_share(program: Program)
   find_record(program, "")
   find_enum(program, "")
   find_constant(program, "")
+
+# Checking a function changes what is in it, so others can't look there at the same time.
+fn find_stops(program: Program)
+  let more = true
+  while more
+    more = false
+    for f in program.functions
+      if not f.stops and not f.fails and ends_with_exit(program, f.body) and not can_return(f.body)
+        f.stops = true
+        more = true
 
 # What one thread does.
 fn check_some(job: Job, work: Checking)
@@ -1593,27 +1605,26 @@ fn check_other(c: Checker, s: Stmt, type: text)
     if never_goes_on(arm.body, true) or is_in(c.checked, path)
       push(both, path)
   c.checked = both
-  if s.kind != "call" and not never_goes_on(arm.body, true) and not ends_with_exit(c, arm.body, 0)
+  let program = c.program
+  if program and s.kind != "call" and not never_goes_on(arm.body, true) and not ends_with_exit(program, arm.body)
     mistake(c, s.file, s.line, s.col, "there is no value when this goes wrong, so the block after `else` has to end with `return`, `break`, `continue`, `fail`, `exit` or a function that always ends with `exit`.")
 
-# Whether a block always stops the program at its end, with `exit` or a function that does. `depth` is how many functions
-# this has gone into.
-fn ends_with_exit(c: Checker, body: [Stmt], depth: int) -> bool
-  if length(body) == 0 or depth > 8
+# Whether a block always stops the program at its end, with `exit` or a function that does. `find_stops` has found those.
+fn ends_with_exit(program: Program, body: [Stmt]) -> bool
+  if length(body) == 0
     return false
   let last = body[length(body) - 1]
-  if last.kind == "if"
+  if last.kind == "if" or last.kind == "match"
     for arm in last.arms
-      if not ends_with_exit(c, arm.body, depth)
+      if not ends_with_exit(program, arm.body)
         return false
-    return not last.arms[length(last.arms) - 1].condition
+    return length(last.arms) > 0 and (last.kind == "match" or not last.arms[length(last.arms) - 1].condition)
   if last.kind != "call" or last.args[0].kind != "call"
     return false
-  let name = without_mark(last.args[0].name)
-  let f = find_function(c.program, name)
+  let f = find_function(program, without_mark(last.args[0].name))
   if not f or starts_with(last.args[0].name, "@")
-    return name == "exit"
-  return not f.fails and not can_return(f.body) and ends_with_exit(c, f.body, depth + 1)
+    return without_mark(last.args[0].name) == "exit"
+  return f.stops
 
 fn can_return(body: [Stmt]) -> bool
   for s in body

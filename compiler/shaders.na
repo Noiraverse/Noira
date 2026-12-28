@@ -1042,7 +1042,8 @@ fn only_in_pixels(g: Shading, e: Expr, why: text) -> bool
   if f and f.shader == "vertex"
     card_wrong(g, e, "`" + without_mark(e.name) + "` " + why + ", so it only works in a `pixel fn`.")
     return false
-  if f and f.shader == "shader"
+  # `check_shaders` was or will be here too. Several threads can write the same shader quietly.
+  if f and f.shader == "shader" and not g.quiet
     f.pixels = without_mark(e.name)
   return true
 
