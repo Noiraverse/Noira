@@ -131,3 +131,37 @@ fn main()
     write(late(k, "xy") + " ")
   print("")
   print(f"{walk([0, 1, 2, 3, 4, 9, 5, 6, 7, 8, 12, 0, 1, 2, 5, -4])} {walk([0, 9])} {walk([])}")
+  for i in 0..14
+    write(again(Op(i), [1, 2, 3]) + " ")
+  print("")
+
+# An answer that the row of questions already gave is needed again after the jump.
+fn again(o: Op, by: [int]) -> text
+  match o
+    Op.a0
+      return "a"
+    Op.a1
+      return "b" + text(by[0])
+    Op.a2
+      return "c"
+    Op.a3
+      return "d" + text(by[1])
+    Op.a4
+      return "e"
+    Op.a5, Op.a6
+      return added(by, int(o), length(by), o == Op.a5)
+    Op.a7
+      return "h"
+    Op.a8, Op.a9
+      return added(by, int(o), length(by), o == Op.a8)
+    Op.b0
+      return "i"
+    else
+      return "j"
+
+fn added(by: [int], o: int, more: int, forward: bool) -> text
+  if more == 0
+    return ""
+  if forward
+    return text(by[length(by) - more]) + added(by, o, more - 1, forward)
+  return text(by[more - 1]) + added(by, o, more - 1, forward)
