@@ -599,6 +599,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.179
+
+- Only the test of `free_unused()` changed.
+
 ### 0.3.178
 
 - **New in programs:** `free_unused()` gives the memory that a program has free back to the system, in pieces of 256 KB and more. It's for programs that worked a lot and now rest, such as a page in a browser that has loaded. The program can go on afterwards as before, and the first use of that memory takes a little longer.
