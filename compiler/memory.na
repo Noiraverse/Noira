@@ -421,10 +421,14 @@ fn longer_text(a: int, size: int, room: int) -> int
   return out
 
 # What was made last can get longer without moving when there is still free memory behind it.
+# A free piece that is long enough comes first. Otherwise a program that makes the same things again and again would turn one more
+# shorter piece into a longer one each time, and never have a shorter one to use again.
 fn grows_in_place(at: int, class: int, wanted: int) -> bool
   if class < 16 or is_careful()
     return false
   let all_pieces = pieces()
+  if load(all_pieces + 64 + wanted * 8) != 0
+    return false
   if size_of_class(class) >= 4194304
     for i in 0..load(all_pieces + 2048)
       if load(all_pieces + 2064 + i * 16) == at

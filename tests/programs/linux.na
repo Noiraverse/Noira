@@ -2,6 +2,32 @@
 library "libc.so.6"
   fn write_numbers(to: bytes, size: int, form: text, a: number64, b: number64, c: number64, d: number64, e: number64, f: number64, g: number64, h: number64, i: number64, n: int32, j: number64) -> int32 = "snprintf"
 
+fn pages() -> int or mistake
+  return try int(split(try read_file("/proc/self/statm"), " ")[1])
+
+# Several things that grow side by side, so that each of them is sometimes the last one in memory.
+fn grow(count: int) -> int
+  let places: {int: int} = {}
+  let names: {text: int} = {}
+  let list: [int] = []
+  let line = ""
+  for i in 0..count
+    places[i * 7] = i
+    names[text(i)] = i
+    push(list, i)
+    line += "ab"
+  return places[7] + length(names) + length(list) + length(line)
+
+# Making the same things again and again needs no more memory after the first few times. Up to 0.3.157 this took 40 MB more.
+fn stays_small() -> bool or mistake
+  let sum = 0
+  for i in 0..100
+    sum += grow(3000)
+  let before = try pages()
+  for i in 0..2000
+    sum += grow(200 + i % 4 * 900)
+  return try pages() - before < 1000 and sum > 0
+
 fn main()
   let words = args()
   if length(words) == 2
@@ -31,4 +57,5 @@ fn main()
   print(text(try run("sh", ["-c", "PATH=:a:b:c /proc/$PPID/exe tool found"])))
   print(text(try run("sh", ["-c", "PATH=:a:b:c /proc/$PPID/exe mine found"])))
   print(text(try run("c/tool", ["with a folder"])))
+  print(text(try stays_small()))
   try run("b/tool", [])

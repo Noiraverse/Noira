@@ -539,6 +539,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.158
+
+- **Fixed:** a program that made the same lists and dictionaries again and again could need more memory each time, when several of them grew side by side. A dictionary of 1,000 ints, made and freed 1,000 times, left 10 MB behind. Now it leaves nothing. Lists and dictionaries that grow side by side are also 10 to 30% faster to fill when they get long.
+
 ### 0.3.157
 
 - **New:** `callback fn` is a function that a C library can call, and `address_of` gives its address. With it, a program can use what reports back by calling something, such as windows and web views. "Libraries in C" above says how. It works on Windows, Linux and Macs, and in apps for Android.
