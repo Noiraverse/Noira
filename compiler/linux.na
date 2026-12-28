@@ -44,6 +44,13 @@ fn large_memory(size: int, usual: int) -> int
   system(madvise_call(), from, bit_and(at + size - from, -2097152), 14, 0, 0, 0)
   return at
 
+# See windows.na.
+fn set_aside(size: int) -> int
+  return 0
+
+fn counts_unused() -> bool
+  return false
+
 # The system can use this memory until a program writes there again. Until then it is all 0.
 fn lend_memory(at: int, size: int)
   let from = bit_and(at + 4095, -4096)

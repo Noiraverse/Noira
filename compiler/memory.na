@@ -141,7 +141,7 @@ fn new_piece(class: int) -> int
       return run
   let gap = gap_after(need)
   let at = load(all_pieces)
-  if at + need + gap > load(all_pieces + 8)
+  if not has_room(all_pieces, at + need + gap)
     # Windows counts what is asked for and never used, so this is about as much as the program has already, from 1 MB up to `at_once`.
     let more = load(all_pieces + 2824)
     if more < 1048576
@@ -149,7 +149,8 @@ fn new_piece(class: int) -> int
     more = smaller(more, at_once())
     let room = need + more
     if gives_back()
-      room += map_size(room) + 8192
+      # In whole pages, because the end of it can come last and alone.
+      room = bit_and(room + map_size(room) + 12287, -4096)
     let bits = bit_and(at, 4080)
     # Where memory that nobody uses costs nothing, there is room behind this piece for a list that gets longer.
     let large = (need + at_once()) * 4
@@ -158,12 +159,48 @@ fn new_piece(class: int) -> int
       room = large
     else
       keep_rest(all_pieces)
-      at = more_memory(room)
+      at = begin_in_steps(all_pieces, room, need + gap + bits)
       store(all_pieces + 2824, load(all_pieces + 2824) + room)
+      if at != 0
+        store(all_pieces, at + bits + need + gap)
+        return at + bits
+      at = more_memory(room)
     store(all_pieces + 8, at + room - 64)
     at = begin_area(all_pieces, at, at, room) + bits
   store(all_pieces, at + need + gap)
   return at
+
+# An area of which only the beginning is there yet, and the rest comes when it's needed, see `has_room`. Gives back where new pieces begin
+# in it, or 0 where the system can't do that.
+fn begin_in_steps(all_pieces: int, room: int, need: int) -> int
+  let at = set_aside(room)
+  if at == 0
+    return 0
+  let ready = smaller(bit_and(4096 + map_size(room) + need + one_step() + 4159, -4096), room)
+  wake_memory(at, ready)
+  store(all_pieces + 8, at + ready - 64)
+  return begin_area(all_pieces, at, at, room)
+
+# How much of an area comes at once.
+fn one_step() -> int
+  return 262144
+
+# Whether new pieces can go on until `end`. More of the area comes for it when some is left. Of the last area, `all_pieces + 8` says how much
+# is there, and its own end how large it can get.
+fn has_room(all_pieces: int, end: int) -> bool
+  let ready = load(all_pieces + 8)
+  if end <= ready
+    return true
+  let area = load(all_pieces + 2808)
+  if area == 0
+    return false
+  let last = load(area + 16)
+  if end > last or ready >= last
+    return false
+  let to = smaller(bit_and(end + one_step() + 4159, -4096), last + 64)
+  wake_memory(ready + 64, to - ready - 64)
+  store(all_pieces + 8, to - 64)
+  return true
 
 # Processors first compare only the lowest 12 bits of two addresses. When a loop writes to a list while it reads from another
 # one whose address ends in the same bits, it takes them for the same place, and that can take 3 times as long. The sizes of
@@ -186,7 +223,10 @@ fn piece_alone(all_pieces: int, need: int) -> int
     return 0
   let at = large_memory(need * 32, 0)
   if at == 0
-    return 0
+    at = set_aside(need * 32)
+    if at == 0
+      return 0
+    wake_memory(at, bit_and(need + 8191, -4096))
   # Not all at the same place in a page, for the reason below.
   let first = at + 64 + bit_and(count, 7) * 576
   store(all_pieces + 2048, count + 1)
@@ -706,6 +746,9 @@ fn make_room(list: int, size: int)
     return
   let items = load(list + 16)
   let used = count * size
+  if used >= 1048576 and counts_unused()
+    # Not twice as much, but a quarter more, and then all of the piece that comes.
+    room = size_of_class(class_of(used + shift_right(used, 2))) / size
   if not grows_in_place(items, class_of(used), class_of(room * size))
     let larger = piece(room * size)
     copy(items, larger, used)
@@ -788,11 +831,16 @@ fn grows_in_place(at: int, class: int, wanted: int) -> bool
   if size_of_class(class) >= 4194304
     for i in 0..load(all_pieces + 2048)
       if load(all_pieces + 2064 + i * 16) == at
-        return at + size_of_class(wanted) <= load(all_pieces + 2072 + i * 16)
+        if at + size_of_class(wanted) > load(all_pieces + 2072 + i * 16)
+          return false
+        # Whole pages, also those that are partly there.
+        let from = bit_and(at + size_of_class(class), -4096)
+        wake_memory(from, bit_and(at + size_of_class(wanted) + 4095, -4096) - from)
+        return true
   let size = size_of_class(class)
   let larger = size_of_class(wanted)
   let end = at + larger + gap_after(larger)
-  if at + size + gap_after(size) != load(all_pieces) or end > load(all_pieces + 8)
+  if at + size + gap_after(size) != load(all_pieces) or not has_room(all_pieces, end)
     return false
   store(all_pieces, end)
   return true

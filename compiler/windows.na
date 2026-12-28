@@ -19,6 +19,15 @@ fn end_without_memory()
 fn large_memory(size: int, usual: int) -> int
   return 0
 
+# Addresses that belong to the program, or 0. Nothing is there until `wake_memory`, and Windows doesn't count them.
+fn set_aside(size: int) -> int
+  # MEM_RESERVE, PAGE_READWRITE
+  return win_VirtualAlloc(0, size, 8192, 4)
+
+# Whether the system counts memory that a program has asked for and never used.
+fn counts_unused() -> bool
+  return true
+
 fn lend_memory(at: int, size: int)
   return
 

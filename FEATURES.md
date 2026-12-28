@@ -600,6 +600,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.184
+
+- **Faster:** programs on Windows take memory only as they need it, in steps of 256 KB, and a list of 1 MB or more gets a quarter more room each time instead of twice as much. A program with 60 long lists that took 258 MB takes 167 MB now.
+
 ### 0.3.183
 
 - `free_unused()` also gives back small pieces. Where nothing is used in 32 KB or more beside each other, the system gets that memory, and a program can later use it for pieces of any size. Until now only free pieces of 256 KB and more went back, and only for the same size again. A program that kept 700 records out of 700 MB held 407 MB afterwards, and now holds 36. The first call takes about 25 ms for 50 MB of free pieces, and the next ones less than 1 ms.
