@@ -871,6 +871,8 @@ fn as_released(t: Tests, name: text, compiler: text, released: text) -> text or 
   try make_folder(root + "/build/stage0")
   try copy_with_uses("compiler", "main.na", root + "/compiler", [])
   try copy_with_uses("compiler", "first.na", root + "/compiler", [])
+  # The compiler has its name and version from here, so without it the bytes would differ.
+  try write_file(root + "/compiler/app.txt", read_file("compiler/app.txt"))
   try write_file(root + "/bootstrap.bat", read_file("bootstrap.bat"))
   try write_file(root + "/other.exe", read_file(t.compiler))
   try write_file(root + "/build/stage0/noira-0.exe", compiler)

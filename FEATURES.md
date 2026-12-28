@@ -585,6 +585,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.162
+
+- A test of the compiler copies `app.txt` too. Nothing in Noira changed.
+
 ### 0.3.161
 
 - **New:** `Page(2)` is the choice of an `enum` with two before it, so a program can keep choices in ints and read them back. `int(page)` was there already.
