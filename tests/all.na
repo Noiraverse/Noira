@@ -688,6 +688,9 @@ fn test_about(t: Tests) or mistake
     name += slice("One & Two", i, i + 1) + from_bytes([0])
   # Byte 70 is how many parts the program has, and the fourth is what it says about itself.
   check_that(t, "a program for Windows with a name", says(said, "exit 0") and file[70] == 4 and says(file, name), said)
+  # The end of the largest picture of the icon.
+  let icon = try read_file("assets/logo/noira.ico")
+  check_that(t, "a program for Windows with an icon", says(file, slice(icon, length(icon) - 1000, length(icon))), said)
   if on_windows()
     let ask = "$v = (Get-Item '" + out + "').VersionInfo; $v.ProductName + '|' + $v.FileDescription + '|' + $v.FileVersion + '|' + $v.FileVersionRaw"
     let answer = try output_of(t, "powershell", ["-NoProfile", "-Command", ask], "", false)

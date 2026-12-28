@@ -528,6 +528,19 @@ noira build notes.na --for mac --out Notes.app
 - You don't need an account at Apple. The Mac that built an app starts it, and so does one that got it with a USB stick or `scp`. When somebody downloads it with a browser, macOS refuses to start it until they allow it in the settings under Privacy & Security. Only apps that Apple has checked start without that, which takes a paid account, and Noira can't send them there.
 - An app with the same name is replaced. Any other folder with that name stays, and Noira says so.
 
+### Programs for Windows
+
+`app.txt` next to the program says what Windows shows about it:
+
+```
+name Notes
+version 1.2
+windows_icon notes.ico
+```
+
+- `name` and `version` are in the properties of the file and in the task manager. `version` can also name a file that has it.
+- `windows_icon` is an `.ico` file with the icon in several sizes, such as 16, 32, 48 and 256 dots. The Explorer and the taskbar show it. A program gets it for its own windows with `LoadIconW` and the number 1.
+
 ### Functions for other programs
 
 Programs in other languages, such as an engine written in Rust, can call functions written in Noira. Write `export` in front of those:
@@ -585,6 +598,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.175
+
+- **New:** a program for Windows can have an icon. `windows_icon notes.ico` in `app.txt` next to the program names it.
 
 ### 0.3.174
 

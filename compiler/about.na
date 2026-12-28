@@ -1,5 +1,5 @@
 noira 1
-# What a program for Windows says about itself: its name and its version, which the properties of the file, the task manager and programs that
+# What a program for Windows says about itself: its name, its icon and its version, which the properties of the file, the task manager and programs that
 # look for harmful ones show. They come from the same `app.txt` as those of apps for Macs and Android. A program without that file says nothing.
 # https://learn.microsoft.com/windows/win32/menurc/vs-versioninfo
 use code
@@ -22,29 +22,113 @@ fn about_program(program: Program, at: int) -> [int]
   let said = version_said(beside(file, ""), said_after(path, "version"))
   if said == ""
     said = "1.0"
-  let info = version_block(name, said)
-  # Three lists inside each other, each with one thing in it: the kind, where 16 is a version, its number, and the language, which is English.
-  for step in 0..3
-    for i in 0..3
-      add(out, 0, 4)
-    add(out, 0, 2)
-    add(out, 1, 2)
-    if step == 0
-      add(out, 16, 4)
-      add(out, 2147483648 + 24, 4)
-    else if step == 1
-      add(out, 1, 4)
-      add(out, 2147483648 + 48, 4)
-    else
-      add(out, 1033, 4)
-      add(out, 72, 4)
-  # Where the block is in memory, and its size. It comes 8 bytes later.
-  add(out, at + 88, 4)
-  add(out, length(info), 4)
-  add(out, 0, 8)
-  for b in info
-    push(out, b)
+  let wanted = said_after(path, "windows_icon")
+  let icon = ""
+  if wanted != ""
+    icon = icon_file(beside(file, wanted))
+  let pictures = 0
+  if icon != ""
+    pictures = two_bytes(icon, 4)
+  # Each picture of the icon (3), then the list of them (14), which goes by their numbers, and then the version (16).
+  let kinds: [int] = []
+  let numbers: [int] = []
+  let things: [[int]] = []
+  let list: [int] = []
+  add_text_bytes(list, icon, 0, 6)
+  for i in 0..pictures
+    let one = 6 + i * 16
+    let from = two_bytes(icon, one + 12) + two_bytes(icon, one + 14) * 65536
+    let size = two_bytes(icon, one + 8) + two_bytes(icon, one + 10) * 65536
+    let picture: [int] = []
+    add_text_bytes(picture, icon, from, from + size)
+    push(kinds, 3)
+    push(numbers, i + 1)
+    push(things, picture)
+    add_text_bytes(list, icon, one, one + 12)
+    add(list, i + 1, 2)
+  if pictures > 0
+    push(kinds, 14)
+    push(numbers, 1)
+    push(things, list)
+  push(kinds, 16)
+  push(numbers, 1)
+  push(things, version_block(name, said))
+  add_things(out, kinds, numbers, things, at)
   return out
+
+# Lists inside each other: the kinds, the numbers of each kind, and the language of each thing, which is English. Then come the places of the
+# things in memory with their sizes, and at the end the things themselves. Things of a kind stand next to each other.
+fn add_things(out: [int], kinds: [int], numbers: [int], things: [[int]], at: int)
+  let count = length(things)
+  let starts: [int] = []
+  for i in 0..count
+    if i == 0 or kinds[i] != kinds[i - 1]
+      push(starts, i)
+  push(starts, count)
+  let groups = length(starts) - 1
+  let second = 16 + groups * 8
+  let third = second + groups * 16 + count * 8
+  let places = third + count * 24
+  add_list_start(out, groups)
+  for i in 0..groups
+    add(out, kinds[starts[i]], 4)
+    add(out, 2147483648 + second + i * 16 + starts[i] * 8, 4)
+  for i in 0..groups
+    add_list_start(out, starts[i + 1] - starts[i])
+    for j in starts[i]..starts[i + 1]
+      add(out, numbers[j], 4)
+      add(out, 2147483648 + third + j * 24, 4)
+  for i in 0..count
+    add_list_start(out, 1)
+    add(out, 1033, 4)
+    add(out, places + i * 16, 4)
+  let next = places + count * 16
+  for i in 0..count
+    add(out, at + next, 4)
+    add(out, length(things[i]), 4)
+    add(out, 0, 8)
+    next += (length(things[i]) + 7) / 8 * 8
+  for i in 0..count
+    let thing = things[i]
+    for b in thing
+      push(out, b)
+    while length(out) % 8 != 0
+      push(out, 0)
+
+fn add_list_start(out: [int], count: int)
+  add(out, 0, 8)
+  add(out, 0, 4)
+  add(out, 0, 2)
+  add(out, count, 2)
+
+fn add_text_bytes(out: [int], what: text, from: int, to: int)
+  for i in from..to
+    if i < length(what)
+      push(out, what[i])
+
+fn two_bytes(what: text, at: int) -> int
+  return what[at] + what[at + 1] * 256
+
+# The icon for Windows, a file with pictures of several sizes that ends in `.ico`. https://learn.microsoft.com/windows/win32/menurc/resdir
+fn icon_file(path: text) -> text
+  if not exists(path)
+    print_error("app.txt: can't read the icon " + path)
+    exit(2)
+  let what = read_file(path)
+  let right = length(what) > 22 and two_bytes(what, 0) == 0 and two_bytes(what, 2) == 1 and two_bytes(what, 4) > 0
+  if right
+    let count = two_bytes(what, 4)
+    right = length(what) >= 6 + count * 16
+    for i in 0..count
+      if right
+        let one = 6 + i * 16
+        let size = two_bytes(what, one + 8) + two_bytes(what, one + 10) * 65536
+        let from = two_bytes(what, one + 12) + two_bytes(what, one + 14) * 65536
+        right = from + size <= length(what)
+  if not right
+    print_error("app.txt: the icon " + path + " isn't an .ico file.")
+    exit(2)
+  return what
 
 # What stands behind `word` in its line of `app.txt`.
 fn said_after(path: text, word: text) -> text

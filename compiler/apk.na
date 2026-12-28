@@ -66,8 +66,11 @@ fn wishes_for_app(file: text, out: text) -> AppWishes
         files_in(w, what)
       else if word == "icon" and what != ""
         w.icon = app_icon(folder + what, path)
+      else if word == "windows_icon" and what != ""
+        # Only programs for Windows have it.
+        continue
       else
-        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `version` and one such as 1.2 or 1.2.3 or a file next to this one with that in it, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper`, `sets_wallpaper`, `opens_notifications`, `locks_phone`, `shows_widgets`, `switches_phone`, `upright` and `owner` alone.")
+        bad_wish(path + ":" + text(i + 1) + ": a line here is `name` and the name of the app, `icon` and a PNG picture next to this file, `windows_icon` and an .ico file for Windows, `version` and one such as 1.2 or 1.2.3 or a file next to this one with that in it, `id` and one such as com.example.notes, `files` and a file or folder next to this file that the app brings with it, or one of `home`, `wallpaper`, `sets_wallpaper`, `opens_notifications`, `locks_phone`, `shows_widgets`, `switches_phone`, `upright` and `owner` alone.")
   if w.id == ""
     w.id = id_of_app(w.name)
     if w.id == "noira.app_"
