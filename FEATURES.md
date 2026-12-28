@@ -586,6 +586,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.173
+
+- **Faster:** the compiler also reads and checks a program on all cores, on Windows and on Linux for x64. With 4 of them, `noira check` takes a third of the time for Noice's notes app, and `noira build` less than half.
+
 ### 0.3.172
 
 - **Fixed:** `noira version` said nothing in 0.3.171, because its number was missing.

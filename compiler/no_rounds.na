@@ -1,5 +1,5 @@
 noira 1
-use pieces
+use jobs
 
 # `first.na` is built by an older compiler that doesn't have these functions, so there they do nothing. `rounds.na` says what they are for.
 
@@ -21,10 +21,10 @@ fn mark_program(path: text) -> bool
 fn count_cores() -> int
   return 1
 
-fn on_all_cores(work: Work, count: int)
+fn on_all_cores(job: Job, count: int)
   for i in 0..count
-    thread_work(work, i)
+    thread_work(job, i)
 
-fn next_number(work: Work) -> int
-  work.next += 1
-  return work.next - 1
+fn next_number(job: Job) -> int
+  job.next += 1
+  return job.next - 1

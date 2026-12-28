@@ -130,9 +130,7 @@ fn name_of_choice(c: Checker, e: Expr, type: text) -> Expr
   return out
 
 fn use_choices(c: Checker)
-  let program = c.program
-  if program and not is_in(program.extras, "choice_names.na")
-    push(program.extras, "choice_names.na")
+  add_new_name(c.extras, "choice_names.na")
 
 fn all_choices(at: Expr, r: Record) -> Expr
   return fixed_text(at, join(choices_of(r), " "))
@@ -332,8 +330,6 @@ fn case_of(c: Checker, e: Expr, r: Record?, seen: [text]) -> Expr
 
 # After this, a choice is an int.
 fn take_choices_out(program: Program)
-  if length(program.enums) == 0
-    return
   for r in program.records
     for f in r.fields
       if kind_of(f.type) == "enum"
@@ -348,7 +344,6 @@ fn take_choices_out(program: Program)
     f.gives = made_int(f.gives)
     for p in f.params
       p.type = made_int(p.type)
-    make_ints(f.body)
 
 fn made_int(type: text) -> text
   if type == ""

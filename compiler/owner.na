@@ -20,6 +20,7 @@ use lex
 use parse
 use check
 use flat
+use jobs
 
 # What a name holds. `how` is `own`, `lend` for something borrowed, or `plain` when nobody has to free it. A borrowed one
 # comes from the names in `roots`, and `edges` are all fields and lists on the way from there, such as `Ui.last` or `[Job]`.
@@ -57,46 +58,102 @@ record Moment held:[Held] reached=true
 # A loop: how many names there were around it, and how things are at each `break` and `continue`.
 record Round outer=0 depth=0 ends:[Moment] nexts:[Moment]
 
-# `frees` has for each function what it can free.
-record Owner program:Program frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Finding] kinds:[text] gives="" fresh_names=0 lendings:[Lending] at=0 owning:[bool] depth=0 sets:[text] more=false nothing:[text] nowhere:[int] called:[[int]] now=0
+# `frees` has for each function what it can free, and `lendings` what it lends. `mine` only has that of the function at hand. `writing` is
+# when the lines that free something get written, and `wanted` are the names that need the number of a type then.
+record Owner program:Program frees:[Frees] held:[Held] count=0 reached=true rounds:[Round] sure=false again=false mistakes:[Finding] gives="" fresh_names=0 lendings:[Lending] mine:[Lending] at=0 owning:[bool] depth=0 sets:[text] nothing:[text] nowhere:[int] now=0 writing=false wanted:[Wanted]
+
+# A line or a value whose function depends on a type, such as `@drop_7` for the type with the number 7. `how` says what gets that number.
+record Wanted line:Stmt value:Expr how="" type=""
+
+# What all threads see. `what` is what they do for the functions in `order`: "reach", "lend" or "write". The other lists have something for each
+# function. `called` are the numbers of those that it calls, `owning` is for `let_own`, and `seen` says when `find_lending` last looked at it.
+record Owning program:Program what="" order:[int] now=0 frees:[Frees] reaches:[Reach] called:[[int]] lendings:[Lending] mine:[Lending] owning:[[bool]] seen:[int] wanted:[[Wanted]] mistakes:[[Finding]]
 
 # Everything that breaks the rules. `kinds` are the types that something frees, and more of them are added.
+#
+# Several threads do this together, each with an `Owner` and a function of its own. They all see what other functions lend as it was when
+# they began, so it doesn't matter who is first.
 fn check_owners(program: Program, kinds: [text]) -> [Finding]
-  let o = Owner(program=program, kinds=kinds)
+  let work = Owning(program=program)
+  ready_to_share(program)
   find_fresh(program)
-  find_drops(o, program)
+  find_drops(work, program)
   let looked_at: [int] = []
+  let seen: [int] = []
   for i in 0..length(program.functions)
     let f = program.functions[i]
-    push(o.lendings, Lending())
+    push(work.lendings, Lending())
+    push(work.mine, Lending())
+    push(work.owning, [])
+    push(work.wanted, [])
+    push(work.mistakes, [])
+    push(seen, 0)
     if f.outside == "" and not is_raw(program, f.file) and (program.rules >= 2 or not has_newer(program) or program.newer[f.file] >= 2)
       push(looked_at, i)
   # Which functions lend something depends on those that they call, so this goes on until nothing is new.
   # Whoever calls nothing that lends more than the last time would find the same again.
-  let seen: [int] = []
-  for f in program.functions
-    push(seen, 0)
-  o.now = 1
-  o.more = true
-  while o.more
-    o.more = false
+  work.what = "lend"
+  let more = true
+  while more
+    work.order = []
     for i in looked_at
-      if has_owner(program.functions[i].gives) and (seen[i] == 0 or calls_newer(o, i, seen[i]))
-        o.now += 1
-        seen[i] = o.now
-        find_lending(o, program, i)
+      if has_owner(program.functions[i].gives) and (seen[i] == 0 or calls_newer(work, i, seen[i]))
+        push(work.order, i)
+    work.now += 1
+    own_together(work, 24)
+    more = false
+    for i in work.order
+      seen[i] = work.now
+      work.lendings[i] = work.mine[i]
+      more = more or work.lendings[i].changed == work.now
+  work.what = "write"
+  work.order = looked_at
+  work.seen = seen
+  own_together(work, 16)
+  let mistakes: [Finding] = []
   for i in looked_at
-    if seen[i] == 0
-      find_lending(o, program, i)
+    for w in work.wanted[i]
+      give_number(w, kinds)
+    for m in work.mistakes[i]
+      push(mistakes, m)
+  return without_repeats(program, sorted(mistakes))
+
+fn own_together(work: Owning, each: int)
+  run_job(Job(owners=work), count_threads(length(work.order), each))
+
+# What one thread does.
+fn own_some(job: Job, work: Owning)
+  let program = work.program
+  if not program
+    return
+  let o = Owner(program=program, frees=work.frees, lendings=work.lendings, now=work.now)
+  while true
+    let at = next_number(job)
+    if at >= length(work.order)
+      return
+    let i = work.order[at]
+    if work.what == "reach"
+      reach_one(work, program, i)
     else
-      start_with(o, program, i)
-    write_owners(o, program.functions[i])
-  return without_repeats(program, sorted(o.mistakes))
+      o.owning = work.owning[i]
+      if work.what == "lend" or work.seen[i] == 0
+        find_lending(o, program, i)
+      else
+        start_with(o, program, i)
+      if work.what == "write"
+        write_owners(o, program.functions[i])
+        work.wanted[i] = o.wanted
+        work.mistakes[i] = o.mistakes
+        o.wanted = []
+        o.mistakes = []
+      else
+        work.mine[i] = o.mine[0]
+      work.owning[i] = o.owning
 
 # Whether this function calls one that lends more since then.
-fn calls_newer(o: Owner, i: int, since: int) -> bool
-  for at in o.called[i]
-    if at >= 0 and o.lendings[at].changed >= since
+fn calls_newer(work: Owning, i: int, since: int) -> bool
+  for at in work.called[i]
+    if at >= 0 and work.lendings[at].changed >= since
       return true
   return false
 
@@ -107,6 +164,9 @@ fn start_with(o: Owner, program: Program, i: int)
   o.sets = sets
   o.at = i
   o.gives = f.gives
+  o.fresh_names = 0
+  let before = o.lendings[i]
+  o.mine = [Lending(roots=slice(before.roots, 0, length(before.roots)), edges=copied_names(before.edges), line=before.line, changed=before.changed)]
 
 # Looks at a function until nothing changes, and finds out what it lends.
 fn find_lending(o: Owner, program: Program, i: int)
@@ -124,6 +184,7 @@ fn find_lending(o: Owner, program: Program, i: int)
 fn write_owners(o: Owner, f: Function)
   let sets = o.sets
   o.sure = true
+  o.writing = true
   begin_function(o, f, sets)
   let body = walk(o, f.body)
   if o.reached
@@ -135,6 +196,7 @@ fn write_owners(o: Owner, f: Function)
       mine.own = "dup"
       body = with_first(Stmt(file=p.file, line=p.line, col=p.col, kind="set", op="=", args=[called(p.name, p.type, p.file, p.line), mine]), body)
   f.body = body
+  o.writing = false
 
 # Marks the calls that lend something. `lent` are names of `tries.na` for those, which have nothing to hand over then.
 fn mark_lent(o: Owner, body: [Stmt], lent: [text])
@@ -178,6 +240,8 @@ fn lending_of(o: Owner, name: text) -> Lending?
   if program
     let i = number_of_function(program, name)
     if i >= 0 and i < length(o.lendings)
+      if i == o.at
+        return o.mine[0]
       return o.lendings[i]
   return none
 
@@ -244,11 +308,40 @@ fn same_kind(a: text, b: text) -> bool
     return name_of(a) == name_of(b)
   return same_type(a, b)
 
-# The function that frees something of this type.
-fn freeing(o: Owner, type: text) -> text
+# The function that frees something of this type. It has the number of the type in its name, which `give_number` adds later, because
+# that depends on what other functions free.
+fn freeing(type: text) -> text
   if type == "" or kind_of(type) == "text" or kind_of(type) == "bytes"
     return "@drop_text"
-  return "@drop_" + text(kind_number(o.kinds, type))
+  return "@drop_"
+
+fn want(o: Owner, w: Wanted)
+  if o.writing and w.type != ""
+    push(o.wanted, w)
+
+fn free_after(o: Owner, e: Expr, type: text)
+  e.after = freeing(type)
+  if e.after == "@drop_"
+    want(o, Wanted(value=e, how="after", type=type))
+
+fn free_before(o: Owner, s: Stmt, type: text)
+  s.name = freeing(type)
+  if s.name == "@drop_"
+    want(o, Wanted(line=s, type=type))
+
+fn give_number(w: Wanted, kinds: [text])
+  let number = kind_number(kinds, w.type)
+  let line = w.line
+  let value = w.value
+  if line
+    line.name = "@drop_" + text(number)
+  if value
+    if w.how == "after"
+      value.after = "@drop_" + text(number)
+    else if w.how == "number"
+      value.value = number
+    else
+      value.name = w.how + text(number)
 
 # Which functions give back something new, which the caller owns then. This only says so when each value that could be given
 # back is new for sure.
@@ -260,8 +353,6 @@ fn find_fresh(program: Program)
       if not f.fresh and has_owner(f.gives) and f.outside == "" and gives_fresh(program, f, f.body)
         f.fresh = true
         more = true
-  for f in program.functions
-    mark_fresh(program, f.body)
 
 # Whether a `return` in here gives something new. A function that has one can't lend something in another.
 fn gives_fresh(program: Program, f: Function, body: [Stmt]) -> bool
@@ -341,26 +432,24 @@ fn mark_fresh_in(program: Program, e: Expr)
 
 # What the functions free.
 
-fn find_drops(o: Owner, program: Program)
-  let reaches: [Reach] = []
-  for f in program.functions
-    let r = reach_of(f, program.rules >= 2)
-    let out = Frees()
-    add_body_drops(f.name, f.body, out, r)
-    push(o.frees, out)
-    push(reaches, r)
-  for r in reaches
-    for call in r.calls
-      push(r.called, number_of_function(program, call.name))
-      push(r.given, [])
-    push(o.called, r.called)
+fn find_drops(work: Owning, program: Program)
+  for i in 0..length(program.functions)
+    push(work.order, i)
+    push(work.frees, Frees())
+    push(work.reaches, Reach())
+    push(work.called, [])
+  work.what = "reach"
+  own_together(work, 24)
+  let reaches = work.reaches
+  # Whoever is called comes first, so nearly all of them only have to be looked at once.
+  let order = callees_first(work.called)
   # `changed` says when the drops of a function last got more, and `seen` when its caller last looked at all of them. Most don't change
   # any more after the first round.
   let now = 1
   let more = true
   while more
     more = false
-    for i in 0..length(reaches)
+    for i in order
       let r = reaches[i]
       let before = r.seen
       now += 1
@@ -369,7 +458,7 @@ fn find_drops(o: Owner, program: Program)
         if r.called[j] < 0
           continue
         let call = r.calls[j]
-        let frees = o.frees[r.called[j]]
+        let frees = work.frees[r.called[j]]
         if frees.changed < before
           continue
         let given = r.given[j]
@@ -386,9 +475,47 @@ fn find_drops(o: Owner, program: Program)
               for number in inside.of
                 if not has_number(through, number)
                   push(through, number)
-          if add_drop(o.frees[i], frees.drops[k], through)
+          if add_drop(work.frees[i], frees.drops[k], through)
             more = true
-            o.frees[i].changed = now
+            work.frees[i].changed = now
+
+# All functions, each behind those that it calls, as far as they don't call each other in a circle.
+fn callees_first(called: [[int]]) -> [int]
+  let out: [int] = []
+  # How many of its calls were looked at, or -1 before anything was.
+  let looked: [int] = []
+  for calls in called
+    push(looked, -1)
+  let open: [int] = []
+  for first in 0..length(called)
+    if looked[first] < 0
+      looked[first] = 0
+      push(open, first)
+    while length(open) > 0
+      let i = open[length(open) - 1]
+      if looked[i] == length(called[i])
+        push(out, i)
+        pop(open)
+      else
+        let next = called[i][looked[i]]
+        looked[i] += 1
+        if next >= 0 and looked[next] < 0
+          looked[next] = 0
+          push(open, next)
+  return out
+
+fn reach_one(work: Owning, program: Program, i: int)
+  let f = program.functions[i]
+  mark_fresh(program, f.body)
+  let r = reach_of(f, program.rules >= 2)
+  let out = Frees()
+  add_body_drops(f.name, f.body, out, r)
+  for call in r.calls
+    push(r.called, number_of_function(program, call.name))
+    push(r.given, [])
+  work.frees[i] = out
+  work.reaches[i] = r
+  work.called[i] = r.called
 
 # Goes through a function until no name can be inside of more. This doesn't look at the order of the lines.
 fn reach_of(f: Function, kept: bool) -> Reach
@@ -847,7 +974,7 @@ fn use_value_owned(o: Owner, e: Expr) -> Lent?
   let from = look(o, e)
   e.after = ""
   if is_new(e)
-    e.after = freeing(o, e.type)
+    free_after(o, e, e.type)
     return none
   return from
 
@@ -1211,15 +1338,18 @@ fn look_builtin(o: Owner, e: Expr)
     else if kind_of(type) == "bytes"
       e.name = "@copy_bytes"
     else
-      e.name = "@copy_" + text(kind_number(o.kinds, type))
+      want(o, Wanted(value=e, how="@copy_", type=type))
   if e.name == "slice" and kind_of(type) == "list" and needs_care(item_of(type))
-    use_own_slice(o.kinds, e, type)
+    want(o, Wanted(value=e, how="@slice_", type=type))
+    add_own_place(e)
   let list = e.args
   if e.name == "@clear" and length(list) == 1 and holds_care(list[0].type)
     let what = list[0].type
     if what != ""
       # `lower.na` calls the function with this number first.
-      push(list, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=kind_number(o.kinds, what)))
+      let number = Expr(file=e.file, line=e.line, col=e.col, kind="int")
+      push(list, number)
+      want(o, Wanted(value=number, how="number", type=what))
 
 # Whether a list has items that have to be freed.
 fn holds_care(type: text) -> bool
@@ -1234,6 +1364,9 @@ fn has_text_keys(type: text) -> bool
 
 fn use_own_slice(kinds: [text], e: Expr, type: text)
   e.name = "@slice_" + text(kind_number(kinds, type))
+  add_own_place(e)
+
+fn add_own_place(e: Expr)
   push(e.args, Expr(file=e.file, line=e.line, col=e.col, kind="int", value=shift_left(e.file + 1, 48) + shift_left(e.line, 24) + e.col))
 
 # Lines.
@@ -1272,8 +1405,10 @@ fn add_drops(o: Owner, out: [Stmt], outer: int, file: int, line: int)
     i -= 1
     let h = o.held[i]
     if h.how == "own" and h.name != ""
-      let call = Expr(file=file, line=line, col=1, kind="call", name=freeing(o, h.type), args=[called(h.name, h.type, file, line)])
+      let call = Expr(file=file, line=line, col=1, kind="call", name=freeing(h.type), args=[called(h.name, h.type, file, line)])
       call.type = plain("nothing")
+      if call.name == "@drop_"
+        want(o, Wanted(value=call, how="@drop_", type=h.type))
       push(out, Stmt(file=file, line=line, col=1, kind="call", args=[call]))
 
 fn walk_line(o: Owner, body: [Stmt], at: int, out: [Stmt])
@@ -1332,7 +1467,7 @@ fn give_back_value(o: Owner, e: Expr)
   if has_owner(e.type) and lends(o, e)
     return
   hand_over(o, e, "what the function gives back")
-  let from = o.lendings[o.at]
+  let from = o.mine[0]
   if length(from.roots) > 0 and has_owner(e.type)
     let f = function_at(o)
     let whose = "what it got"
@@ -1357,7 +1492,7 @@ fn lends(o: Owner, e: Expr) -> bool
     # The next look has to find the same as this one.
     go_to(o, before)
     o.sure = sure
-  let to = o.lendings[o.at]
+  let to = o.mine[0]
   if not from or length(from.roots) == 0
     return e.kind == "name"
   for root in from.roots
@@ -1378,11 +1513,9 @@ fn lends(o: Owner, e: Expr) -> bool
     if not has_number(to.roots, root)
       push(to.roots, root)
       to.changed = o.now
-      o.more = true
   for edge in from.edges
     if add_once(to.edges, edge)
       to.changed = o.now
-      o.more = true
   return true
 
 fn is_borrowed_parameter(o: Owner, number: int) -> bool
@@ -1472,7 +1605,7 @@ fn walk_set(o: Owner, s: Stmt)
         h.path = []
         h.exact = true
       return
-    s.name = freeing(o, h.type)
+    free_before(o, s, h.type)
     if s.op != "="
       if h.gone != ""
         look(o, target)
@@ -1502,7 +1635,7 @@ fn walk_set(o: Owner, s: Stmt)
     hand_over(o, value, "`" + shown_place(target) + "`")
   release(o, kept, values)
   if needs_care(target.type)
-    s.name = freeing(o, target.type)
+    free_before(o, s, target.type)
     if from
       free_inside(o, from, [edge_of(target)], s.line)
       still_reach(o, value, further(from, edge_of(target)), followers)

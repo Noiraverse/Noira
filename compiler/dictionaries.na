@@ -6,9 +6,7 @@ use parse
 use check
 
 fn use_dictionaries(c: Checker)
-  let program = c.program
-  if program and not is_in(program.extras, "dictionary.na")
-    push(program.extras, "dictionary.na")
+  add_new_name(c.extras, "dictionary.na")
 
 fn can_be_key(type: text) -> bool
   return kind_of(type) == "int" or kind_of(type) == "text" or kind_of(type) == "enum"
@@ -213,8 +211,6 @@ fn take_dictionaries_out(program: Program)
     f.gives = made_list(f.gives)
     for p in f.params
       p.type = made_list(p.type)
-    make_lists(f.body)
-    f.body = without_entry_loops(Unrolled(), f.body)
 
 fn made_list(type: text) -> text
   if type == "" or type[0] != 91 and type[0] != 123

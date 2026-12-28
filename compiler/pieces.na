@@ -14,13 +14,14 @@ use middle
 use lower
 use shorten
 use x64
+use jobs
 
-# What the threads do together. `next` has to be the first field, because `next_number` counts in it. `order` has the functions,
+# What the threads do together. `order` has the functions,
 # and `first_own` the first label that belongs to one of them only. `keeps` is whether something that a function makes has to stay.
 #
 # For each function, `by` is the thread that made its piece, or -1. `from` and `to` are where it is in the code of that one, and
 # `first` and `last` where its fixes are in `placed`. `even` is what its address has to be divided by.
-record Work next=0 whole:Whole main:Code order:[int] helpers:[Helper] first_own=0 lists=0 keeps=false by:[int] from:[int] to:[int] first:[int] last:[int] even:[int]
+record Work whole:Whole main:Code order:[int] helpers:[Helper] first_own=0 lists=0 keeps=false by:[int] from:[int] to:[int] first:[int] last:[int] even:[int]
 
 # One of the threads. `moved` says where in the program's `fixed` its own bytes are, or -1, and `text_at` and `pool_at` which
 # text or number is there.
@@ -43,34 +44,21 @@ fn new_work(w: Whole, a: Code) -> Work
     push(out.even, 16)
   return out
 
-# How many threads are worth it. Starting one takes about as long as a few small functions.
-fn count_helpers(work: Work) -> int
-  if work.keeps or length(work.order) < 24
-    return 1
-  let out = count_cores()
-  if out > 16
-    out = 16
-  if out > length(work.order) / 12
-    out = length(work.order) / 12
-  return out
-
+# Writes the pieces of the functions in `order`.
 fn write_pieces(work: Work)
-  work.next = 0
-  let count = count_helpers(work)
+  let count = 1
+  if not work.keeps
+    count = count_threads(length(work.order), 12)
   while length(work.helpers) < count
     push(work.helpers, Helper())
-  if count == 1
-    thread_work(work, 0)
-  else
-    on_all_cores(work, count)
+  run_job(Job(pieces=work), count)
 
-# `on_all_cores` calls this on each thread.
-fn thread_work(work: Work, number: int)
+fn write_some_pieces(job: Job, work: Work, number: int)
   let h = work.helpers[number]
   if not h.code
     begin_work(work, h)
   while true
-    let i = next_number(work)
+    let i = next_number(job)
     if i >= length(work.order)
       return
     write_piece(work, h, number, work.order[i])

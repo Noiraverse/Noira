@@ -2,6 +2,7 @@ noira 1
 # Reads a program and every file it uses.
 use lex
 use parse
+use jobs
 
 # `paths` says where each file is, and `program.files` how it is called. `unreadable` says which file can't be read.
 # `texts` are those of the first files, if something has read them already. `mistake` is what `find_used` found, until `load` adds it to the others.
@@ -10,6 +11,10 @@ use parse
 # `asked` has one `use` line for each file that was looked for, because asking the system takes long.
 # With `goes_on`, a file that isn't there counts as an empty one, and is in `absent`.
 record Loaded program:Program paths:[text] texts:[text] mistake:Finding mistakes:[Finding] asked:[Use] known:[text] briefs:[text] absent:[text] goes_on=false unreadable=""
+
+# What several threads do together: they read the files with the numbers in `order`, from their texts in `sources`. The other lists have something
+# for each file of the program.
+record Loading order:[int] sources:[text] lexed:[Lexed] parts:[Program] wrong:[[Finding]] raw:[bool]
 
 fn load(path: text) -> Loaded
   return load_any(path, is_older_part(folder_of(path)))
@@ -29,9 +34,12 @@ fn load_any(path: text, older: bool) -> Loaded
   load_all(out, program)
   return out
 
-# Reads every file in `out.paths`. Those that are found on the way are added to the end.
+# Reads every file in `out.paths`. Those that are found on the way are added to the end. All that are known already are read at once.
 fn load_all(out: Loaded, program: Program)
+  let work = Loading()
   for i in 0..1000000
+    if i == length(work.sources)
+      read_together(out, program, work)
     if i == length(out.paths)
       keep_found(out, circle_in(program))
       return
@@ -44,17 +52,19 @@ fn load_all(out: Loaded, program: Program)
       out.unreadable = line_that_asked(program, out.paths, file) + "can't read " + file + in_libraries(file, out.paths[0])
       return
     push(program.files, slice(file, length(program.folder), length(file)))
-    let source = ""
-    if i < length(out.texts)
-      source = out.texts[i]
-    else if there
-      source = source_of(out, file)
-    let lexed = lex(source)
+    let lexed = work.lexed[i]
     let begins = length(out.mistakes)
     for m in lexed.mistakes
       m.file = i
       push(out.mistakes, m)
-    for m in parse_all(lexed.lines, i, program)
+    let wrong = work.wrong[i]
+    let first = wrong_header(lexed.lines, i, program)
+    if first
+      program.broken = true
+      wrong = [first]
+    else
+      join_things(program, work.parts[i])
+    for m in wrong
       # Whatever keeps the first line from being read was said already.
       if begins == length(out.mistakes) or out.mistakes[begins].line != m.line
         push(out.mistakes, m)
@@ -64,6 +74,45 @@ fn load_all(out: Loaded, program: Program)
         find_used(out, program, u)
         keep_found(out, out.mistake)
         out.mistake = none
+
+fn read_together(out: Loaded, program: Program, work: Loading)
+  work.order = []
+  let size = 0
+  for i in length(work.sources)..length(out.paths)
+    let source = ""
+    if i < length(out.texts)
+      source = out.texts[i]
+    else if exists(out.paths[i])
+      source = source_of(out, out.paths[i])
+    size += length(source)
+    push(work.sources, source)
+    push(work.lexed, Lexed())
+    push(work.parts, Program())
+    push(work.wrong, [])
+    push(work.raw, is_raw(program, i))
+    # The largest one first.
+    let at = length(work.order)
+    push(work.order, i)
+    while at > 0 and length(work.sources[work.order[at - 1]]) < length(source)
+      work.order[at] = work.order[at - 1]
+      at -= 1
+    work.order[at] = i
+  let count = count_threads(size, 16384)
+  if count > length(work.order)
+    count = length(work.order)
+  if count > 0
+    run_job(Job(loading=work), count)
+
+# What one thread does.
+fn read_files(job: Job, work: Loading)
+  while true
+    let at = next_number(job)
+    if at >= length(work.order)
+      return
+    let i = work.order[at]
+    let lexed = lex(work.sources[i])
+    work.lexed[i] = lexed
+    work.wrong[i] = parse_things(lexed.lines, i, work.raw[i], work.parts[i])
 
 # The same library can be in several programs, each with a copy, so for its files only the path from `libraries` on counts.
 fn place_of_file(path: text) -> text

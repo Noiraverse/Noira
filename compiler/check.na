@@ -8,6 +8,7 @@ use parse
 use tries
 use views
 use choices
+use jobs
 use constants
 use dictionaries
 use load
@@ -27,7 +28,15 @@ record Local name="" type="" file=0 line=0 col=0 used=false
 
 # `checked` has the records that are known to be there, as written: `node.left`. `unsettled` counts the calls that
 # could have undone that.
-record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside=-1 covered=false trying=false risky=0 constant=false shaders:[text] mistakes:[Finding] heads:[int] nexts:[int]
+record Checker program:Program builtins:[Builtin] locals:[Local] loops=0 checked:[text] unsettled=0 gives="" inside=-1 covered=false trying=false risky=0 constant=false shaders:[text] mistakes:[Finding] warnings:[Finding] extras:[text] asked:[Asked] heads:[int] nexts:[int]
+
+# A line that does nothing with what `name` gives back, which is a mistake when that function does nothing else. Only once all functions
+# are checked is it clear what they do.
+record Asked line:Expr name=""
+
+# What several threads do together for the functions with the numbers in `order`: settle their "names", "check" them, or "simplify" them. The lists have something
+# for each function, and `names` are the built-in functions that a loop can go through one at a time.
+record Checking program:Program what="" more:[text] order:[int] mistakes:[[Finding]] warnings:[[Finding]] asked:[[Asked]] shaders:[[text]] extras:[[text]] names:[text]
 
 # `shaders` are those that the program made SPIR-V of.
 
@@ -153,6 +162,52 @@ fn check(program: Program) -> [Finding]
 
 # `more` has built-in functions that only this program can use, and then it needs no `main`.
 fn check_with(program: Program, more: [text]) -> [Finding]
+  let c = new_checker(program, more)
+  if (program.rules >= 2 or has_newer(program)) and not find_record(program, "mistake")
+    push(program.records, mistake_record())
+    if not find_enum(program, "Mistake")
+      push(program.enums, kinds_of_mistakes())
+  check_enums(c, program)
+  check_signatures(c, program, length(more) == 0)
+  check_records(c, program)
+  check_constants(c, program)
+  let work = Checking(program=program, what="check", more=more)
+  for i in 0..length(program.functions)
+    let f = program.functions[i]
+    push(work.mistakes, [])
+    push(work.warnings, [])
+    push(work.asked, [])
+    push(work.shaders, [])
+    push(work.extras, [])
+    # What is missing in a broken one would look like more mistakes. `shaders.na` looks at those for the graphics card.
+    if not f.broken and f.shader == ""
+      push(work.order, i)
+  check_together(work, 16)
+  for i in work.order
+    add_findings(c.mistakes, work.mistakes[i])
+    add_findings(c.warnings, work.warnings[i])
+    for name in work.shaders[i]
+      add_new_name(c.shaders, name)
+    for name in work.extras[i]
+      add_new_name(c.extras, name)
+    for a in work.asked[i]
+      push(c.asked, a)
+  say_useless(c, program)
+  check_shaders(c, program)
+  if length(c.mistakes) == 0
+    check_steady(c, program)
+  warn_of_unused(c, program)
+  add_findings(program.warnings, c.warnings)
+  sorted(program.warnings)
+  if length(c.mistakes) == 0 and not program.only_types
+    take_shaders_out(program)
+    take_constants_out(program)
+    simplify(c, program, work)
+  for name in c.extras
+    add_new_name(program.extras, name)
+  return sorted(c.mistakes)
+
+fn new_checker(program: Program, more: [text]) -> Checker
   let c = Checker(program=program, builtins=builtins())
   if program.rules >= 2 and not program.runtime_functions
     push(c.builtins, builtin("copy:o:="))
@@ -166,47 +221,116 @@ fn check_with(program: Program, more: [text]) -> [Finding]
       push(c.builtins, one)
   for f in more
     push(c.builtins, builtin(f))
-  if (program.rules >= 2 or has_newer(program)) and not find_record(program, "mistake")
-    push(program.records, mistake_record())
-    if not find_enum(program, "Mistake")
-      push(program.enums, kinds_of_mistakes())
-  check_enums(c, program)
-  check_signatures(c, program, length(more) == 0)
-  check_records(c, program)
-  check_constants(c, program)
-  for i in 0..length(program.functions)
+  return c
+
+fn add_findings(out: [Finding], more: [Finding])
+  for m in more
+    push(out, m)
+
+fn add_new_name(names: [text], name: text)
+  if not is_in(names, name)
+    push(names, name)
+
+fn check_together(work: Checking, each: int)
+  let program = work.program
+  if program
+    ready_to_share(program)
+  run_job(Job(checking=work), count_threads(length(work.order), each))
+
+# Only the first one that asks makes these, and nobody can change them once there are several threads.
+fn ready_to_share(program: Program)
+  number_of_function(program, "")
+  find_record(program, "")
+  find_enum(program, "")
+  find_constant(program, "")
+
+# What one thread does.
+fn check_some(job: Job, work: Checking)
+  let program = work.program
+  if not program
+    return
+  let c = new_checker(program, work.more)
+  let n = new_names(program)
+  while true
+    let at = next_number(job)
+    if at >= length(work.order)
+      return
+    let i = work.order[at]
     let f = program.functions[i]
-    if f.broken or f.shader != ""
-      # What is missing there would look like more mistakes. `shaders.na` looks at those for the graphics card.
-      continue
-    c.gives = f.gives
-    for p in f.params
-      let type = p.type
-      if p.taken and type != "" and not has_owner(type)
-        mistake(c, p.file, p.line, p.col, "`" + p.name + "` needs no `take`. " + needs_none(type))
-    for p in f.params
-      if p.type != ""
-        add_local(c, p.file, p.line, p.col, p.name, p.type)
-    c.inside = i
-    check_body(c, f.body)
-    if f.outside == "" and not is_kind(f.gives, "nothing") and not never_goes_on(f.body, false)
-      mistake(c, f.file, f.line, f.col, "`" + f.name + "` has to return a value, and can end without one.")
-    c.locals = []
-    c.checked = []
-  check_shaders(c, program)
-  if length(c.mistakes) == 0
-    check_steady(c, program)
-  warn_of_unused(c, program)
-  sorted(program.warnings)
-  if length(c.mistakes) == 0 and not program.only_types
-    take_shaders_out(program)
-    take_constants_out(program)
+    if work.what == "names"
+      settle_function(n, f)
+      work.mistakes[i] = n.mistakes
+      n.mistakes = []
+    else if work.what == "check"
+      check_function(c, f, i)
+      work.mistakes[i] = c.mistakes
+      work.warnings[i] = c.warnings
+      work.asked[i] = c.asked
+      work.shaders[i] = c.shaders
+      work.extras[i] = c.extras
+      c.mistakes = []
+      c.warnings = []
+      c.asked = []
+      c.shaders = []
+      c.extras = []
+    else if simplify_one(program, f, work.names)
+      work.extras[i] = ["texts.na"]
+    else
+      work.extras[i] = []
+
+fn check_function(c: Checker, f: Function, i: int)
+  c.gives = f.gives
+  for p in f.params
+    let type = p.type
+    if p.taken and type != "" and not has_owner(type)
+      mistake(c, p.file, p.line, p.col, "`" + p.name + "` needs no `take`. " + needs_none(type))
+  for p in f.params
+    if p.type != ""
+      add_local(c, p.file, p.line, p.col, p.name, p.type)
+  c.inside = i
+  check_body(c, f.body)
+  if f.outside == "" and not is_kind(f.gives, "nothing") and not never_goes_on(f.body, false)
+    mistake(c, f.file, f.line, f.col, "`" + f.name + "` has to return a value, and can end without one.")
+  c.locals = []
+  c.checked = []
+
+fn say_useless(c: Checker, program: Program)
+  for a in c.asked
+    let line = a.line
+    let f = find_function(program, a.name)
+    if line and f and not has_effects(c, f)
+      strict(c, line.file, line.line, line.col, "`" + a.name + "` changes nothing and only gives something back, and this line does nothing with that.")
+
+# Makes a program that is right out of fewer kinds of lines, one function after the other, so that what comes after this has less to know.
+fn simplify(c: Checker, program: Program, work: Checking)
+  let has_choices = length(program.enums) > 0
+  for name in c.extras
+    add_new_name(program.extras, name)
+  if has_choices
     take_choices_out(program)
-    take_dictionaries_out(program)
-    take_text_loops_out(program)
-    take_tries_out(program)
-    keep_parts_in_place(program)
-  return sorted(c.mistakes)
+  take_dictionaries_out(program)
+  work.what = "simplify"
+  work.names = names_to_unroll(program)
+  work.order = []
+  for i in 0..length(program.functions)
+    push(work.order, i)
+    if i >= length(work.extras)
+      push(work.extras, [])
+  check_together(work, 24)
+  for i in work.order
+    for name in work.extras[i]
+      add_new_name(program.extras, name)
+
+# Gives back whether the program needs `texts.na` for that.
+fn simplify_one(program: Program, f: Function, names: [text]) -> bool
+  if length(program.enums) > 0
+    make_ints(f.body)
+  if is_in(program.extras, "dictionary.na")
+    make_lists(f.body)
+    f.body = without_entry_loops(Unrolled(), f.body)
+  f.body = without_text_loops(names, Unrolled(), f.body)
+  take_tries_out(f)
+  return keep_parts_in_place(f)
 
 fn check_records(c: Checker, program: Program)
   let names: [text] = []
@@ -977,13 +1101,10 @@ fn type_of_list(c: Checker, e: Expr, want: text) -> text
   return list_of(item)
 
 fn needs_file(c: Checker, name: text)
-  let program = c.program
-  if program
-    if not is_in(program.extras, name)
-      push(program.extras, name)
-    # Reading one needs these as well.
-    if name == "number64.na" and not is_in(program.extras, "texts.na")
-      push(program.extras, "texts.na")
+  add_new_name(c.extras, name)
+  # Reading one needs these as well.
+  if name == "number64.na"
+    add_new_name(c.extras, "texts.na")
 
 # What shows this in a text. Gives `none` for what can't be there.
 fn as_text(c: Checker, e: Expr, type: text) -> Expr?
@@ -1140,8 +1261,8 @@ fn type_of_equal(c: Checker, e: Expr) -> text
   else if b
     same = kind_of(left) == "empty"
   let program = c.program
-  if same and program and (kind_of(left) == "list" or kind_of(right) != "empty" and holds_more(left)) and not is_in(program.extras, "lists.na")
-    push(program.extras, "lists.na")
+  if same and program and (kind_of(left) == "list" or kind_of(right) != "empty" and holds_more(left))
+    add_new_name(c.extras, "lists.na")
   if not same
     return wrong_value(c, e.args[1], "can't compare " + described(left) + " with " + described(right) + ".")
   if kind_of(left) == "text" and kind_of(right) == "text"
@@ -1660,9 +1781,7 @@ fn has_wide_twin(name: text) -> bool
 fn type_of_expect(c: Checker, e: Expr) -> text
   let what = e.args[0]
   add_all(c.checked, branch(c, what).yes)
-  let program = c.program
-  if program and not is_in(program.extras, "expects.na")
-    push(program.extras, "expects.na")
+  add_new_name(c.extras, "expects.na")
   e.name = "@expect_that"
   let signs = ["==", "!=", "<", "<=", ">", ">="]
   for i in 0..length(signs)
@@ -1680,8 +1799,7 @@ fn type_of_expect(c: Checker, e: Expr) -> text
         e.args = [what.args[0], what.args[1], fixed_int(e, i)]
         if kind_of(type) == "list"
           push(e.args, fixed_int(e, list_layout(type)))
-          if program and not is_in(program.extras, "expect_lists.na")
-            push(program.extras, "expect_lists.na")
+          add_new_name(c.extras, "expect_lists.na")
           # It can show any list.
           needs_file(c, "number64.na")
   return plain("nothing")
@@ -1812,9 +1930,7 @@ fn drop_locals(c: Checker, count: int)
 
 # Says what is sure to be useless, but keeps nothing from being built. Names that begin with `_` are meant to be like that.
 fn warn(c: Checker, file: int, line: int, col: int, message: text)
-  let program = c.program
-  if program
-    push(program.warnings, Finding(file=file, line=line, col=col, message="warning: " + message))
+  push(c.warnings, Finding(file=file, line=line, col=col, message="warning: " + message))
 
 # Two names that stand exactly in each other's places, as in `area(height, width)` for `fn area(width: int, height: int)`.
 # Names of one letter are left alone, because swapping `a` and `b` is often meant. So is a swap in a function that
@@ -1965,7 +2081,9 @@ fn warn_of_unused(c: Checker, program: Program)
       return
     start = start or f.name == "main" and f.file == 0
     let here: [text] = []
-    add_called_in(f.body, here)
+    # A library can't call what is in the program.
+    if f.file >= length(program.homes) or program.homes[f.file] == ""
+      add_called_in(f.body, here)
     for name in here
       # Only the first file is about these.
       if name != f.name
@@ -2123,8 +2241,8 @@ fn check_stmt(c: Checker, s: Stmt)
       f = find_function(c.program, name)
     if not f and only_gives(c, name)
       strict(c, e.file, e.line, e.col, "`" + shown_builtin(name) + "` only gives something back, and this line does nothing with it.")
-    else if f and not has_effects(c, f)
-      strict(c, e.file, e.line, e.col, "`" + name + "` changes nothing and only gives something back, and this line does nothing with that.")
+    else if f
+      push(c.asked, Asked(line=e, name=name))
   else if kind == "return"
     check_return(c, s)
   else if kind == "fail"

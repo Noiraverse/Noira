@@ -35,13 +35,12 @@ fn mistake_record() -> Record
 fn mistake_type() -> text
   return "mistake"
 
-fn take_tries_out(program: Program)
-  for f in program.functions
-    if f.outside == ""
-      let gives = f.gives
-      let t = Tries(stops=not f.fails)
-      t.gives = gives
-      f.body = without_tries(t, f.body)
+fn take_tries_out(f: Function)
+  if f.outside == ""
+    let gives = f.gives
+    let t = Tries(stops=not f.fails)
+    t.gives = gives
+    f.body = without_tries(t, f.body)
 
 fn without_tries(t: Tries, body: [Stmt]) -> [Stmt]
   let out: [Stmt] = []

@@ -21,13 +21,12 @@ use parse
 #
 # `@f1` is where the next one begins. It moves on first, so `continue` works. Words and lines differ in how they find
 # where one ends and the next begins.
-fn take_text_loops_out(program: Program)
+fn names_to_unroll(program: Program) -> [text]
   let names: [text] = []
   for name in ["split", "lines"]
     if not has_function(program, name)
       push(names, name)
-  for f in program.functions
-    f.body = without_text_loops(names, Unrolled(), f.body)
+  return names
 
 fn has_function(program: Program, name: text) -> bool
   for f in program.functions

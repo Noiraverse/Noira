@@ -1,0 +1,35 @@
+noira 1
+# What the threads of `threads.na` do in a tool that shares the checker with this compiler. There, this file is `jobs.na`. `next` has to be the
+# first field, because `next_number` counts in it. The others say which work it is.
+#
+# While they run, each of them only changes what it made itself, and one place in a list that nobody else has.
+use check
+use load
+
+record Job next=0 checking:Checking loading:Loading
+
+# How many threads are worth it for so many things, when one has to have at least `each` of them.
+fn count_threads(things: int, each: int) -> int
+  if things < each * 2
+    return 1
+  let out = count_cores()
+  if out > 16
+    out = 16
+  if out > things / each
+    out = things / each
+  return out
+
+fn run_job(job: Job, count: int)
+  if count == 1
+    thread_work(job, 0)
+  else
+    on_all_cores(job, count)
+
+# `on_all_cores` calls this on each thread.
+fn thread_work(job: Job, number: int)
+  let checking = job.checking
+  let loading = job.loading
+  if checking
+    check_some(job, checking)
+  else if loading
+    read_files(job, loading)

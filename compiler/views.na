@@ -16,15 +16,14 @@ use check
 # How often the lines after a `let` only look at the part, and how often they need a text of their own.
 record Looks at=0 needs=0 fits=true
 
-fn keep_parts_in_place(program: Program)
-  let changed = false
-  for f in program.functions
-    if f.outside == ""
-      changed = keep_in_body(f.body) or changed
-      changed = ask_parts_in(f.body) or changed
-      join_additions(f.body)
-  if changed and not is_in(program.extras, "texts.na")
-    push(program.extras, "texts.na")
+# Gives back whether that needs `texts.na`.
+fn keep_parts_in_place(f: Function) -> bool
+  if f.outside != ""
+    return false
+  let changed = keep_in_body(f.body)
+  changed = ask_parts_in(f.body) or changed
+  join_additions(f.body)
+  return changed
 
 fn keep_in_body(body: [Stmt]) -> bool
   let changed = false

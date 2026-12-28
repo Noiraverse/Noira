@@ -10,11 +10,15 @@ use types
 # `shader` is whether this is in a function for the graphics card.
 record Names program:Program known:[Builtin] shader=false mistakes:[Finding]
 
-# Gives back what is wrong with the names. A program without libraries has none of that.
-fn settle_names(program: Program) -> [Finding]
+fn new_names(program: Program) -> Names
   let n = Names(program=program, known=builtins())
   if program.rules >= 2
     push(n.known, builtin("copy:o:="))
+  return n
+
+# Gives back what is wrong with the names. A program without libraries has none of that.
+fn settle_names(program: Program) -> [Finding]
+  let n = new_names(program)
   for r in program.records
     r.name = full_name(program, r.file, r.name)
   for f in program.functions
@@ -39,13 +43,21 @@ fn settle_names(program: Program) -> [Finding]
   for b in program.bindings
     if b.type != "picture" and b.type != "reader"
       b.type = settled_type(n, b.file, b.line, b.col, b.type)
-  for f in program.functions
-    n.shader = f.shader != ""
-    for p in f.params
-      p.type = settled_type(n, p.file, p.line, p.col, p.type)
-    f.gives = settled_type(n, f.file, f.line, f.col, f.gives)
-    settle_body(n, f.body)
+  let work = Checking(program=program, what="names")
+  for i in 0..length(program.functions)
+    push(work.order, i)
+    push(work.mistakes, [])
+  check_together(work, 32)
+  for wrong in work.mistakes
+    add_findings(n.mistakes, wrong)
   return sorted(n.mistakes)
+
+fn settle_function(n: Names, f: Function)
+  n.shader = f.shader != ""
+  for p in f.params
+    p.type = settled_type(n, p.file, p.line, p.col, p.type)
+  f.gives = settled_type(n, f.file, f.line, f.col, f.gives)
+  settle_body(n, f.body)
 
 fn full_name(program: Program, file: int, name: text) -> text
   if program.homes[file] == ""

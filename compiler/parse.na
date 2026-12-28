@@ -137,7 +137,12 @@ fn parse_all(lines: [Line], file: int, program: Program) -> [Finding]
   if wrong
     program.broken = true
     return [wrong]
-  let p = Parser(lines=lines, file=file, any_length=is_raw(program, file), rules=rules_of(lines))
+  return parse_things(lines, file, is_raw(program, file), program)
+
+# The same without a look at what the file is for, so that `load.na` can do this for several files at once, each with a `program` of its own.
+# `join_things` puts what is in that one into the whole program.
+fn parse_things(lines: [Line], file: int, any_length: bool, program: Program) -> [Finding]
+  let p = Parser(lines=lines, file=file, any_length=any_length, rules=rules_of(lines))
   if p.rules == newest_rules()
     p.line = 0
   let lost = false
@@ -158,6 +163,28 @@ fn parse_all(lines: [Line], file: int, program: Program) -> [Finding]
       go_past(p, start, 0)
     lost = p.broken or mistake or lost and not known
   return p.mistakes
+
+fn join_things(program: Program, part: Program)
+  program.broken = program.broken or part.broken
+  for u in part.uses
+    push(program.uses, u)
+  let slot = 0
+  for l in program.libraries
+    slot += length(l.functions) + 1
+  for l in part.libraries
+    push(program.libraries, l)
+  for r in part.records
+    push(program.records, r)
+  for r in part.enums
+    push(program.enums, r)
+  for k in part.constants
+    push(program.constants, k)
+  for b in part.bindings
+    push(program.bindings, b)
+  for f in part.functions
+    if f.outside != ""
+      f.slot += slot
+    push(program.functions, f)
 
 # What a function or a record starts with in other languages. `habits.na` says more about those.
 fn is_other_start(p: Parser) -> bool
