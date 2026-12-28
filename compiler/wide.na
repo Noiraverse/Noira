@@ -228,19 +228,9 @@ fn write_wide(f: Fast, a: Code, o: Op)
     # vmovups
     wide_spot(a, 1, 0, 17, to, 0, stack_spot(f, o.place))
 
-# The bytes 0 to 7, as two numbers next to each other.
+# The bytes 0 to 7, as one number.
 fn steps_in_pool(a: Code) -> int
-  for i in 1..length(a.pool)
-    if a.pool[i - 1] == 50462976 and a.pool[i] == 117835012 and a.pool_at[i] == a.pool_at[i - 1] + 4
-      return a.pool_at[i - 1]
-  while length(a.fixed) % 4 != 0
-    push(a.fixed, 0)
-  let at = length(a.fixed)
-  for n in [50462976, 117835012]
-    push(a.pool, n)
-    push(a.pool_at, length(a.fixed))
-    add(a.fixed, n, 4)
-  return at
+  return in_pool(a, 506097522914230528)
 
 # vandps, vandnps, vorps, vxorps, vaddps, vmulps, vsubps, vminps, vdivps and vmaxps. `wide_not_but(a, b)` is b where a
 # isn't true.

@@ -97,6 +97,8 @@ fn extra_file(b: Builtin, kind: text) -> text
     return "texts.na"
   if b.name == "read_input" or b.name == "read_line"
     return "input.na"
+  if b.name == "count_cores" or b.name == "on_all_cores" or b.name == "next_number"
+    return "threads.na"
   if b.name == "list_folder"
     return "lists.na"
   if b.name == "filled" or b.group == "" or b.group == "files"
@@ -158,7 +160,7 @@ fn check_with(program: Program, more: [text]) -> [Finding]
     push(c.builtins, builtin("@copy:o:="))
   if program.rules == 1
     # Only for this compiler. `rounds.na` and the files for each system have them, and the functions of `no_rounds.na` win.
-    for f in ["start_round::-", "end_round::-", "kept_text:t:t", "on_arm::b", "mark_program:t:b"]
+    for f in ["start_round::-", "end_round::-", "kept_text:t:t", "on_arm::b", "mark_program:t:b", "count_cores::i", "on_all_cores:oi:-", "next_number:o:i"]
       let one = builtin(f)
       one.group = "files"
       push(c.builtins, one)

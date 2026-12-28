@@ -35,6 +35,11 @@ fn windows() -> [text]
     push(out, f)
   return out
 
+# Those that `threads_windows.na` needs too. They come after `windows()` as a library that the program asks for, so other programs
+# don't ask for them.
+fn windows_for_threads() -> [text]
+  return ["win_CreateThread:iiiiii:i", "win_ExitThread:i:-", "win_GetActiveProcessorCount:i:i"]
+
 # The functions of macOS that the runtime uses.
 fn mac() -> [text]
   let out = ["mac_mmap:iiiiii:i", "mac___error::i", "mac_write:iii:i", "mac_read:iii:i", "mac__exit:i:-", "mac_close:i:i"]

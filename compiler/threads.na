@@ -1,0 +1,49 @@
+noira 1
+# Lets several threads work on something at the same time. Only this compiler can do that, so its programs begin with `noira 1`.
+# `on_all_cores(work, count)` calls the function `thread_work(work, number)` of the program once for each number from 0 to `count` - 1, each on
+# a thread of its own, and goes on when all of them are done. `run_work` is that call. The program has to call `thread_work` somewhere too,
+# or it is left out.
+#
+# Every thread has its own `globals`, at the address in r14, so it takes memory from its own place and needs to wait for nobody.
+# What it makes stays when it ends. All threads can read what was there before. When one changes something that another one looks
+# at, or makes a list longer that others know, anything can happen. `threads_linux.na` and `threads_windows.na` start them.
+#
+# In the globals of a new thread, 24 has the work, 32 the number, and right behind the globals is what the system needs to end it.
+
+fn on_all_cores(work: int, count: int)
+  let first = alloc(count * 8 + 8)
+  for i in 1..count
+    let own = new_globals()
+    store(own + 24, work)
+    store(own + 32, i)
+    if not begin_thread(own)
+      # Then this thread does it too.
+      own = 0
+    store(first + i * 8, own)
+  run_work(work, 0)
+  for i in 1..count
+    let own = load(first + i * 8)
+    if own == 0
+      run_work(work, i)
+    else
+      wait_for_thread(own)
+
+# It knows the same as this thread, but has no memory yet, and has started no programs. It holds back nothing that it prints.
+fn new_globals() -> int
+  let size = 208
+  let own = bit_and(alloc(size + 192) + 63, -64)
+  copy(globals(), own, size)
+  for i in [0, 8, 48, 56, 80, 96]
+    store(own + i, 0)
+  store(own + 120, 1)
+  return own
+
+# The first function of a new thread. It can't go back to anywhere.
+fn thread_begins()
+  let number = load(globals() + 32)
+  run_work(load(globals() + 24), number)
+  end_thread()
+
+# Gives each thread that asks another number, from 0 on. The first field of `work` keeps count.
+fn next_number(work: int) -> int
+  return add_shared(work, 1)

@@ -1,4 +1,6 @@
 noira 1
+use pieces
+
 # `first.na` is built by an older compiler that doesn't have these functions, so there they do nothing. `rounds.na` says what they are for.
 
 fn start_round()
@@ -15,3 +17,14 @@ fn on_arm() -> bool
 
 fn mark_program(path: text) -> bool
   return false
+
+fn count_cores() -> int
+  return 1
+
+fn on_all_cores(work: Work, count: int)
+  for i in 0..count
+    thread_work(work, i)
+
+fn next_number(work: Work) -> int
+  work.next += 1
+  return work.next - 1

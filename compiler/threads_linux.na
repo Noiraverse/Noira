@@ -1,0 +1,48 @@
+noira 1
+# Threads on Linux for x64, without any library. `threads.na` says more.
+
+# How many this program may use.
+fn count_cores() -> int
+  let set = alloc(1024)
+  # sched_getaffinity
+  let size = system(204, 0, 1024, set, 0, 0, 0)
+  let out = 0
+  for i in 0..size
+    let bits = load_byte(set + i)
+    while bits > 0
+      out += bit_and(bits, 1)
+      bits = shift_right(bits, 1)
+  if out < 1
+    return 1
+  return out
+
+# As much stack as the first thread has. It only takes memory once it is used.
+fn size_of_stack() -> int
+  return 1073741824
+
+# At 208, right behind the globals, Linux puts a 0 when the thread has ended, and 216 has its stack.
+fn begin_thread(own: int) -> bool
+  # Memory that can be read and written, that nobody else sees, and that isn't set aside.
+  let stack = system(mmap_call(), 0, size_of_stack(), 3, 16418, -1, 0)
+  if stack < 0 and stack > -4096
+    return false
+  # Nothing can use the last page, so too many calls inside each other can't get into other memory. 10 is mprotect.
+  system(10, stack, 4096, 0, 0, 0, 0)
+  store(own + 208, 1)
+  store(own + 216, stack)
+  let top = stack + size_of_stack() - 64
+  store(top, own)
+  # The same memory, files, folder and signals, one program, and a 0 at the end.
+  if clone_thread(2428672, top, own + 208) < 0
+    system(munmap_call(), stack, size_of_stack(), 0, 0, 0, 0)
+    return false
+  return true
+
+fn wait_for_thread(own: int)
+  # 202 is futex, and it only waits while the number there is 1.
+  while bit_and(add_shared(own + 208, 0), 4294967295) != 0
+    system(202, own + 208, 0, 1, 0, 0, 0)
+  system(munmap_call(), load(own + 216), size_of_stack(), 0, 0, 0, 0)
+
+fn end_thread()
+  system(exit_call(), 0, 0, 0, 0, 0, 0)

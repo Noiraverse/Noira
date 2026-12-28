@@ -1,0 +1,22 @@
+noira 1
+# Threads on Windows for x64. `threads.na` says more.
+
+# How many this computer has.
+fn count_cores() -> int
+  let out = bit_and(win_GetActiveProcessorCount(65535), 65535)
+  if out < 1
+    return 1
+  return out
+
+# 208 has what Windows calls the thread. Its stack can be as large as that of the first one, and only takes memory once it is used.
+fn begin_thread(own: int) -> bool
+  let thread = win_CreateThread(0, 1073741824, thread_start(), own, 65536, own + 216)
+  store(own + 208, thread)
+  return thread != 0
+
+fn wait_for_thread(own: int)
+  win_WaitForSingleObject(load(own + 208), 4294967295)
+  win_CloseHandle(load(own + 208))
+
+fn end_thread()
+  win_ExitThread(0)

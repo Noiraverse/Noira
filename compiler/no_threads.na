@@ -1,0 +1,14 @@
+noira 1
+# What `threads.na` has, for systems where this compiler works with one thread.
+
+fn count_cores() -> int
+  return 1
+
+fn on_all_cores(work: int, count: int)
+  for i in 0..count
+    run_work(work, i)
+
+fn next_number(work: int) -> int
+  let out = load(work)
+  store(work, out + 1)
+  return out

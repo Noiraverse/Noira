@@ -1,0 +1,191 @@
+noira 1
+# Writes the machine code of the functions of a program on all cores. Each function becomes a piece that is right wherever it ends
+# up: jumps inside it are done, and calls, texts and numbers are places that need something later. One thread then puts the pieces
+# in order, so the program has the same bytes however many threads there were.
+#
+# While others work, nobody changes what all of them can see: the program, `Whole` and what is in `Work`. `begin_work` makes the
+# lists that a thread needs for itself. `rounds.na` and `threads.na` say why.
+use lex
+use parse
+use check
+use code
+use registers
+use middle
+use lower
+use shorten
+use x64
+
+# What the threads do together. `next` has to be the first field, because `next_number` counts in it. `order` has the functions,
+# and `first_own` the first label that belongs to one of them only. `keeps` is whether something that a function makes has to stay.
+#
+# For each function, `by` is the thread that made its piece, or -1. `from` and `to` are where it is in the code of that one, and
+# `first` and `last` where its fixes are in `placed`. `even` is what its address has to be divided by.
+record Work next=0 whole:Whole main:Code order:[int] helpers:[Helper] first_own=0 lists=0 keeps=false by:[int] from:[int] to:[int] first:[int] last:[int] even:[int]
+
+# One of the threads. `moved` says where in the program's `fixed` its own bytes are, or -1, and `text_at` and `pool_at` which
+# text or number is there.
+record Helper whole:Whole code:Code registers:Registers moved:[int] whats:[int]
+
+fn new_work(w: Whole, a: Code) -> Work
+  let out = Work(whole=w, main=a, first_own=length(a.labels), lists=length(w.lists))
+  let program = w.program
+  if program and program.report
+    out.keeps = true
+  # These are only worked out when somebody asks, and nobody can change them later.
+  for r in w.records
+    byte_place(r, 0)
+  for f in w.functions
+    push(out.by, -1)
+    push(out.from, 0)
+    push(out.to, 0)
+    push(out.first, 0)
+    push(out.last, 0)
+    push(out.even, 16)
+  return out
+
+# How many threads are worth it. Starting one takes about as long as a few small functions.
+fn count_helpers(work: Work) -> int
+  if work.keeps or length(work.order) < 24
+    return 1
+  let out = count_cores()
+  if out > 16
+    out = 16
+  if out > length(work.order) / 12
+    out = length(work.order) / 12
+  return out
+
+fn write_pieces(work: Work)
+  work.next = 0
+  let count = count_helpers(work)
+  while length(work.helpers) < count
+    push(work.helpers, Helper())
+  if count == 1
+    thread_work(work, 0)
+  else
+    on_all_cores(work, count)
+
+# `on_all_cores` calls this on each thread.
+fn thread_work(work: Work, number: int)
+  let h = work.helpers[number]
+  if not h.code
+    begin_work(work, h)
+  while true
+    let i = next_number(work)
+    if i >= length(work.order)
+      return
+    write_piece(work, h, number, work.order[i])
+
+fn begin_work(work: Work, h: Helper)
+  let w = work.whole
+  let a = work.main
+  if not w or not a
+    return
+  let whole = own_whole(w)
+  h.whole = whole
+  h.registers = registers_for(a)
+  let own = Code(arm=a.arm, windows=a.windows, counted=a.counted, leave=a.leave, thread=a.thread, saves_depth=a.saves_depth, threads=a.threads, begins_at=a.begins_at, ends=a.ends, stops=a.stops, lanes=a.lanes, takes_ints=a.takes_ints, takes_numbers=a.takes_numbers, entries=a.entries)
+  own.words = whole.words
+  for i in 0..work.first_own
+    push(own.labels, -1)
+  h.code = own
+
+# The same program, with lists of its own for what changes while a function gets its ops.
+fn own_whole(w: Whole) -> Whole
+  let out = Whole(program=w.program, runtime=w.runtime, functions=w.functions, owners=w.owners, writes=w.writes, packed=w.packed, written=w.written, flat=w.flat, ends=w.ends, deep=w.deep, stops=w.stops, sizes=w.sizes, callees=w.callees, records=w.records, firsts=w.firsts, lists_at=w.lists_at, own=w.own, tags=w.tags, raw=w.raw, frees=w.frees, high=w.high, choose=w.choose, arm=w.arm, flat_lists=w.flat_lists, scratch=w.scratch, heads=w.heads, nexts=w.nexts, apart=w.apart, gives=w.gives, mixed=w.mixed)
+  out.pieces = new_pieces(w.tags)
+  for l in w.lists
+    push(out.lists, l)
+  for i in 0..4096
+    push(out.word_heads, -1)
+  return out
+
+fn write_piece(work: Work, h: Helper, number: int, i: int)
+  let w = h.whole
+  let a = h.code
+  let r = h.registers
+  if not w or not a or not r
+    return
+  # The code has to start where the start of a loop can be even for each processor.
+  fill_up(a, 64)
+  let start = length(a.code)
+  let first = length(a.placed)
+  if not work.keeps
+    start_round()
+  let m = lower_function(w, i)
+  if only_calls_itself(w, i)
+    m.own = i
+  write_code(a, m, r)
+  let even = 16
+  for mark in a.marks
+    if mark.kind == "even" and mark.to > even
+      even = mark.to
+  settle_inside(a, work.first_own)
+  begin_short(a)
+  if not work.keeps
+    end_round()
+  while length(a.labels) > work.first_own
+    pop(a.labels)
+  # What one function needed doesn't change what the next one gets. `slow.na` wants to know all of it.
+  while length(w.lists) > work.lists and not work.keeps
+    pop(w.lists)
+  work.from[i] = start
+  work.to[i] = length(a.code)
+  work.first[i] = first
+  work.last[i] = length(a.placed)
+  work.even[i] = even
+  work.by[i] = number
+
+# As `settle_fixes`, but fills in the distances between two places in this function.
+fn settle_inside(a: Code, first_own: int)
+  let left: [Fix] = []
+  for f in a.fixes
+    if (f.kind == "label" or f.kind == "entry") and f.to >= first_own
+      fill_in(a, f, f.at, a.labels[f.to] + f.more)
+    else
+      push(left, f)
+  while length(a.fixes) > 0
+    pop(a.fixes)
+  for f in left
+    push(a.fixes, f)
+  settle_fixes(a)
+
+# Puts a piece at the end of the program. Texts and numbers get their place there when the first one needs them.
+fn place_piece(a: Code, work: Work, i: int)
+  let h = work.helpers[work.by[i]]
+  let from = h.code
+  if not from
+    return
+  fill_up(a, work.even[i])
+  set_label(a, i)
+  let more = length(a.code) - work.from[i]
+  for k in work.from[i]..work.to[i]
+    push(a.code, from.code[k])
+  let k = work.first[i]
+  while k < work.last[i]
+    let to = from.placed[k + 2]
+    if from.placed[k + 1] == 2
+      to = place_of_fixed(a, h, from, to)
+    push(a.placed, from.placed[k] + more)
+    push(a.placed, from.placed[k + 1])
+    push(a.placed, to)
+    push(a.placed, from.placed[k + 3])
+    push(a.placed, from.placed[k + 4])
+    k += 5
+
+# `whats` is the number of a text, or -1 - the number of one in the pool.
+fn place_of_fixed(a: Code, h: Helper, from: Code, at: int) -> int
+  if length(h.moved) < length(from.fixed)
+    for i in length(h.moved)..length(from.fixed)
+      push(h.moved, -1)
+      push(h.whats, 0)
+    for i in 0..length(from.texts)
+      h.whats[from.texts_at[i]] = i
+    for i in 0..length(from.pool)
+      h.whats[from.pool_at[i]] = -1 - i
+  if h.moved[at] < 0
+    let what = h.whats[at]
+    if what >= 0
+      h.moved[at] = constant(a, from.texts[what])
+    else
+      h.moved[at] = in_pool(a, from.pool[-1 - what])
+  return h.moved[at]

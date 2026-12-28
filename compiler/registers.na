@@ -50,7 +50,7 @@ fn has_effect(o: Op) -> bool
   let kind = o.kind
   if starts_with(kind, "check_") or starts_with(kind, "set_") or starts_with(kind, "store") or starts_with(kind, "wide_store") or kind == "wide_end" or kind == "ask_ahead"
     return true
-  return kind == "call" or kind == "leave" or kind == "copy" or kind == "near_places" or kind == "find_squares" or kind == "count_places" or kind == "find_targets" or kind == "pack" or kind == "move_along" or kind == "system" or kind == "windows" or kind == "web" or kind == "more_pages"
+  return kind == "call" or kind == "leave" or kind == "copy" or kind == "near_places" or kind == "find_squares" or kind == "count_places" or kind == "find_targets" or kind == "pack" or kind == "move_along" or kind == "system" or kind == "windows" or kind == "web" or kind == "more_pages" or kind == "clone_thread" or kind == "add_shared"
 
 # What `lanes.na` does. The place in this list is its place in `Fast.lanes`.
 fn lanes() -> [text]
@@ -63,7 +63,7 @@ fn is_lanes(o: Op) -> bool
 
 # Whether other registers can have something else after this op.
 fn is_call(o: Op) -> bool
-  return is_lanes(o) or o.kind == "call" or o.kind == "copy" or o.kind == "same_bytes" or o.kind == "same_numbers" or o.kind == "system" or o.kind == "windows"
+  return is_lanes(o) or o.kind == "call" or o.kind == "copy" or o.kind == "same_bytes" or o.kind == "same_numbers" or o.kind == "system" or o.kind == "windows" or o.kind == "clone_thread"
 
 fn is_compare(o: Op) -> bool
   return o.kind == "eq" or o.kind == "lt" or o.kind == "feq" or o.kind == "flt" or o.kind == "fle" or o.kind == "deq" or o.kind == "dlt" or o.kind == "dle"
@@ -475,7 +475,7 @@ fn find_hands(m: Maker, r: Registers, s: Seat) -> [int]
 
 # Whether this op gives a value.
 fn is_sat(o: Op) -> bool
-  return not has_effect(o) or o.kind == "near_places" or o.kind == "count_places" or o.kind == "find_targets" or o.kind == "pack" or o.kind == "call" or o.kind == "system" or o.kind == "windows"
+  return not has_effect(o) or o.kind == "near_places" or o.kind == "count_places" or o.kind == "find_targets" or o.kind == "pack" or o.kind == "call" or o.kind == "system" or o.kind == "windows" or o.kind == "clone_thread" or o.kind == "add_shared"
 
 # Adds the registers in which this value would save a move.
 fn add_wished(out: [int], m: Maker, r: Registers, c: Company, v: int, phi: int)
