@@ -600,6 +600,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.182
+
+- **Better:** programs on Windows ask for memory in smaller steps, 1 MB at first and as much as they already have later, up to 16 MB. Windows counts what a program asks for even when it never uses it, so a small program counts about 15 MB less.
+
 ### 0.3.181
 
 - **New in programs:** `append_file("notes.txt", more)` writes at the end of a file, and makes it when it isn't there. It can go wrong, like `write_file`.

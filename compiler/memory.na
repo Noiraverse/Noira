@@ -12,7 +12,8 @@ noira 1
 # those are (24), how many there is room for (32), whether they are being freed now (40), how many pieces are in use (48), how many were when
 # `main` began (56), and from 64 on the first free piece of each size. At the end are how many new pieces come before the next look for a
 # larger one (2024), before that the first large piece whose memory the system has back (2016), and where the one that is being cut goes on (2032) and ends (2040). After that come how many pieces have a place of
-# their own (2048), and from 2064 on where each of them begins and how far it can get longer.
+# their own (2048), and from 2064 on where each of them begins and how far it can get longer. At 2800 is how much memory it asked for in
+# steps, where it can't have a lot of it for nothing.
 fn pieces() -> int
   let at = load(globals() + 80)
   if at == 0
@@ -25,8 +26,9 @@ fn first_pieces() -> int
   let room = shift_left(1, 30)
   let at = large_memory(room, 4194304)
   if at == 0
-    room = at_once()
+    room = smaller(at_once(), 1048576)
     at = more_memory(room)
+    store(at + 2800, room)
   store(globals() + 80, at)
   store(at, at + 2816)
   store(at + 8, at + room - 64)
@@ -93,16 +95,22 @@ fn new_piece(class: int) -> int
   let gap = gap_after(need)
   let at = load(all_pieces)
   if at + need + gap > load(all_pieces + 8)
-    let room = need + at_once()
+    # Windows counts what is asked for and never used, so this is about as much as the program has already, from 1 MB up to `at_once`.
+    let more = load(all_pieces + 2800)
+    if more < 1048576
+      more = 1048576
+    more = smaller(more, at_once())
+    let room = need + more
     let bits = bit_and(at, 4080)
     # Where memory that nobody uses costs nothing, there is room behind this piece for a list that gets longer.
-    let large = room * 4
+    let large = (need + at_once()) * 4
     at = large_memory(large, 0)
     if at != 0
       room = large
     else
       keep_rest(all_pieces)
       at = more_memory(room)
+      store(all_pieces + 2800, load(all_pieces + 2800) + room)
     store(all_pieces + 8, at + room - 64)
     at += bits
   store(all_pieces, at + need + gap)
