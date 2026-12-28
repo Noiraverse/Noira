@@ -15,6 +15,7 @@ fn library_problem(program: Program, system: text) -> text
       return place + "programs for browsers can't use libraries like this one."
   if system == "web"
     for f in program.functions
+      split_matches(f.body)
       if f.callback
         return program.folder + program.files[f.file] + ":" + text(f.line) + ":" + text(f.col) + ": nothing in a browser can call a function with `callback`. Put `address_of` under `if platform() == ...` for the systems that need it."
   if system == "mac"

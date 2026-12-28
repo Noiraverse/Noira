@@ -586,6 +586,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.167
+
+- **Faster:** 8 or more questions in a row about the same int, as a long `match` asks them, are now one jump through a table. A program that goes through a list of steps this way runs up to 2.4 times as fast. In a browser, a long `match` still asks about the middle first.
+
 ### 0.3.166
 
 - **Docs:** "Shaders" says where `ddx`, `ddy`, `fwidth` and `sample` work.

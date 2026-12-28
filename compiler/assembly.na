@@ -84,7 +84,7 @@ fn assembly(program: Program, front: text, system: text) -> text
 
 # What comes before this place, and then its 4 bytes with a name in them. Gives back where the rest starts.
 fn add_fixed_place(out: [text], a: Code, f: Fix, at: int, own: text, mac: bool) -> int
-  if f.kind == "label"
+  if f.kind == "label" or f.kind == "entry"
     return at
   add_numbers(out, a.code, at, f.at)
   let more = "+" + text(f.to)

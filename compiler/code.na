@@ -20,9 +20,12 @@ record Entry function=0 label=0 written=false
 # The 4 bytes at `at` become the distance to a label, or to a place in `fixed`, among the addresses of the functions of
 # Windows, or among the globals.
 #
+# The kind `entry` is for a table of places to jump to: there it is the distance from the start of the table, and `more` is how far
+# the end of these 4 bytes is from there.
+#
 # On ARM, `how` says how that goes into the instruction at `at`: 26 and 19 are jumps with that many bits, 1 is the page
 # of 4096 bytes that a place is on, and 2 is where it is on that page.
-record Fix at=0 kind="" to=0 how=0
+record Fix at=0 kind="" to=0 how=0 more=0
 
 # What `shorten.na` needs to know about the function at hand, in the order of the code: a label, a jump, a jump `when` something is
 # true, or a start that has to be `even`. `to` is the label, or what the address has to be divided by. The `old` bytes at `at`
@@ -99,8 +102,8 @@ fn jump(a: Code, bytes: text, label: int)
 fn place_labels(a: Code, code_at: int, fixed_at: int, windows_at: int, globals_at: int)
   for f in a.fixes
     let to = globals_at + f.to
-    if f.kind == "label"
-      to = code_at + a.labels[f.to]
+    if f.kind == "label" or f.kind == "entry"
+      to = code_at + a.labels[f.to] + f.more
     else if f.kind == "fixed"
       to = fixed_at + f.to
     else if f.kind == "windows"

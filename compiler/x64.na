@@ -1200,7 +1200,92 @@ fn write_end(f: Fast, a: Code, at: int, next: int, again: bool)
     else
       jump(a, "e9", f.labels[to])
   else if part.how == "branch"
-    write_branch(f, a, part.by, real_part(f, part.yes), real_part(f, part.no), next)
+    if not write_table(f, a, at)
+      write_branch(f, a, part.by, real_part(f, part.yes), real_part(f, part.no), next)
+
+# From this many questions on, a table is faster.
+fn fewest_in_table() -> int
+  return 8
+
+# A long row of questions such as `if op == 1`, `else if op == 2` about the same int, as most `match` lines are: jumps to the
+# right place at once, with a table of where that is for each int. Gives back whether it did. All values stay where they
+# are between these parts, so nobody notices that some of them were left out.
+fn write_table(f: Fast, a: Code, at: int) -> bool
+  let what = asked_about(f, at, -1)
+  # A jump out of the first parts has to come past what gets the function ready, and `write_bare` only turns one of them there.
+  if what < 0 or length(f.bare) > 0 and has_int_in(f.bare, f.parts[at].start)
+    return false
+  let targets: [int] = []
+  let count = 0
+  let part = at
+  let most = 0
+  while part >= 0
+    let o = f.ops[f.parts[part].by]
+    let n = f.ops[o.args[1]].n
+    if n >= 1024
+      return false
+    while length(targets) <= n
+      push(targets, -1)
+    if targets[n] < 0
+      targets[n] = real_part(f, f.parts[part].yes)
+    count += 1
+    most = part
+    part = real_part(f, f.parts[part].no)
+    if count > 1024 or asked_about(f, part, what) != what
+      part = -1
+  if count < fewest_in_table() or length(targets) > count * 8
+    return false
+  let other = f.labels[real_part(f, f.parts[most].no)]
+  let table = new_label(a)
+  if a.arm
+    # cmp v, n; b.hs other; adr x17, table; ldrsw x16, [x17, v, lsl 2]; add x16, x17, x16; br x16
+    let reg = arm_held(f, a, what, 16)
+    arm_op(a, "f100001f", 0, reg, 0)
+    arm_later(a, length(targets))
+    arm_jump_when(a, 2, other)
+    arm_op(a, "10000091", 0, 0, 0)
+    arm_op(a, "b8a07a30", 0, 0, reg)
+    arm_op(a, "8b100230", 0, 0, 0)
+    arm_op(a, "d61f0200", 0, 0, 0)
+  else
+    # cmp v, n; jae other; lea rcx, [table]; movsxd rax, [rcx + v * 4]; add rax, rcx; jmp rax
+    let reg = held(f, a, what, 0)
+    op_reg(a, 0, true, 129, 7, reg)
+    add(a.code, length(targets), 4)
+    jump_when(f, a, below() + 1, other)
+    put(a, "48 8d 0d")
+    fix(a, "label", table)
+    push(a.code, 72 + shift_right(reg, 3) * 2)
+    push(a.code, 99)
+    push(a.code, 4)
+    push(a.code, 129 + bit_and(reg, 7) * 8)
+    put(a, "48 01 c8 ff e0")
+  set_label(a, table)
+  for i in 0..length(targets)
+    let to = other
+    if targets[i] >= 0
+      to = f.labels[targets[i]]
+    push(a.fixes, Fix(at=length(a.code), kind="entry", to=to, more=i * 4 + 4))
+    add(a.code, 0, 4)
+  return true
+
+# The int that a part asks about, when that is all it does: whether it is the same as some int that never changes. -1 for all others.
+# With `before`, the part comes after another question.
+fn asked_about(f: Fast, at: int, before: int) -> int
+  let part = f.parts[at]
+  if part.how != "branch" or f.enters[at]
+    return -1
+  let o = f.ops[part.by]
+  if o.kind != "eq" or o.bits or f.ops[o.args[1]].kind != "const" or f.ops[o.args[1]].n < 0
+    return -1
+  let what = o.args[0]
+  if f.ops[what].inside or f.ops[what].kind == "const" or f.ops[what].number
+    return -1
+  if before >= 0
+    for v in part.ops
+      if f.ops[v].used and v != part.by and not is_silent(f.ops[v])
+        return -1
+  return what
 
 # Where the machine code has to start at an even address, for each part in this order. A processor reads code in blocks
 # of 32 or 64 bytes, and a loop that lies badly in them can take twice as long. So the innermost loops start with one.

@@ -194,9 +194,18 @@ fn check_match(c: Checker, s: Stmt)
   check_if(c, inner)
   drop_locals(c, outer)
   if type != "" and r
-    split_match(inner, length(r.fields))
+    inner.choices = length(r.fields)
 
-# From this many arms on, a `match` asks about the middle first.
+# In a browser, nothing can jump through a table as in `x64.na`, so long matches ask about the middle first there.
+fn split_matches(body: [Stmt])
+  for s in body
+    for arm in s.arms
+      split_matches(arm.body)
+    split_matches(s.body)
+    if s.choices > 0
+      split_match(s, s.choices)
+
+# From this many arms on.
 fn many_arms() -> int
   return 8
 
@@ -242,7 +251,7 @@ fn split_match(s: Stmt, count: int)
 fn note_owners(owners: [int], e: Expr, arm: int) -> bool
   if e.kind == "or"
     return note_owners(owners, e.args[0], arm) and note_owners(owners, e.args[1], arm)
-  if e.kind != "==" or e.args[1].kind != "choice"
+  if e.kind != "==" or e.args[1].kind != "choice" and e.args[1].kind != "int"
     return false
   let choice = e.args[1].value
   if choice < 0 or choice >= length(owners) or owners[choice] >= 0
@@ -274,7 +283,7 @@ fn split_arms(arms: [Arm], order: [int], firsts: [int], low: int, high: int, one
   let choice = one.args[1]
   let question = Expr(file=one.file, line=one.line, col=one.col, kind="<", type=one.type)
   push(question.args, Expr(file=one.file, line=one.line, col=one.col, kind="name", name=name.name, type=name.type))
-  push(question.args, Expr(file=one.file, line=one.line, col=one.col, kind="choice", name=choice.name, type=choice.type, value=firsts[middle]))
+  push(question.args, Expr(file=one.file, line=one.line, col=one.col, kind=choice.kind, name=choice.name, type=choice.type, value=firsts[middle]))
   let before = split_arms(arms, order, firsts, low, middle, one)
   let after = split_arms(arms, order, firsts, middle, high, one)
   push(out.arms, Arm(condition=question, body=body_of(before)))
