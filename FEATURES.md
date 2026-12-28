@@ -454,6 +454,7 @@ fn main()
 - `bind weather: Weather at 0` is what the program hands over: a record with values, a list such as `[ivec4]`, a `picture` or a `reader`. The number is Vulkan's binding, and `at 1, 0` is binding 0 of set 1. Shaders can only read it.
 - `vec2`, `vec3` and `vec4` are numbers side by side, `ivec2` to `ivec4` ints, and `mat3` and `mat4` matrices, made of their columns. `vec4(at, 0.0, 1.0)` puts parts together, and `vec3(1.0)` is the same number three times. `place.xy` and `color.rgb` are some of the parts, and can be set too. `+`, `-`, `*` and `/` work part by part, also with a single number, and `==` compares all parts. `m * v` turns a vector by a matrix, and `v * m` does it with rows and columns the other way round.
 - Shaders have most functions for math and bits that programs have, and they also take vectors. New are `sample`, `sample_level`, `picture_size`, `dot`, `cross`, `length`, `distance`, `normalize`, `reflect`, `pow`, `exp`, `log`, `tan`, `asin`, `acos`, `ceil`, `fract`, `step`, `smoothstep`, `transpose`, `inverse`, `ddx`, `ddy`, `fwidth`, `as_int` and `as_number` for the bits of a number, and `pick(yes, a, b)`, which works out both.
+- `ddx`, `ddy`, `fwidth` and `sample` compare pixels next to each other. Call them before an `if` that only some of these pixels go into, or the result can be anything. `sample_level` works everywhere.
 - `sample(photo, at)` reads a picture that has its reader with it, which Vulkan calls a combined image sampler. `sample(photo, smooth, at)` uses a `reader` of its own.
 - Records are shared as everywhere in Noira, so a `shader fn` can change one that it gets.
 
@@ -584,6 +585,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.166
+
+- **Docs:** "Shaders" says where `ddx`, `ddy`, `fwidth` and `sample` work.
 
 ### 0.3.165
 
