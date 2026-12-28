@@ -600,6 +600,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.185
+
+- `noira --version` names the version again. In 0.3.184 it was missing.
+
 ### 0.3.184
 
 - **Faster:** programs on Windows take memory only as they need it, in steps of 256 KB, and a list of 1 MB or more gets a quarter more room each time instead of twice as much. A program with 60 long lists that took 258 MB takes 167 MB now.
