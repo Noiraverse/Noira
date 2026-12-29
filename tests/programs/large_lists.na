@@ -54,3 +54,30 @@ fn main()
   sort(two)
   reverse(one)
   print(f"{two[0]} {two[length(two) - 1]} {one[0]}")
+  # Several items at once, also when the list has to move and they come from itself.
+  let blocks: [int] = []
+  let some = filled(4096, 3)
+  while length(blocks) < 6000000
+    push_all(blocks, some)
+    blocks[length(blocks) - 1] = length(blocks)
+  print(f"{length(blocks)} {total(blocks)}")
+  let twice = [1, 2, 3]
+  while length(twice) < 3000000
+    push_all(twice, twice)
+    push(twice, 4, 5, 6, 7, 8)
+  print(f"{length(twice)} {total(twice)}")
+  let names = ["a", "bc"]
+  while length(names) < 400000
+    push_all(names, names)
+    push(names, text(length(names)))
+  let letters = 0
+  for name in names
+    letters += length(name)
+  print(f"{length(names)} {letters}")
+  let bits: [bool] = []
+  let few = [true, false, true]
+  while length(bits) < 3000000
+    push_all(bits, few)
+  clear(bits)
+  push_all(bits, few)
+  print(f"{length(bits)} {bits[0]} {bits[1]} {bits[2]}")

@@ -600,6 +600,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.188
+
+- **Faster:** `push_all`, and `push` with several values, make a list longer where it is when there is room behind it. Until now they always moved it to a place twice as large. On Windows, a list of 230 MB that grew this way held 384 MB in two places, and now holds 256 MB in one.
+- **Better:** lists and texts of 4 MB and more have room to get to 3.5 GB without moving. Before, one that began with 4 MB had to move at 128 MB.
+
 ### 0.3.186
 
 - Programs built for Windows with 0.3.184 or 0.3.185 could stop with an access violation when they searched, cut or compared a text of 4 MB or more that filled its memory to the end. Build them again.

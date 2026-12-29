@@ -215,15 +215,19 @@ fn gap_after(size: int) -> int
 # is a smaller piece then. Pieces from 4096 bytes on come first and are cut from one end to the other, so what is made together stays
 # together. This gives 0 when there is nothing, and then nobody looks again for a while, because most programs that ask for a lot of new
 # pieces have none that are free.
-# Very large pieces get a place of their own with 32 times as much room, of which only what is used takes memory. So a list there gets
-# longer without moving. Gives back 0 where that isn't possible.
+# Very large pieces get a place of their own with 32 times as much room, and at least 4 GB, of which only what is used takes memory. So a
+# list there gets longer without moving. Moving a list of 200 MB would take as much memory once more, also for parts that were given
+# back. Gives back 0 where that isn't possible.
 fn piece_alone(all_pieces: int, need: int) -> int
   let count = load(all_pieces + 2048)
   if count >= 46 or is_careful()
     return 0
-  let at = large_memory(need * 32, 0)
+  let room = need * 32
+  if room < 4294967296
+    room = 4294967296
+  let at = large_memory(room, 0)
   if at == 0
-    at = set_aside(need * 32)
+    at = set_aside(room)
     if at == 0
       return 0
     # The eighth begins 4096 bytes behind the others, and a search in a text looks up to 15 bytes past its end.
@@ -232,7 +236,7 @@ fn piece_alone(all_pieces: int, need: int) -> int
   let first = at + 64 + bit_and(count, 7) * 576
   store(all_pieces + 2048, count + 1)
   store(all_pieces + 2064 + count * 16, first)
-  store(all_pieces + 2072 + count * 16, at + need * 32 - 64)
+  store(all_pieces + 2072 + count * 16, at + room - 64)
   return first
 
 fn part_of_larger(all_pieces: int, class: int) -> int
@@ -740,25 +744,70 @@ fn new_list(count: int, size: int) -> int
 # The list is full.
 fn make_room(list: int, size: int)
   let count = load(list)
-  let room = count * 2 + 4
-  if count == 0
-    store(list + 8, room)
-    store(list + 16, piece(room * size))
-    return
-  let items = load(list + 16)
   let used = count * size
-  if used >= 1048576 and counts_unused()
-    # Not twice as much, but a quarter more, and then all of the piece that comes.
-    room = size_of_class(class_of(used + shift_right(used, 2))) / size
-  if not grows_in_place(items, class_of(used), class_of(room * size))
+  if used <= 256 and count > 0
+    # Most lists are short, and a short one always moves.
+    let room = count * 2 + 4
+    let items = load(list + 16)
     let larger = piece(room * size)
     copy(items, larger, used)
-    # Copying a long list takes a while, so its memory shouldn't count twice for longer than that.
-    if used >= 1048576
-      lend_memory(items, used)
     free(items, used)
+    store(list + 8, room)
     store(list + 16, larger)
+    return
+  let_items_go(lengthen(list, size, 1, load(list) * 2 + 4))
+
+# The same for `more` items at once.
+fn make_room_for(list: int, size: int, more: int)
+  let_items_go(lengthen(list, size, more, load(list) * 2 + more))
+
+# Gives a list room for `more` items, and for `room` in all where unused memory costs nothing. When it had to move, this gives back where
+# its items were, with the class of that piece in the highest 16 bits, and otherwise 0. That piece stays until `let_items_go`, because what
+# comes into the list can be a part of it.
+fn lengthen(list: int, size: int, more: int, room: int) -> int
+  let count = load(list)
+  let items = load(list + 16)
+  let before = load(list + 8) * size
+  let need = (count + more) * size
+  if need >= 1048576 and counts_unused()
+    # Not twice as much, but a quarter more, and then all of the piece that comes. An eighth is enough from 32 MB on, because a list as
+    # long as that nearly always has a place of its own and doesn't move.
+    let by = 2
+    if need >= 33554432
+      by = 3
+    room = size_of_class(class_of(need + shift_right(need, by))) / size
   store(list + 8, room)
+  let class = class_of(before)
+  let wanted = class_of(room * size)
+  # The steps between two pieces can be larger than what is added, and then the old one is long enough.
+  if before > 256 and (class == wanted and not is_careful() or grows_in_place(items, class, wanted))
+    return 0
+  let larger = piece_of(wanted)
+  copy(items, larger, count * size)
+  store(list + 16, larger)
+  if before == 0
+    return 0
+  return items + shift_left(class, 48)
+
+fn let_items_go(old: int)
+  if old == 0
+    return
+  let class = shift_right(old, 48)
+  let items = bit_and(old, 281474976710655)
+  # Copying a long list takes a while, so its memory shouldn't count twice for longer than that.
+  if class >= 103
+    lend_memory(items, size_of_class(class))
+  free_class(items, class)
+
+# `from` can be inside the same list.
+fn push_items(list: int, from: int, count: int, size: int)
+  let before = load(list)
+  let old = 0
+  if load(list + 8) - before < count
+    old = lengthen(list, size, count, before * 2 + count)
+  copy(from, load(list + 16) + before * size, count * size)
+  store(list, before + count)
+  let_items_go(old)
 
 fn new_items(size: int) -> int
   return piece(size)
