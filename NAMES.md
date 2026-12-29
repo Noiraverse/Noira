@@ -1,6 +1,6 @@
 # Using our names
 
-Noira, Noiraverse and the names of our other projects tell people what comes from us, and so do their logos. This page says how you can use them. It is separate from the [license](LICENSE), which is about the code and doesn't change because of this page.
+Noira, Nolygon and the names of our other projects tell people what comes from us, and so do their logos. This page says how you can use them. It is separate from the [license](LICENSE), which is about the code and doesn't change because of this page.
 
 You don't need to ask us before you:
 
