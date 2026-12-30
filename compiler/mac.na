@@ -14,6 +14,9 @@ fn mac_answer(n: int) -> int
 
 # `lower.na` calls this for `system`. What `linux.na` doesn't use isn't here.
 fn plain_system(what: int, a: int, b: int, c: int, d: int, e: int, f: int) -> int
+  if what == mmap_call() and e >= 0
+    # For `mapped_linux.na`: 18 puts a file at this address, and what the program changes there is only for itself.
+    return mac_answer(mac_mmap(a, b, c, 18, e, f))
   if what == mmap_call()
     # 4098 is memory without a file, which nobody else sees.
     return mac_answer(mac_mmap(0, b, c, 4098, -1, 0))

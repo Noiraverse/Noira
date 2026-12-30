@@ -13,8 +13,8 @@ use sure
 use slow
 
 # Gives back where the usual loop starts. `sure` are the indexes that need no check, and `list` is the one that `for item in list`
-# goes through, or -1.
-fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: int, by: Sure, sure: [Expr]) -> int
+# goes through, or -1. When all rounds are done here, it goes on at `done`.
+fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: int, by: Sure, sure: [Expr], done: int) -> int
   if w.owners[p.function] or w.raw[p.function] or not w.choose or m.at < 0 or m.parts[m.at].gone
     return from
   if function_named(w, true, "plain_wide_ready") >= 0 and not w.arm
@@ -95,6 +95,9 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
     go_on_if(m, both(m, "lt", false, m.values[place], whole_number(m, limit)), end)
   if fits_pairs(w, l)
     write_pairs(w, m, p, s, l, to, outer, places, ones)
+    if is_const(m, m.values[outer]) and is_const(m, to) and m.ops[m.values[outer]].n == m.ops[to].n
+      leave(m, done, -1)
+  if m.at >= 0 and fits_pairs(w, l)
     # Most often nothing is left, and no more than 15 rounds.
     go_on_if(m, both(m, "lt", false, m.values[outer], both(m, "sub", false, to, whole_number(m, 7))), end)
   if m.at >= 0 and not m.parts[m.at].gone
@@ -143,6 +146,7 @@ fn write_pairs(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, to: int, outer: i
     # Few enough to write them all out.
     start_pairs(m, l)
     l.at = m.values[outer]
+    ask_for_rows(m, l)
     l.making = true
     while l.further + 16 <= m.ops[count].n
       write_dots(w, m, l, s.body, -1)
@@ -169,6 +173,8 @@ fn write_pairs(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, to: int, outer: i
       let turn = start_loop(m, inner, find_writes(w, p, s))
       go_on_if(m, both(m, "lt", false, m.values[outer], last), out)
       l.at = m.values[outer]
+      if many == 32
+        ask_for_rows(m, l)
       l.making = true
       while l.further < many
         write_dots(w, m, l, s.body, -1)
@@ -183,6 +189,15 @@ fn write_pairs(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, to: int, outer: i
     land(m, done)
   l.halves = false
   l.pairs = false
+
+# Blocks can be larger than what is near the processor, and it only sees by itself that a program goes along one until the next 4096 bytes begin.
+# So this asks for what comes a little later.
+fn ask_for_rows(m: Maker, l: Dots)
+  let asked: [int] = []
+  for row in l.rows
+    if row.size == 1 and not is_among(asked, row.at)
+      push(asked, row.at)
+      add_op(m, Op(kind="ask_ahead", args=[row.at, l.at], n=bytes_off(row) + 4096, size=1))
 
 fn start_pairs(m: Maker, l: Dots)
   l.wide_whole = []

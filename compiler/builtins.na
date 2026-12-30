@@ -37,10 +37,10 @@ fn windows() -> [text]
     push(out, f)
   return out
 
-# Those that `threads_windows.na` needs too. They come after `windows()` as a library that the program asks for, so other programs
+# Those that `threads_windows.na` and `mapped_windows.na` need too. They come after `windows()` as a library that the program asks for, so other programs
 # don't ask for them.
-fn windows_for_threads() -> [text]
-  return ["win_CreateThread:iiiiii:i", "win_ExitThread:i:-", "win_GetActiveProcessorCount:i:i", "win_CreateEventW:iiii:i", "win_SetEvent:i:i", "win_SwitchToThread::i"]
+fn more_windows() -> [text]
+  return ["win_CreateThread:iiiiii:i", "win_ExitThread:i:-", "win_GetActiveProcessorCount:i:i", "win_CreateEventW:iiii:i", "win_SetEvent:i:i", "win_SwitchToThread::i", "win_CreateFileMappingW:iiiiii:i", "win_MapViewOfFileEx:iiiiii:i"]
 
 # The functions of macOS that the runtime uses.
 fn mac() -> [text]
@@ -111,6 +111,8 @@ fn add_extras(program: Program, runtime: Program)
     add_runtime(program, runtime, "lists.na", embed("lists.na"))
   if is_in(program.extras, "dictionary.na")
     add_runtime(program, runtime, "dictionary.na", embed("dictionary.na"))
+  if is_in(program.extras, "mapped.na")
+    add_runtime(program, runtime, "mapped.na", embed("mapped.na"))
   if is_in(program.extras, "input.na")
     add_runtime(program, runtime, "input.na", embed("input.na"))
   if is_in(program.extras, "choice_names.na")
@@ -215,6 +217,8 @@ fn tried_in_runtime(name: text) -> text
     return "try_folder_texts"
   if name == "read_file"
     return "try_read_text"
+  if name == "file_bytes"
+    return "try_read_mapped"
   if name == "rename_file"
     return "try_rename"
   if name == "run"
@@ -318,6 +322,8 @@ fn in_runtime(name: text, kind: text) -> text
     return "print_error_text"
   if name == "read_file"
     return "@read_text"
+  if name == "file_bytes"
+    return "@read_mapped"
   if name == "run"
     return "@run_program"
   if name == "flush"

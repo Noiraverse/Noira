@@ -73,7 +73,7 @@ fn groups() -> [text]
 
 fn newer(group: text) -> [text]
   if group == "files"
-    return ["spirv:t:t", "address_of:t:i", "is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
+    return ["spirv:t:t", "address_of:t:i", "file_bytes:t:B", "is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
   if group == "texts"
     return for_texts()
   if group == "lists"
@@ -109,6 +109,8 @@ fn extra_file(b: Builtin, kind: text) -> text
     return "input.na"
   if b.name == "count_cores" or b.name == "on_all_cores" or b.name == "next_number"
     return "threads.na"
+  if b.name == "file_bytes"
+    return "mapped.na"
   if b.name == "list_folder"
     return "lists.na"
   if b.name == "filled" or b.group == "" or b.group == "files"
@@ -1493,7 +1495,7 @@ fn has_mark(name: text) -> bool
 fn can_go_wrong(name: text, kind: text) -> bool
   if name == "int" or name == "number" or name == "number64"
     return kind == "text"
-  return is_in(["append_file", "create_folder", "delete_file", "list_folder", "read_file", "rename_file", "run", "write_bytes", "write_file"], name)
+  return is_in(["append_file", "create_folder", "delete_file", "file_bytes", "list_folder", "read_file", "rename_file", "run", "write_bytes", "write_file"], name)
 
 fn is_mistake(type: text) -> bool
   return kind_of(type) == "record" and name_of(type) == "mistake"

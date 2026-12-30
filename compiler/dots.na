@@ -217,7 +217,12 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
         let at = l.first_sum
         while l.sums[at - l.first_sum] != s.args[0].name
           at += 1
-        m.values[at] = wide_op(m, "wide_int_add", [m.values[at], pairs_of(w, m, l, s.args[1])])
+        let more = pairs_of(w, m, l, s.args[1])
+        let zero = m.ops[m.values[at]]
+        if zero.kind == "wide_all" and is_const(m, zero.args[0])
+          m.values[at] = more
+        else
+          m.values[at] = wide_op(m, "wide_int_add", [m.values[at], more])
         continue
       let beyond = l.beyond
       let d = dot_of(w, m, l, s.args[1])

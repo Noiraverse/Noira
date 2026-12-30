@@ -775,7 +775,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     if length(sure) > 0
       loop_asks_once(w)
       if s.kind != "while" and start < 0
-        m.values[outer] = lower_rows(w, m, p, s, list, first, most, by, sure)
+        m.values[outer] = lower_rows(w, m, p, s, list, first, most, by, sure, end)
         if m.values[outer] != first
           loop_is_wide(w)
       p.sure = sure
@@ -786,7 +786,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     # Its items need no check, so nothing asked about them before.
     let by = Sure(name="@place", writes=writes)
     names_changed(s.body, by.changed)
-    m.values[outer] = lower_rows(w, m, p, s, list, first, length_of(w, m, list, tag_of_list(w, s.args[0].type)), by, [])
+    m.values[outer] = lower_rows(w, m, p, s, list, first, length_of(w, m, list, tag_of_list(w, s.args[0].type)), by, [], end)
     if m.values[outer] != first
       loop_is_wide(w)
   if m.at >= 0
@@ -3215,8 +3215,8 @@ fn written_by(e: Expr) -> int
     return 0
   return -1
 
-fn is_for_threads(name: text) -> bool
-  for line in windows_for_threads()
+fn is_more_windows(name: text) -> bool
+  for line in more_windows()
     if starts_with(line, name + ":")
       return true
   return false
@@ -3275,8 +3275,8 @@ fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
     let list = windows()
     if starts_with(name, "mac_")
       list = mac()
-    else if is_for_threads(name)
-      list = windows_for_threads()
+    else if is_more_windows(name)
+      list = more_windows()
       n = length(windows()) + 1
       while not starts_with(list[n - length(windows()) - 1], name + ":")
         n += 1

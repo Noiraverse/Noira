@@ -5,6 +5,8 @@ noira 1
 #
 # An index can have the place of the loop, what stays the same in all rounds, and `+`, `-` and `*` of those. Each part gets
 # the least and the most that it can be, which `Ends` has as the places of two ops.
+use dots
+use rows
 use lex
 use parse
 use check
@@ -64,6 +66,9 @@ fn sure_items(w: Whole, m: Maker, p: Place, l: Sure, s: Stmt, from: int, to: int
     go_on_unless(m, both(m, "lt", false, value(w, m, p, s.body[l.line].args[1]), whole_number(m, 0)), no)
   l.from = from
   l.last = both(m, "sub", false, to, whole_number(m, 1))
+  # These are below 0 when a place isn't there, so one look at the highest bit of all of them together is enough.
+  let bad = whole_number(m, 0)
+  let starts: [int] = []
   for e in l.found
     let list = fixed_value(w, m, p, e.args[0], no)
     let size = -1
@@ -72,10 +77,35 @@ fn sure_items(w: Whole, m: Maker, p: Place, l: Sure, s: Stmt, from: int, to: int
       size = both(m, "sub", false, pure(m, Op(kind="field", args=[list])), whole_number(m, bytes_read(e.name) - 1))
     else
       size = length_of(w, m, list, tag_of_list(w, e.args[0].type))
+    let row = Row()
+    let start = start_of(w, m, l, e.args[1], row)
+    if start
+      # `start` is known not to be below 0 when the second one is asked for, so taking it from something can't get too large.
+      let v = fixed_value(w, m, p, start, no)
+      if not is_among(starts, v)
+        push(starts, v)
+        bad = both(m, "or", false, bad, v)
+      let last_start = both(m, "sub", false, size, both(m, "add", false, l.last, whole_number(m, row.off + 1)))
+      bad = both(m, "or", false, bad, both(m, "sub", false, last_start, v))
+      continue
     let ends = ends_of(w, m, p, l, e.args[1], no)
     go_on_unless(m, both(m, "lt", false, ends.low, whole_number(m, 0)), no)
     go_on_if(m, both(m, "lt", false, ends.high, size), no)
+  if length(starts) > 0
+    go_on_unless(m, both(m, "lt", false, bad, whole_number(m, 0)), no)
   return l.sure
+
+# An index is often `start + i` or `start + i + 2`. This gives back `start` then, and `row` gets what else
+# is added.
+fn start_of(w: Whole, m: Maker, l: Sure, e: Expr, row: Row) -> Expr?
+  row.off = take_apart(w, l, e, 1, row)
+  if length(row.terms) != 2 or row.signs[0] != 1 or row.signs[1] != 1 or row.off < 0 or row.off > 1000000
+    return none
+  for i in 0..2
+    let start = row.terms[1 - i]
+    if row.terms[i].kind == "name" and row.terms[i].name == l.name and start.kind == "name" and start.name != l.name
+      return start
+  return none
 
 # Whether this is a loop such as `while i < size`, in which only one line changes `i`, with `i += step`. Gives back where that line is in
 # it, or -1. The name of `i` goes to `l`.

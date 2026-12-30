@@ -123,6 +123,15 @@ fn compile(program: Program, system: text) -> Code
     add_crew(program, runtime, more, a.threads)
     if a.threads
       add_thread_functions(program, runtime, more, a.windows)
+  let maps = is_in(program.extras, "mapped.na") and not inside
+  if maps and a.windows
+    add_runtime(program, runtime, "mapped_windows.na", embed("mapped_windows.na"))
+    use_new_memory(program, runtime)
+  else if maps and system != "library-windows"
+    add_runtime(program, runtime, "mapped_linux.na", embed("mapped_linux.na"))
+    use_new_memory(program, runtime)
+  if a.windows and (a.threads or maps)
+    add_more_windows(program, more)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
   if program.rules >= 2 or has_newer(program)
@@ -237,16 +246,19 @@ fn compile(program: Program, system: text) -> Code
   add(a.fixed, 0, 8)
   return a
 
+# The functions of Windows that only some programs need.
+fn add_more_windows(program: Program, more: [text])
+  let library = Library(name="kernel32.dll")
+  for line in more_windows()
+    push(more, line)
+    push(library.functions, slice(builtin(line).name, 4, length(builtin(line).name)))
+  add_first_library(program, library)
+
 # What the system has for threads.
 fn add_thread_functions(program: Program, runtime: Program, more: [text], windows: bool)
   push(more, "add_shared:ii:i")
   push(more, "thread_start::i")
   if windows
-    let library = Library(name="kernel32.dll")
-    for line in windows_for_threads()
-      push(more, line)
-      push(library.functions, slice(builtin(line).name, 4, length(builtin(line).name)))
-    add_first_library(program, library)
     add_runtime(program, runtime, "threads_windows.na", embed("threads_windows.na"))
   else
     push(more, "clone_thread:iii:i")
@@ -1742,7 +1754,9 @@ fn spot_with(f: Fast, a: Code, o: Op, one: int, two: int) -> Spot
   if f.ops[o.args[0]].kind == "globals"
     return global_spot(a, o.n)
   let out = Spot(base=held(f, a, o.args[0], one), more=o.n)
-  if o.kind == "item" or o.kind == "set_item" or o.kind == "set_items" or o.kind == "byte" or o.wide or starts_with(o.kind, "wide_store")
+  if length(o.args) == 1
+    return out
+  if o.kind == "ask_ahead" or o.kind == "item" or o.kind == "set_item" or o.kind == "set_items" or o.kind == "byte" or o.wide or starts_with(o.kind, "wide_store")
     if o.kind != "byte" and o.size == 8
       out.scale = 3
     else if o.size == 4
@@ -1831,7 +1845,7 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     op_spot(a, 242, false, 3857, held_long(f, a, o.args[1], 17) - 16, spot_of(f, a, o), 0)
   else if kind == "ask_ahead"
     # prefetcht0 [at]
-    op_spot(a, 0, false, 3864, 1, Spot(base=held(f, a, o.args[0], 0)), 0)
+    op_spot(a, 0, false, 3864, 1, spot_of(f, a, o), 0)
   else if kind == "set_items"
     let low = held_long(f, a, o.args[2], 17)
     if length(o.args) == 3
