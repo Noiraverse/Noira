@@ -98,6 +98,11 @@ fn do_rounds(which: int, block: int, from: int, to: int, alone: bool)
   store(globals() + 80, load(crew + 248))
   store(globals() + 136, 0)
 
+# How long a thread looks for the next loop before it sleeps: about a millisecond. A program that calculates has many loops with a little work for
+# one thread in between, and waking the others would take longer than most of those loops.
+fn awake_for() -> int
+  return 3000000
+
 # Ticks are about a third of a nanosecond long. A loop that takes less than this isn't worth telling anybody.
 fn tiny_loop() -> int
   return 6000
@@ -163,7 +168,7 @@ fn thread_begins()
     while loop == seen or bit_and(loop, 1) == 0
       a_moment()
       loop = load(crew + 384)
-      if ticks() - start > 300000 and (loop == seen or bit_and(loop, 1) == 0)
+      if ticks() - start > awake_for() and (loop == seen or bit_and(loop, 1) == 0)
         # It says that it sleeps before it looks once more, and the others look at this after they put a loop there.
         add_shared(word, 1)
         loop = load(crew + 384)

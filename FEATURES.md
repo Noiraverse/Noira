@@ -451,7 +451,7 @@ The program does exactly the same as without `at once`, on every computer and ea
 - When rounds stop the program, it stops at the first of them, as it would without `at once`.
 - A loop with `at once` inside another one runs on the core of its round.
 - `blend(photo, photo, ...)` hands over the same list twice. Noira can't always see that when it checks the program, so the loop looks for it when it begins, and then runs one round after the other.
-- The threads start with the first such loop and wait for the next one. Threads that wait for more join a loop at once, and after a while without one they sleep, so a loop of a few microseconds runs on one core. It pays off most when each round has much to do, so put `at once` on the outer loop.
+- The threads start with the first such loop and wait for the next one. Threads that wait for more join a loop at once, and after a millisecond without one they sleep, so a loop of a few microseconds runs on one core. It pays off most when each round has much to do, so put `at once` on the outer loop.
 - It works in programs for Windows and Linux on x64 processors. Elsewhere, and in libraries for other programs, the loop runs on one core.
 
 ### Shaders
@@ -632,6 +632,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.196
+
+- **Faster:** the threads of loops with `at once` stay awake for about a millisecond after a loop, and no longer for a tenth of that. Programs that do a little work on one thread between short loops had to wake them each time. A loop of 70 microseconds that comes once in a millisecond takes less than half of that now, and took longer than on one core.
 
 ### 0.3.195
 
