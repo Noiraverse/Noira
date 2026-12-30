@@ -633,6 +633,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.197
+
+- **Faster:** a loop that calls a function which adds up a block of 16, 32, 48 or 64 rounds of bytes, as in 0.3.193, works out the sums of four of its rounds at once, on Windows and Linux with an x64 processor. Rows of blocks with 32 weights of 8 or 4 bits and a scale for each block, as language models have them, take about half the time. The function has to be only `let sum = 0`, the loop and `return sum`, and no line of the outer loop may change any bytes. The results are the same to the last bit.
+- **Fixed:** a loop over bytes or a list with `start + i` as the place, where `start` was nearly as large as an int can be, could read memory that isn't there and crash. Now it stops with the usual message.
+- **Faster:** places such as `start + i * 34` in a loop are asked for only once too, wherever `start` is.
+
 ### 0.3.196
 
 - **Faster:** the threads of loops with `at once` stay awake for about a millisecond after a loop, and no longer for a tenth of that. Programs that do a little work on one thread between short loops had to wake them each time. A loop of 70 microseconds that comes once in a millisecond takes less than half of that now, and took longer than on one core.

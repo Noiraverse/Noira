@@ -21,8 +21,9 @@ use slow
 record Dot fits=false v=-1 low=0 high=0
 
 # One place in `bytes` that goes on with the loop. `parts` are the block and where it starts there, without `more`. It goes
-# on by `size` every round. For `rows.na`, `off` is how far its place is from what `terms` add up to.
-record Row parts:[Expr] more=0 size=0 v=0 at=0 off=0 list=false terms:[Expr] signs:[int]
+# on by `size` every round. For `rows.na`, `off` is how far its place is from what `terms` add up to. `block`, `start` and `skip` are for `blocks.na`:
+# which argument the block is, where the row is in the first round of the outer loop, and how much further it is now.
+record Row parts:[Expr] more=0 size=0 v=0 at=0 off=0 list=false block=0 start=0 skip=0 terms:[Expr] signs:[int]
 
 # `writes` is the row that changes, and `held` what it has in this round. It is written at the end of the round.
 # `by` and `sure` are only there for `rows.na`, `sums` are the names that every round adds
@@ -169,7 +170,7 @@ fn has_product(e: Expr) -> bool
 fn bytes_off(row: Row) -> int
   if row.list
     return row.off * 4
-  return row.off
+  return row.off + row.skip
 
 fn load_row(m: Maker, l: Dots, row: Row) -> int
   let kind = "wide_load"

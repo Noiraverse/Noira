@@ -15,6 +15,9 @@ noira 1
 # `wide_pairs` takes 16 ints of 16 bits with a sign from each side, and gives the 8 sums of two products beside each other. `wide_half_signs`
 # and `wide_signs` make 16 or 8 ints of bytes with a sign, and `wide_int_sum` adds up 8 ints whose sum fits in 32 bits.
 #
+# `wide_int_beside` adds each two ints beside each other, four of the first value and four of the second, both in halves. `wide_int_halves` adds
+# the last four to the first four, and `wide_one_int` and `wide_one_number` are one of those first four.
+#
 # With 64 as `n`, `wide_all`, `wide_add`, `wide_sub`, `wide_mul`, `wide_div` and `wide_root` work with 4 numbers that have 64 bits.
 #
 # `wide_long_add` adds 8 ints to 4 sums with 64 bits, and `wide_long_sum` adds up those four.
@@ -97,6 +100,15 @@ fn write_wide(f: Fast, a: Code, o: Op)
     op_reg(a, 0, true, 99, to, to)
     move(f, a, o.place, to)
     return
+  if kind == "wide_one_int"
+    # vpextrd to, from, n; movsxd to, to
+    let from = held_wide(f, a, o.args[0], 16)
+    let to = target(f, a, o, -1)
+    wide_half_reg(a, 3, 1, 22, from, 0, to)
+    push(a.code, o.n)
+    op_reg(a, 0, true, 99, to, to)
+    move(f, a, o.place, to)
+    return
   if kind == "wide_bits"
     # vmovmskps
     let to = target(f, a, o, -1)
@@ -106,6 +118,13 @@ fn write_wide(f: Fast, a: Code, o: Op)
   let to = 16
   if o.place < 32
     to = o.place
+  if kind == "wide_one_number"
+    # vpshufd to, from, n. This isn't wide, so it only has 4 bytes on the stack: vmovss
+    wide_half_reg(a, 1, 1, 112, to, 0, held_wide(f, a, o.args[0], 16))
+    push(a.code, o.n)
+    if o.place >= 32
+      wide_spot(a, 1, 2, 17, to, 0, stack_spot(f, o.place))
+    return
   if kind == "wide_load"
     # vmovups
     wide_spot(a, 1, 0, 16, to, 0, spot_of(f, a, o))
@@ -203,6 +222,15 @@ fn write_wide(f: Fast, a: Code, o: Op)
       which = 4
     wide_reg(a, 1, 1, 114, which, to, held_wide(f, a, o.args[0], 16))
     push(a.code, o.n)
+  else if kind == "wide_int_beside"
+    # vphaddd
+    wide_with(f, a, 2, 1, 2, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
+  else if kind == "wide_int_halves"
+    # vextracti128 xmm1, from, 1; vpaddd to, from, xmm1
+    let from = held_wide(f, a, o.args[0], 16)
+    wide_reg(a, 3, 1, 57, from, 0, 17)
+    push(a.code, 1)
+    wide_half_reg(a, 1, 1, 254, to, from, 17)
   else if kind == "wide_int_mul"
     # vpmulld
     wide_with(f, a, 2, 1, 64, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)

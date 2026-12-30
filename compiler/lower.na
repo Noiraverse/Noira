@@ -11,6 +11,7 @@ use dots
 use columns
 use sure
 use rows
+use blocks
 use slow
 use loose
 use pairs
@@ -32,7 +33,8 @@ record Whole program:Program runtime:Program functions:[Function] owners:[bool] 
 # `out` is where `return` goes when this function is inlined, and `yes` and `no` where it goes when only the truth of
 # its value matters. `depth` says how many are inlined around it, and `counted` whether calls count here. `sure` are
 # indexes that need no check, as `sure.na` says, and `certain` is whether one of them is being worked out.
-record Place function=0 base=0 counted=false out=-1 yes=-1 no=-1 depth=0 ends:[int] nexts:[int] sure:[Expr] certain=false
+# `known` are those whose value is there already, and `known_as` has it, for `blocks.na`.
+record Place function=0 base=0 counted=false out=-1 yes=-1 no=-1 depth=0 ends:[int] nexts:[int] sure:[Expr] certain=false known:[Expr] known_as:[int]
 
 record Lower whole:Whole maker:Maker
 
@@ -761,7 +763,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   if s.kind == "range" and has_few_rounds(w, m, p, s, first, to)
     loop_is_short(w)
     for n in m.ops[first].n..m.ops[to].n
-      write_round(w, m, p, s, n, end)
+      write_round(w, m, p, s, whole_number(m, n), end)
     leave(m, end, -1)
     land(m, end)
     return
@@ -770,7 +772,11 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     let most = to
     if s.kind == "each"
       most = length_of(w, m, list, tag_of_list(w, s.args[0].type))
-    let by = Sure(name=s.name, writes=writes)
+    let blocks = SumBlocks()
+    if start < 0
+      blocks = blocks_in(w, m, p, s, writes)
+    # What `blocks.na` works out doesn't count, because it isn't there twice.
+    let by = Sure(name=s.name, writes=writes, size=-blocks.size)
     let sure = sure_items(w, m, p, by, s, first, most, usual)
     if length(sure) > 0
       loop_asks_once(w)
@@ -779,9 +785,15 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
         if m.values[outer] != first
           loop_is_wide(w)
       p.sure = sure
+      if length(blocks.found) > 0 and m.values[outer] == first
+        lower_blocks(w, m, p, s, blocks, sets, writes, outer, to, end)
+        loop_is_wide(w)
       write_loop(w, m, p, s, sets, writes, outer, list, to, end)
       p.sure = []
       land(m, usual)
+    else if length(blocks.found) > 0
+      lower_blocks(w, m, p, s, blocks, sets, writes, outer, to, end)
+      loop_is_wide(w)
   if s.kind == "each" and s.first == "" and m.at >= 0 and is_small_list(s.args[0].type)
     # Its items need no check, so nothing asked about them before.
     let by = Sure(name="@place", writes=writes)
@@ -867,13 +879,13 @@ fn has_loop(body: [Stmt]) -> bool
         return true
   return false
 
-fn write_round(w: Whole, m: Maker, p: Place, s: Stmt, n: int, end: int)
+fn write_round(w: Whole, m: Maker, p: Place, s: Stmt, at: int, end: int)
   if m.at < 0 or m.parts[m.at].gone
     return
   let next = new_join(m)
   push(p.ends, end)
   push(p.nexts, next)
-  add_variable(m, s.name, whole_number(m, n))
+  add_variable(m, s.name, at)
   lower_body(w, m, p, s.body)
   leave(m, next, -1)
   land(m, next)
@@ -1620,6 +1632,9 @@ fn lower_entry(w: Whole, m: Maker, p: Place, e: Expr) -> int
 
 fn value_inside(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let kind = e.kind
+  for i in 0..length(p.known)
+    if p.known[i] == e
+      return p.known_as[i]
   if kind == "name"
     return m.values[variable(m, p, e.name)]
   if kind == "int" or kind == "bool"
