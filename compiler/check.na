@@ -81,7 +81,7 @@ fn newer(group: text) -> [text]
     return ["clear:l:-", "insert:lie:-", "remove:li:e", "reverse:l:-", "sort:O:-"]
   if group == "blocks"
     # Those that move many items or bytes at once. `block_view` in `lower.na` keeps a `slice` for them from making a list.
-    return ["fill_int32:Biii:-", "push_all:l=:-", "put_bytes:BiB:-", "put_numbers:BiM:-", "get_number64:Bi:N", "put_number64:BiN:-"]
+    return ["fill_int32:Biii:-", "push_all:l=:-", "put_bytes:BiB:-", "put_memory:Biii:-", "put_numbers:BiM:-", "get_number64:Bi:N", "put_number64:BiN:-"]
   let out = ["abs:c:=", "atan2:nn:n", "clamp:c==:=", "cos:n:n", "filled:iV:L", "floor:n:n", "get:DKe:e", "hypot:nn:n", "lerp:nnn:n", "max:c=:=", "min:c=:=", "number64:C:N"]
   for f in ["bit_xor:ii:i", "rotate_right:ii:i", "round:n:n", "sign:c:=", "sin:n:n", "sqrt:n:n", "unsigned_div:ii:i", "unsigned_less:ii:b", "unsigned_rem:ii:i", "unsigned_shift_right:ii:i", "wrapping_add:ii:i", "wrapping_mul:ii:i", "wrapping_sub:ii:i"]
     push(out, f)

@@ -29,7 +29,7 @@ A test fails when a word or function is missing here.
 | Many letters at once | `mask_of`, `mask_between`, `first_one`, `count_ones`, `eight_bytes`, for programs that read a lot of text |
 | Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)`. `number64_bits(x)` is the 64 bits of a `number64` as an int, and `number64_of_bits(n)` turns them back |
-| Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
+| Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)`, `fill_int32(block, at, count, n)` and `put_memory(block, at, address, count)`, which copies from an address that a library gave |
 | System | `args`, `embed`, `exists`, `read_file`, `write_file`, `append_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `free_unused`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
@@ -444,7 +444,7 @@ The program does exactly the same as without `at once`, on every computer and ea
 - It works for ints, as in `for i in 0..n at once`, and for a list, as in `for wall in walls at once` or `for i, wall in walls at once`.
 - A round can read everything from around the loop. It can change what it made itself, and its own place in a list: `out[i]`, all that is inside of `rows[i]` or `wall`, and in a flat list `out[i * width + x]` in a loop `for x in 0..width`. What is the same in all rounds can be added to that, as in `out[start + i]`.
 - To add something up, let each round set its own place in a list, and add those up after the loop.
-- A round can call functions, and those can make texts, lists and records. It can't print, use files, run programs or call a library in C. `continue` ends a round, but `break`, `return`, `fail` and `try` would end the loop, so they don't work there. A dictionary from around the loop can only be read.
+- A round can call functions, and those can make texts, lists and records. It can't print, use files, run programs or call a library in C, but `put_memory` copies from an address that a library gave before the loop. `continue` ends a round, but `break`, `return`, `fail` and `try` would end the loop, so they don't work there. A dictionary from around the loop can only be read.
 - When rounds stop the program, it stops at the first of them, as it would without `at once`.
 - A loop with `at once` inside another one runs on the core of its round.
 - `blend(photo, photo, ...)` hands over the same list twice. Noira can't always see that when it checks the program, so the loop looks for it when it begins, and then runs one round after the other.
@@ -629,6 +629,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.194
+
+- **New:** `put_memory(block, at, address, count)` copies `count` bytes from an address into `bytes`, as `memcpy` of a C library does. The address comes from a library, such as that of a large file which `mmap` or `MapViewOfFile` shows as memory, and Noira can't check that it is right. The rounds of a loop with `at once` can use it too, where they can't call a library.
 
 ### 0.3.193
 

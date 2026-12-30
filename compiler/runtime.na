@@ -1093,6 +1093,14 @@ fn new_bytes(size: int, at: int) -> text
 fn bad_part(block: text, from: int, count: int, at: int)
   stop(at, "there are " + many(length(block), "byte") + ", counted from 0, and " + text(count) + " at " + text(from) + " don't fit.")
 
+# What is at an address that a library gave, such as that of a file that the system shows as memory.
+fn put_from_memory(block: text, at: int, from: int, count: int, place: int)
+  if count < 0
+    stop(place, "can't put " + text(count) + " bytes anywhere.")
+  if count > 0 and from <= 0
+    stop(place, "there is no memory at the address " + text(from) + ".")
+  put_part(block, at, from, count, place)
+
 # Puts bytes into a block, which may come from the same one.
 fn put_part(block: text, at: int, from: int, count: int, place: int)
   if at < 0 or at > length(block) - count
