@@ -448,7 +448,7 @@ The program does exactly the same as without `at once`, on every computer and ea
 - When rounds stop the program, it stops at the first of them, as it would without `at once`.
 - A loop with `at once` inside another one runs on the core of its round.
 - `blend(photo, photo, ...)` hands over the same list twice. Noira can't always see that when it checks the program, so the loop looks for it when it begins, and then runs one round after the other.
-- The threads start with the first such loop and wait for the next one. Handing out the work takes some microseconds, so a loop that is over sooner runs on one core. It pays off most when each round has much to do, so put `at once` on the outer loop.
+- The threads start with the first such loop and wait for the next one. Threads that wait for more join a loop at once, and after a while without one they sleep, so a loop of a few microseconds runs on one core. It pays off most when each round has much to do, so put `at once` on the outer loop.
 - It works in programs for Windows and Linux on x64 processors. Elsewhere, and in libraries for other programs, the loop runs on one core.
 
 ### Shaders
@@ -629,6 +629,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.193
+
+- **Faster:** sums of products of small whole numbers work on 16 places at once, two times in each round, on Windows and Linux with an x64 processor. That is for loops such as `for i in 0..count` with `sum += get_byte(a, i) * get_byte(b, i)`, also with several products, differences and the bit functions, as long as each side of a product fits in 16 bits with a sign. `bit_xor(get_byte(a, i), 128) - 128` is a byte with a sign, from -128 to 127, and takes no time of its own there. A row of 896 such products runs 5 times as fast as before, and a row of 32 twice as fast. The sums are exact, as before.
 
 ### 0.3.192
 

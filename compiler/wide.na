@@ -12,6 +12,9 @@ noira 1
 # `wide_half_...` is the same with 16 ints of 16 bits, which are never below 0. `wide_half_bytes` makes them from 16 bytes, and
 # `wide_store_halves` writes those up to 255 as 16 bytes.
 #
+# `wide_pairs` takes 16 ints of 16 bits with a sign from each side, and gives the 8 sums of two products beside each other. `wide_half_signs`
+# and `wide_signs` make 16 or 8 ints of bytes with a sign, and `wide_int_sum` adds up 8 ints whose sum fits in 32 bits.
+#
 # With 64 as `n`, `wide_all`, `wide_add`, `wide_sub`, `wide_mul`, `wide_div` and `wide_root` work with 4 numbers that have 64 bits.
 #
 # `wide_long_add` adds 8 ints to 4 sums with 64 bits, and `wide_long_sum` adds up those four.
@@ -76,6 +79,22 @@ fn write_wide(f: Fast, a: Code, o: Op)
     make_half(a, at)
     # The bit that says 64 bits.
     a.code[at + 2] = a.code[at + 2] + 128
+    move(f, a, o.place, to)
+    return
+  if kind == "wide_int_sum"
+    # vextracti128 xmm1, from, 1; vpaddd xmm0, from, xmm1; then twice vpshufd xmm1, xmm0, what; vpaddd xmm0, xmm0, xmm1; and vmovd to, xmm0
+    let from = held_wide(f, a, o.args[0], 16)
+    let to = target(f, a, o, -1)
+    wide_reg(a, 3, 1, 57, from, 0, 17)
+    push(a.code, 1)
+    wide_half_reg(a, 1, 1, 254, 16, from, 17)
+    for what in [78, 177]
+      wide_half_reg(a, 1, 1, 112, 17, 0, 16)
+      push(a.code, what)
+      wide_half_reg(a, 1, 1, 254, 16, 16, 17)
+    wide_half_reg(a, 1, 1, 126, 16, 0, to)
+    # movsxd to, to
+    op_reg(a, 0, true, 99, to, to)
     move(f, a, o.place, to)
     return
   if kind == "wide_bits"
@@ -149,11 +168,22 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_half_bytes"
     # vpmovzxbw
     wide_spot(a, 2, 1, 48, to, 0, spot_of(f, a, o))
-  else if kind == "wide_half_left" or kind == "wide_half_right"
-    # vpsllw or vpsrlw
+  else if kind == "wide_signs"
+    # vpmovsxbd
+    wide_spot(a, 2, 1, 33, to, 0, spot_of(f, a, o))
+  else if kind == "wide_half_signs"
+    # vpmovsxbw
+    wide_spot(a, 2, 1, 32, to, 0, spot_of(f, a, o))
+  else if kind == "wide_pairs"
+    # vpmaddwd
+    wide_with(f, a, 1, 1, 245, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
+  else if kind == "wide_half_left" or kind == "wide_half_right" or kind == "wide_half_down"
+    # vpsllw, vpsrlw or vpsraw
     let which = 6
     if kind == "wide_half_right"
       which = 2
+    else if kind == "wide_half_down"
+      which = 4
     wide_reg(a, 1, 1, 113, which, to, held_wide(f, a, o.args[0], 16))
     push(a.code, o.n)
   else if starts_with(kind, "wide_half_")
@@ -292,6 +322,11 @@ fn long_part(o: Op) -> int
 # The instruction that starts there works with 128 bits instead of 256.
 fn make_half(a: Code, at: int)
   a.code[at + 2] = a.code[at + 2] - 4
+
+fn wide_half_reg(a: Code, map: int, pre: int, op: int, reg: int, left: int, other: int)
+  let at = length(a.code)
+  wide_reg(a, map, pre, op, reg, left, other)
+  make_half(a, at)
 
 # The start of every instruction: `map` says which group `op` is in, and `pre` stands for a byte in front of it.
 fn put_wide(a: Code, map: int, pre: int, op: int, reg: int, left: int, index: int, base: int)

@@ -5,8 +5,10 @@ noira 1
 # `runtime.na` take the place of those.
 #
 # The first such loop starts one thread for each core of the processor but one, and they stay. The rounds are cut into parts, in order, and each
-# thread takes the next one when it is done with the last. A thread without work first looks for more for a moment, because the next loop often
-# comes soon, and then sleeps. Loops inside of such a loop run on the thread that they are on.
+# thread takes the next one when it is done with the last. The first thread never waits for others to come: it puts the loop where they can see
+# it and begins. A thread without work looks for the next loop for a moment, because it often comes soon, and then sleeps. Waking it takes a few
+# microseconds, so that only happens in a loop that takes longer. When no part is left, the first thread closes the loop and waits for those that
+# came. Loops inside of such a loop run on the thread that they are on.
 #
 # Nothing may depend on which thread is faster:
 #   - Texts are counted, and several threads can count the same one. Those counts are the only thing that they change together.
@@ -14,12 +16,12 @@ noira 1
 #     of the loop all of them go back, so what one thread frees is there for all others.
 #   - When a round stops the program, all rounds before it get done first, and one of those may stop it too. So the message is the one that
 #     comes without threads.
-#   - Short loops run on one thread if that is faster. Only this depends on the time, and nobody can see it.
 #   - As many calls can be inside each other as on the first thread.
 #
 # `globals + 136` has the crew while a thread is in such a loop, and otherwise 0. What a crew has, and in brackets what changes while it works:
 #   0     (the next part)
-#   64    (how many threads aren't done yet, times 2, and 1 more when the first one sleeps), with room for `wait_word`
+#   64    (how many threads are in the loop, times 2, and 1 more when the first one sleeps), with room for `wait_word`
+#   96    (which thread is the next to wake)
 #   128   (whether somebody has the memory of all)
 #   192   which loop, 200 its values, 208 the first round, 216 behind the last one, 224 how many rounds are in a part, 232 how many parts there are
 #   240   how many calls can still be inside each other
@@ -28,12 +30,13 @@ noira 1
 #   264   how many threads there are besides the first one
 #   272   the free pieces of the first thread
 #   280   how long the first thread took for its parts, and 288 how many rounds were in them
+#   296   when threads that sleep can be woken, in ticks, or 0 for always
 #   320   (the first part that stopped)
-#   512   for each loop, by its number, how long 1024 of its rounds took the last time on one thread, on several, and in the parts of the
-#         first thread. 0 is for what never ran like that
+#   384   (the number of the loop, which is odd while threads can come)
+#   512   for each loop, by its number in the program, how long 1024 of its rounds took the last time
 #   2048  for each size up to 1024 bytes, chains of free pieces: the second value of the first piece of each has the next chain
 #   2560  for each thread 64 bytes that begin with (the part that it's at), and behind all of them their globals
-# Behind the globals of a thread, 256 has how many loops it got, times 2, and 1 more when it sleeps, with room for `wait_word`.
+# Behind the globals of a thread, 256 is 1 while it sleeps, with room for `wait_word`.
 # In its free pieces, 2048 has the address of the part that it's at.
 
 fn most_threads() -> int
@@ -51,72 +54,57 @@ fn do_rounds(which: int, block: int, from: int, to: int, alone: bool)
   let count = to - from
   let crew = 0
   # With so many that this is below 0, the program never ends anyway.
-  let is_new = false
   if not alone and count > 1 and load(globals() + 136) == 0
-    # Starting the threads takes much longer than all later times.
-    is_new = load(pieces() + 2864) == 0
     crew = crew_here()
   if crew == 0 or load(crew + 264) == 0
     run_rounds(which, block, from, to)
     return
-  # Short loops can be over before the other threads are awake, so those run in the way that took less time. What the other way took counts for a
-  # little less each time, so that it gets another chance, because something else on this computer can make any run slow.
-  let known = crew + 512 + bit_and(which, 63) * 24
-  let cost = load(known + 16)
-  if cost > 0 and cost < never() / count and cost * count < short_loop() * 1024
-    let one = load(known)
-    let several = load(known + 8)
-    if one <= several or one == 0
-      let start = ticks()
-      run_rounds(which, block, from, to)
-      cost = cost_of(ticks() - start, count)
-      store(known, cost)
-      store(known + 8, several - several / 256)
-      store(known + 16, cost)
-      return
-    store(known, one - one / 256)
-  let began = ticks()
+  let known = crew + 512 + bit_and(which, 63) * 8
+  let cost = load(known)
+  if cost > 0 and cost < never() / count and cost * count < tiny_loop() * 1024
+    let start = ticks()
+    run_rounds(which, block, from, to)
+    store(known, cost_of(ticks() - start, count))
+    return
   # More parts than threads, because some cores are slower or have something else to do.
   let parts = (load(crew + 264) + 1) * 4
   if parts > count
     parts = count
   let step = (count - 1) / parts + 1
-  parts = (count - 1) / step + 1
-  let helpers = load(crew + 264)
-  if helpers > parts - 1
-    helpers = parts - 1
   store(crew, 0)
-  store(crew + 64, helpers * 2)
+  store(crew + 96, 1)
   store(crew + 192, which)
   store(crew + 200, block)
   store(crew + 208, from)
   store(crew + 216, to)
   store(crew + 224, step)
-  store(crew + 232, parts)
+  store(crew + 232, (count - 1) / step + 1)
   store(crew + 240, calls_left())
   store(crew + 280, 0)
   store(crew + 288, 0)
+  store(crew + 296, 0)
+  if cost > 0 and cost < never() / count and cost * count < worth_waking() * 1024
+    store(crew + 296, ticks() + worth_waking())
   store(crew + 320, never())
-  for i in 0..helpers + 1
-    store(crew + 2560 + i * 64, -1)
   store(globals() + 136, crew)
   store(globals() + 80, load(crew + 272))
-  for i in 1..helpers + 1
-    let word = thread_of_crew(crew, i) + 256
-    if bit_and(add_shared(word, 2), 1) == 1
-      wake_word(word)
+  add_shared(crew + 384, 1)
   do_parts(crew)
   if load(crew + 288) > 0
-    store(known + 16, cost_of(load(crew + 280), load(crew + 288)))
+    store(known, cost_of(load(crew + 280), load(crew + 288)))
+  # Whoever comes from now on sees that it's too late.
+  add_shared(crew + 384, 1)
   wait_for_crew(crew)
-  if not is_new
-    store(known + 8, cost_of(ticks() - began, count))
   store(globals() + 80, load(crew + 248))
   store(globals() + 136, 0)
 
-# Ticks are about a third of a nanosecond long, so this is about 50 microseconds.
-fn short_loop() -> int
-  return 160000
+# Ticks are about a third of a nanosecond long. A loop that takes less than this isn't worth telling anybody.
+fn tiny_loop() -> int
+  return 6000
+
+# A loop that takes less than this is nearly over when a thread that slept is awake.
+fn worth_waking() -> int
+  return 60000
 
 fn cost_of(time: int, count: int) -> int
   # Another core can have another time.
@@ -170,19 +158,28 @@ fn thread_begins()
   let crew = load(globals() + 136)
   let seen = 0
   while true
-    let tries = 0
-    while shift_right(load(word), 1) == seen
-      tries += 1
+    let loop = load(crew + 384)
+    let start = ticks()
+    while loop == seen or bit_and(loop, 1) == 0
       a_moment()
-      if tries > 2000
-        if shift_right(add_shared(word, 1), 1) == seen
-          while shift_right(load(word), 1) == seen
-            seen += 0
-            wait_word(word, seen * 2 + 1)
-        add_shared(word, -1)
-    seen += 1
-    limit_calls(load(crew + 240))
-    do_parts(crew)
+      loop = load(crew + 384)
+      if ticks() - start > 300000 and (loop == seen or bit_and(loop, 1) == 0)
+        # It says that it sleeps before it looks once more, and the others look at this after they put a loop there.
+        add_shared(word, 1)
+        loop = load(crew + 384)
+        if loop == seen or bit_and(loop, 1) == 0
+          while load(word) == 1
+            wait_word(word, 1)
+        # Somebody can be waking it already, and then this is 0.
+        store(word, 0)
+        loop = load(crew + 384)
+        start = ticks()
+    seen = loop
+    add_shared(crew + 64, 2)
+    # The first thread closes the loop before it looks how many are in there. So either this sees that, or the first one waits for this one.
+    if load(crew + 384) == loop
+      limit_calls(load(crew + 240))
+      do_parts(crew)
     if add_shared(crew + 64, -2) == 3
       wake_word(crew + 64)
 
@@ -197,7 +194,23 @@ fn wait_for_crew(crew: int)
         while left != 1
           wait_word(crew + 64, left)
           left = load(crew + 64)
-      store(crew + 64, 0)
+      add_shared(crew + 64, -1)
+
+# Wakes up to two threads. Those do the same when they begin, so soon all are awake.
+fn wake_some(crew: int)
+  if load(crew + 96) > load(crew + 264) or load(crew + 296) > 0 and ticks() < load(crew + 296)
+    return
+  let woken = 0
+  while woken < 2
+    let i = add_shared(crew + 96, 1)
+    if i > load(crew + 264)
+      return
+    let word = thread_of_crew(crew, i) + 256
+    # Nobody else has this number, so nobody else wakes it.
+    if load(word) == 1
+      store(word, 0)
+      wake_word(word)
+      woken += 1
 
 fn do_parts(crew: int)
   let at = load(load(globals() + 80) + 2048)
@@ -205,9 +218,12 @@ fn do_parts(crew: int)
   let block = load(crew + 200)
   let step = load(crew + 224)
   let first = globals() == load(crew + 256)
+  # `before_stop` has to see this before a part is taken.
+  store(at, -1)
   let part = add_shared(crew, 1)
   while part < load(crew + 232) and part < load(crew + 320)
     store(at, part)
+    wake_some(crew)
     let from = load(crew + 208) + part * step
     let to = load(crew + 216)
     if to - from > step

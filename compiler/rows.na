@@ -93,14 +93,18 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
     push(places, place)
     go_on_unless(m, both(m, "lt", false, m.values[place], whole_number(m, -limit)), end)
     go_on_if(m, both(m, "lt", false, m.values[place], whole_number(m, limit)), end)
+  if fits_pairs(w, l)
+    write_pairs(w, m, p, s, l, to, outer, places, ones)
+    # Most often nothing is left, and no more than 15 rounds.
+    go_on_if(m, both(m, "lt", false, m.values[outer], both(m, "sub", false, to, whole_number(m, 7))), end)
   if m.at >= 0 and not m.parts[m.at].gone
     let sets = [outer]
+    l.first_sum = outer + 1
     for name in l.sums
       push(sets, length(m.values))
       add_variable(m, "", wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, 0))]))
-    l.first_sum = outer + 1
     # For values up to 65535, 16 at once come first, and eight for what is left.
-    if not l.large
+    if not l.large and not fits_pairs(w, l)
       l.halves = true
       write_rows(w, m, p, s, l, list, to, sets, ones)
       l.halves = false
@@ -118,6 +122,84 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
   pop(m.values)
   pop(m.names)
   return start
+
+# Whether the sums can have 32 bits for a while. ARM processors have other instructions for that.
+fn fits_pairs(w: Whole, l: Dots) -> bool
+  return not w.arm and l.writes < 0 and length(l.sums) > 0 and not l.beyond and l.most > 0 and rounds_of_pairs(l) >= 4096
+
+# As many rounds as fit into 32 bits.
+fn rounds_of_pairs(l: Dots) -> int
+  return bit_and(2147483647 / l.most, -32)
+
+# 16 rounds at once, two times in each round of this loop, and after as many as fit into 32 bits the sums go to `places`.
+fn write_pairs(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, to: int, outer: int, places: [int], ones: [int])
+  if m.at < 0 or m.parts[m.at].gone
+    return
+  let most = rounds_of_pairs(l)
+  let count = both(m, "sub", false, to, m.values[outer])
+  l.halves = true
+  l.pairs = true
+  if is_const(m, count) and m.ops[count].n <= 64
+    # Few enough to write them all out.
+    start_pairs(m, l)
+    l.at = m.values[outer]
+    l.making = true
+    while l.further + 16 <= m.ops[count].n
+      write_dots(w, m, l, s.body, -1)
+      l.further += 16
+    l.making = false
+    m.values[outer] = both(m, "add", false, l.at, whole_number(m, l.further))
+    l.further = 0
+    end_pairs(m, l, places)
+  else
+    let sets = [outer]
+    push_all(sets, places)
+    let done = new_join(m)
+    let loop = start_loop(m, sets, find_writes(w, p, s))
+    go_on_if(m, both(m, "lt", false, m.values[outer], both(m, "sub", false, to, whole_number(m, 15))), done)
+    let far = both(m, "add", false, m.values[outer], whole_number(m, most))
+    let stop = pure(m, Op(kind="choose", args=[far, to, far, to], n=1))
+    start_pairs(m, l)
+    for many in [32, 16]
+      let inner = [outer]
+      for i in 0..length(places)
+        push(inner, l.first_sum + i)
+      let last = both(m, "sub", false, stop, whole_number(m, many - 1))
+      let out = new_join(m)
+      let turn = start_loop(m, inner, find_writes(w, p, s))
+      go_on_if(m, both(m, "lt", false, m.values[outer], last), out)
+      l.at = m.values[outer]
+      l.making = true
+      while l.further < many
+        write_dots(w, m, l, s.body, -1)
+        l.further += 16
+      l.making = false
+      l.further = 0
+      m.values[outer] = both(m, "add", false, l.at, whole_number(m, many))
+      end_loop(m, turn, inner)
+      land(m, out)
+    end_pairs(m, l, places)
+    end_loop(m, loop, sets)
+    land(m, done)
+  l.halves = false
+  l.pairs = false
+
+fn start_pairs(m: Maker, l: Dots)
+  l.wide_whole = []
+  for n in l.whole
+    push(l.wide_whole, wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, bit_and(n, 65535) * 65537))]))
+  l.first_sum = length(m.values)
+  for name in l.sums
+    add_variable(m, "", wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, 0))]))
+
+fn end_pairs(m: Maker, l: Dots, places: [int])
+  for i in 0..length(places)
+    let more = add_op(m, Op(kind="wide_int_sum", args=[m.values[l.first_sum + i]]))
+    m.values[places[i]] = both(m, "add", false, m.values[places[i]], more)
+  for name in l.sums
+    pop(m.values)
+    pop(m.names)
+  add_op(m, Op(kind="wide_end"))
 
 # The loop itself. `sets` are the place and the sums.
 fn write_rows(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, list: int, to: int, sets: [int], ones: [int])
