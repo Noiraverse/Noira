@@ -2029,6 +2029,15 @@ fn write_int_op(f: Fast, a: Code, o: Op)
       # lea to, [left + left * (n - 1)]
       let reg = held(f, a, left, 0)
       op_spot(a, 0, true, 141, to, Spot(base=reg, index=reg, scale=power_of_two(by.n - 1)), 0)
+    else if by.n >= 7 and bit_and(by.n, by.n + 1) == 0
+      # x * (2^k - 1) = (x << k) - x. Keep x even when the result takes its register.
+      let reg = held(f, a, left, 1)
+      op_reg(a, 0, true, 139, 0, reg)
+      put(a, "48 c1 e0")
+      push(a.code, power_of_two(by.n + 1))
+      op_reg(a, 0, true, 43, 0, reg)
+      move(f, a, o.place, 0)
+      return
     else
       # imul to, left, n
       op_reg(a, 0, true, 105, to, held(f, a, left, 0))

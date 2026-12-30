@@ -9,6 +9,9 @@ fn main()
   let bad = 0
   # Sizes around powers of 2, and others by chance.
   for x in ns
+    # The products used to recover remainders may wrap when computed as a shift and subtraction.
+    if wrapping_mul(x, 7) != wrapping_add(wrapping_mul(x, 6), x) or wrapping_mul(x, 2147483647) != wrapping_add(wrapping_mul(x, 2147483646), x)
+      bad += 1
     if x // 1 != slow_div(x, 1) or x % 1 != slow_rem(x, 1) or (x % 1 == 0) != (slow_rem(x, 1) == 0)
       bad += 1
     if x // 2 != slow_div(x, 2) or x % 2 != slow_rem(x, 2) or (x % 2 == 0) != (slow_rem(x, 2) == 0)
