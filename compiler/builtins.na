@@ -3,6 +3,8 @@ noira 1
 use lex
 use parse
 use check
+use at_once
+use owner
 
 # How many bytes `globals` has room for. The last 64 are for `given_place` in `apart.na`, and what runtimes keep there comes before.
 fn globals_size() -> int
@@ -38,7 +40,7 @@ fn windows() -> [text]
 # Those that `threads_windows.na` needs too. They come after `windows()` as a library that the program asks for, so other programs
 # don't ask for them.
 fn windows_for_threads() -> [text]
-  return ["win_CreateThread:iiiiii:i", "win_ExitThread:i:-", "win_GetActiveProcessorCount:i:i"]
+  return ["win_CreateThread:iiiiii:i", "win_ExitThread:i:-", "win_GetActiveProcessorCount:i:i", "win_CreateEventW:iiii:i", "win_SetEvent:i:i", "win_SwitchToThread::i"]
 
 # The functions of macOS that the runtime uses.
 fn mac() -> [text]
@@ -117,6 +119,29 @@ fn add_extras(program: Program, runtime: Program)
     add_runtime(program, runtime, "expects.na", embed("expects.na"))
   if is_in(program.extras, "expect_lists.na")
     add_runtime(program, runtime, "expect_lists.na", embed("expect_lists.na"))
+
+# What loops with `at once` need. `run_rounds` calls the function of one of them with what `lower_rounds` put into `block`.
+fn add_crew(program: Program, runtime: Program, more: [text], threads: bool)
+  let out = ["noira 1", "fn run_rounds(which: int, block: int, from: int, to: int)"]
+  for f in program.functions
+    if is_round_name(f.name)
+      let id = slice(f.name, 7, length(f.name))
+      let line = "    rounds_" + id + "(from, to, false"
+      let takes = "iib"
+      for i in 3..length(f.params)
+        line += ", load(block + " + text(i * 8) + ")"
+        takes += "i"
+      push(out, "  if which == " + id)
+      push(out, line + ")")
+      push(more, "rounds_" + id + ":" + takes + ":-")
+  add_runtime(program, runtime, "run_rounds", join(out, "\n") + "\n")
+  if not threads
+    add_runtime(program, runtime, "no_crew.na", embed("no_crew.na"))
+    return
+  for name in ["calls_left::i", "limit_calls:i:-", "a_moment::-", "ticks::i"]
+    push(more, name)
+  add_runtime(program, runtime, "crew.na", embed("crew.na"))
+  use_new_memory(program, runtime)
 
 fn runtime_mistake(program: Program, m: Finding)
   print_error(program.files[m.file] + ":" + text(m.line) + ":" + text(m.col) + ": " + m.message)

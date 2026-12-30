@@ -32,7 +32,7 @@ noira 1
 #   lowest_bit               the place of the lowest bit that is 1. There has to be one
 #   f64_...                  numbers with 64 bits, which are kept as those bits in an int. `f64_add(a, b)` and the like
 #                            round as the processor does. `f64_to_int` drops the part after the dot
-#   globals                  the address of 136 bytes: where free memory starts, where it ends, the list of file
+#   globals                  the address of 144 bytes: where free memory starts, where it ends, the list of file
 #                            names, room for what the system gives back (24 and 32), on Linux where the stack began (40), the
 #                            started programs (48), on Windows what ends them (56), and
 #                            how many calls are inside each other (64), which x64 keeps in r15 instead and only
@@ -40,7 +40,8 @@ noira 1
 #                            processor has AVX2 (72), what `memory.na` keeps track of (80),
 #                            what `input.na` keeps (88), and the text of a mistake that nobody has looked at yet (96),
 #                            with its place (104) and kind (112), what `prints.na` holds back (120), and which
-#                            thread took the address of a function for a library (128)
+#                            thread took the address of a function for a library (128), and the threads of a loop with
+#                            `at once` while it runs (136)
 #
 # What depends on the system is in `windows.na` and `linux.na`, which have the same functions. Each program gets
 # one of them.
@@ -121,7 +122,12 @@ fn whole_place(at: int) -> int
   let how = bit_and(shift_right(at, 20), 15)
   return shift_left(shift_right(at, 24), 48) + shift_left(line, 24) + shift_left(how, 20) + bit_and(at, 127)
 
+# `crew.na` has something to do here.
+fn before_stop()
+  return
+
 fn stop(small: int, message: text)
+  before_stop()
   let at = whole_place(small)
   let files = load(load(globals() + 16) + 16)
   let file = text_at(load(files + shift_right(at, 48) * 8 - 8))

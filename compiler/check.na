@@ -4,6 +4,7 @@ noira 1
 # A function here that gives back `Type?` gives `none` after a mistake. The mistake is in the list by then.
 use lex
 use loops
+use at_once
 use parse
 use tries
 use views
@@ -196,12 +197,15 @@ fn check_with(program: Program, more: [text]) -> [Finding]
   check_shaders(c, program)
   if length(c.mistakes) == 0
     check_steady(c, program)
+  if length(c.mistakes) == 0
+    check_rounds(c, program)
   warn_of_unused(c, program)
   add_findings(program.warnings, c.warnings)
   sorted(program.warnings)
   if length(c.mistakes) == 0 and not program.only_types
     take_shaders_out(program)
     take_constants_out(program)
+    take_rounds_out(program)
     simplify(c, program, work)
   for name in c.extras
     add_new_name(program.extras, name)

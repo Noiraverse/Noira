@@ -22,6 +22,7 @@ A test fails when a word or function is missing here.
 | Mistakes | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `if`, `else`, `match`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
 | Operators | `+ - * / // %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\r`, `\t`, `\"` and `\\` work inside quotes, and `f"{name} is {age}"` puts values into a text |
+| Threads | `for i in 0..n at once` runs its rounds on all cores of the processor. "Loops on all cores" below says how |
 | Lists | `push(list, a)` or `push(list, a, b, c)`, `push_all(list, other)`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
 | Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
@@ -421,6 +422,35 @@ fn main()
 - Only the thread that runs `main` can call it. When a library calls it from another one, the program stops and says so.
 - In a program for browsers, `address_of` has to be under `if platform() == ...`, because nothing there could call the function.
 
+### Loops on all cores
+
+With `at once` behind it, a loop shares its rounds between all cores of the processor:
+
+```
+fn blend(out: [number], photo: [number], width: int, height: int)
+  for y in 0..height at once
+    for x in 0..width
+      out[y * width + x] = photo[y * width + x] * 0.5
+
+fn main()
+  let photo = filled(12, 1.0)
+  let out = filled(12, 0.0)
+  blend(out, photo, 4, 3)
+  print(out[11])
+```
+
+The program does exactly the same as without `at once`, on every computer and each time, and it only takes less time. So a round can't change anything that another round looks at, and Noira says so where it does. There are no locks, and nothing else to take care of.
+
+- It works for ints, as in `for i in 0..n at once`, and for a list, as in `for wall in walls at once` or `for i, wall in walls at once`.
+- A round can read everything from around the loop. It can change what it made itself, and its own place in a list: `out[i]`, all that is inside of `rows[i]` or `wall`, and in a flat list `out[i * width + x]` in a loop `for x in 0..width`. What is the same in all rounds can be added to that, as in `out[start + i]`.
+- To add something up, let each round set its own place in a list, and add those up after the loop.
+- A round can call functions, and those can make texts, lists and records. It can't print, use files, run programs or call a library in C. `continue` ends a round, but `break`, `return`, `fail` and `try` would end the loop, so they don't work there. A dictionary from around the loop can only be read.
+- When rounds stop the program, it stops at the first of them, as it would without `at once`.
+- A loop with `at once` inside another one runs on the core of its round.
+- `blend(photo, photo, ...)` hands over the same list twice. Noira can't always see that when it checks the program, so the loop looks for it when it begins, and then runs one round after the other.
+- The threads start with the first such loop and wait for the next one. Handing out the work takes some microseconds, so a loop that is over sooner runs on one core. It pays off most when each round has much to do, so put `at once` on the outer loop.
+- It works in programs for Windows and Linux on x64 processors. Elsewhere, and in libraries for other programs, the loop runs on one core.
+
 ### Shaders
 
 A shader is a small program that runs on the graphics card, for each corner of a shape or each pixel. It is written in Noira too, and Noira turns it into SPIR-V itself, which Vulkan takes. No other compiler is needed for that.
@@ -599,6 +629,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.192
+
+- **Loops on all cores:** `for i in 0..n at once` shares the rounds of a loop between all cores of the processor. The result is always the same as without it, because Noira checks that no round changes what another one looks at. "Loops on all cores" above says how.
 
 ### 0.3.188
 

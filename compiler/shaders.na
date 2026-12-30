@@ -1209,6 +1209,9 @@ fn write_line(g: Shading, line: Stmt)
     if length(line.arms) > 0
       say_wrong(g, line.file, line.line, line.col, "nothing can go wrong in a shader, so leave out `else`.")
       return
+  if line.at_once
+    say_wrong(g, line.file, line.line, line.col, "a shader runs for many corners or dots at once already, so leave out `at once`.")
+    return
   if line.kind == "let"
     write_let(g, line)
   else if line.kind == "set"

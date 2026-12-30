@@ -36,6 +36,8 @@ fn add_block(out: [text], before: text, body: [Stmt])
       push(parts, written(s.type))
     if s.op != ""
       push(parts, s.op)
+    if s.at_once
+      push(parts, "at once")
     for e in s.args
       push(parts, tree_of(e))
     push(out, join(parts, " "))

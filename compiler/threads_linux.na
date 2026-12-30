@@ -48,3 +48,19 @@ fn wait_for_thread(own: int)
 
 fn end_thread()
   system(exit_call(), 0, 0, 0, 0, 0, 0)
+
+# For `crew.na`: a word in memory that a thread waits for, with 8 bytes behind it for the system.
+
+fn prepare_word(at: int)
+  return
+
+# Sleeps while the word is `value`, or shorter. 202 is futex, with 128 for one program, and 0 to wait or 1 to wake.
+fn wait_word(at: int, value: int)
+  system(202, at, 128, value, 0, 0, 0)
+
+fn wake_word(at: int)
+  system(202, at, 129, 1, 0, 0, 0)
+
+# Another thread can use this core now. 24 is sched_yield.
+fn let_others()
+  system(24, 0, 0, 0, 0, 0, 0)

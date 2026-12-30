@@ -14,7 +14,8 @@ noira 1
 # larger one (2024), before that the first large piece whose memory the system has back (2016), and where the one that is being cut goes on (2032) and ends (2040). After that come how many pieces have a place of
 # their own (2048), and from 2064 on where each of them begins and how far it can get longer. Behind those are the first free run of pages
 # whose memory the system has back (2800), the first one of 64 KB and more (2816), the area that new pieces are in now (2808), and how
-# much memory it asked for in steps, where it can't have a lot of it for nothing (2824).
+# much memory it asked for in steps, where it can't have a lot of it for nothing (2824). 2864 is for `crew.na`, which
+# also has its own `new_piece`, `free_large`, `grows_in_place` and `gather_free`.
 #
 # An area has four values: the one before it, where it begins, where it ends, and where its map is, with a bit for every 16 bytes. Only
 # `free_unused` looks at the maps, and until then they take no memory. The first area has its values at 2832, and others at their beginning.
@@ -100,6 +101,10 @@ fn piece_of(class: int) -> int
   return new_piece(class)
 
 fn new_piece(class: int) -> int
+  return piece_from_all(class)
+
+# When no piece of this size is free.
+fn piece_from_all(class: int) -> int
   let all_pieces = pieces()
   store(all_pieces + 48, load(all_pieces + 48) + 1)
   if class < 64
@@ -286,6 +291,9 @@ fn free_class(at: int, class: int)
 # When this is what was made last, new pieces begin here again. Otherwise a program that fills a list again and again, which grows where it
 # is, would go further into new memory each time.
 fn free_large(at: int, class: int)
+  free_to_all(at, class)
+
+fn free_to_all(at: int, class: int)
   let all_pieces = load(globals() + 80)
   let size = size_of_class(class)
   let end = load(all_pieces)
@@ -335,6 +343,7 @@ fn rest_all()
   let all_pieces = load(globals() + 80)
   if all_pieces == 0 or is_careful() or not gives_back()
     return
+  gather_free(all_pieces)
   free_cut(all_pieces)
   store(all_pieces + 2024, 0)
   let area = load(all_pieces + 2808)
@@ -354,6 +363,10 @@ fn rest_all()
     rest_memory(load(area + 24), map_size(load(area + 16) + 64 - load(area + 8)))
     area = load(area)
   rest_others(all_pieces, 0, class_alone())
+
+# `crew.na` has more chains.
+fn gather_free(all_pieces: int)
+  return
 
 # From this class on, pieces have a place of their own if the system can give it.
 fn class_alone() -> int
@@ -873,6 +886,9 @@ fn longer_text(a: int, size: int, room: int) -> int
 # A free piece that is long enough comes first. Otherwise a program that makes the same things again and again would turn one more
 # shorter piece into a longer one each time, and never have a shorter one to use again.
 fn grows_in_place(at: int, class: int, wanted: int) -> bool
+  return grows_here(at, class, wanted)
+
+fn grows_here(at: int, class: int, wanted: int) -> bool
   if class < 16 or is_careful()
     return false
   let all_pieces = pieces()

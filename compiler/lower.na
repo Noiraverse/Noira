@@ -209,6 +209,9 @@ fn callee_of(w: Whole, owner: bool, e: Expr) -> int
   if e.value == 0 and owner and e.name == "run_work"
     # `threads.na` calls this function of the program.
     e.value = function_named(w, false, "thread_work") + 2
+  if e.value == 0 and owner and starts_with(e.name, "rounds_")
+    # `run_rounds` calls the functions that `at_once.na` made.
+    e.value = function_named(w, false, "rounds " + slice(e.name, 7, length(e.name))) + 2
   if e.value == 0
     e.value = function_named(w, owner, e.name) + 2
   return e.value - 2
@@ -399,6 +402,9 @@ fn look_at(w: Whole, index: int, e: Expr, writes: [bool], callees: [int]) -> int
     return size
   let owner = w.owners[index]
   let callee = callee_of(w, owner, e)
+  if callee >= 0 and is_round_name(e.name)
+    for name in ["free_from", "free_end", "alloc", "do_rounds", "give_back"]
+      push(callees, function_named(w, true, name))
   if callee >= 0
     push(callees, callee)
     if w.functions[callee].outside != ""
@@ -2653,6 +2659,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     # `dictionary.na` has numbers as their bits.
     let out = call_function(w, m, p, callee, [args[0], args[1], one(m, "bits", false, args[2])], packed_place(e))
     return one(m, "number_at", true, out)
+  if callee >= 0 and is_round_name(e.name)
+    return lower_rounds(w, m, p, e, args)
   if callee >= 0
     return call_function(w, m, p, callee, args, packed_place(e))
   if owner or w.raw[p.function]
@@ -2830,6 +2838,23 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   return out
 
 # The value goes to whoever asks, and leaves nothing behind.
+# A loop with `at once`. The names from around the loop go into a block that all threads can read, and `do_rounds` calls the function of the loop.
+fn lower_rounds(w: Whole, m: Maker, p: Place, e: Expr, args: [int]) -> int
+  let from = call_named(w, m, p, "free_from", [], e)
+  let end = call_named(w, m, p, "free_end", [], e)
+  let block = call_named(w, m, p, "alloc", [whole_number(m, length(args) * 8)], e)
+  for i in 3..length(args)
+    let v = args[i]
+    if m.ops[v].number
+      v = one(m, "bits", false, v)
+    add_op(m, Op(kind="store", args=[both(m, "add", false, block, whole_number(m, i * 8)), v]))
+  changed(m, w.own)
+  let which = 0
+  for i in 7..length(e.name)
+    which = which * 10 + e.name[i] - 48
+  call_named(w, m, p, "do_rounds", [whole_number(m, which), block, args[0], args[1], args[2]], e)
+  return call_named(w, m, p, "give_back", [from, end], e)
+
 fn lower_remove(w: Whole, m: Maker, p: Place, e: Expr, type: text, args: [int]) -> int
   let by = key_kind(type)
   let place = call_named(w, m, p, "place_of_" + by, [args[0], args[1], whole_number(m, packed_place(e.args[1]))], e)
@@ -3190,6 +3215,12 @@ fn written_by(e: Expr) -> int
     return 0
   return -1
 
+fn is_for_threads(name: text) -> bool
+  for line in windows_for_threads()
+    if starts_with(line, name + ":")
+      return true
+  return false
+
 # What only runtimes can do. -2 when it is something else.
 fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
   if name == "address" or name == "text_at" or name == "trusted" or name == "bits64" or name == "number64_at"
@@ -3237,14 +3268,14 @@ fn lower_machine(w: Whole, m: Maker, p: Place, name: text, args: [int]) -> int
     let out = add_op(m, Op(kind="set_item", args=[args[0], whole_number(m, 0), args[1]], size=4))
     changed(m, w.own)
     return out
-  if name == "store" or name == "store_byte" or name == "copy" or name == "system" or name == "leave" or name == "more_pages" or name == "clone_thread" or name == "add_shared" or name == "thread_start"
+  if name == "store" or name == "store_byte" or name == "copy" or name == "system" or name == "leave" or name == "more_pages" or name == "clone_thread" or name == "add_shared" or name == "thread_start" or name == "calls_left" or name == "ticks" or name == "limit_calls" or name == "a_moment"
     kind = name
   else if starts_with(name, "win_") or starts_with(name, "mac_")
     kind = "windows"
     let list = windows()
     if starts_with(name, "mac_")
       list = mac()
-    else if is_in(["win_CreateThread", "win_ExitThread", "win_GetActiveProcessorCount"], name)
+    else if is_for_threads(name)
       list = windows_for_threads()
       n = length(windows()) + 1
       while not starts_with(list[n - length(windows()) - 1], name + ":")

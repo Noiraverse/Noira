@@ -1,0 +1,1042 @@
+noira 1
+# `for i in 0..n at once`: a loop whose rounds can run on several threads at the same time. It always does the same as without the two
+# words, on every computer, because no round can get at what another one changes. This makes sure of that.
+#
+# A round can read everything around the loop, and change what it made itself and its own place in a list: `out[i]`, all that is
+# inside of `rows[i]`, or `out[i * w + k]` with `for k in 0..w`. When a list has such a place, the round can't look at the rest of that list.
+# Two different names can still mean the same list, and only the running program knows that. So it asks before the loop, and then does one
+# round after the other.
+#
+# After the checker, `take_rounds_out` makes a function of each of these loops:
+#
+#   fn rounds 0(@from: int, @to: int, @alone: bool, out: [number], w: int)
+#     for i in @from..@to
+#       ...
+#
+# and the loop becomes a call of it. So all that comes later sees a usual function, and only `lower_call` knows that `crew.na` calls it for
+# some of the rounds at a time.
+#
+# `owner.na` also uses what is here about functions that give back something new.
+use lex
+use types
+use parse
+use check
+use dictionaries
+
+# A way to a value: the name where it starts, and the steps from there, such as `.rows` or `[]`. `[i]` is the round's own place in a list, and `own` is
+# the number of that step, or -1. `form` says how the index is written then. `inside` is for a name that the loop itself made. `types` has the type
+# at the start and behind each step.
+record Way root="" steps:[text] types:[text] own=-1 form="" inside=false
+
+# Something that a round reads. With `whole`, it's also about all that is in there.
+record Glance way:Way whole=false at:Expr
+
+# What a function can change: its values with these numbers, and `why` it can't be called in such a loop, if it can't.
+record Effects changes:[bool] why=""
+
+# The loop or function at hand. `about` is only there for a loop, and `effects` has something for each function that was looked at.
+record Around program:Program about:Stmt body:[Stmt] params:[text] now:Effects effects:[Effects] owned:[Way] owned_at:[Expr] seen:[Glance] mistakes:[Finding] told:[text] wrong=false
+
+fn is_round_name(name: text) -> bool
+  return starts_with(name, "rounds ")
+
+# Whether the program has such a loop at all. Nearly none does, and then nothing here takes time.
+fn has_rounds(body: [Stmt]) -> bool
+  for s in body
+    if s.at_once or has_rounds(s.body)
+      return true
+    for arm in s.arms
+      if has_rounds(arm.body)
+        return true
+  return false
+
+fn check_rounds(c: Checker, program: Program)
+  let effects: [Effects] = []
+  for f in program.functions
+    if f.shader == "" and has_rounds(f.body)
+      if length(effects) == 0
+        find_fresh(program)
+        effects = find_effects(program)
+      check_rounds_in(c, program, f, f.body, effects)
+
+fn check_rounds_in(c: Checker, program: Program, f: Function, body: [Stmt], effects: [Effects])
+  for s in body
+    if s.at_once
+      check_round(c, program, f, s, effects)
+    check_rounds_in(c, program, f, s.body, effects)
+    for arm in s.arms
+      check_rounds_in(c, program, f, arm.body, effects)
+
+# What functions change.
+
+# Only those that the loops can get to have more than an empty one.
+fn find_effects(program: Program) -> [Effects]
+  let effects: [Effects] = []
+  let names: [text] = []
+  for f in program.functions
+    let one = Effects()
+    for p in f.params
+      push(one.changes, p.taken)
+    push(effects, one)
+    if has_rounds(f.body)
+      add_called_in(f.body, names)
+  let order: [int] = []
+  let at = 0
+  while at < length(names)
+    let i = number_of_function(program, names[at])
+    at += 1
+    if i >= 0
+      push(order, i)
+      add_called_in(program.functions[i].body, names)
+  let more = true
+  while more
+    more = false
+    for i in order
+      let f = program.functions[i]
+      let before = count_effects(effects[i])
+      if f.outside != ""
+        effects[i].why = "calls a library of C"
+      let a = Around(program=program, body=f.body, now=effects[i], effects=effects)
+      for p in f.params
+        push(a.params, p.name)
+      look_at_round(a, f.body)
+      more = more or count_effects(effects[i]) != before
+  return effects
+
+fn count_effects(one: Effects) -> int
+  let out = 0
+  for is_changed in one.changes
+    if is_changed
+      out += 1
+  if one.why != ""
+    out += 1
+  return out
+
+# The built-in functions that no round can call, because something outside of the program would notice in which order they come, or
+# because their memory is only for one thread.
+fn is_for_one(name: text) -> bool
+  for f in ["address_of", "append_file", "args", "can_read", "changed_at", "create_folder", "delete_file", "environment", "exists", "exit", "exit_code", "finished", "flush", "free_unused"]
+    if f == name
+      return true
+  for f in ["is_folder", "kill", "list_folder", "own_path", "print", "print_error", "read_file", "read_input", "read_line", "rename_file", "run", "sleep", "start", "start_alone", "write", "write_bytes", "write_file"]
+    if f == name
+      return true
+  return starts_with(name, "@expect") or name == "expect"
+
+# The one of its values that a built-in function changes, or -1.
+fn changed_by(name: text) -> int
+  if starts_with(name, "put_") or name == "fill_int32"
+    return 0
+  for f in ["clear", "insert", "pop", "push", "push_all", "remove", "reverse", "sort"]
+    if f == name
+      return 0
+  return -1
+
+fn built_in_name(e: Expr) -> text
+  if starts_with(e.name, "@") and not starts_with(e.name, "@expect")
+    return slice(e.name, 1, length(e.name))
+  return e.name
+
+fn number_called(program: Program?, e: Expr) -> int
+  if program and e.kind == "call" and not starts_with(e.name, "@")
+    return number_of_function(program, e.name)
+  return -1
+
+# Names.
+
+# All lines that give this name a value, apart from `=`.
+fn lines_with(body: [Stmt], name: text, out: [Stmt])
+  for s in body
+    if s.name == name and (s.kind == "let" or s.kind == "each" or s.kind == "range") or s.first == name and s.kind == "each"
+      push(out, s)
+    lines_with(s.body, name, out)
+    for arm in s.arms
+      if arm.name == name
+        push(out, s)
+      lines_with(arm.body, name, out)
+
+fn is_set_in(body: [Stmt], name: text) -> bool
+  let names: [text] = []
+  add_set_names(body, names)
+  return is_in(names, name)
+
+fn is_made_inside(a: Around, name: text) -> bool
+  let about = a.about
+  if about and (about.name == name or about.first == name)
+    return true
+  let lines: [Stmt] = []
+  lines_with(a.body, name, lines)
+  return length(lines) > 0
+
+# Ways.
+
+fn is_way(e: Expr) -> bool
+  if e.kind == "field" or e.kind == "index" or e.kind == "entry"
+    return is_way(e.args[0])
+  return e.kind == "name"
+
+fn copied_way(w: Way) -> Way
+  return Way(root=w.root, steps=slice(w.steps, 0, length(w.steps)), types=slice(w.types, 0, length(w.types)), own=w.own, form=w.form, inside=w.inside)
+
+fn step_on(w: Way, step: text, type: text)
+  push(w.steps, step)
+  push(w.types, type)
+
+# Where this value is. Names that only stand for something else, as in `let row = rows[i]`, are followed to there.
+fn way_of(a: Around, e: Expr, depth: int) -> Way
+  if e.kind == "name"
+    return way_of_name(a, e, depth)
+  let w = way_of(a, e.args[0], depth)
+  if e.kind == "field"
+    step_on(w, "." + e.name, e.type)
+    return w
+  if e.kind == "entry"
+    step_on(w, "{}", e.type)
+    return w
+  let index = e.args[1]
+  if not w.inside and w.own < 0 and is_kind(e.args[0].type, "list")
+    let form = own_form(a, index)
+    if form != ""
+      w.own = length(w.steps)
+      w.form = form
+      step_on(w, "[i]", e.type)
+      return w
+  if index.kind == "int"
+    step_on(w, "[" + text(index.value) + "]", e.type)
+  else
+    step_on(w, "[]", e.type)
+  return w
+
+fn way_of_name(a: Around, e: Expr, depth: int) -> Way
+  let out = Way(root=e.name, types=[e.type])
+  let about = a.about
+  if about and about.kind == "each" and about.name == e.name
+    # The item of this round.
+    out = way_or_new(a, about.args[0], depth)
+    if out.own < 0 and not out.inside
+      out.own = length(out.steps)
+      out.form = "i"
+      step_on(out, "[i]", e.type)
+    return out
+  if not is_made_inside(a, e.name)
+    return out
+  out.inside = true
+  let lines: [Stmt] = []
+  lines_with(a.body, e.name, lines)
+  if length(lines) != 1 or depth > 20 or is_set_in(a.body, e.name) or not has_owner(e.type)
+    return out
+  let s = lines[0]
+  if s.kind == "let" and s.name == e.name and is_way(s.args[0])
+    return way_of(a, s.args[0], depth + 1)
+  if s.kind == "each" and s.name == e.name and s.op == "" and is_way(s.args[0])
+    let w = way_of(a, s.args[0], depth + 1)
+    step_on(w, "[]", e.type)
+    return w
+  return out
+
+# A list that the loop goes through can also be new, as in `for p in make_parts() at once`. Nothing else has a name for that one.
+fn way_or_new(a: Around, e: Expr, depth: int) -> Way
+  if is_way(e)
+    return way_of(a, e, depth + 1)
+  return Way(root="@new", types=[e.type])
+
+# How an index is written that no other round has, or "". It is `i`, or `i * w + k` with `for k in 0..w`, and what is the same in all rounds can be
+# added to that or taken from it.
+fn own_form(a: Around, index: Expr) -> text
+  if not a.about
+    return ""
+  let same: [text] = []
+  let others: [Expr] = []
+  add_terms(a, index, "+", same, others)
+  let out = ""
+  if length(others) == 1 and is_this_round(a, others[0])
+    out = "i"
+  if length(others) == 2
+    for i in 0..2
+      let row = others[i]
+      let k = others[1 - i]
+      if row.kind == "*" and k.kind == "name"
+        for j in 0..2
+          let width = shown_width(a, row.args[1 - j])
+          if is_this_round(a, row.args[j]) and width != "" and goes_up_to(a, k.name, width)
+            out = "i * " + width
+  if out == ""
+    return ""
+  sort(same)
+  return out + join(same, "")
+
+# What is added up here. `same` gets how something is written that is the same in all rounds, and `others` the rest. When something of the rest is
+# taken away, it's there twice, so that no form fits.
+fn add_terms(a: Around, e: Expr, sign: text, same: [text], others: [Expr])
+  let known = shown_width(a, e)
+  if known != ""
+    push(same, " " + sign + " " + known)
+  else if (e.kind == "+" or e.kind == "-") and length(e.args) == 2
+    add_terms(a, e.args[0], sign, same, others)
+    let second = sign
+    if e.kind == "-"
+      second = "-"
+      if sign == "-"
+        second = "+"
+    add_terms(a, e.args[1], second, same, others)
+  else
+    push(others, e)
+    if sign == "-"
+      push(others, e)
+
+fn is_this_round(a: Around, e: Expr) -> bool
+  let about = a.about
+  if not about or e.kind != "name" or is_set_in(a.body, e.name)
+    return false
+  return about.kind == "range" and e.name == about.name or about.kind == "each" and e.name == about.first
+
+# How something is written that is the same in all rounds, or "".
+fn shown_width(a: Around, e: Expr) -> text
+  if e.kind == "int"
+    return text(e.value)
+  if e.kind == "name" and not is_made_inside(a, e.name)
+    return e.name
+  if e.kind == "field" and is_way(e) and path_of(e) != ""
+    let w = way_of(a, e, 0)
+    if not w.inside and w.own < 0
+      return w.root + join(w.steps, "")
+  if e.kind == "call" and length(e.args) == 0 and find_constant(a.program, e.name)
+    return e.name
+  return ""
+
+# Whether each loop with this name in it goes from 0 up to `width`.
+fn goes_up_to(a: Around, name: text, width: text) -> bool
+  let lines: [Stmt] = []
+  lines_with(a.body, name, lines)
+  if length(lines) == 0 or is_set_in(a.body, name)
+    return false
+  for s in lines
+    if s.kind != "range" or s.args[0].kind != "int" or s.args[0].value < 0 or shown_width(a, s.args[1]) != width
+      return false
+  return true
+
+# All ways to where this value could be, without those to what the round made. `names` are those that this already went through.
+fn add_origins(a: Around, e: Expr, names: [text], out: [Way])
+  if not has_owner(e.type)
+    return
+  if is_way(e)
+    let w = way_of(a, e, 0)
+    if not w.inside
+      push(out, w)
+      return
+    if is_in(names, w.root)
+      return
+    push(names, w.root)
+    let lines: [Stmt] = []
+    lines_with(a.body, w.root, lines)
+    for s in lines
+      if length(s.args) > 0 and s.op != "take"
+        add_origins(a, s.args[0], names, out)
+      for arm in s.arms
+        if s.kind == "let" and arm.condition
+          add_origins(a, arm.condition, names, out)
+    add_set_origins(a, a.body, w.root, names, out)
+    return
+  if e.kind == "new" or e.kind == "list" or e.kind == "dictionary" or e.kind == "take" or e.kind == "none"
+    return
+  if e.kind == "call"
+    let i = number_called(a.program, e)
+    let program = a.program
+    if i >= 0 and program and program.functions[i].fresh
+      return
+    if i < 0 and is_in(["bytes", "copy", "filled", "pop", "remove", "slice", "split", "lines"], built_in_name(e))
+      return
+  for arg in e.args
+    add_origins(a, arg, names, out)
+
+fn add_set_origins(a: Around, body: [Stmt], name: text, names: [text], out: [Way])
+  for s in body
+    if s.kind == "set" and s.args[0].kind == "name" and s.args[0].name == name
+      add_origins(a, s.args[1], names, out)
+    add_set_origins(a, s.body, name, names, out)
+    for arm in s.arms
+      add_set_origins(a, arm.body, name, names, out)
+
+# What a round changes.
+
+fn note_change(a: Around, w: Way, at: Expr)
+  let about = a.about
+  if about
+    if w.own < 0
+      say_shared(a, w, at)
+      return
+    push(a.owned, w)
+    push(a.owned_at, at)
+    return
+  let now = a.now
+  if now
+    for i in 0..length(a.params)
+      if a.params[i] == w.root and i < length(now.changes)
+        now.changes[i] = true
+
+fn note_changes(a: Around, e: Expr)
+  let ways: [Way] = []
+  add_origins(a, e, [], ways)
+  for w in ways
+    note_change(a, w, e)
+
+fn say_round(a: Around, at: Expr, message: text)
+  a.wrong = true
+  # A name that is wrong in ten lines is one mistake.
+  if is_in(a.told, message)
+    return
+  push(a.told, message)
+  push(a.mistakes, Finding(file=at.file, line=at.line, col=at.col, message=message))
+
+fn say_shared(a: Around, w: Way, at: Expr)
+  let name = w.root
+  if name == "@new"
+    name = "this list"
+  else
+    name = "`" + name + "`"
+  let how = "The rounds of a loop with `at once` run at the same time, so each one can only change what it made itself, and its own place in a list, such as `out[" + round_name(a) + "]`."
+  if length(w.steps) == 0 and not has_owner(w.types[0])
+    how += " To add something up, let each round set its own place in a list, and add those up after the loop."
+  say_round(a, at, "all rounds share " + name + ", so none of them can change it here. " + how)
+
+fn round_name(a: Around) -> text
+  let about = a.about
+  if about and about.kind == "range"
+    return about.name
+  if about and about.first != ""
+    return about.first
+  return "i"
+
+fn note_why(a: Around, at: Expr, name: text, why: text)
+  if a.about
+    let message = "a loop with `at once` can't call `" + name + "`"
+    if why != ""
+      message += ", because that " + why
+    say_round(a, at, message + ". Its rounds run at the same time, and nobody knows which one comes first. Do this before or after the loop.")
+    return
+  let now = a.now
+  if now and now.why == ""
+    if why == ""
+      now.why = "calls `" + name + "`"
+    else
+      now.why = why
+
+fn look_at_round(a: Around, body: [Stmt])
+  for s in body
+    if s.kind == "set"
+      let target = s.args[0]
+      if target.kind == "name"
+        if not is_made_inside(a, target.name) and a.about
+          note_change(a, Way(root=target.name, types=[target.type]), target)
+      else
+        look_in_steps(a, target)
+        let w = way_of(a, target, 0)
+        if w.inside
+          note_changes(a, target.args[0])
+        else
+          note_change(a, w, target)
+      look_at_value(a, s.args[1], true)
+    else if s.kind == "let" and is_way(s.args[0]) and a.about and not way_of_name(a, named_at(s.args[0], s.name, s.type), 0).inside
+      # From here on, the name says what is read.
+      look_in_steps(a, s.args[0])
+    else if s.kind == "each" and is_way(s.args[0])
+      look_in_steps(a, s.args[0])
+      if s.op == "take"
+        look_at_change(a, s.args[0])
+      else if not has_owner(item_of(s.args[0].type)) or way_of_name(a, named_at(s.args[0], s.name, item_of(s.args[0].type)), 0).inside
+        note_seen(a, s.args[0], true)
+    else if s.kind == "while"
+      look_at_truth(a, s.args[0])
+    else
+      for e in s.args
+        look_at_value(a, e, true)
+    look_at_round(a, s.body)
+    for arm in s.arms
+      if arm.condition and s.kind == "if"
+        look_at_truth(a, arm.condition)
+      else if arm.condition and s.kind != "match"
+        look_at_value(a, arm.condition, true)
+      look_at_round(a, arm.body)
+
+# Something that changes all that is in there.
+fn look_at_change(a: Around, e: Expr)
+  if is_way(e)
+    let w = way_of(a, e, 0)
+    if not w.inside
+      note_change(a, w, e)
+      return
+  note_changes(a, e)
+
+# Only the indexes on the way.
+fn look_in_steps(a: Around, e: Expr)
+  if e.kind == "index" or e.kind == "entry"
+    look_at_value(a, e.args[1], true)
+  if e.kind != "name"
+    look_in_steps(a, e.args[0])
+
+# In a condition, `if node` only asks whether there is one.
+fn look_at_truth(a: Around, e: Expr)
+  if e.kind == "and" or e.kind == "or" or e.kind == "not"
+    for arg in e.args
+      look_at_truth(a, arg)
+  else
+    look_at_value(a, e, false)
+
+fn note_seen(a: Around, e: Expr, whole: bool)
+  if a.about
+    let w = way_of(a, e, 0)
+    if not w.inside
+      push(a.seen, Glance(way=w, whole=whole and has_owner(e.type), at=e))
+
+fn look_at_value(a: Around, e: Expr, whole: bool)
+  if is_way(e)
+    note_seen(a, e, whole)
+    look_in_steps(a, e)
+    return
+  if e.kind == "take"
+    look_in_steps(a, e.args[0])
+    look_at_change(a, e.args[0])
+    return
+  if e.kind == "call"
+    look_at_call(a, e)
+    return
+  for arg in e.args
+    look_at_value(a, arg, true)
+  for g in e.given
+    if g.value
+      look_at_value(a, g.value, true)
+
+fn look_at_call(a: Around, e: Expr)
+  let i = number_called(a.program, e)
+  if i >= 0
+    let effects = a.effects[i]
+    if effects.why != ""
+      note_why(a, e, e.name, effects.why)
+    for k in 0..length(e.args)
+      if k < length(effects.changes) and effects.changes[k] and has_owner(e.args[k].type)
+        look_in_value_steps(a, e.args[k])
+        look_at_change(a, e.args[k])
+      else
+        look_at_value(a, e.args[k], true)
+    return
+  let name = built_in_name(e)
+  if is_for_one(name)
+    if starts_with(name, "@expect")
+      name = "expect"
+    note_why(a, e, name, "")
+  if name == "uses" or name == "embed"
+    return
+  let changed = changed_by(name)
+  for k in 0..length(e.args)
+    let arg = e.args[k]
+    if k == changed
+      look_in_value_steps(a, arg)
+      look_at_change(a, arg)
+    else if name == "length" and is_way(arg)
+      note_seen(a, arg, false)
+      look_in_steps(a, arg)
+    else
+      look_at_value(a, arg, true)
+  for g in e.given
+    if g.value
+      look_at_value(a, g.value, true)
+
+fn look_in_value_steps(a: Around, e: Expr)
+  if is_way(e)
+    look_in_steps(a, e)
+  else
+    look_at_value(a, e, true)
+
+# One loop.
+
+fn check_round(c: Checker, program: Program, f: Function, s: Stmt, effects: [Effects])
+  let a = Around(program=program, about=s, body=s.body, effects=effects)
+  let at = s.args[0]
+  if s.op == "take" or kind_of(at.type) == "dictionary"
+    say_round(a, at, "`at once` is for a loop over ints or a list, and not for `for take` or a dictionary. Put the keys into a list first.")
+  let name = s.name
+  if s.kind == "each"
+    name = s.first
+  if name != "" and is_set_in(s.body, name)
+    say_round(a, at, "`" + name + "` says which round this is, so a loop with `at once` can't change it.")
+  look_for_ways_out(a, s.body, true)
+  if not a.wrong
+    look_at_round(a, s.body)
+  s.asks = []
+  for i in 0..length(a.owned)
+    if not a.wrong
+      check_owned(a, f, s, a.owned[i])
+  add_findings(c.mistakes, a.mistakes)
+
+# A round can't end the loop, because others have begun by then.
+fn look_for_ways_out(a: Around, body: [Stmt], here: bool)
+  for s in body
+    let at = Expr(file=s.file, line=s.line, col=s.col)
+    if s.kind == "return" or s.kind == "fail" or s.kind == "break" and here
+      say_round(a, at, "`" + s.kind + "` can't end a loop with `at once`, because other rounds run at the same time. `continue` ends one round.")
+    for e in s.args
+      look_for_try(a, e)
+    for arm in s.arms
+      if arm.condition
+        look_for_try(a, arm.condition)
+      look_for_ways_out(a, arm.body, here)
+    look_for_ways_out(a, s.body, here and s.kind != "while" and s.kind != "each" and s.kind != "range")
+
+fn look_for_try(a: Around, e: Expr)
+  if e.kind == "try"
+    say_round(a, e, "`try` can't end a loop with `at once`, because other rounds run at the same time. Use `else` at the end of this line.")
+  for arg in e.args
+    look_for_try(a, arg)
+  for g in e.given
+    if g.value
+      look_for_try(a, g.value)
+
+# Whether something that a round reads could be in the places that other rounds change: those of the list at `w.own` steps.
+fn check_owned(a: Around, f: Function, s: Stmt, w: Way)
+  for other in a.owned
+    check_seen(a, f, s, w, Glance(way=other, whole=true, at=s.args[0]))
+  for seen in a.seen
+    check_seen(a, f, s, w, seen)
+
+fn check_seen(a: Around, f: Function, s: Stmt, w: Way, seen: Glance)
+  let way = seen.way
+  let place = seen.at
+  if a.wrong or not way or not place
+    return
+  if way.root != w.root
+    ask_if_apart(a, f, s, w, way, seen.whole)
+    return
+  let at = 0
+  while at < w.own and at < length(way.steps)
+    if way.steps[at] != w.steps[at] and way.steps[at] != "[]" and w.steps[at] != "[]" and way.steps[at] != "[i]"
+      # Another field, or another place that is a digit in the program.
+      return
+    at += 1
+  if at < w.own
+    # Something around the list. Its other fields don't matter.
+    if not seen.whole
+      return
+  else if length(way.steps) == w.own
+    # How long the list is never changes here.
+    if not seen.whole
+      return
+  else if way.own == w.own and way.form == w.form
+    return
+  let name = shown_list(w)
+  let how = name + "[" + round_name(a) + "]"
+  if w.form != "i"
+    let more = ""
+    if starts_with(w.form, "i *")
+      more = " + ..."
+    how = name + "[" + round_name(a) + slice(w.form, 1, length(w.form)) + more + "]"
+  let message = "other rounds can change this at the same time, because each one changes `" + how + "`. "
+  if length(way.steps) <= w.own
+    message += "Give the function only what it needs, or write into another list."
+  else
+    message += "Read from another list, such as a copy from before the loop."
+  say_round(a, place, message)
+
+fn shown_list(w: Way) -> text
+  let out = w.root
+  if out == "@new"
+    out = "list"
+  for i in 0..w.own
+    out += w.steps[i]
+  return out
+
+# Different names can mean the same list, or something inside of it. Where the types allow that, the program asks before the loop.
+fn ask_if_apart(a: Around, f: Function, s: Stmt, w: Way, way: Way, deep: bool)
+  let program = a.program
+  if not program or way.root == "@new" or w.root == "@new" or is_apart_name(program, f, w.root) or is_apart_name(program, f, way.root)
+    return
+  let list = w.types[w.own]
+  if way.own >= 0 and way.form == w.form and same_type(way.types[way.own], list) and not can_reach(program, item_of(list), list)
+    # Even if both are the same list, this is the round's own place.
+    return
+  # What is read: `count` steps lead to it, or to the last list or record on the way to a plain value.
+  let count = length(way.steps)
+  let whole = deep
+  if not has_owner(way.types[count])
+    whole = false
+    if count > 0
+      count -= 1
+  if not has_owner(way.types[count])
+    return
+  let read = way.types[count]
+  if not can_reach(program, list, read) and not (whole and can_reach(program, read, list))
+    return
+  # Before the loop, nobody knows an index, or whether a record is there. So this asks about all that is behind that.
+  let near = known_steps(way, count)
+  let far = known_steps(w, w.own)
+  if near < count
+    whole = true
+  let ours = way_again(way, near, s.args[0])
+  let theirs = way_again(w, far, s.args[0])
+  if whole
+    add_ask(program, s, ours, theirs)
+  add_ask(program, s, theirs, ours)
+
+fn known_steps(w: Way, most: int) -> int
+  let out = 0
+  while out < most and w.steps[out][0] == 46 and kind_of(w.types[out]) == "record"
+    out += 1
+  return out
+
+fn way_again(w: Way, count: int, at: Expr) -> Expr
+  let out = named_at(at, w.root, w.types[0])
+  for i in 0..count
+    out = Expr(file=at.file, line=at.line, col=at.col, kind="field", name=slice(w.steps[i], 1, length(w.steps[i])), type=w.types[i + 1], args=[out])
+  return out
+
+# Asks whether `what` is `around`, or inside of it.
+fn add_ask(program: Program, s: Stmt, around: Expr, what: Expr)
+  if not can_reach(program, around.type, what.type)
+    return
+  let way = path_of(around) + " " + path_of(what)
+  for e in s.asks
+    if path_of(e.args[0]) + " " + path_of(e.args[1]) == way
+      return
+  push(s.asks, runtime_call(around, "@within_" + text(number_of_walk(program, around.type, what.type)), [around, what], plain("bool")))
+
+# Two types behind each other, for `write_walks`.
+fn number_of_walk(program: Program, around: text, what: text) -> int
+  let i = 0
+  while i < length(program.walks)
+    if program.walks[i] == around and program.walks[i + 1] == what
+      return i / 2
+    i += 2
+  push(program.walks, around)
+  push(program.walks, what)
+  return i / 2
+
+# Whether the function made what this name has, and nothing else could have it by now.
+fn is_apart_name(program: Program, f: Function, name: text) -> bool
+  for p in f.params
+    if p.name == name
+      return false
+  return only_fresh(program, name, f.body) == 1 and not is_kept(program, f.body, name)
+
+# Whether a line could put it somewhere else, or give another name to it.
+fn is_kept(program: Program, body: [Stmt], name: text) -> bool
+  for s in body
+    if s.kind == "let" or s.kind == "set" or s.kind == "return"
+      if length(s.args) > 0 and leads_to(s.args[length(s.args) - 1], name)
+        return true
+    if s.kind == "each" and leads_to(s.args[0], name)
+      return true
+    for e in s.args
+      if is_kept_in(program, e, name)
+        return true
+    if is_kept(program, s.body, name)
+      return true
+    for arm in s.arms
+      if arm.condition and is_kept_in(program, arm.condition, name) or is_kept(program, arm.body, name)
+        return true
+  return false
+
+# Whether this value could be the one of the name, or something in it.
+fn leads_to(e: Expr, name: text) -> bool
+  if not has_owner(e.type)
+    return false
+  if is_way(e)
+    let at = e
+    while at.kind != "name"
+      at = at.args[0]
+    return at.name == name
+  if e.kind == "call" and is_in(["bytes", "copy", "filled", "slice", "split", "lines"], built_in_name(e))
+    return false
+  for arg in e.args
+    if leads_to(arg, name)
+      return true
+  for g in e.given
+    if g.value and leads_to(g.value, name)
+      return true
+  return false
+
+fn is_kept_in(program: Program, e: Expr, name: text) -> bool
+  if e.kind == "call"
+    let i = number_called(program, e)
+    for k in 0..length(e.args)
+      let keeps = k > 0 and is_in(["push", "insert"], built_in_name(e))
+      if i >= 0
+        keeps = program.functions[i].params[k].taken
+      if keeps and leads_to(e.args[k], name)
+        return true
+  if e.kind == "new" and leads_to(e, name) or e.kind == "list" and leads_to(e, name)
+    return true
+  for arg in e.args
+    if is_kept_in(program, arg, name)
+      return true
+  for g in e.given
+    if g.value and is_kept_in(program, g.value, name)
+      return true
+  return false
+
+# Types.
+
+fn same_or_maybe(a: text, b: text) -> bool
+  if name_of(a) != "" and kind_of(a) != "enum"
+    return name_of(a) == name_of(b)
+  return same_type(unmarked(a), unmarked(b))
+
+# Whether something of the type `what` can be in one of the type `from`, or is the same type.
+fn can_reach(program: Program, from: text, what: text) -> bool
+  let types = [from]
+  let i = 0
+  while i < length(types)
+    let type = types[i]
+    i += 1
+    if type == "" or not has_owner(type)
+      continue
+    if same_or_maybe(type, what)
+      return true
+    for inner in inner_types(program, type)
+      if not is_in(types, inner)
+        push(types, inner)
+  return false
+
+fn inner_types(program: Program, type: text) -> [text]
+  let out: [text] = []
+  let kind = kind_of(type)
+  if kind == "list" or kind == "dictionary"
+    push(out, item_of(type))
+  else if kind == "record" or kind == "maybe"
+    let r = find_record(program, name_of(type))
+    if r
+      for f in r.fields
+        push(out, f.type)
+  return out
+
+# The functions `within_0` and so on, for `owner_source`. They only go through what can lead there.
+fn write_walks(out: [text], program: Program)
+  let i = 0
+  while i < length(program.walks)
+    let what = program.walks[i + 1]
+    let id = text(i / 2)
+    let types = [program.walks[i]]
+    let at = 0
+    while at < length(types)
+      let name = "within_" + id + "_" + text(at)
+      if at == 0
+        name = "within_" + id
+      write_walk(out, program, types, at, name, "within_" + id, what)
+      at += 1
+    i += 2
+
+fn write_walk(out: [text], program: Program, types: [text], at: int, name: text, front: text, what: text)
+  let type = types[at]
+  push(out, "fn " + name + "(at: int, what: int) -> bool")
+  push(out, "  if at == 0")
+  push(out, "    return false")
+  push(out, "  if at == what")
+  push(out, "    return true")
+  let kind = kind_of(type)
+  if kind == "list" or kind == "dictionary"
+    let item = item_of(type)
+    if can_reach(program, item, what)
+      let r = find_record(program, name_of(item))
+      push(out, "  let items = load(at + 16)")
+      push(out, "  for i in 0..load(at)")
+      if r and r.flat and key_of(type) == "" and kind_of(item) == "record"
+        push(out, "    if " + walk_to(types, item, front) + "(items + i * " + text(size_of_record(r)) + ", what)")
+      else
+        push(out, "    if " + walk_to(types, item, front) + "(load(items + i * 8), what)")
+      push(out, "      return true")
+  else
+    let r = find_record(program, name_of(type))
+    if r
+      for k in 0..length(r.fields)
+        if can_reach(program, r.fields[k].type, what)
+          push(out, "  if " + walk_to(types, r.fields[k].type, front) + "(load(at + " + text(byte_place(r, k)) + "), what)")
+          push(out, "    return true")
+  push(out, "  return false")
+
+fn walk_to(types: [text], type: text, front: text) -> text
+  let i = 0
+  while i < length(types) and not same_or_maybe(types[i], type)
+    i += 1
+  if i == length(types)
+    push(types, type)
+  if i == 0
+    return front
+  return front + "_" + text(i)
+
+# The loops become functions.
+
+fn take_rounds_out(program: Program)
+  let made: [Function] = []
+  for f in program.functions
+    if f.shader == "" and has_rounds(f.body)
+      f.body = without_rounds(program, f, f.body, made)
+  if length(made) == 0
+    return
+  for f in made
+    push(program.functions, f)
+  forget_places(program)
+  add_new_name(program.extras, "crew.na")
+
+fn without_rounds(program: Program, f: Function, body: [Stmt], made: [Function]) -> [Stmt]
+  let out: [Stmt] = []
+  for s in body
+    s.body = without_rounds(program, f, s.body, made)
+    for arm in s.arms
+      arm.body = without_rounds(program, f, arm.body, made)
+    if s.at_once
+      add_round_call(f, s, out, made)
+    else
+      push(out, s)
+  return out
+
+fn add_round_call(f: Function, s: Stmt, out: [Stmt], made: [Function])
+  let at = s.args[0]
+  let whole = plain("int")
+  let truth = plain("bool")
+  let id = text(length(made))
+  let name = "rounds " + id
+  let given: [Expr] = []
+  let round = Function(file=s.file, line=s.line, col=s.col, name=name, gives=plain("nothing"))
+  for p in [["@from", whole], ["@to", whole], ["@alone", truth]]
+    push(round.params, Param(file=s.file, line=s.line, col=s.col, name=p[0], type=p[1]))
+  # One round after the other when something could be in two places.
+  let alone = Expr(file=at.file, line=at.line, col=at.col, kind="bool", type=truth)
+  for ask in s.asks
+    if alone.kind == "bool"
+      alone = ask
+    else
+      alone = two_of(at, "or", alone, ask, truth)
+  let loop = Stmt(file=s.file, line=s.line, col=s.col, kind="range", name=s.name, args=[named_at(at, "@from", whole), named_at(at, "@to", whole)], body=s.body)
+  if s.kind == "range"
+    push(given, s.args[0])
+    push(given, s.args[1])
+    push(given, alone)
+  else
+    # The list gets a name, because the call needs it twice, and it can be a new one.
+    let list = "@l" + id
+    push(out, let_at(at, list, at, at.type))
+    loop.name = s.first
+    if loop.name == ""
+      loop.name = "@i"
+    let item = Expr(file=at.file, line=at.line, col=at.col, kind="index", type=item_of(at.type), args=[named_at(at, list, at.type), named_at(at, loop.name, whole)])
+    loop.body = [let_at(at, s.name, item, item.type)]
+    for line in s.body
+      push(loop.body, line)
+    push(given, Expr(file=at.file, line=at.line, col=at.col, kind="int", type=whole))
+    push(given, runtime_call(at, "length", [named_at(at, list, at.type)], whole))
+    push(given, alone)
+  let inside: [text] = [loop.name]
+  let used: [Expr] = []
+  add_used_names(loop.body, inside, used)
+  for e in used
+    push(given, named_at(at, e.name, e.type))
+    push(round.params, Param(file=s.file, line=s.line, col=s.col, name=e.name, type=e.type))
+  round.body = [loop]
+  push(made, round)
+  push(out, Stmt(file=s.file, line=s.line, col=s.col, kind="call", args=[Expr(file=at.file, line=at.line, col=at.col, kind="call", name=name, type=plain("nothing"), args=given)]))
+
+fn two_of(at: Expr, sign: text, left: Expr, right: Expr, type: text) -> Expr
+  return Expr(file=at.file, line=at.line, col=at.col, kind=sign, type=type, args=[left, right])
+
+# The names from around the loop that these lines use. `inside` are those that were made here.
+fn add_used_names(body: [Stmt], inside: [text], out: [Expr])
+  let count = length(inside)
+  for s in body
+    for e in s.args
+      add_names_in(e, inside, out)
+    let here = length(inside)
+    if s.kind == "each" or s.kind == "range"
+      push(inside, s.name)
+      push(inside, s.first)
+    add_used_names(s.body, inside, out)
+    for arm in s.arms
+      if arm.condition
+        add_names_in(arm.condition, inside, out)
+      push(inside, arm.name)
+      add_used_names(arm.body, inside, out)
+    while length(inside) > here
+      pop(inside)
+    if s.kind == "let"
+      push(inside, s.name)
+  while length(inside) > count
+    pop(inside)
+
+fn add_names_in(e: Expr, inside: [text], out: [Expr])
+  if e.kind == "name" and not is_in(inside, e.name)
+    let known = false
+    for other in out
+      known = known or other.name == e.name
+    if not known
+      push(out, e)
+  for arg in e.args
+    add_names_in(arg, inside, out)
+  for g in e.given
+    if g.value
+      add_names_in(g.value, inside, out)
+
+# Which functions give back something new, which the caller owns then. This only says so when each value that could be given
+# back is new for sure.
+fn find_fresh(program: Program)
+  let more = true
+  while more
+    more = false
+    for f in program.functions
+      if not f.fresh and has_owner(f.gives) and f.outside == "" and gives_fresh(program, f, f.body)
+        f.fresh = true
+        more = true
+
+# Whether a `return` in here gives something new. A function that has one can't lend something in another.
+fn gives_fresh(program: Program, f: Function, body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "return" and length(s.args) > 0 and is_fresh(program, f, s.args[0])
+      return true
+    for arm in s.arms
+      if gives_fresh(program, f, arm.body)
+        return true
+    if gives_fresh(program, f, s.body)
+      return true
+  return false
+
+fn is_fresh(program: Program, f: Function, e: Expr) -> bool
+  if e.kind == "new" or e.kind == "list" or e.kind == "dictionary" or e.kind == "take"
+    return true
+  if e.kind == "call"
+    return is_fresh_call(program, e)
+  if e.kind != "name"
+    return false
+  for p in f.params
+    if p.name == e.name
+      return false
+  return only_fresh(program, e.name, f.body) == 1
+
+# 1 when every line that sets this name gives it something new, 0 when none sets it, and otherwise -1.
+fn only_fresh(program: Program, name: text, body: [Stmt]) -> int
+  let found = 0
+  for s in body
+    let value: Expr? = none
+    if s.kind == "let" and s.name == name
+      value = s.args[0]
+    else if s.kind == "set" and s.args[0].kind == "name" and s.args[0].name == name
+      value = s.args[1]
+    else if (s.kind == "each" or s.kind == "range") and (s.name == name or s.first == name)
+      return -1
+    if value
+      if value.kind == "new" or value.kind == "list" or value.kind == "dictionary" or value.kind == "take" or is_fresh_call(program, value)
+        found = 1
+      else if value.kind != "none"
+        return -1
+    let inside = only_fresh(program, name, s.body)
+    for arm in s.arms
+      if inside >= 0
+        let there = only_fresh(program, name, arm.body)
+        if there != 0
+          inside = there
+    if inside < 0
+      return -1
+    if inside > 0
+      found = 1
+  return found
+
+fn is_fresh_call(program: Program, e: Expr) -> bool
+  if e.kind != "call"
+    return false
+  let f = find_function(program, e.name)
+  return f and f.fresh

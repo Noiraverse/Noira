@@ -13,7 +13,7 @@ use types
 # library can have a higher one. `kinds` are the types of what has to be freed, and `careful` is for tests of that. `heads` and `nexts`
 # are for `find_function`: the last function for each hash of a name, and the one before it with the same hash. Those at
 # the end are the same for records, constants and enums. `only_types` is for `graph.na`, which needs the types and the lines as they are written.
-record Program runtime_functions=false raw=0 window=false part=false app="" sealed:[int] rules=0 newer:[int] extras:[text] careful=false older=false loose=false only_types=false kinds:[text] knows_made=false made:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] bindings:[Binding] functions:[Function] exports:[text] broken=false warnings:[Finding] heads:[int] nexts:[int] record_heads:[int] record_nexts:[int] constant_heads:[int] constant_nexts:[int] enum_heads:[int] enum_nexts:[int] report:Report
+record Program runtime_functions=false raw=0 window=false part=false app="" sealed:[int] rules=0 newer:[int] extras:[text] walks:[text] careful=false older=false loose=false only_types=false kinds:[text] knows_made=false made:[text] folder="" files:[text] homes:[text] fronts:[int] uses:[Use] libraries:[Library] records:[Record] enums:[Record] constants:[Fixed] bindings:[Binding] functions:[Function] exports:[text] broken=false warnings:[Finding] heads:[int] nexts:[int] record_heads:[int] record_nexts:[int] constant_heads:[int] constant_nexts:[int] enum_heads:[int] enum_nexts:[int] report:Report
 
 # For `noira check --speed`, as `slow.na` says: the loops that were built, those that `open` is in the middle of, and lines that set two fields
 # one after the other. `done` are the loops inside of one that runs for several places at once. `tags` names each kind of memory,
@@ -70,9 +70,10 @@ record Param file=0 line=0 col=0 name="" type="" taken=false
 # return    args: the value, if there is one
 # fail      args: the text of the mistake
 # break and continue have nothing else.
+# `at_once` is for `each` and `range` with those two words behind them, and `asks` for `at_once.na`.
 # let, set, call and return can also have one arm: what comes after `else`. Its condition is the other value, or it has a
 # body, and maybe a name for the text of the mistake. `tries.na` takes these, `fail` and `try` out.
-record Stmt file=0 line=0 col=0 kind="" name="" first="" op="" type="" args:[Expr] arms:[Arm] body:[Stmt] sign_col=0 sign_line=0 number=0 choices=0
+record Stmt file=0 line=0 col=0 kind="" name="" first="" op="" type="" args:[Expr] arms:[Arm] body:[Stmt] sign_col=0 sign_line=0 number=0 choices=0 at_once=false asks:[Expr]
 
 record Arm condition:Expr body:[Stmt] name=""
 
@@ -845,6 +846,10 @@ fn read_stmt(p: Parser, level: int) -> Stmt
     if out.op == "" and eat(p, "..")
       out.kind = "range"
       push(out.args, read_expr(p))
+    if p.rules == newest_rules() and is(p, "at")
+      p.at += 1
+      need(p, "once")
+      out.at_once = true
     out.body = read_block(p, level + 1)
     return out
   read_line_of(p, start, out)
