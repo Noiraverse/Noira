@@ -1,0 +1,20 @@
+# Calls functions of this program by their address, as if they were in a library. That needs no library, so it works everywhere.
+library
+  fn again(a: int, b: int, c: int, d: int, at: int, e: int, f: int) -> int = at
+  fn lots(a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, x: number64, at: int, j: int, k: int) -> int = at
+  fn nothing(at: int) -> bool = at
+
+callback fn takes_six(a: int, b: int, c: int, d: int, e: int, f: int) -> int
+  if a == 0
+    return f
+  return again(a - 1, c, b, e, address_of(takes_six), d, f + 1) + b
+
+callback fn is_there() -> bool
+  return true
+
+fn main()
+  print(again(5, 1, 2, 3, address_of(takes_six), 4, 5))
+  print(lots(5, 1, 2, 3, 4, 5, 7, 8, 9, 1.5, address_of(takes_six), 10, 11))
+  print(nothing(address_of(is_there)))
+  if length(args()) > 0
+    print(nothing(0))

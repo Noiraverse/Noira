@@ -51,11 +51,12 @@ record Fixed file=0 line=0 col=0 name="" type="" value:Expr state=0 used=false
 # A function of a library has no body. `outside` is what it is called there, and `slot` its place in the list that
 # `pe.na` makes of all libraries, where a 0 follows each one. `exported` is for one with `export`, which other programs can call.
 # `callback` is for one with that word, whose address a library can call.
+# `address` is which of its params has the address of a function that has no name, and then the others go to it.
 # `fails` is for one with `or mistake`, and `reached` is what `uses` says about it.
 # `shader` is `vertex`, `pixel`, `compute` or `shader` for those that run on the graphics card, `pixels` what it uses that only works
 # in pixels, and `writes` the list that it changes, which only works in `compute`. So does `near`, which it uses, and `many` is how many
 # the card starts together.
-record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false callback=false shader="" pixels="" writes="" near="" many=64 broken=false effects=0 fails=false fresh=false reached=false stops=false
+record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" address=-1 slot=0 exported=false callback=false shader="" pixels="" writes="" near="" many=64 broken=false effects=0 fails=false fresh=false reached=false stops=false
 
 # `taken` is whether the function becomes the owner.
 record Param file=0 line=0 col=0 name="" type="" taken=false
@@ -650,6 +651,9 @@ fn type_of_default(p: Parser, default: Expr) -> text
 # The functions of a library are below its name. Each says after its `=` what it is called in there.
 fn read_library(p: Parser, start: Token, program: Program)
   let out = Library(file=p.file, line=start.line, col=start.col)
+  if peek(p).kind == "end"
+    read_at_address(p, start, program)
+    return
   read_library_name(p, out)
   while eat(p, ",")
     read_library_name(p, out)
@@ -663,10 +667,28 @@ fn read_library(p: Parser, start: Token, program: Program)
     if indent(p) > 1 or not eat(p, "fn")
       fail(p, place, "a line in a library is a function, such as `fn quit() = \"SDL_Quit\"`.")
     let f = read_function(p, place, true, false, "")
+    if f.address >= 0
+      fail(p, place, "only functions below `library` without the name of a file have their address in a param.")
     f.slot = slot + length(out.functions)
     push(out.functions, f.outside)
     push(program.functions, f)
   if length(out.functions) == 0
+    fail(p, start, "this line needs the functions of the library under it, further to the right.")
+
+# Below `library` alone, each function says after its `=` which of its params has its address, which the program found out while it runs.
+fn read_at_address(p: Parser, start: Token, program: Program)
+  next_line(p)
+  let count = 0
+  while indent(p) >= 1
+    let place = peek(p)
+    if indent(p) > 1 or not eat(p, "fn")
+      fail(p, place, "a line in a library is a function, such as `fn add(at: int, a: int32, b: int32) -> int32 = at`.")
+    let f = read_function(p, place, true, false, "")
+    if f.address < 0
+      fail(p, place, "without the name of a file after `library`, say which param has the address of this function, as in `fn stop(at: int) = at`.")
+    push(program.functions, f)
+    count += 1
+  if count == 0
     fail(p, start, "this line needs the functions of the library under it, further to the right.")
 
 # The end of the name says for which system it is.
@@ -774,6 +796,18 @@ fn read_function(p: Parser, start: Token, outside: bool, exported: bool, shader:
   if outside
     need(p, "=")
     let name = peek(p)
+    if name.kind == "word"
+      for i in 0..length(out.params)
+        if out.params[i].name == name.text
+          out.address = i
+      if out.address < 0
+        fail(p, name, "`" + name.text + "` is no param of this function.")
+      else if out.params[out.address].type != "int"
+        fail(p, name, "the address of a function is an `int`.")
+      out.outside = "@address"
+      p.at += 1
+      next_line(p)
+      return out
     if name.kind != "text" or name.text == ""
       fail(p, name, "expected what the library calls it, such as `\"SDL_Quit\"`" + found(p) + ".")
     for i in 0..length(name.text)

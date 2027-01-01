@@ -1011,14 +1011,17 @@ fn arm_mac(f: Fast, a: Code, o: Op)
 fn arm_outside(f: Fast, a: Code, o: Op)
   write_saves(f, a, o, true)
   let places = places_outside(a, f, o)
+  let args = given_outside(o)
+  if length(args) < length(o.args)
+    arm_bring(f, a, given_to() + places.stack, o.args[length(args)])
   let moves: [Move] = []
-  for i in 0..length(o.args)
+  for i in 0..length(args)
     if places.at[i] < 0
-      arm_bring(f, a, given_to() - places.at[i] - 1, o.args[i])
+      arm_bring(f, a, given_to() - places.at[i] - 1, args[i])
     else
-      push(moves, new_move(f, places.at[i], o.args[i]))
+      push(moves, new_move(f, places.at[i], args[i]))
   move_all(f, a, moves)
-  for i in 0..length(o.args)
+  for i in 0..length(args)
     if not is_double(o, i)
       continue
     if places.at[i] < 0
@@ -1029,7 +1032,12 @@ fn arm_outside(f: Fast, a: Code, o: Op)
     else
       # fcvt d, s
       arm_op(a, "1e22c000", places.at[i], places.at[i], 0)
-  arm_call_mac(a, o.n)
+  if o.n == by_address()
+    # ldr x16, [sp, ...]; blr x16
+    arm_memory(a, 3, false, 16, 31, places.stack * 8)
+    put(a, "00 02 3f d6")
+  else
+    arm_call_mac(a, o.n)
   if bit_and(o.doubles, 1) == 1
     # fcvt s0, d0
     put(a, "00 40 62 1e")

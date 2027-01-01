@@ -1185,6 +1185,11 @@ fn text_for_library(what: text, at: int) -> int
     stop(at, "this text has a 0 in it, and a library would take that as its end.")
   return ended(what)
 
+fn function_at(address: int, at: int) -> int
+  if address == 0
+    stop(at, "the address of this function is 0, so there is none.")
+  return address
+
 fn text_from_library(from: int) -> text
   if from == 0
     return ""

@@ -1,0 +1,91 @@
+# Calls functions whose addresses it only finds while it runs.
+library "libc.so.6", "libSystem.B.dylib"
+  fn open_library(name: text, how: int32) -> int = "dlopen"
+  fn find_there(library: int, name: text) -> int = "dlsym"
+
+library "kernel32.dll"
+  fn load_library(name: text, no: int, how: int32) -> int = "LoadLibraryExA"
+  fn find_here(library: int, name: text) -> int = "GetProcAddress"
+
+library
+  fn long_of(what: text, at: int) -> int = at
+  fn copy_to(at: int, to: bytes, from: [int], size: int) -> int = at
+  fn sort_with(items: [number], count: int, at: int, size: int, order: int) = at
+  fn scaled(at: int, x: number64, by: int32) -> number64 = at
+  fn fused(x: number, y: number, z: number, at: int) -> number = at
+  fn many(to: bytes, form: text, a: int32, b: text, c: int32, d: int32, e: int32, at: int, f: text, g: int32, h: int32, i: bool, j: int32, k: text, l: int32) -> int32 = at
+  fn again(a: int, b: int, c: int, d: int, at: int, e: int, f: int) -> int = at
+  fn nothing(at: int) -> bool = at
+
+callback fn takes_six(a: int, b: int, c: int, d: int, e: int, f: int) -> int
+  if a == 0
+    return f
+  # Goes through an address again while the first call waits.
+  return again(a - 1, c, b, e, address_of(takes_six), d, f + 1) + b
+
+# The bits of numbers above 0 have the same order as the numbers.
+callback fn by_bits(a: int, b: int) -> int32
+  return sign(int_at(a) - int_at(b))
+
+fn int_at(place: int) -> int
+  let block = bytes(4)
+  put_memory(block, 0, place, 4)
+  return get_int32(block, 0)
+
+callback fn is_there() -> bool
+  return true
+
+fn open(name: text) -> int
+  if platform() == "windows"
+    return load_library(name, 0, 0)
+  else
+    return open_library(name, 2)
+
+fn find_function(library: int, name: text) -> int
+  if platform() == "windows"
+    return find_here(library, name)
+  else
+    return find_there(library, name)
+
+# Most of these values are on the stack for every system.
+fn written(i: int) -> text
+  if platform() == "mac"
+    # There, a function that takes as many values as it gets wants them elsewhere.
+    return f"{i} ab -2 3 {i * i} cd -5 6 1 7 {i}! 8"
+  let c = open("msvcrt.dll")
+  if c == 0
+    c = open("libc.so.6")
+  let block = bytes(200)
+  let count = many(block, "%d %s %d %d %d %s %d %d %d %d %s %d", i, "ab", -2, 3, i * i, find_function(c, "sprintf"), "cd", -5, 6, i < 9, 7, f"{i}!", 8)
+  let letters: [int] = []
+  for k in 0..count
+    push(letters, get_byte(block, k))
+  return from_bytes(letters)
+
+fn main()
+  let c = 0
+  for name in ["ucrtbase.dll", "libm.so.6", "libSystem.B.dylib"]
+    if c == 0
+      c = open(name)
+  print(c != 0)
+  print(open("not_there_at_all.dll"))
+  print(find_function(c, "not_there_at_all"))
+  let scale = find_function(c, "ldexp")
+  let x = 1.5
+  for i in 0..4
+    x = scaled(scale, x, i) + 0.25
+  print(x)
+  print(fused(1.5, 2.0, 0.125, find_function(c, "fmaf")))
+  print(long_of("Chào", find_function(c, "strlen")))
+  let block = bytes(16)
+  copy_to(find_function(c, "memcpy"), block, [5, 258], 16)
+  print(f"{get_byte(block, 0)} {get_byte(block, 8)} {get_byte(block, 9)}")
+  let order = [3.5, -1.0, 2.25, 9.0, 0.5]
+  sort_with(order, 5, find_function(c, "qsort"), 4, address_of(by_bits))
+  print(f"{order[0]} {order[1]} {order[2]} {order[3]} {order[4]}")
+  for i in 0..3
+    print(written(i))
+  print(again(5, 1, 2, 3, address_of(takes_six), 4, 5))
+  print(nothing(address_of(is_there)))
+  if length(args()) > 0
+    print(nothing(find_function(c, "not_there_at_all")))

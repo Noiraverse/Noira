@@ -15,6 +15,8 @@ fn library_problem(program: Program, system: text) -> text
       return place + "programs for browsers can't use libraries like this one."
   if system == "web"
     for f in program.functions
+      if f.address >= 0
+        return program.folder + program.files[f.file] + ":" + text(f.line) + ":" + text(f.col) + ": programs for browsers can't use functions like this one."
       split_matches(f.body)
       if f.callback
         return program.folder + program.files[f.file] + ":" + text(f.line) + ":" + text(f.col) + ": nothing in a browser can call a function with `callback`. Put `address_of` under `if platform() == ...` for the systems that need it."
@@ -28,7 +30,10 @@ fn library_problem(program: Program, system: text) -> text
 fn needs_stack(f: Function) -> bool
   let numbers = 0
   let others = 0
-  for p in f.params
+  for i in 0..length(f.params)
+    let p = f.params[i]
+    if i == f.address
+      continue
     if is_kind(p.type, "number")
       numbers += 1
       if numbers > 8 and p.type != "@number64"
@@ -48,7 +53,7 @@ fn leave_out_missing(program: Program, system: text) -> text
   let asks = asks_for_uses(program)
   let callbacks = false
   for f in program.functions
-    callbacks = callbacks or f.callback
+    callbacks = callbacks or f.callback or f.address >= 0
   if length(program.libraries) == 0 and not asks and not callbacks
     return ""
   # What is under a `uses` can call more functions, which can be what another `uses` waits for.
@@ -74,7 +79,7 @@ fn leave_out_missing(program: Program, system: text) -> text
     let f = program.functions[i]
     f.body = lines_for(program, f.body, system)
     let home = -1
-    if f.outside != ""
+    if f.outside != "" and f.address < 0
       home = place_of_library(program, f)
       push(kept[home].functions, f.outside)
     push(homes, home)
@@ -135,7 +140,7 @@ fn missing_call(program: Program, system: text, places: [int], stops: bool) -> C
   return none
 
 fn library_of(program: Program, f: Function) -> Library?
-  if f.outside == ""
+  if f.outside == "" or f.address >= 0
     return none
   return program.libraries[place_of_library(program, f)]
 

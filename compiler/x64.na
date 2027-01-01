@@ -895,9 +895,9 @@ fn write_code(a: Code, m: Maker, r: Registers)
       if o.used and o.kind == "call"
         f.out = larger_of(f.out, on_stack(f, a, o) * 8)
       else if o.used and o.kind == "windows"
-        f.out = larger_of(f.out, larger_of(4, length(o.args)) * 8)
+        f.out = larger_of(f.out, larger_of(4, length(o.args)) * 8 + 8)
         if is_from_library(a, o)
-          f.out = larger_of(f.out, places_outside(a, f, o).stack * 8 + 64)
+          f.out = larger_of(f.out, places_outside(a, f, o).stack * 8 + 72)
   f.steady = places.steady
   if length(f.steady) > 0
     f.own = m.own
@@ -2965,7 +2965,7 @@ fn places_outside(a: Code, f: Fast, o: Op) -> Outside
   if a.arm
     most = 8
   let ints = 0
-  for v in o.args
+  for v in given_outside(o)
     if f.ops[v].number and out.numbers < 8
       push(out.at, 32 + out.numbers)
       out.numbers += 1
@@ -2977,6 +2977,22 @@ fn places_outside(a: Code, f: Fast, o: Op) -> Outside
       push(out.at, -out.stack)
   return out
 
+# What the function gets. For one without a name, its address comes after that.
+fn given_outside(o: Op) -> [int]
+  if o.n == by_address()
+    return slice(o.args, 0, length(o.args) - 1)
+  return slice(o.args, 0, length(o.args))
+
+# Calls it. An address waits at this place on the stack, above everything else.
+fn call_outside(a: Code, o: Op, slot: int)
+  if o.n == by_address()
+    # call [rsp + ...]
+    op_spot(a, 0, false, 255, 2, Spot(base=4, more=slot * 8), 0)
+    return
+  # call [name]
+  put(a, "ff 15")
+  fix(a, "windows", o.n)
+
 # Whether this calls a library that the program asks for, on Linux or a Mac. Its place comes after those of `windows()`.
 fn is_from_library(a: Code, o: Op) -> bool
   return o.kind == "windows" and not a.windows and o.n > length(windows())
@@ -2984,35 +3000,37 @@ fn is_from_library(a: Code, o: Op) -> bool
 fn write_outside(f: Fast, a: Code, o: Op)
   write_saves(f, a, o, true)
   let places = places_outside(a, f, o)
+  let args = given_outside(o)
+  if length(args) < length(o.args)
+    bring(f, a, given_to() + places.stack + 8, o.args[length(args)])
   # rdi, rsi, rdx, rcx, r8 and r9. Nothing else is in rcx and rdx, so those two come last.
   let ints = [7, 6, 2, 1, 8, 9]
   let moves: [Move] = []
-  for i in 0..length(o.args)
+  for i in 0..length(args)
     let to = places.at[i]
     if to < 0
-      bring(f, a, given_to() - to - 1, o.args[i])
+      bring(f, a, given_to() - to - 1, args[i])
     else if to >= 32
-      push(moves, new_move(f, to - 16, o.args[i]))
+      push(moves, new_move(f, to - 16, args[i]))
     else if ints[to] > 2
-      push(moves, new_move(f, ints[to], o.args[i]))
-  for i in 0..length(o.args)
+      push(moves, new_move(f, ints[to], args[i]))
+  for i in 0..length(args)
     if places.at[i] == 2 or places.at[i] == 3
-      bring(f, a, ints[places.at[i]], o.args[i])
+      bring(f, a, ints[places.at[i]], args[i])
   # The first of the 8 places for xmm8 to xmm15 is still free.
   move_around(f, a, moves, given_to() + places.stack)
   # Our own functions leave xmm8 to xmm15 as they are, and C doesn't. movsd [rsp + ...], xmm
   for i in 0..8
     op_spot(a, 242, false, 3857, 8 + i, Spot(base=4, more=(places.stack + i) * 8), 0)
-  for i in 0..length(o.args)
+  for i in 0..length(args)
     if is_double(o, i) and places.at[i] < 0
       double_on_stack(a, -places.at[i] - 1, 8)
     else if is_double(o, i)
       double_register(a, places.at[i] - 32)
-  # mov eax, how many numbers there are, because functions such as `printf` look there. call [name]
+  # mov eax, how many numbers there are, because functions such as `printf` look there.
   put_int(a, "b8", places.numbers)
   save_depth(a)
-  put(a, "ff 15")
-  fix(a, "windows", o.n)
+  call_outside(a, o, places.stack + 8)
   for i in 0..8
     op_spot(a, 242, false, 3856, 8 + i, Spot(base=4, more=(places.stack + i) * 8), 0)
   write_saves(f, a, o, false)
@@ -3034,31 +3052,32 @@ fn save_depth(a: Code)
 # Windows wants the first four values in rcx, rdx, r8 and r9, and the others on the stack, above room for those four.
 fn write_windows(f: Fast, a: Code, o: Op)
   write_saves(f, a, o, true)
-  for i in 4..length(o.args)
-    bring(f, a, given_to() + i, o.args[i])
+  let args = given_outside(o)
+  if length(args) < length(o.args)
+    bring(f, a, given_to() + larger_of(4, length(args)), o.args[length(args)])
+  for i in 4..length(args)
+    bring(f, a, given_to() + i, args[i])
   let moves: [Move] = []
-  for i in 0..length(o.args)
-    if i < 4 and f.ops[o.args[i]].number
+  for i in 0..length(args)
+    if i < 4 and f.ops[args[i]].number
       # Numbers go in the first registers for those, each by its place among all values.
-      push(moves, new_move(f, 16 + i, o.args[i]))
+      push(moves, new_move(f, 16 + i, args[i]))
     else if i == 0
-      bring(f, a, 1, o.args[0])
+      bring(f, a, 1, args[0])
     else if i == 1
-      bring(f, a, 2, o.args[1])
+      bring(f, a, 2, args[1])
     else if i < 4
-      push(moves, new_move(f, 6 + i, o.args[i]))
+      push(moves, new_move(f, 6 + i, args[i]))
   # Nothing is in the room for those four yet.
   move_around(f, a, moves, given_to())
-  for i in 0..length(o.args)
+  for i in 0..length(args)
     if is_double(o, i) and i < 4
       double_register(a, i)
     else if is_double(o, i)
       double_on_stack(a, i, 5)
   if o.n > length(windows())
     save_depth(a)
-  # call [name]
-  put(a, "ff 15")
-  fix(a, "windows", o.n)
+  call_outside(a, o, larger_of(4, length(args)))
   if o.n < length(windows()) and builtin(windows()[o.n]).gives == "b"
     # test eax, eax; setne al; movzx eax, al
     put(a, "85 c0 0f 95 c0 0f b6 c0")

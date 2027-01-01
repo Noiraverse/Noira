@@ -395,6 +395,27 @@ The program looks for the file next to itself first, and then where the system k
 - `noira build main.na --window` makes a program that opens no console next to its window.
 - With the lines `name` and `version` in an `app.txt` next to the program, as [for Android](#apps-for-android), a program for Windows has both in its file. The properties of the file and the task manager show them. The other lines change nothing there.
 
+A program that should also run without a library can look for it while it runs. Below `library` without a name are functions whose address the program finds out itself, and each says after its `=` which param has it:
+
+```
+library "kernel32.dll"
+  fn load_library(path: text, no: int, how: int32) -> int = "LoadLibraryExA"
+  fn find_function(library: int, name: text) -> int = "GetProcAddress"
+
+library
+  fn beep(at: int, kind: int32) -> int32 = at
+
+fn main()
+  if platform() == "windows"
+    let sounds = load_library("user32.dll", 0, 0)
+    let at = find_function(sounds, "MessageBeep")
+    if at != 0
+      beep(at, 0)
+```
+
+- The param with the address is an `int` and can stand anywhere. The function gets only the others, in their order.
+- On Linux and Macs, `dlopen` and `dlsym` of `"libc.so.6"` and `"libSystem.B.dylib"` do the same. With 0, they and the functions of Windows say that there is no such thing. Calling the address 0 stops the program.
+
 Some libraries call a function of the program, such as `qsort` of C when it compares two items, or Windows when something happens to a window. Write `callback` in front of such a function, and `address_of` gives the library its address as an `int`:
 
 ```
@@ -675,6 +696,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.227
+
+- **New:** below `library` without the name of a file are functions whose address the program finds out while it runs, as in `fn add(at: int, a: int32, b: int32) -> int32 = at`. So a program can look for a library that not everybody has, open one in any folder, and go on when it's missing. "Libraries in C" above says how.
 
 ### 0.3.226
 
