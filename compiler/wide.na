@@ -278,6 +278,12 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_byte_min"
     # vpminsb
     wide_with(f, a, 2, 1, 56, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
+  else if kind == "wide_byte_add" or kind == "wide_byte_sub"
+    # vpaddb or vpsubb
+    let op = 252
+    if kind == "wide_byte_sub"
+      op = 248
+    wide_with(f, a, 1, 1, op, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
   else if kind == "wide_byte_equal"
     # vpcmpeqb
     wide_with(f, a, 1, 1, 116, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)

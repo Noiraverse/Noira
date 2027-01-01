@@ -1,0 +1,88 @@
+# Short loops next to each other that always have the same number of rounds, and the same ones in an order that only one at a time can do.
+fn six_bits(raw: bytes, low: int, high: int, out: bytes, to: int)
+  for i in 0..32
+    put_byte(out, to + i, bit_and(bit_or(bit_and(get_byte(raw, low + i), 15), shift_left(bit_and(get_byte(raw, high + i), 3), 4)) + 224, 255))
+  for i in 0..32
+    put_byte(out, to + 32 + i, bit_and(bit_or(bit_and(get_byte(raw, low + 32 + i), 15), shift_left(bit_and(get_byte(raw, high + i), 12), 2)) + 224, 255))
+  for i in 0..32
+    put_byte(out, to + 64 + i, bit_and(bit_or(shift_right(get_byte(raw, low + i), 4), bit_and(get_byte(raw, high + i), 48)) + 224, 255))
+  for i in 0..32
+    put_byte(out, to + 96 + i, bit_and(bit_or(shift_right(get_byte(raw, low + 32 + i), 4), shift_right(bit_and(get_byte(raw, high + i), 192), 2)) + 224, 255))
+
+# The second reads what the first wrote.
+fn in_turn(raw: bytes, at: int, width: int, out: bytes, more: bytes)
+  for i in 0..64
+    put_byte(out, at * width + i, bit_xor(get_byte(raw, at * width + 5 + i), 170))
+  for i in 8..40
+    put_byte(more, i, bit_and(get_byte(out, at * width + i) * 4 - get_byte(raw, i) // 8, 255))
+  for i in 0..8
+    put_int32(more, 40 + i * 4, bit_and(get_int32(out, i * 4), 65535) * 3)
+  for i in 0..16
+    put_byte(more, 72 + i, (get_byte(raw, i) + get_byte(raw, i + 1)) // 2)
+
+fn slowly(way: int, raw: bytes, low: int, high: int, out: bytes, to: int, more: bytes)
+  let i = 0
+  while i < 128 and way == 0
+    let n = get_byte(raw, low + i % 64)
+    let h = shift_right(get_byte(raw, high + i % 32), i // 32 * 2) % 4
+    if i < 64
+      n = n % 16
+    put_byte(out, to + i, (n % 256 // [1, 16][i // 64] + h * 16 + 224) % 256)
+    i = i + 1 + 0 * length(text(i))
+  while i < 64 and way == 1
+    put_byte(out, low * high + i, bit_xor(get_byte(raw, low * high + 5 + i), 170))
+    i = i + 1 + 0 * length(text(i))
+  i = 8
+  while i < 40 and way == 1
+    put_byte(more, i, bit_and(get_byte(out, low * high + i) * 4 - get_byte(raw, i) // 8, 255))
+    i = i + 1 + 0 * length(text(i))
+  i = 0
+  while i < 8 and way == 1
+    put_int32(more, 40 + i * 4, bit_and(get_int32(out, i * 4), 65535) * 3)
+    i = i + 1 + 0 * length(text(i))
+  i = 0
+  while i < 16 and way == 1
+    put_byte(more, 72 + i, (get_byte(raw, i) + get_byte(raw, i + 1)) // 2)
+    i = i + 1 + 0 * length(text(i))
+
+fn some_bytes(count: int, from: int) -> bytes
+  let out = bytes(count)
+  let next = from
+  for i in 0..count
+    next = (next * 1103515245 + 12345) % 2147483648
+    put_byte(out, i, next // 65536 % 256)
+  return out
+
+fn differ(a: bytes, b: bytes) -> int
+  let out = 0
+  for i in 0..length(a)
+    if get_byte(a, i) != get_byte(b, i)
+      out += 1
+  return out
+
+fn main()
+  let wrong = 0
+  for round in 0..20
+    let raw = some_bytes(200, round)
+    let one = bytes(200)
+    let two = bytes(200)
+    let more = bytes(90)
+    let others = bytes(90)
+    six_bits(raw, round, 70 + round, one, round * 3)
+    slowly(0, raw, round, 70 + round, two, round * 3, others)
+    wrong += differ(one, two)
+    in_turn(raw, round % 4, 20, one, more)
+    slowly(1, raw, round % 4, 20, two, 0, others)
+    wrong += differ(one, two) + differ(more, others)
+    # Each round can read what an earlier one wrote.
+    let same = some_bytes(200, round)
+    six_bits(raw, 10, 20, raw, 11)
+    slowly(0, same, 10, 20, same, 11, others)
+    wrong += differ(raw, same)
+    in_turn(raw, 1, 9, raw, raw)
+    slowly(1, same, 1, 9, same, 0, same)
+    wrong += differ(raw, same)
+  print(f"{wrong} wrong")
+  # The last loop can't write all of it.
+  let raw = some_bytes(100, 1)
+  six_bits(raw, 0, 68, bytes(127), 0)

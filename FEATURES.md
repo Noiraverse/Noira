@@ -634,6 +634,12 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.207
+
+- **Faster:** loops that make bytes of bytes, as in `put_byte(out, i, bit_and(shift_right(get_byte(raw, at + i), 2), 3))`, work on 32 at once instead of 16, and do up to four times as many bytes in a second.
+- **Faster:** short loops over bytes that always have as many rounds, such as `for i in 0..32`, ask for all of their places once in front of the first when they come right after each other, and have their rounds written out. Four such loops in `tests/programs/short_rows.na` take about 40% of the time.
+- **Faster:** `bit_or` and `bit_xor` of two bytes are known to fit in a byte, so `put_byte` of them works on many at once.
+
 ### 0.3.206
 
 - **Faster:** loops that make numbers of bytes or other ints, as in `out[i] = number(get_byte(block, at + i) - zero) * by`, work on eight at once, and take about a fifth of the time. The ints can go through `bit_and`, `shift_right`, `+`, `-` and `*` first, and come from a list of `int32` too.

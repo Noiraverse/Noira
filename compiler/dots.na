@@ -33,7 +33,10 @@ record Row parts:[Expr] more=0 size=0 v=0 at=0 off=0 list=false block=0 start=0 
 # `pairs` is for sums whose parts are products of values that fit in 16 bits with a sign. `beyond` says that something doesn't, and `most` is how much
 # a round can add. `further` is how many rounds after `at` the values are for.
 # With `by`, a value of `ones` is at least `-ones_to` and less than `ones_to`, which is asked in front of the loop.
-record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] whole:[int] wide_whole:[int] rows:[Row] writes=-1 held=-1 at=0 by:[Sure] sure:[Expr] sums:[text] places:[text] first_sum=0 adds=0 large=false halves=false beyond=false pairs=false most=0 further=0 ones_to=2147483648
+#
+# `bytes` works on 32 places at once. Each only has the last 8 bits of its value, and `low` and `high` are about all of it. `apart` says that something
+# needs more bits.
+record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] whole:[int] wide_whole:[int] rows:[Row] writes=-1 held=-1 at=0 by:[Sure] sure:[Expr] sums:[text] places:[text] first_sum=0 adds=0 large=false halves=false beyond=false pairs=false most=0 further=0 ones_to=2147483648 bytes=false apart=false
 
 # Gives back where the usual loop starts.
 fn lower_dots(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
@@ -122,7 +125,9 @@ fn write_dots(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int)
         kind = "wide_store_bytes"
       if l.halves
         kind = "wide_store_halves"
-      add_op(m, Op(kind=kind, args=[row.at, l.at, l.held], n=bytes_off(row), size=row.size))
+      if l.bytes
+        kind = "wide_store"
+      add_op(m, Op(kind=kind, args=[row.at, l.at, l.held], n=bytes_off(row) + l.further * row.size, size=row.size))
   changed(m, w.own)
 
 # What this adds up to for the two rounds beside each other, eight times. It takes sums apart, and each product by itself.
@@ -179,6 +184,8 @@ fn load_row(m: Maker, l: Dots, row: Row) -> int
     kind = "wide_bytes"
   if l.halves
     kind = "wide_half_bytes"
+  if l.bytes
+    kind = "wide_load"
   return load_places(m, l, row, kind)
 
 fn load_places(m: Maker, l: Dots, row: Row, kind: text) -> int
@@ -276,6 +283,7 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
       else
         l.held = d.v
     else if s.kind == "if"
+      l.apart = true
       l.large = true
       l.beyond = true
       # The dots that no arm has taken yet.
@@ -328,15 +336,41 @@ fn dots_op(m: Maker, l: Dots, kind: text, a: int, b: int) -> int
 fn half_kind(l: Dots, kind: text) -> text
   if l.halves and starts_with(kind, "wide_int_")
     return "wide_half_" + slice(kind, 9, length(kind))
+  if l.bytes and starts_with(kind, "wide_int_")
+    return "wide_byte_" + slice(kind, 9, length(kind))
   return kind
 
 fn shifted(m: Maker, l: Dots, kind: text, a: int, by: int) -> int
   if by > 15
     l.large = true
     l.beyond = true
+  if l.bytes
+    return shifted_bytes(m, l, kind, a, by, 255)
   if not l.making or by == 0
     return a
   return add_op(m, Op(kind=half_kind(l, kind), args=[a], n=by, number=true, wide=true))
+
+# The same for bytes. There is nothing that moves the bits of each byte, so this takes away those that came from the one next to it, and all that
+# `keep` doesn't have.
+fn shifted_bytes(m: Maker, l: Dots, kind: text, a: int, by: int, keep: int) -> int
+  let left = kind == "wide_int_left"
+  if by > 7 or kind == "wide_int_down"
+    l.apart = true
+    return a
+  if by == 0 and keep == 255
+    return a
+  if left
+    keep = bit_and(keep, 255 - (shift_left(1, by) - 1))
+  else
+    keep = bit_and(keep, shift_right(255, by))
+  let mask = whole_dots(l, keep)
+  if not l.making
+    return a
+  if by > 0 and left
+    a = add_op(m, Op(kind="wide_half_left", args=[a], n=by, number=true, wide=true))
+  else if by > 0
+    a = add_op(m, Op(kind="wide_half_right", args=[a], n=by, number=true, wide=true))
+  return wide_op(m, "wide_and", [a, mask])
 
 # The same int for all eight.
 fn whole_dots(l: Dots, n: int) -> int
@@ -424,6 +458,8 @@ fn dot_of(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
     l.large = true
   if out.low < -32768 or out.high > 32767
     l.beyond = true
+  if e.kind == "name" and length(l.ones) > 0
+    l.apart = true
   return out
 
 fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
@@ -484,8 +520,13 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
     if not a.fits or not b.fits
       return none_of_it
     if a.low >= 0 and b.low >= 0
-      # Two ints have no more bits together than their sum.
-      return sum_of(m, l, kind, a, b, 0, a.high, b.high)
+      # Two ints have no more bits together than the larger one.
+      let high = 1
+      if max(a.high, b.high) > shift_left(1, 60)
+        return none_of_it
+      while high <= max(a.high, b.high)
+        high *= 2
+      return sum_of(m, l, kind, a, b, 0, min(high - 1, a.high + b.high), 0)
     if not has_sign(a) or not has_sign(b)
       return none_of_it
     return Dot(fits=true, v=dots_op(m, l, kind, a.v, b.v), low=-2147483648, high=2147483647)
@@ -494,7 +535,13 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
     let a = dot_of(w, m, l, e.args[0])
     if not a.fits or by.kind != "int" or by.value < 0 or by.value > 31 or a.high > shift_left(1, 30) or a.low < -shift_left(1, 30)
       return none_of_it
-    return Dot(fits=true, v=shifted(m, l, "wide_int_left", a.v, by.value), low=a.low * shift_left(1, by.value), high=a.high * shift_left(1, by.value))
+    let v = a.v
+    if not l.bytes or a.low < 0 or a.high * shift_left(1, by.value) > 255
+      v = shifted(m, l, "wide_int_left", v, by.value)
+    else if l.making and by.value > 0
+      # No bits get to the next one.
+      v = add_op(m, Op(kind="wide_half_left", args=[v], n=by.value, number=true, wide=true))
+    return Dot(fits=true, v=v, low=a.low * shift_left(1, by.value), high=a.high * shift_left(1, by.value))
   let by = bits_down(w, e)
   if by >= 0
     let a = dot_of(w, m, l, e.args[0])
@@ -505,6 +552,8 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
       return none_of_it
     if not a.fits or a.high > 4294967295
       return none_of_it
+    if a.low < 0 or a.high > 255
+      l.apart = true
     return Dot(fits=true, v=shifted(m, l, kind, a.v, by), low=shift_right(a.low, by), high=shift_right(a.high, by))
   if e.kind == "mod" and power_of(e.args[1]) >= 0
     let rest = Expr(kind="int", type="int", value=e.args[1].value - 1)
@@ -517,6 +566,8 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
       let kind = "wide_signs"
       if l.halves
         kind = "wide_half_signs"
+      if l.bytes
+        kind = "wide_load"
       if l.making
         out.v = load_places(m, l, l.rows[row], kind)
       l.large = true
@@ -540,6 +591,7 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
   let out = Dot(fits=true, high=one * two)
   by = power_of(e.args[1])
   if by < 0
+    l.apart = true
     out.v = dots_op(m, l, "wide_int_mul", a.v, b.v)
   else
     out.v = shifted(m, l, "wide_int_left", a.v, by)
@@ -602,11 +654,17 @@ fn dots_and(w: Whole, m: Maker, l: Dots, left: Expr, right: Expr) -> Dot
     if l.pairs and a.low < 0
       # 16 bits have fewer above those.
       kind = "wide_int_down"
+    if a.low < 0 or a.high > 255
+      l.apart = true
+    if l.bytes
+      return Dot(fits=true, v=shifted_bytes(m, l, kind, a.v, by, right.value), high=b.high)
     return Dot(fits=true, v=dots_op(m, l, "wide_and", shifted(m, l, kind, a.v, by), b.v), high=b.high)
   let a = dot_of(w, m, l, left)
   if not a.fits
     return a
-  let out = Dot(fits=true, v=dots_op(m, l, "wide_and", a.v, b.v))
+  let out = Dot(fits=true, v=a.v)
+  if not l.bytes or right.kind != "int" or bit_and(right.value, 255) != 255
+    out.v = dots_op(m, l, "wide_and", a.v, b.v)
   if a.low >= 0 and (b.low < 0 or a.high < b.high)
     out.high = a.high
   else if b.low >= 0
