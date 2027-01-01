@@ -35,7 +35,8 @@ noira 1
 #       sums[t] += by * number(sum)
 #
 # The same works for four rows and one other, when a place has `t * size` in it, where `size` is how many bytes a row has. Each of the four is a row of
-# its own then.
+# its own then. Two loops of 16 rounds right after each other, which add up two ints and where the second one goes on behind the first, are done as one
+# with 32.
 #
 # Everything is asked in front of the loop, as in `sure.na`: whether all places are there, and whether the sums are in a list of
 # their own. If not, the usual loop does it all. Indexes that come from memory are asked about in each round.
@@ -446,11 +447,20 @@ fn nest_sum(n: Nest, name: text) -> NestName
 # The eight or four rounds of the inner loop.
 fn nest_lanes(w: Whole, m: Maker, p: Place, n: Nest, body: [Stmt]) -> bool
   let names = length(n.names)
-  for s in body
+  let joined = false
+  for i in 0..length(body)
+    let s = body[i]
     if s.kind == "range"
       if n.late
         continue
-      if n.width == 8 and not nest_whole_loop(w, m, n, s, names) or n.width == 4 and not nest_long_loop(w, m, n, s, names)
+      if joined
+        joined = false
+        continue
+      joined = n.width == 4 and i + 1 < length(body) and goes_on_behind(w, n, s, body[i + 1], names)
+      let next: [Stmt] = []
+      if joined
+        push(next, body[i + 1])
+      if n.width == 8 and not nest_whole_loop(w, m, n, s, names) or n.width == 4 and not nest_long_loop(w, m, n, s, next, names)
         return blame_line(w, "nests", s)
       continue
     if s.kind == "let" and length(s.args) == 1 and length(s.arms) == 0 and s.name != ""
@@ -528,7 +538,7 @@ fn nest_fours(w: Whole, m: Maker, n: Nest, e: Expr, sum: NestName) -> bool
     read = n.read
   for i in 0..length(terms) // 4
     for k in 1..4
-      if not nest_next(w, n, terms[i * 4 + k - 1], terms[i * 4 + k], 4)
+      if not nest_next(w, n, terms[i * 4 + k - 1], terms[i * 4 + k], 4, 1)
         return false
     if not nest_pair(w, m, n, terms[i * 4].args[0], terms[i * 4].args[1], 4, 0, read, near, sum) and not nest_pair(w, m, n, terms[i * 4].args[1], terms[i * 4].args[0], 4, 0, read, near, sum)
       return false
@@ -600,9 +610,11 @@ fn nest_near(m: Maker, n: Nest, kind: text, args: [int], size: int, lane: int) -
   return out
 
 # The loop that adds up one of four ints, such as `for i in 0..32` with one product in each round. Each of the four gets a register for its sums
-# first, and then these are put together.
-fn nest_long_loop(w: Whole, m: Maker, n: Nest, s: Stmt, names: int) -> bool
+# first, and then these are put together. With a loop in `next`, that one's ints are the upper halves of those registers.
+fn nest_long_loop(w: Whole, m: Maker, n: Nest, s: Stmt, next: [Stmt], names: int) -> bool
   let count = s.args[1].value
+  if length(next) > 0
+    count = 32
   let lane = n.lane
   let before = length(n.names)
   let parts: [int] = []
@@ -640,15 +652,48 @@ fn nest_long_loop(w: Whole, m: Maker, n: Nest, s: Stmt, names: int) -> bool
   n.lane = lane
   if at < 0
     return false
-  let sum = n.names[at]
+  let four = -1
+  if n.making
+    four = wide_op(m, "wide_int_beside", [wide_op(m, "wide_int_beside", [parts[0], parts[1]]), wide_op(m, "wide_int_beside", [parts[2], parts[3]])])
+  if length(next) == 0
+    return nest_add_four(m, n, n.names[at], "wide_int_halves", four, most)
+  let other = n.names[nest_name(n, next[0].body[0].args[0].name)]
+  return nest_add_four(m, n, n.names[at], "", four, most) and nest_add_four(m, n, other, "wide_int_upper", four, most)
+
+# Adds four ints to `sum`, after `kind` was done with them.
+fn nest_add_four(m: Maker, n: Nest, sum: NestName, kind: text, four: int, most: int) -> bool
   sum.most += most * 8
   if n.making
-    let four = wide_op(m, "wide_int_beside", [wide_op(m, "wide_int_beside", [parts[0], parts[1]]), wide_op(m, "wide_int_beside", [parts[2], parts[3]])])
-    four = wide_op(m, "wide_int_halves", [four])
+    if kind != ""
+      four = wide_op(m, kind, [four])
     if sum.v >= 0
       four = wide_op(m, "wide_int_add", [sum.v, four])
     sum.v = four
   return sum.most <= 1073741824
+
+# Whether `next` is the same loop as `s` with 16 rounds, but for another int and about the 16 bytes behind those of `s`.
+fn goes_on_behind(w: Whole, n: Nest, s: Stmt, next: Stmt, names: int) -> bool
+  if next.kind != "range" or next.name != s.name or s.args[1].value != 16 or next.args[1].value != 16 or length(s.body) != 1 or length(next.body) != 1
+    return false
+  let one = s.body[0]
+  let two = next.body[0]
+  if one.kind != "set" or two.kind != "set" or nest_name(n, one.args[0].name) < names or nest_name(n, two.args[0].name) < names or one.args[0].name == two.args[0].name
+    return false
+  if n.names[nest_name(n, two.args[0].name)].way != "whole"
+    return false
+  let first: [Expr] = []
+  let second: [Expr] = []
+  if not take_terms(n, one.args[1], first) or not take_terms(n, two.args[1], second) or length(first) != length(second)
+    return false
+  let lane = n.lane
+  n.lane = s.name
+  push(n.names, NestName(name=lane, way="fixed", n=0))
+  let out = true
+  for i in 0..length(first)
+    out = out and nest_next(w, n, first[i], second[i], 1, 16)
+  pop(n.names)
+  n.lane = lane
+  return out
 
 # Adds the sums with 16 bits to those with 32.
 fn nest_halves_in(m: Maker, n: Nest, sum: NestName)
@@ -1080,13 +1125,13 @@ fn nest_products(w: Whole, m: Maker, p: Place, n: Nest, e: Expr) -> int
       continue
     let other = -1
     for k in 0..length(terms)
-      if k != i and not used[k] and other < 0 and nest_next(w, n, terms[i], terms[k], 2)
+      if k != i and not used[k] and other < 0 and nest_next(w, n, terms[i], terms[k], 2, 1)
         other = k
     if other < 0
       # It may be the second one of a pair.
       let first = false
       for k in 0..length(terms)
-        first = first or k != i and not used[k] and nest_next(w, n, terms[k], terms[i], 2)
+        first = first or k != i and not used[k] and nest_next(w, n, terms[k], terms[i], 2, 1)
       if first
         continue
       return -1
@@ -1134,9 +1179,9 @@ fn nest_meant(n: Nest, e: Expr) -> Expr
     out = n.names[i].from[0]
   return out
 
-# Whether `b` is the same as `a`, but one byte or `get_int16` further wherever it reads one. `each` says how many
+# Whether `b` is the same as `a`, but `more` bytes or `get_int16` further wherever it reads one. `each` says how many
 # of these one sum gets: the places go that much further for the next sum, or not at all with 4.
-fn nest_next(w: Whole, n: Nest, one: Expr, two: Expr, each: int) -> bool
+fn nest_next(w: Whole, n: Nest, one: Expr, two: Expr, each: int, more: int) -> bool
   let a = nest_meant(n, one)
   let b = nest_meant(n, two)
   if a.kind != b.kind or a.name != b.name or a.value != b.value or length(a.args) != length(b.args) or not is_plain(a) or not is_plain(b)
@@ -1149,11 +1194,11 @@ fn nest_next(w: Whole, n: Nest, one: Expr, two: Expr, each: int) -> bool
     let second = NestWay()
     if not nest_way(w, n, a.args[1], 1, first) or not nest_way(w, n, b.args[1], 1, second)
       return false
-    return first.lane == second.lane and (first.lane == size * each or each == 4 and first.lane == 0) and first.step == second.step and second.off == first.off + size and same_start(first.start, second.start) and same_far(first, second.far, second.by) and first.each == 0 and second.each == 0
+    return first.lane == second.lane and (first.lane == size * each or each == 4 and first.lane == 0) and first.step == second.step and second.off == first.off + size * more and same_start(first.start, second.start) and same_far(first, second.far, second.by) and first.each == 0 and second.each == 0
   if a.kind == "name"
     return false
   for i in 0..length(a.args)
-    if not nest_next(w, n, a.args[i], b.args[i], each)
+    if not nest_next(w, n, a.args[i], b.args[i], each, more)
       return false
   return true
 

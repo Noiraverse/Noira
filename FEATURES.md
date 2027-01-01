@@ -634,6 +634,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.208
+
+- **Faster:** in loops that multiply four rows of bytes with one other at once, two loops of 16 rounds right after each other, for 16 bytes and the next 16, are done as one with 32. So each 16 bytes can have a size of their own. `four_rows` in `tests/programs/two_sizes.na` does about 55% more products in a second.
+
 ### 0.3.207
 
 - **Faster:** loops that make bytes of bytes, as in `put_byte(out, i, bit_and(shift_right(get_byte(raw, at + i), 2), 3))`, work on 32 at once instead of 16, and do up to four times as many bytes in a second.
