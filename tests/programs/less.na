@@ -1,0 +1,104 @@
+# Eight rows and four words with sides of 16 bits, and with both halves of each byte in one loop.
+fn less_four(least: bytes, steps: [number], lows: bytes, by: [number], first: int, count: int, less: [number])
+  let lows_from = first * 64
+  let by_from = first * 4
+  for s in 0..count
+    for t in 0..4
+      let step = by[by_from + s * 4 + t]
+      for j in 0..8
+        let other = 0
+        for b in 0..4
+          let z = s * 128 + b * 32 + j * 4
+          let y = lows_from + s * 64 + t * 16 + b * 4
+          other += shift_right(get_int16(least, z), 3) * get_int16(lows, y) + shift_right(get_int16(least, z + 2), 3) * get_int16(lows, y + 2)
+        less[t * 8 + j] = multiply_add(steps[s * 8 + j] * step, number(other), less[t * 8 + j])
+
+fn less_six(least: bytes, steps: [number], lows: bytes, by: [number], first: int, count: int, less: [number])
+  let lows_from = first * 128
+  let by_from = first * 4
+  for s in 0..count
+    for t in 0..4
+      let step = by[by_from + s * 4 + t]
+      for j in 0..8
+        let other = 0
+        for b in 0..8
+          let z = s * 256 + b * 32 + j * 4
+          let y = lows_from + s * 128 + t * 32 + b * 4
+          other += shift_right(get_int16(least, z), 5) * get_int16(lows, y) + shift_right(get_int16(least, z + 2), 5) * get_int16(lows, y + 2)
+        less[t * 8 + j] = multiply_add(steps[s * 8 + j] * step, number(other), less[t * 8 + j])
+
+fn eight_by_four(rows: bytes, packed: bytes, sizes: bytes, steps: [number], parts: int, sums: [number])
+  for s in 0..parts
+    for t in 0..4
+      for j in 0..8
+        let total = 0
+        for b in 0..4
+          let z = s * 512 + t * 128 + b * 32 + j * 2
+          for i in 0..8
+            let a = s * 1024 + b * 256 + i * 32 + j * 4
+            let c = s * 1024 + b * 256 + t * 32 + i * 4
+            total += (bit_and(get_byte(rows, a), 15) * (bit_xor(get_byte(packed, c), 128) - 128) + bit_and(get_byte(rows, a + 1), 15) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 15) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 15) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, z), 3)
+            let d = s * 1024 + b * 256 + t * 32 + i * 4 + 128
+            total += (shift_right(get_byte(rows, a), 4) * (bit_xor(get_byte(packed, d), 128) - 128) + shift_right(get_byte(rows, a + 1), 4) * (bit_xor(get_byte(packed, d + 1), 128) - 128) + shift_right(get_byte(rows, a + 2), 4) * (bit_xor(get_byte(packed, d + 2), 128) - 128) + shift_right(get_byte(rows, a + 3), 4) * (bit_xor(get_byte(packed, d + 3), 128) - 128)) * shift_right(get_int16(sizes, z + 16), 3)
+        sums[t * 8 + j] = multiply_add(steps[s * 8 + j], number(total), sums[t * 8 + j])
+
+# First without a third side, then with one, and products of 16 bits beside them.
+fn together(rows: bytes, packed: bytes, sizes: bytes, steps: [number], parts: int, sums: [number])
+  for s in 0..parts
+    for t in 0..2
+      for j in 0..8
+        let total = 0
+        for b in 0..2
+          let y = s * 64 + t * 16 + b * 4
+          for i in 0..4
+            let a = s * 1024 + b * 256 + i * 32 + j * 4
+            let c = s * 1024 + t * 32 + i * 4
+            total += bit_and(get_byte(rows, a), 15) * (bit_xor(get_byte(packed, c), 128) - 128) + bit_and(get_byte(rows, a + 1), 15) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 15) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 15) * (bit_xor(get_byte(packed, c + 3), 128) - 128)
+            total += (bit_and(get_byte(rows, a), 63) * (bit_xor(get_byte(packed, c), 128) - 128) + bit_and(get_byte(rows, a + 1), 63) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 63) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 63) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, s * 64 + b * 16 + j * 2), 1)
+            total += get_int16(packed, y) * shift_right(get_int16(rows, i * 32 + j * 4), 1) + get_int16(packed, y + 2) * shift_right(get_int16(rows, i * 32 + j * 4 + 2), 1)
+        sums[t * 8 + j] = multiply_add(steps[s * 8 + j], number(total), sums[t * 8 + j])
+
+fn show(what: text, sums: [number])
+  let line = what
+  for v in sums
+    line += f" {v}"
+  print(line)
+  for i in 0..length(sums)
+    sums[i] = 0.5
+
+fn all(rows: bytes, packed: bytes, sizes: bytes, steps: [number], parts: int)
+  let sums = filled(32, 0.5)
+  less_four(sizes, steps, packed, steps, 0, parts, sums)
+  show("4 bits:", sums)
+  less_six(sizes, steps, packed, steps, 0, parts, sums)
+  show("6 bits:", sums)
+  eight_by_four(rows, packed, sizes, steps, parts, sums)
+  show("one loop:", sums)
+  together(rows, packed, sizes, steps, parts, sums)
+  show("together:", sums)
+
+fn main()
+  let rows = bytes(3072)
+  let packed = bytes(3072)
+  let sizes = bytes(1536)
+  for i in 0..3072
+    put_byte(rows, i, i * 37 % 251)
+    put_byte(packed, i, i * 91 % 256)
+  for i in 0..768
+    put_int16(sizes, i * 2, i * 29 % 1009 * 64 - 32000)
+  let steps = filled(24, 0.001)
+  for parts in 0..4
+    all(rows, packed, sizes, steps, parts)
+  # The lowest and the highest.
+  for i in 0..3072
+    put_byte(rows, i, 255)
+    put_byte(packed, i, 128)
+  for i in 0..768
+    put_int16(sizes, i * 2, -32768)
+  all(rows, packed, sizes, steps, 3)
+  for i in 0..1536
+    put_int16(rows, i * 2, -32768)
+    put_int16(packed, i * 2, -32768)
+  all(rows, packed, sizes, steps, 3)
+  if length(args()) > 0
+    less_six(sizes, steps, packed, steps, 0, 7, filled(32, 0.0))

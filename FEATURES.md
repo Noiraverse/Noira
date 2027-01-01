@@ -675,6 +675,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.222
+
+- **Faster:** the loops for eight rows and several words at once can have `get_int16` on both sides, two products for each sum, as in `total += shift_right(get_int16(a, z + j * 4), 3) * get_int16(b, y) + shift_right(get_int16(a, z + j * 4 + 2), 3) * get_int16(b, y + 2)`. Four times 8 sizes, eight rows and four words take 30 instead of 4000 ns. `shift_right` or `bit_and` has to say that one side is small enough for two products to fit in 32 bits.
+- **Faster:** in such loops with a third side, the words share what is read and taken apart of the rows, which takes about a quarter less time for weights with 4 bits. Two third sides can also take turns in one loop.
+
 ### 0.3.221
 
 - **Faster:** the loops for eight rows and several words at once also work when the sums could need more than 32 bits, such as those of weights with 6 bits and a third side. 2048 of those and four words take 124 instead of 14300 ns. The results are as exact as before.
