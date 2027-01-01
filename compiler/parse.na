@@ -38,8 +38,8 @@ record Use file=0 line=0 col=0 name="" library=false
 # `shader` is for one with a field that only shaders have, so nothing else can use it.
 record Record file=0 line=0 col=0 name="" fields:[Field] places:[int] flat=false holds=false shader=false why:Slow
 
-# `bind name: type at group, at`, for what a program hands over to its shaders.
-record Binding file=0 line=0 col=0 name="" type="" group=0 at=0
+# `bind name: type at group, at`, for what a program hands over to its shaders. With `many`, it is `shared name: type of many` instead.
+record Binding file=0 line=0 col=0 name="" type="" group=0 at=0 many=0
 
 # Without a starting value a record starts empty, and a list without items. The choices of an `enum` are fields without a
 # type.
@@ -53,8 +53,9 @@ record Fixed file=0 line=0 col=0 name="" type="" value:Expr state=0 used=false
 # `callback` is for one with that word, whose address a library can call.
 # `fails` is for one with `or mistake`, and `reached` is what `uses` says about it.
 # `shader` is `vertex`, `pixel`, `compute` or `shader` for those that run on the graphics card, `pixels` what it uses that only works
-# in pixels, and `writes` the list that it changes, which only works in `compute`.
-record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false callback=false shader="" pixels="" writes="" broken=false effects=0 fails=false fresh=false reached=false stops=false
+# in pixels, and `writes` the list that it changes, which only works in `compute`. So does `near`, which it uses, and `many` is how many
+# the card starts together.
+record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false callback=false shader="" pixels="" writes="" near="" many=64 broken=false effects=0 fails=false fresh=false reached=false stops=false
 
 # `taken` is whether the function becomes the owner.
 record Param file=0 line=0 col=0 name="" type="" taken=false
@@ -151,7 +152,7 @@ fn parse_things(lines: [Line], file: int, any_length: bool, program: Program) ->
   while p.line < length(lines)
     p.at = 0
     let start = p.line
-    let known = is(p, "use") or is(p, "record") or is(p, "enum") or is(p, "const") or is(p, "fn") or is(p, "export") or is(p, "callback") or is(p, "bind") or shader_word(p) != "" or is(p, "library") or is_other_start(p)
+    let known = is(p, "use") or is(p, "record") or is(p, "enum") or is(p, "const") or is(p, "fn") or is(p, "export") or is(p, "callback") or is(p, "bind") or is(p, "shared") or shader_word(p) != "" or is(p, "library") or is_other_start(p)
     p.broken = false
     read_top(p, program)
     let mistake = p.mistake
@@ -267,30 +268,32 @@ fn read_top(p: Parser, program: Program)
   else if p.rules == newest_rules() and is(p, "let")
     fail(p, start, "`let` only works inside a function. `const` gives a value a name that the whole program can use, and it never changes.")
   else if eat(p, "fn")
-    let f = read_function(p, start, false, false)
+    let f = read_function(p, start, false, false, "")
     f.broken = p.broken
     push(program.functions, f)
   else if eat(p, "export")
     need(p, "fn")
-    let f = read_function(p, start, false, true)
+    let f = read_function(p, start, false, true, "")
     f.exported = true
     f.broken = p.broken
     push(program.functions, f)
   else if p.rules == newest_rules() and eat(p, "callback")
     need(p, "fn")
-    let f = read_function(p, start, false, true)
+    let f = read_function(p, start, false, true, "")
     f.callback = true
     f.broken = p.broken
     push(program.functions, f)
   else if shader_word(p) != ""
     let kind = shader_word(p)
     p.at += 2
-    let f = read_function(p, start, false, false)
+    let f = read_function(p, start, false, false, kind)
     f.shader = kind
     f.broken = p.broken
     push(program.functions, f)
   else if p.rules == newest_rules() and eat(p, "bind")
     push(program.bindings, read_binding(p, start))
+  else if p.rules == newest_rules() and eat(p, "shared")
+    push(program.bindings, read_shared(p, start))
   else if eat(p, "library")
     read_library(p, start, program)
   else if is(p, "on") or is(p, "component")
@@ -608,6 +611,23 @@ fn read_binding(p: Parser, start: Token) -> Binding
   next_line(p)
   return out
 
+# A list that those in one group of a `compute fn` have together.
+fn read_shared(p: Parser, start: Token) -> Binding
+  let out = Binding(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
+  need(p, ":")
+  out.type = read_small_type(p)
+  need(p, "of")
+  out.many = read_many(p, 65536, "how many items it has, as in `shared near: [vec4] of 512`")
+  next_line(p)
+  return out
+
+fn read_many(p: Parser, most: int, what: text) -> int
+  let many = peek(p)
+  if many.kind != "int" or many.value < 1 or many.value > most
+    fail(p, many, "expected " + what + ", from 1 to " + text(most) + found(p) + ".")
+  p.at += 1
+  return many.value
+
 fn read_place(p: Parser) -> int
   let place = peek(p)
   if place.kind != "int" or place.value > 65535
@@ -642,7 +662,7 @@ fn read_library(p: Parser, start: Token, program: Program)
     let place = peek(p)
     if indent(p) > 1 or not eat(p, "fn")
       fail(p, place, "a line in a library is a function, such as `fn quit() = \"SDL_Quit\"`.")
-    let f = read_function(p, place, true, false)
+    let f = read_function(p, place, true, false, "")
     f.slot = slot + length(out.functions)
     push(out.functions, f.outside)
     push(program.functions, f)
@@ -721,7 +741,7 @@ fn read_outside_type(p: Parser, gives: bool) -> text
     fail(p, place, "a library knows `int`, `int32`, `number`, `number64`, `bool`, `text`, `bytes`, `[int]`, `[int32]` and `[number]`.")
   return type
 
-fn read_function(p: Parser, start: Token, outside: bool, exported: bool) -> Function
+fn read_function(p: Parser, start: Token, outside: bool, exported: bool, shader: text) -> Function
   let out = Function(file=p.file, line=start.line, col=start.col, name=read_name(p).text)
   need(p, "(")
   while another(p, ")", length(out.params))
@@ -749,6 +769,8 @@ fn read_function(p: Parser, start: Token, outside: bool, exported: bool) -> Func
       fail(p, peek(p), needs_rules_2("or mistake"))
     p.at += 2
     out.fails = true
+  if shader == "compute" and eat(p, "of")
+    out.many = read_many(p, 1024, "how many the card starts together, as in `compute fn scale(index: int) of 128`")
   if outside
     need(p, "=")
     let name = peek(p)

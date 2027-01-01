@@ -1,0 +1,43 @@
+# What a `compute fn` becomes whose rounds share lists in a group. As in `compute.na`, `spirv-val --target-env vulkan1.0` has to accept
+# the file if a hash changes.
+record Plan rows=0 inner=0 wide=0
+record Pair at:vec3 on=false kind=0
+bind plan: Plan at 0
+bind left: [vec4] at 1
+bind right: [vec4] at 2
+bind product: [vec4] at 3
+
+shared lefts: [vec4] of 512
+shared rights: [vec4] of 512
+shared pairs: [Pair] of 32
+shared flags: [bool] of 8
+
+shader fn load(index: int, at: int)
+  let me = index % 32
+  for i in 0..4
+    lefts[me * 4 + i] = left[(index // 32) * 128 + me * 4 + i + at]
+    rights[me * 4 + i].xyz = right[me * 4 + i].zyx
+    rights[me * 4 + i].w = 1.0
+
+compute fn turn(index: int) of 32
+  let sum = vec4(0.0)
+  for at in 0..plan.inner
+    load(index, at)
+    wait_for_group()
+    sum += lefts[(index % 32) * 4 + at] * rights[127 - index % 32]
+    wait_for_group()
+  pairs[index % 32] = Pair(at=sum.xyz, on=true, kind=index)
+  flags[index % 8] = true
+  wait_for_group()
+  let other = pairs[31 - index % 32]
+  if other.on and flags[7]
+    pairs[index % 32].at.y += 1.0
+    product[index] = vec4(other.at, number(other.kind))
+
+fn main()
+  let code = spirv(turn)
+  let hash = 0
+  for i in 0..length(code)
+    hash = bit_and(hash * 31 + code[i], 4294967295)
+  print(f"{length(code)} {hash}")
+  try write_file("turn.spv", code)

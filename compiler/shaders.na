@@ -173,9 +173,17 @@ fn type_id(g: Shading, type: text) -> int
   return struct_id(g, type)
 
 # `Dot` is one in a variable. `@block Dot` is one that the program hands over, `@list Dot` a list of them, `@open Dot` one that the shader changes, and `@item Dot` one
-# in such a list. Those say where each field is.
+# in such a list. Those say where each field is. `@shared 512 Dot` is a list of a group.
 fn struct_id(g: Shading, type: text) -> int
   let s = spirv_of(g)
+  if starts_with(type, "@shared ")
+    # `@shared 512 vec4`. Nobody outside sees it, so nothing says where each one is.
+    let gap = 8
+    let count = 0
+    while type[gap] != 32
+      count = count * 10 + type[gap] - 48
+      gap += 1
+    return shape(s, type, 28, [type_id(g, slice(type, gap + 1, length(type))), int_id(g, count)])
   if starts_with(type, "@list ") or starts_with(type, "@open ")
     let item = slice(type, 6, length(type))
     let inner = item
@@ -265,7 +273,7 @@ fn spread(g: Shading, v: Val, count: int) -> Val
   return step(g, 80, parts_type(v.type, count), list)
 
 fn load_from(g: Shading, from: CardSpot) -> Val
-  if is_card_value(from.type) or from.kind == 7
+  if is_card_value(from.type) or from.kind != 2
     return step(g, 61, from.type, [from.at])
   # A record of the program has another type than one in a variable, so it goes field by field.
   let parts: [int] = []
@@ -282,7 +290,7 @@ fn store_in(g: Shading, to: int, v: int)
 
 # The same for a whole record, which has another type in a list of the program.
 fn store_whole(g: Shading, to: CardSpot, v: Val)
-  if is_card_value(to.type) or to.kind == 7
+  if is_card_value(to.type) or to.kind != 2
     store_in(g, to.at, v.id)
     return
   let r = find_record(program_of(g), to.type)
@@ -346,6 +354,11 @@ fn bound_id(g: Shading, b: Binding) -> int
   let known = id_of(s, "@bound " + b.name)
   if known > 0
     return known
+  if b.many > 0
+    let near = pointer_id(g, 4, "@shared " + text(b.many) + " " + item_of(b.type))
+    let at = card_new_id(s)
+    put_step(s.shapes, 59, [near, at, 4])
+    return keep_id(s, "@bound " + b.name, at)
   let kind = 2
   let type = "@block " + b.type
   if b.type == "picture" or b.type == "reader"
@@ -384,6 +397,14 @@ fn card_spot_of(g: Shading, e: Expr) -> CardSpot
       if which.type == ""
         return CardSpot(kind=-1)
       let item = item_of(list.type)
+      if list.many > 0
+        if not only_in_groups(g, e, short_name(list.name))
+          return CardSpot(kind=-1)
+        let at = e.args[1]
+        if at.kind == "int" and (at.value < 0 or at.value >= list.many)
+          card_wrong(g, at, "the items of `" + short_name(list.name) + "` are 0 to " + text(list.many - 1) + ".")
+          return CardSpot(kind=-1)
+        return CardSpot(at=worked_step(spirv_of(g), 65, pointer_id(g, 4, item), [bound_id(g, list), which.id]), type=item, kind=4)
       let own = item
       if not is_card_value(item)
         own = "@item " + item
@@ -789,6 +810,8 @@ fn card_sum(g: Shading, e: Expr, a: Val, b: Val) -> Val
       while shift_left(1, by) < e.args[1].value
         by += 1
       return step(g, 195, type, [a.id, spread(g, Val(id=int_id(g, by), type="int"), count).id])
+    if op != "//" and e.args[1].kind == "int" and e.args[1].value > 0 and bit_and(e.args[1].value, e.args[1].value - 1) == 0
+      return step(g, 199, type, [a.id, spread(g, Val(id=int_id(g, e.args[1].value - 1), type="int"), count).id])
     # What is left has the sign of the second one, so both round down.
     let rest = step(g, 139, type, [a.id, b.id])
     if op != "//"
@@ -830,7 +853,7 @@ fn shader_builtins() -> [text]
 
 # What else can be called in a shader.
 fn shader_words() -> [text]
-  return ["discard", "int", "ivec2", "ivec3", "ivec4", "mat3", "mat4", "number", "pick", "picture_size", "sample", "sample_level", "vec2", "vec3", "vec4"]
+  return ["discard", "int", "ivec2", "ivec3", "ivec4", "mat3", "mat4", "number", "pick", "picture_size", "sample", "sample_level", "vec2", "vec3", "vec4", "wait_for_group"]
 
 fn shader_builtin(name: text) -> text
   for line in shader_builtins()
@@ -865,8 +888,8 @@ fn called_value(g: Shading, e: Expr) -> Val
     return made_vector(g, e, name)
   if name == "sample" or name == "sample_level" or name == "picture_size"
     return sampled(g, e, name)
-  if name == "discard"
-    return card_wrong(g, e, "`discard()` is a line of its own.")
+  if name == "discard" or name == "wait_for_group"
+    return card_wrong(g, e, "`" + name + "()` is a line of its own.")
   let known: [text] = shader_words()
   for one in shader_builtins()
     push(known, slice(one, 0, find_colon(one)))
@@ -1063,6 +1086,16 @@ fn only_in_pixels(g: Shading, e: Expr, why: text) -> bool
     f.pixels = without_mark(e.name)
   return true
 
+fn only_in_groups(g: Shading, e: Expr, what: text) -> bool
+  let f = g.f
+  if f and (f.shader == "vertex" or f.shader == "pixel")
+    card_wrong(g, e, "only a `compute fn` runs in groups, so `" + what + "` doesn't work here.")
+    return false
+  # `check_shaders` was or will be here too, as in `only_in_pixels`.
+  if f and f.shader == "shader" and not g.quiet
+    f.near = what
+  return true
+
 # `pick(yes, a, b)` works out both.
 fn picked(g: Shading, e: Expr) -> Val
   if length(e.args) != 3
@@ -1255,6 +1288,14 @@ fn write_line(g: Shading, line: Stmt)
       else if only_in_pixels(g, e, "leaves out a pixel")
         end_piece(s, 252, [])
       return
+    if e.kind == "call" and without_mark(e.name) == "wait_for_group" and not find_function(program_of(g), without_mark(e.name))
+      if length(e.args) > 0
+        wrong_count(g, e, 0)
+      else if only_in_groups(g, e, "wait_for_group")
+        # Nobody in the group goes on until all are here, and then everyone sees what the others wrote into the lists of the group.
+        let group = int_id(g, 2)
+        put_step(s.body, 224, [group, group, int_id(g, 264)])
+      return
     if e.kind == "call" and e.name != "discard"
       let v = card_value(g, e)
       if v.type != "" and kind_of(v.type) != "nothing"
@@ -1303,6 +1344,10 @@ fn write_let(g: Shading, line: Stmt)
 # Whether the shader may change this. Only what runs for a list of its own can, and only lists.
 fn may_change(g: Shading, to: Expr, b: Binding) -> bool
   let f = g.f
+  if b.many > 0
+    if to.kind == "name"
+      card_wrong(g, to, "only the items of `" + short_name(b.name) + "` can change.")
+    return to.kind != "name"
   if not f or kind_of(b.type) != "list" or to.kind == "name" or f.shader == "vertex" or f.shader == "pixel"
     card_wrong(g, to, "a shader can only read what the program hands over with `bind`. Only a `compute fn` can change it, and only the items of a list.")
     return false
@@ -1708,7 +1753,7 @@ fn card_write_entry(g: Shading, f: Function)
   if compute
     entry[0] = 5
     # How many the card starts together.
-    put_step(s.modes, 16, [id, 17, 64, 1, 1])
+    put_step(s.modes, 16, [id, 17, f.many, 1, 1])
   for word in letters_as_words(short_name(f.name))
     push(entry, word)
   for link in s.links
@@ -1835,12 +1880,14 @@ fn check_shaders(c: Checker, program: Program)
     let wrong = called_wrongly(g, f, f.shader, [])
     if wrong and wrong.pixels != "" and f.shader != "pixel"
       mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` uses `" + wrong.pixels + "` in a function that it calls, and that only works in a `pixel fn`.")
+    else if wrong and wrong.near != "" and f.shader != "compute"
+      mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` uses `" + wrong.near + "` in a function that it calls, and only a `compute fn` runs in groups.")
     else if wrong
       mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` changes `" + wrong.writes + "` in a function that it calls, and that only works in a `compute fn`.")
 
 # The first function among `f` and those it calls that doesn't work in a shader of this kind.
 fn called_wrongly(g: Shading, f: Function, kind: text, seen: [text]) -> Function?
-  if f.pixels != "" and kind != "pixel" or f.writes != "" and kind != "compute"
+  if f.pixels != "" and kind != "pixel" or (f.writes != "" or f.near != "") and kind != "compute"
     return f
   push(seen, f.name)
   let calls: [Expr] = []
@@ -1869,9 +1916,15 @@ fn check_bindings(c: Checker, program: Program)
       if type == "@int32"
         type = "int"
         b.type = "[int]"
-      if is_card_value(type) and type != "bool"
+      if is_card_value(type) and (type != "bool" or b.many > 0)
         continue
     let r = find_record(program, type)
+    if b.many > 0
+      if not r or kind_of(b.type) != "list"
+        mistake(c, b.file, b.line, b.col, "a group can share a list of numbers, ints, bools, vectors or records, such as `[vec4]`, and this is " + shown_type(b.type) + ".")
+      else
+        is_card_record(g, r, b.file, b.line, b.col)
+      continue
     if not r
       mistake(c, b.file, b.line, b.col, "a program can hand over a record, a list of records, numbers, ints or vectors, a `picture` and a `reader`, and this is " + shown_type(b.type) + ".")
     else if is_card_record(g, r, b.file, b.line, b.col)

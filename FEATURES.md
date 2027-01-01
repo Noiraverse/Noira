@@ -12,7 +12,7 @@ A test fails when a word or function is missing here.
 | Libraries of Noira | `use physics` also finds `libraries/physics.na`, and then its names are `physics.load()` and `physics.Body` |
 | Libraries in C | `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`, or `library "Metal.framework"` for one of macOS, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use |
 | Functions that a C library calls | `callback fn closed(window: int, code: int32) -> int32`, and `address_of(closed)`. "Libraries in C" below says how |
-| Shaders for the graphics card | `vertex fn`, `pixel fn`, `compute fn`, `shader fn`, `bind`, and `spirv(sky)`, which is the finished shader as a text. "Shaders" below says how |
+| Shaders for the graphics card | `vertex fn`, `pixel fn`, `compute fn`, `shader fn`, `bind`, `shared`, and `spirv(sky)`, which is the finished shader as a text. "Shaders" below says how |
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)`. The fields can also stand on lines of their own below, indented |
 | Choices | `enum Page list new import`, used as `Page.list`, and `match`. "Choices" below says how |
@@ -509,10 +509,30 @@ compute fn scale(index: int)
 ```
 
 - `index` says which of the many it is, from 0. That is the only param it can have, and it gives nothing back.
-- The card starts 64 of them together, so a program asks Vulkan for `(count + 63) // 64` groups, and the function leaves out those after the last item itself.
+- The card starts 64 of them together, as a group, so a program asks Vulkan for `(count + 63) // 64` groups, and the function leaves out those after the last item itself.
 - It can change whole items, their fields and the parts of a vector, and so can a `shader fn` that it calls.
-- They don't wait for each other. When two of them change the same item, or one reads what another changes, the result can be anything.
+- They don't wait for each other, except in a group, as below. When two of them change the same item, or one reads what another changes, the result can be anything.
 - Noira only makes the shader. Starting it is up to a library, as with drawing.
+
+Those in one group can share lists, which most cards read faster than those of `bind`. This one reads each item once for the whole group, and then everyone uses all of them:
+
+```
+shared near: [number] of 128
+
+compute fn blur(index: int) of 128
+  let me = index % 128
+  near[me] = numbers[index]
+  wait_for_group()
+  let sum = 0.0
+  for i in 0..128
+    sum += near[i] / (1.0 + abs(number(i - me)))
+  results[index] = sum
+```
+
+- `of 128` behind the params is how many are in a group, from 1 to 1024, and 64 without it. Every card can do 128. Then `index // 128` is the group, `index % 128` the place in it, and a program asks Vulkan for `(count + 127) // 128` groups.
+- `shared near: [number] of 128` is a list that each group has for itself, with that many items. They can be numbers, ints, bools, vectors or records. What is in there at the beginning can be anything. Every card has room for 16 KB in all, which are 1024 `vec4`, and many have 32 KB.
+- `wait_for_group()` goes on when all of the group are there. After that, everyone sees what the others wrote into the shared lists before. All of the group have to get to the same ones equally often, so one in a loop needs the same number of rounds for all, and none should be behind an `if` or a `return` that only some of them take.
+- Only a `compute fn` and the `shader fn` that it calls can do this.
 
 What is different on the card:
 
@@ -654,6 +674,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.220
+
+- **New:** the rounds of a `compute fn` that the card starts together can share lists, as in `shared near: [vec4] of 512`, and `wait_for_group()` waits until all of them are there. `compute fn multiply(index: int) of 128` picks how many are in a group. "Shaders" above says how.
+- **Faster:** `a % 128` in a shader takes one step when the number behind it is a power of 2.
 
 ### 0.3.219
 

@@ -210,3 +210,49 @@ many.na:15:1: a `compute fn` gives nothing back. It writes into the lists of `bi
 many.na:18:8: a shader can only read what the program hands over with `bind`. Only a `compute fn` can change it, and only the items of a list. The same: line 21.
 many.na:19:3: `discard` leaves out a pixel, so it only works in a `pixel fn`.
 exit 1
+@ group.na
+|shared near: [vec4] of 512
+|shared word: text of 3
+|compute fn mine(index: int) of 32
+|  near[512] = vec4(1.0)
+|  near = near
+|  wait_for_group(1)
+|  let a = wait_for_group()
+|shader fn reads() -> vec4
+|  return near[3]
+|shader fn waits()
+|  wait_for_group()
+|pixel fn sky() -> vec4
+|  wait_for_group()
+|  return near[0]
+|pixel fn sea() -> vec4
+|  return reads()
+|vertex fn edge() -> vec4
+|  waits()
+|  return vec4(1.0)
+|fn main()
+|  print(1)
+$ noira check group.na
+group.na:2:1: a group can share a list of numbers, ints, bools, vectors or records, such as `[vec4]`, and this is a `text`.
+group.na:4:8: the items of `near` are 0 to 511.
+group.na:5:3: only the items of `near` can change.
+group.na:6:3: `wait_for_group` takes 0 values, but this gives it 1.
+group.na:7:11: `wait_for_group()` is a line of its own.
+group.na:13:3: only a `compute fn` runs in groups, so `wait_for_group` doesn't work here.
+group.na:14:10: only a `compute fn` runs in groups, so `near` doesn't work here.
+group.na:15:1: `sea` uses `near` in a function that it calls, and only a `compute fn` runs in groups.
+group.na:17:1: `edge` uses `wait_for_group` in a function that it calls, and only a `compute fn` runs in groups.
+exit 1
+@ count.na
+|shared near: [vec4] of 0
+|compute fn far(index: int) of 5000
+|  near[0] = vec4(1.0)
+|vertex fn big() -> vec4 of 3
+|  return vec4(1.0)
+|fn main()
+|  print(1)
+$ noira check count.na
+count.na:1:24: expected how many items it has, as in `shared near: [vec4] of 512`, from 1 to 65536, not `0`.
+count.na:2:31: expected how many the card starts together, as in `compute fn scale(index: int) of 128`, from 1 to 1024, not `5000`.
+count.na:4:25: expected the end of the line, not `of`.
+exit 1
