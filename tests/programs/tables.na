@@ -7,8 +7,9 @@
 const panel = 5
 const strip = 16
 const deep = 256
-# How many rows one core does before it takes more.
-const group = 40
+# The fewest and the most rows that one core does before it takes more. They are multiples of 5.
+const few = 60
+const many = 260
 
 fn kernel(a: [number], a_at: int, b: [number], b_at: int, tiles: [number], tile: int, depth: int)
   for k in 0..depth
@@ -39,18 +40,19 @@ fn multiply(a: [number], b: [number], rows: int, depth: int, columns: int) -> [n
   expect(length(a) == rows * depth and length(b) == depth * columns)
   let strips = (columns + strip - 1) // strip
   let blocks = (depth + deep - 1) // deep
-  let size = strip * deep
-  let packed = filled(blocks * strips * size, 0.0)
+  let packed: [[number]] = []
+  for n in 0..blocks * strips
+    push(packed, [])
   for n in 0..blocks * strips at once
     let from = n // strips * deep
-    let one = strip_of(b, from, min(deep, depth - from), n % strips * strip, columns)
-    for i in 0..size
-      packed[n * size + i] = one[i]
+    packed[n] = strip_of(b, from, min(deep, depth - from), n % strips * strip, columns)
+  # Eight groups, if they get neither too small nor too large.
+  let group = clamp((rows + 39) // 40 * panel, few, many)
   let groups = (rows + group - 1) // group
   let wide = group * columns
   let out = filled(groups * wide, 0.0)
   for g in 0..groups at once
-    let lines = lines_of(tiles_of(a, packed, g * group, min(group, rows - g * group), depth, strips), strips, columns)
+    let lines = lines_of(tiles_of(a, packed, g * group, min(group, rows - g * group), depth, strips, group), strips, columns, group)
     for i in 0..wide
       out[g * wide + i] = lines[i]
   while length(out) > rows * columns
@@ -58,7 +60,7 @@ fn multiply(a: [number], b: [number], rows: int, depth: int, columns: int) -> [n
   return out
 
 # Some rows of the result, tile after tile.
-fn tiles_of(a: [number], packed: [number], first: int, count: int, depth: int, strips: int) -> [number]
+fn tiles_of(a: [number], packed: [[number]], first: int, count: int, depth: int, strips: int, group: int) -> [number]
   let panels = (count + panel - 1) // panel
   let tiles = filled(strips * (group // panel) * panel * strip, 0.0)
   let rows = filled(group * deep, 0.0)
@@ -72,12 +74,12 @@ fn tiles_of(a: [number], packed: [number], first: int, count: int, depth: int, s
         rows[to + k * panel] = a[at + k]
     for s in 0..strips
       for p in 0..panels
-        kernel(rows, p * panel * deep, packed, from * strips * strip + s * strip * deep, tiles, (s * (group // panel) + p) * panel * strip, steps)
+        kernel(rows, p * panel * deep, packed[from // deep * strips + s], 0, tiles, (s * (group // panel) + p) * panel * strip, steps)
     from += deep
   return tiles
 
 # The same numbers, row after row.
-fn lines_of(tiles: [number], strips: int, columns: int) -> [number]
+fn lines_of(tiles: [number], strips: int, columns: int, group: int) -> [number]
   let out = filled(group * columns, 0.0)
   let panels = group // panel
   for r in 0..group

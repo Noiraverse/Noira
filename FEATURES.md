@@ -633,6 +633,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.200
+
+- `tests/programs/tables.na`, the fast way to multiply two tables, needs 7.2 ms instead of 7.8 for 1024 rows and columns on four cores. Its strips are lists of their own, so no memory is filled and copied for them on one core while the others wait, and a core does more rows before it takes the next ones.
+
 ### 0.3.199
 
 - **Faster:** in loops with sums side by side, `get_number(block, at)` and `get_number16(block, at)` can also be at a place that is the same for all eight, such as the scale of a block. Reading the scale of a block takes one instruction then, and no check in each round.
