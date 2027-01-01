@@ -62,8 +62,8 @@ record NestName name="" way="" from:[Expr] n=0 v=-1 halves=-1 most=0 most_halves
 record NestWay start:[Expr] step=0 lane=0 off=0 by:[Expr] far=0 each=0
 
 # A list or block that is read along the way. `size` is how many bytes an item has, and `top` how far it goes behind the last round.
-# With `no_lowest`, no byte of it may be -128.
-record NestRow parts:[Expr] start:[Expr] by:[Expr] far=0 step=0 size=0 top=0 at=0 list=false no_lowest=false
+# With `no_lowest`, no byte of it may be -128. `ahead` is how far behind it the rows come that are next, or -1 when that isn't known.
+record NestRow parts:[Expr] start:[Expr] by:[Expr] far=0 step=0 size=0 top=0 at=0 list=false no_lowest=false ahead=-1
 
 # Eight sums, or four. They are `far` times `sums_by` behind the first ones, and `off` more. `place` is where `values` has them.
 record NestSums off=0 far=0 place=0 size=8
@@ -171,6 +171,17 @@ fn lower_nest(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: int,
     for row in n.rows
       if row.no_lowest
         no_lowest_byte(m, row, from, to, writes, end)
+    for row in n.rows
+      let rows = 0
+      for other in n.rows
+        if row.far + other.far > 0 and row.list == other.list and same_steady(row.parts[0], other.parts[0]) and row.step == other.step and same_start(row.start, other.start) and (length(row.by) == 0 or length(other.by) == 0 or same_steady(row.by[0], other.by[0]))
+          rows = larger_of_two(rows, other.far + 1)
+      if rows > 1 and row.step * row.size <= 1024
+        let wide = row.by
+        for other in n.rows
+          if length(wide) == 0 and same_steady(row.parts[0], other.parts[0])
+            wide = other.by
+        row.ahead = both(m, "mul", false, value(w, m, p, wide[0]), whole_number(m, rows * row.size))
     for v in ones
       push(n.ones_at, wide_op(m, "wide_all", [v]))
     for whole in n.wholes
@@ -196,7 +207,13 @@ fn lower_nest(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: int,
     for i in 0..length(n.rows)
       let row = n.rows[i]
       row.at = m.values[rows_from + i]
-      if not row.list and row.step <= 128
+      if row.ahead >= 0
+        # Several rows are used at once. The ones after them are most often next, and the processor wouldn't see that soon enough by itself.
+        let far = 0
+        while far < row.step
+          add_op(m, Op(kind="ask_ahead", args=[row.at, row.ahead], n=far, size=1))
+          far += 64
+      else if not row.list and row.step <= 128
         # As in `ask_for_rows`. What takes more in each round is rather the small side, which is near already.
         let far = 0
         while far < row.step

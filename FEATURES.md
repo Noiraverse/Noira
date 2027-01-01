@@ -634,6 +634,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.212
+
+- **Faster:** a loop over several rows at once, where each begins `wide` behind the last one, tells the processor to get the rows after those already. With tables that don't fit in the near cache, `six_bits` in `tests/programs/six_bits.na` is more than twice as fast, and loops over four rows with 8 or 4 bits are 40 to 60% faster when the rows are long.
+
 ### 0.3.211
 
 - **Faster:** in loops that multiply several rows of bytes with one other at once, a byte can be put together from two places, as in `bit_or(bit_and(get_byte(raw, a + i), 15), shift_left(bit_and(get_byte(raw, b + i), 3), 4))`, and `+` does the same. `six_bits` in `tests/programs/six_bits.na` does about ten times as many products in a second.
