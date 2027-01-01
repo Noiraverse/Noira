@@ -41,7 +41,8 @@ noira 1
 #
 # `wide_halves_all` has one int of 16 bits 16 times, or with `size` another one in the upper half, which is that many bytes further. `wide_halves_beside`
 # reads eight of them, and has each of them twice, beside each other. `wide_halves_twice` has the same eight in both halves, and `wide_halves_pick` makes
-# what `wide_halves_all` has of those: the one at `n` 8 times, and the one at `size` in the upper half.
+# what `wide_halves_all` has of those: the one at `n` 8 times, and the one at `size` in the upper half. `wide_half_twice` has the lower or upper
+# half of a value in both halves, and `wide_eight_of_ints` is `wide_eight_bytes` for the bytes of two ints of 32 bits.
 #
 # `wide_most` is the largest of eight numbers, and `wide_least` the smallest. None of them may be NaN.
 #
@@ -387,6 +388,21 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_halves_twice"
     # vbroadcasti128 to, [spot]
     wide_spot(a, 2, 1, 90, to, 0, Spot(base=held(f, a, o.args[0], 0), more=o.n))
+  else if kind == "wide_half_twice"
+    # vpermq to, from, what
+    let what = 68
+    if o.n == 1
+      what = 238
+    wide_long_reg(a, to, held_wide(f, a, o.args[0], 16), what)
+  else if kind == "wide_eight_of_ints"
+    # vmovd xmm0, first; vpinsrd xmm0, xmm0, second, 1; vpmovzxbw to, xmm0, or vpmovsxbw
+    wide_half_reg(a, 1, 1, 110, 16, 0, held(f, a, o.args[0], 0))
+    wide_half_reg(a, 3, 1, 34, 16, 16, held(f, a, o.args[1], 0))
+    push(a.code, 1)
+    let op = 48
+    if o.n == 1
+      op = 32
+    wide_half_reg(a, 2, 1, op, to, 0, 16)
   else if kind == "wide_halves_pick"
     # vpshufb to, from, [fixed]
     put_wide(a, 2, 1, 0, to, held_wide(f, a, o.args[0], 16), 0, 0)
@@ -546,7 +562,7 @@ fn is_lower_only(f: Fast, o: Op) -> bool
   if o.kind != "wide_pairs"
     return false
   for v in o.args
-    if is_in(["wide_eight_bytes", "wide_eight_signs", "wide_load_four"], f.ops[v].kind)
+    if is_in(["wide_eight_bytes", "wide_eight_signs", "wide_load_four", "wide_eight_of_ints"], f.ops[v].kind)
       return true
   return false
 

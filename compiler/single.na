@@ -49,6 +49,15 @@ fn lower_single(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: in
   go_on_if(m, both(m, "lt", false, to, whole_number(m, shift_left(1, part_bits()))), end)
   let bad = place_nest_rows(w, m, p, n, [], both(m, "sub", false, to, whole_number(m, 1)), whole_number(m, 0), end)
   go_on_unless(m, both(m, "lt", false, bad, whole_number(m, 0)), end)
+  if length(n.room) > 0
+    # Nothing else that is read may be the same block.
+    let room = -1
+    for row in n.rows
+      if row.block >= 0 and same_steady(row.parts[0], n.room[0])
+        room = row.block
+    for row in n.rows
+      if row.block >= 0 and not same_steady(row.parts[0], n.room[0])
+        go_on_unless(m, both(m, "eq", false, row.block, room), end)
   let sets = [outer]
   let before: [int] = []
   for name in n.numbers
@@ -92,6 +101,7 @@ fn lower_single(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: in
           far += 64
     n.making = true
     n.names = []
+    n.wet = []
     let sure = p.sure
     p.sure = n.sure
     let values = length(m.values)
@@ -141,6 +151,8 @@ fn has_single(body: [Stmt], depth: int) -> bool
       if s.args[0].kind != "name" or depth > 0 and s.op != "+="
         return false
       found = found or depth > 0
+    else if s.kind == "call"
+      found = found or depth > 0
     else if s.kind != "let"
       return false
   return found
@@ -159,11 +171,24 @@ fn single_body(w: Whole, m: Maker, p: Place, n: Nest, body: [Stmt]) -> bool
         if n.making
           add_variable(m, s.name, -1)
         continue
+      if is_built_in(w, e, "get_int32")
+        let v = single_int(w, m, n, e)
+        if v != -2
+          push(n.names, NestName(name=s.name, way="read"))
+          if n.making
+            add_variable(m, s.name, v)
+          continue
       if not nest_int(w, p, n, e)
         return blame_line(w, "nests", s)
       if n.making
         add_variable(m, s.name, index_value(w, m, p, e))
       push(n.names, NestName(name=s.name, way="int", from=[e]))
+    else if s.kind == "call"
+      if not single_put(w, m, p, n, s.args[0])
+        return blame_line(w, "nests", s)
+    else if s.kind == "range" and length(s.body) == 1 and s.body[0].kind == "call"
+      if not single_puts(w, m, n, s)
+        return blame_line(w, "nests", s)
     else if s.kind == "range" and not has_loop(s.body)
       n.inner += 1
       if not single_loop(w, m, n, s)
@@ -188,6 +213,110 @@ fn single_body(w: Whole, m: Maker, p: Place, n: Nest, body: [Stmt]) -> bool
     pop(m.values)
     pop(m.names)
   return fits
+
+# An int of 32 bits from the rows, or -2 when it isn't there. Before `making`, it is -1.
+fn single_int(w: Whole, m: Maker, n: Nest, e: Expr) -> int
+  let way = NestWay()
+  if not nest_way(w, n, e.args[1], 1, way) or not is_simple_way(way) or way.lane > 0 or way.each > 0
+    return -2
+  let row = nest_row(w, n, e.args[0], way, 1, 4)
+  if row < 0
+    return -2
+  if not n.making
+    return -1
+  return add_op(m, Op(kind="item", args=[both(m, "add", false, n.rows[row].at, whole_number(m, way.off)), whole_number(m, 0)], size=4))
+
+# The largest this can be when it's never below 0, or else -1.
+fn most_put(w: Whole, n: Nest, what: Expr) -> int
+  let e = nest_meant(n, what)
+  if e.kind == "int"
+    return e.value
+  if not is_plain(e)
+    return -1
+  if is_built_in(w, e, "get_byte")
+    return 255
+  if is_built_in(w, e, "bit_and")
+    let a = most_put(w, n, e.args[0])
+    let b = most_put(w, n, e.args[1])
+    if a < 0 or b >= 0 and b < a
+      return b
+    return a
+  if is_built_in(w, e, "bit_or")
+    let a = most_put(w, n, e.args[0])
+    let b = most_put(w, n, e.args[1])
+    let most = 0
+    while most < larger_of_two(a, b) and most < 4294967295
+      most = most * 2 + 1
+    if a < 0 or b < 0 or larger_of_two(a, b) > 4294967295
+      return -1
+    return most
+  if is_built_in(w, e, "shift_right") and e.args[1].kind == "int" and e.args[1].value >= 0 and e.args[1].value < 32
+    let a = most_put(w, n, e.args[0])
+    if a >= 0
+      return shift_right(a, e.args[1].value)
+  return -1
+
+# Where something goes in the block that a round uses for itself, or -1. Each of its bytes gets a value only once in a round.
+fn single_room(w: Whole, n: Nest, list: Expr, way: NestWay, size: int) -> int
+  if not is_plain(list) or not is_only_off(way) or way.half > 0 or length(n.room) > 0 and not same_steady(n.room[0], list)
+    return -1
+  for one in n.wet
+    if way.off < one.from + one.size and one.from < way.off + size
+      return -1
+  if length(n.room) == 0
+    for row in n.rows
+      if same_steady(row.parts[0], list)
+        return -1
+    push(n.room, list)
+  n.putting = true
+  let row = nest_row(w, n, list, way, 1, size)
+  n.putting = false
+  return row
+
+# `put_int32(room, 4, ...)`
+fn single_put(w: Whole, m: Maker, p: Place, n: Nest, e: Expr) -> bool
+  let way = NestWay()
+  if not is_built_in(w, e, "put_int32") or not nest_way(w, n, e.args[1], 1, way) or way.lane > 0 or not nest_int(w, p, n, e.args[2])
+    return false
+  let most = most_put(w, n, e.args[2])
+  if most < 0 or most > 4294967295
+    return blame(w, "nests", e.line, "writes an int that could need more than 32 bits. `bit_and` around it can say that it doesn't")
+  let row = single_room(w, n, e.args[0], way, 4)
+  if row < 0
+    return false
+  let v = -1
+  if n.making
+    v = value(w, m, p, e.args[2])
+    add_op(m, Op(kind="set_item", args=[both(m, "add", false, n.rows[row].at, whole_number(m, way.off)), whole_number(m, 0), v], size=4))
+    changed(m, w.own)
+  push(n.wet, NestWet(from=way.off, size=4, v=v))
+  return true
+
+# A loop with 8 or 16 rounds that writes an int of 16 bits in each.
+fn single_puts(w: Whole, m: Maker, n: Nest, s: Stmt) -> bool
+  let count = s.args[1].value
+  let e = s.body[0].args[0]
+  if s.args[0].value != 0 or count != 8 and count != 16 or not is_built_in(w, e, "put_int16")
+    return false
+  n.lane = s.name
+  n.chunk = count
+  n.skip = 0
+  let way = NestWay()
+  if not nest_way(w, n, e.args[1], 1, way) or way.lane != 2
+    return false
+  let what = nest_half(w, m, n, e.args[2])
+  let row = single_room(w, n, e.args[0], way, count * 2)
+  if not what.fits or row < 0
+    return false
+  n.lane = ""
+  if n.making
+    let kind = "wide_store"
+    if count == 8
+      kind = "wide_store_four"
+    add_op(m, Op(kind=kind, args=[n.rows[row].at, whole_number(m, 0), what.v], n=way.off, size=4))
+    changed(m, w.own)
+  push(n.wet, NestWet(from=way.off, size=count * 2, v=what.v))
+  return true
 
 fn is_added_up(body: [Stmt], name: text) -> bool
   for s in body
