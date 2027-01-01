@@ -533,6 +533,7 @@ compute fn blur(index: int) of 128
 - `shared near: [number] of 128` is a list that each group has for itself, with that many items. They can be numbers, ints, bools, vectors or records. What is in there at the beginning can be anything. Every card has room for 16 KB in all, which are 1024 `vec4`, and many have 32 KB.
 - `wait_for_group()` goes on when all of the group are there. After that, everyone sees what the others wrote into the shared lists before. All of the group have to get to the same ones equally often, so one in a loop needs the same number of rounds for all, and none should be behind an `if` or a `return` that only some of them take.
 - Only a `compute fn` and the `shader fn` that it calls can do this.
+- Short loops are best written as `for k in 0..16`, with a count that is written there. Then the card writes out the rounds, which can take much less time.
 
 What is different on the card:
 
@@ -674,6 +675,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.223
+
+- **Faster:** a `compute fn` tells the graphics card to write out the rounds of short loops, such as `for k in 0..16`. Multiplying large tables does about half as much again per second that way on a card where this was measured. It's for loops whose count is written there, also as a `const`, with up to 64 rounds, and up to 1024 together with the loops in them. Those with `wait_for_group()` in them stay as they are, and so do all loops in a `vertex fn` or `pixel fn`.
 
 ### 0.3.222
 

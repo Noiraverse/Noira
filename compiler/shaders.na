@@ -15,8 +15,8 @@ use types
 
 # `quiet` is for shaders that were checked already. With `alone`, only one function is written, to see what is wrong with it.
 # `waiting` are the functions that others called and that still have to be written. `used` are the names of `bind` that the shader needs,
-# `with_reader` the pictures that it reads with a reader of their own, `written` the lists that it changes, and `asks_place` whether it uses `position`.
-record Shading c:Checker program:Program s:Spirv quiet=false alone=false waiting:[Function] made:[text] places:[CardNamed] f:Function rounds:[CardRound] used:[text] with_reader:[text] written:[text] asks_place=false
+# `with_reader` the pictures that it reads with a reader of their own, `written` the lists that it changes, `asks_place` whether it uses `position`, and `groups` whether it is for a `compute fn`.
+record Shading c:Checker program:Program s:Spirv quiet=false alone=false waiting:[Function] made:[text] places:[CardNamed] f:Function rounds:[CardRound] used:[text] with_reader:[text] written:[text] asks_place=false groups=false
 
 # What a name stands for. `at` is the number of its value, or with `held` that of the variable that has it.
 record CardNamed name="" type="" at=0 held=false
@@ -1492,7 +1492,7 @@ fn card_write_loop(g: Shading, line: Stmt)
   let round = CardRound(out=card_new_id(s), next=card_new_id(s))
   end_piece(s, 249, [head])
   card_begin_piece(s, head)
-  put_step(s.body, 246, [round.out, round.next, 0])
+  put_step(s.body, 246, [round.out, round.next, loop_hint(g, line)])
   end_piece(s, 249, [ask])
   card_begin_piece(s, ask)
   let yes = Val()
@@ -1526,6 +1526,58 @@ fn card_write_loop(g: Shading, line: Stmt)
   card_begin_piece(s, round.out)
   if never_goes_on([line], false)
     end_piece(s, 255, [])
+
+# 1 tells the card to write out the rounds of a loop, and 0 leaves it to the card. Cards don't always see by themselves that it pays, which made some tables
+# take half as long again. It's for a few rounds of something that runs in groups, and not for those that wait for the group.
+fn loop_hint(g: Shading, line: Stmt) -> int
+  if g.groups and all_rounds(g, line) <= 1024 and rounds_of(g, line) <= 64
+    return 1
+  return 0
+
+# How often the lines in this loop run in all, with the loops in it. Very often when nobody knows.
+fn all_rounds(g: Shading, line: Stmt) -> int
+  let inner = 1
+  let calls: [Expr] = []
+  find_calls(line.body, calls)
+  for e in calls
+    if without_mark(e.name) == "wait_for_group"
+      return 1000000
+  for s in line.body
+    inner = max_of(inner, most_rounds(g, s))
+  return min(rounds_of(g, line) * inner, 1000000)
+
+fn most_rounds(g: Shading, s: Stmt) -> int
+  if s.kind == "range" or s.kind == "while"
+    return all_rounds(g, s)
+  let out = 1
+  for arm in s.arms
+    for inner in arm.body
+      out = max_of(out, most_rounds(g, inner))
+  for inner in s.body
+    out = max_of(out, most_rounds(g, inner))
+  return out
+
+fn rounds_of(g: Shading, line: Stmt) -> int
+  if line.kind != "range"
+    return 1000000
+  let from = written_int(g, line.args[0])
+  let to = written_int(g, line.args[1])
+  if from < 0 or to < 0
+    return 1000000
+  return max_of(to - from, 0)
+
+# An int of 0 or more that is written there, also as the name of a constant. -1 for everything else.
+fn written_int(g: Shading, e: Expr) -> int
+  if e.kind == "int"
+    return max_of(e.value, -1)
+  let c = g.c
+  if c and e.kind == "name" and not find_named(g, e.name)
+    let k = constant_here(c, e.file, e.name)
+    if k
+      let value = k.value
+      if value and value.kind == "int"
+        return max_of(value.value, -1)
+  return -1
 
 fn card_write_return(g: Shading, line: Stmt)
   let s = spirv_of(g)
@@ -1955,7 +2007,7 @@ fn type_of_spirv(c: Checker, e: Expr) -> text
 
 fn shader_file(c: Checker, program: Program, f: Function) -> text
   let s = Spirv()
-  let g = Shading(c=c, program=program, s=s, quiet=true)
+  let g = Shading(c=c, program=program, s=s, quiet=true, groups=f.shader == "compute")
   if circle_of(g, f, f.body, [])
     # `check_shaders` says that.
     return ""
