@@ -24,6 +24,7 @@ fn find_private(program: Program)
     if length(p.names) > 0
       for param in f.params
         rule_out_name(p, param.name)
+      rule_out_twins(p, f.body, [])
       look_for_others(p, f.body)
       let types: [text] = []
       for i in 0..length(p.names)
@@ -71,6 +72,17 @@ fn note_private(p: Private, body: [Stmt])
         rule_out_name(p, arm.name)
       note_private(p, arm.body)
     note_private(p, s.body)
+
+# A name can stand for something else further down, when its block is over. Names say nothing about which one is meant here, so then it's for none of them.
+fn rule_out_twins(p: Private, body: [Stmt], seen: [text])
+  for s in body
+    if s.name != "" and s.kind != "set" and s.kind != "call" and s.kind != "return"
+      if is_in(seen, s.name)
+        rule_out_name(p, s.name)
+      push(seen, s.name)
+    for arm in s.arms
+      rule_out_twins(p, arm.body, seen)
+    rule_out_twins(p, s.body, seen)
 
 fn look_for_others(p: Private, body: [Stmt])
   for s in body
@@ -126,7 +138,7 @@ fn give_types(p: Private, body: [Stmt])
       give_type(p, e)
     if s.kind == "let" and (s.args[0].kind == "list" or s.args[0].kind == "call" and without_mark(s.args[0].name) == "filled" and not is_own_function(p, "filled"))
       let i = private_place(p, s.name)
-      if i >= 0
+      if i >= 0 and p.good[i]
         s.args[0].type = p.types[i]
     for arm in s.arms
       let condition = arm.condition
@@ -138,9 +150,8 @@ fn give_types(p: Private, body: [Stmt])
 fn give_type(p: Private, e: Expr)
   if e.kind == "name"
     let i = private_place(p, e.name)
-    if i >= 0
-      if is_simple_list(e.type)
-        e.type = p.types[i]
+    if i >= 0 and p.good[i] and is_simple_list(e.type)
+      e.type = p.types[i]
   for arg in e.args
     give_type(p, arg)
   for g in e.given

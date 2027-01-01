@@ -676,6 +676,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.224
+
+- **Fixed:** a function that used one name for two lists, one after the other, could get wrong numbers without a message. That happened when they had items of different types, such as an `[int]` in a loop and a `[number]` after it, and when the first one was another name for a list that the function got. Programs where each list in a function has its own name weren't affected.
+
 ### 0.3.223
 
 - **Faster:** a `compute fn` tells the graphics card to write out the rounds of short loops, such as `for k in 0..16`. Multiplying large tables does about half as much again per second that way on a card where this was measured. It's for loops whose count is written there, also as a `const`, with up to 64 rounds, and up to 1024 together with the loops in them. Those with `wait_for_group()` in them stay as they are, and so do all loops in a `vertex fn` or `pixel fn`.

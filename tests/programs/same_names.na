@@ -1,0 +1,63 @@
+# The same name for different lists, one after the other.
+fn run_all(all: [int])
+  if length(all) > 100
+    print("many")
+
+fn total(rounds: int) -> number
+  let done = 0
+  while done < rounds
+    let all: [int] = []
+    for i in 0..4
+      push(all, i)
+    run_all(all)
+    done += 1
+  let all = filled(8, 0.0)
+  for i in 0..8
+    put_one(all, i)
+  let sum = 0.0
+  for x in all
+    sum += x
+  return sum
+
+fn put_one(x: [number], i: int)
+  x[i] = number(i)
+
+# First, `all` is the list that `given` is too, and then one of its own.
+fn twice(given: [int]) -> int
+  let sum = 0
+  if length(given) > 0
+    let all = given
+    for i in 0..3
+      push(given, i)
+      sum += length(all)
+      given[0] = i + 10
+      sum += all[0]
+  let all: [int] = []
+  push(all, 5)
+  return sum + length(all)
+
+fn branches(yes: bool) -> text
+  let out = ""
+  if yes
+    let list: [int32] = []
+    for i in 0..5
+      push(list, i * 100000)
+    for x in list
+      out += f" {x}"
+  else
+    let list: [number64] = []
+    for i in 0..5
+      push(list, number64(i) / number64(4))
+    for x in list
+      out += f" {x}"
+  let list = filled(4, true)
+  list[2] = false
+  for x in list
+    out += f" {x}"
+  return out
+
+fn main()
+  print(total(2))
+  print(twice([1, 2]))
+  print(branches(true))
+  print(branches(false))
