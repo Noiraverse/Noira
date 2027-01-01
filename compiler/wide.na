@@ -34,6 +34,13 @@ noira 1
 # `wide_ones_high` the last two. `wide_twos_low` and `wide_twos_high` do that with two numbers at a time, and `wide_twos_across` swaps the two in the middle
 # of the four such pairs. `wide_store_upper` writes the last four of eight numbers.
 #
+# `wide_eight_bytes` and `wide_eight_signs` are `wide_half_bytes` and `wide_half_signs` for 8 bytes only, and the others are 0.
+#
+# `wide_int_total` has the sum of eight ints as the first one of eight, and `wide_long_total` the number for the sum of four ints with 64 bits.
+#
+# `wide_halves_all` has one int of 16 bits 16 times, or with `size` another one in the upper half, which is that many bytes further. `wide_halves_beside`
+# reads eight of them, and has each of them twice, beside each other.
+#
 # `wide_most` is the largest of eight numbers, and `wide_least` the smallest. None of them may be NaN.
 #
 # With 64 as `n`, `wide_all`, `wide_add`, `wide_sub`, `wide_mul`, `wide_div` and `wide_root` work with 4 numbers that have 64 bits.
@@ -271,6 +278,15 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_bytes"
     # vpmovzxbd
     wide_spot(a, 2, 1, 49, to, 0, spot_of(f, a, o))
+  else if kind == "wide_eight_bytes" or kind == "wide_eight_signs"
+    # vpmovzxbw or vpmovsxbw, with 128 bits
+    let op = 48
+    if kind == "wide_eight_signs"
+      op = 32
+    let spot = spot_of(f, a, o)
+    let at = length(a.code)
+    wide_spot(a, 2, 1, op, to, 0, spot)
+    make_half(a, at)
   else if kind == "wide_half_bytes"
     # vpmovzxbw
     wide_spot(a, 2, 1, 48, to, 0, spot_of(f, a, o))
@@ -289,6 +305,47 @@ fn write_wide(f: Fast, a: Code, o: Op)
     wide_reg(a, 2, 1, 43, 16, 16, 16)
     wide_long_reg(a, 16, 16, 216)
     wide_reg(a, 2, 1, 19, to, 0, 16)
+  else if kind == "wide_int_total"
+    # vextracti128 xmm1, from, 1; vpaddd xmm0, from, xmm1; then twice vpshufd xmm1, xmm0, what; vpaddd xmm0, xmm0, xmm1
+    let from = held_wide(f, a, o.args[0], 16)
+    wide_reg(a, 3, 1, 57, from, 0, 17)
+    push(a.code, 1)
+    wide_half_reg(a, 1, 1, 254, 16, from, 17)
+    wide_half_reg(a, 1, 1, 112, 17, 0, 16)
+    push(a.code, 78)
+    wide_half_reg(a, 1, 1, 254, 16, 16, 17)
+    wide_half_reg(a, 1, 1, 112, 17, 0, 16)
+    push(a.code, 177)
+    wide_half_reg(a, 1, 1, 254, to, 16, 17)
+  else if kind == "wide_long_total"
+    # vextracti128 xmm1, from, 1; vpaddq xmm0, from, xmm1; vpunpckhqdq xmm1, xmm0, xmm0; vpaddq xmm0, xmm0, xmm1; vmovq rax, xmm0; vcvtsi2ss to, xmm0, rax
+    let from = held_wide(f, a, o.args[0], 16)
+    wide_reg(a, 3, 1, 57, from, 0, 17)
+    push(a.code, 1)
+    wide_half_reg(a, 1, 1, 212, 16, from, 17)
+    wide_half_reg(a, 1, 1, 109, 17, 16, 16)
+    wide_half_reg(a, 1, 1, 212, 16, 16, 17)
+    let at = length(a.code)
+    wide_half_reg(a, 1, 1, 126, 16, 0, 0)
+    a.code[at + 2] = a.code[at + 2] + 128
+    at = length(a.code)
+    wide_half_reg(a, 1, 2, 42, to, 16, 0)
+    a.code[at + 2] = a.code[at + 2] + 128
+  else if kind == "wide_halves_all"
+    # vpbroadcastw to, [spot]. With `size`, the upper half comes from that many bytes behind it: vpbroadcastw ymm1, [spot + size]; vpblendd to, to, ymm1, 240
+    let spot = Spot(base=held(f, a, o.args[0], 0), more=o.n)
+    wide_spot(a, 2, 1, 121, to, 0, spot)
+    if o.size > 0
+      spot.more += o.size
+      wide_spot(a, 2, 1, 121, 17, 0, spot)
+      wide_reg(a, 3, 1, 2, to, to, 17)
+      push(a.code, 240)
+  else if kind == "wide_halves_beside"
+    # vpmovzxwd to, [spot]; vpslld ymm1, to, 16; vpor to, to, ymm1
+    wide_spot(a, 2, 1, 51, to, 0, Spot(base=held(f, a, o.args[0], 0), more=o.n))
+    wide_reg(a, 1, 1, 114, 6, 17, to)
+    push(a.code, 16)
+    wide_reg(a, 1, 1, 235, to, to, 17)
   else if kind == "wide_one_half"
     # vpbroadcastw ymm0, [spot]; vcvtph2ps to, xmm0
     wide_spot(a, 2, 1, 121, 16, 0, spot_of(f, a, o))

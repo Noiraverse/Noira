@@ -1,0 +1,165 @@
+# Sums of products of bytes times a third side, which become one number in each round. The functions with `plain` in their name do the same one at a
+# time, in `while` loops. A word picks a place that isn't there.
+fn row_four(raw: bytes, from: int, packed: bytes, sizes: bytes, steps: [number], parts: int) -> number
+  let sum = 0.0
+  for s in 0..parts
+    let total = 0
+    for b in 0..4
+      for i in 0..32
+        total += bit_and(get_byte(raw, from + s * 144 + 16 + b * 32 + i), 15) * (bit_xor(get_byte(packed, s * 256 + b * 64 + i), 128) - 128) * get_int16(sizes, s * 16 + b * 4)
+      for i in 0..32
+        total += shift_right(get_byte(raw, from + s * 144 + 16 + b * 32 + i), 4) * (bit_xor(get_byte(packed, s * 256 + b * 64 + 32 + i), 128) - 128) * get_int16(sizes, s * 16 + b * 4 + 2)
+    sum = multiply_add(steps[s], number(total), sum)
+  return sum
+
+fn row_six(raw: bytes, from: int, packed: bytes, sizes: bytes, steps: [number], parts: int) -> number
+  let sum = 0.0
+  for s in 0..parts
+    let at = from + s * 210
+    let total = 0
+    for h in 0..2
+      for q in 0..2
+        let low = at + h * 64 + q * 32
+        let high = at + 128 + h * 32
+        let x = s * 256 + h * 128 + q * 32
+        let z = s * 32 + h * 16 + q * 4
+        for i in 0..32
+          total += bit_or(bit_and(get_byte(raw, low + i), 15), shift_left(bit_and(shift_right(get_byte(raw, high + i), q * 2), 3), 4)) * (bit_xor(get_byte(packed, x + i), 128) - 128) * get_int16(sizes, z + i // 16 * 2)
+        for i in 0..32
+          total += bit_or(shift_right(get_byte(raw, low + i), 4), shift_left(bit_and(shift_right(get_byte(raw, high + i), 4 + q * 2), 3), 4)) * (bit_xor(get_byte(packed, x + 64 + i), 128) - 128) * get_int16(sizes, z + 8 + i // 16 * 2)
+    sum = multiply_add(steps[s], number(total), sum)
+  return sum
+
+# Both sides have a sign, and -128 in both of them needs the usual loop.
+fn signed(a: bytes, b: bytes, parts: int) -> number
+  let sum = 1.0
+  for s in 0..parts
+    let total = 0
+    for i in 0..48
+      total += (bit_xor(get_byte(a, s * 48 + i), 128) - 128) * (bit_xor(get_byte(b, s * 48 + i), 128) - 128)
+    sum -= number(total) * 0.5
+  return sum
+
+# 16 bits on one side or on both.
+fn halves(least: bytes, lows: bytes, parts: int, steps: [number]) -> number
+  let out = 0.0
+  for s in 0..parts
+    let few = 0
+    for i in 0..8
+      few += get_byte(least, s * 8 + i) * get_int16(lows, s * 16 + i * 2)
+    let many = 0
+    for i in 0..16
+      many += bit_and(get_int16(least, s * 32 + i * 2), 32767) * get_int16(lows, s * 32 + i * 2)
+    out += number(few) * steps[s] + number(many)
+  return out
+
+fn signed_at(b: bytes, i: int) -> int
+  return bit_xor(get_byte(b, i), 128) - 128
+
+fn plain_four(raw: bytes, from: int, packed: bytes, sizes: bytes, steps: [number], parts: int) -> number
+  let sum = 0.0
+  let s = 0
+  while s < parts
+    let total = 0
+    let k = 0
+    while k < 256
+      let value = shift_right(get_byte(raw, from + s * 144 + 16 + k // 64 * 32 + k % 32), k // 32 % 2 * 4)
+      total += bit_and(value, 15) * signed_at(packed, s * 256 + k) * get_int16(sizes, s * 16 + k // 32 * 2)
+      k += 1
+    sum = multiply_add(steps[s], number(total), sum)
+    s += 1
+  return sum
+
+fn plain_six(raw: bytes, from: int, packed: bytes, sizes: bytes, steps: [number], parts: int) -> number
+  let sum = 0.0
+  let s = 0
+  while s < parts
+    let total = 0
+    let k = 0
+    while k < 256
+      let low = bit_and(shift_right(get_byte(raw, from + s * 210 + k // 128 * 64 + k % 64), k % 128 // 64 * 4), 15)
+      let high = bit_and(shift_right(get_byte(raw, from + s * 210 + 128 + k // 128 * 32 + k % 32), k % 128 // 32 * 2), 3)
+      total += (low + high * 16) * signed_at(packed, s * 256 + k) * get_int16(sizes, s * 32 + k // 16 * 2)
+      k += 1
+    sum = multiply_add(steps[s], number(total), sum)
+    s += 1
+  return sum
+
+fn plain_signed(a: bytes, b: bytes, parts: int) -> number
+  let sum = 1.0
+  let s = 0
+  while s < parts
+    let total = 0
+    let i = 0
+    while i < 48
+      total += signed_at(a, s * 48 + i) * signed_at(b, s * 48 + i)
+      i += 1
+    sum -= number(total) * 0.5
+    s += 1
+  return sum
+
+fn plain_halves(least: bytes, lows: bytes, parts: int, steps: [number]) -> number
+  let out = 0.0
+  let s = 0
+  while s < parts
+    let few = 0
+    let many = 0
+    let i = 0
+    while i < 16
+      if i < 8
+        few += get_byte(least, s * 8 + i) * get_int16(lows, s * 16 + i * 2)
+      many += bit_and(get_int16(least, s * 32 + i * 2), 32767) * get_int16(lows, s * 32 + i * 2)
+      i += 1
+    out += number(few) * steps[s] + number(many)
+    s += 1
+  return out
+
+# Bytes that are all over the place, or with `all` above -1 always that one.
+fn some_bytes(size: int, seed: int, all: int) -> bytes
+  let out = bytes(size)
+  let now = seed
+  for i in 0..size
+    now = bit_and(now * 1103515245 + 12345, 2147483647)
+    if all < 0
+      put_byte(out, i, now // 65536 % 256)
+    else
+      put_byte(out, i, all)
+  return out
+
+fn main()
+  let steps: [number] = []
+  for i in 0..9
+    push(steps, number(i * 7 - 20) / 16.0)
+  # 255 is the largest without a sign and -1 with one, 128 is the lowest with a sign, and 127 the largest.
+  for one in [-1, 255]
+    for two in [-1, 127, 128]
+      for three in [-1, 127, 128]
+        let raw = some_bytes(2000, 7, one)
+        let packed = some_bytes(2304, 11, two)
+        let sizes = some_bytes(512, 13, three)
+        if three == 128
+          # -32768
+          for i in 0..256
+            put_int16(sizes, i * 2, -32768)
+        let fine = row_four(raw, 5, packed, sizes, steps, 9) == plain_four(raw, 5, packed, sizes, steps, 9)
+        fine = fine and row_six(raw, 3, packed, sizes, steps, 9) == plain_six(raw, 3, packed, sizes, steps, 9)
+        fine = fine and signed(packed, raw, 9) == plain_signed(packed, raw, 9) and signed(packed, packed, 9) == plain_signed(packed, packed, 9)
+        fine = fine and halves(raw, sizes, 9, steps) == plain_halves(raw, sizes, 9, steps)
+        print(f"{fine} {row_four(raw, 5, packed, sizes, steps, 9)} {row_six(raw, 3, packed, sizes, steps, 9)}")
+  print(f"{row_four(bytes(0), 0, bytes(0), bytes(0), steps, 0)} {signed(bytes(0), bytes(0), -3)}")
+
+  let words = args()
+  let what = ""
+  if length(words) > 0
+    what = words[0]
+  let raw = some_bytes(2000, 7, -1)
+  let packed = some_bytes(2304, 11, -1)
+  let sizes = some_bytes(512, 13, -1)
+  if what == "raw"
+    print(row_four(raw, 2000 - 1296 + 1, packed, sizes, steps, 9))
+  else if what == "sizes"
+    print(row_six(raw, 0, packed, some_bytes(287, 13, -1), steps, 9))
+  else if what == "steps"
+    print(row_four(raw, 0, some_bytes(2560, 11, -1), sizes, steps, 10))
+  else if what == "before"
+    print(row_six(raw, -1, packed, sizes, steps, 9))

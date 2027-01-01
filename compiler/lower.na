@@ -18,6 +18,7 @@ use slow
 use loose
 use pairs
 use short
+use single
 use turned
 use pushes
 use carried
@@ -776,7 +777,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   let first = -1
   if s.kind != "while"
     first = m.values[outer]
-  if start < 0 and lower_nest(w, m, p, s, writes, outer, to)
+  if start < 0 and (lower_nest(w, m, p, s, writes, outer, to) or lower_single(w, m, p, s, writes, outer, to))
     loop_is_wide(w)
     first = m.values[outer]
     start = first

@@ -655,6 +655,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.218
+
+- **Faster:** loops that add up products of bytes into an int and make one number of it in each round, as for a row of weights with few bits and a column. The products can have a third side that stays the same for 16 or 32 of them: `total += bit_and(get_byte(raw, at + i), 15) * (bit_xor(get_byte(a, from + i), 128) - 128) * get_int16(sizes, place + i // 16 * 2)` with `for i in 0..32`, several such loops, and `sum = multiply_add(steps[s], number(total), sum)` behind them. 2048 weights with 4 bits take 69 instead of 1290 ns that way, and with 6 bits 136 instead of 6400. The int is as exact as before. With `shift_right(get_int16(...), 3)`, it is certain that 32 bits are enough, and then it takes 57 and 100 ns.
+- **Faster:** so do sums of products where a side has 16 bits, such as `sum += get_byte(a, s * 8 + i) * get_int16(b, s * 16 + i * 2)` with 8, 16, 32, 48 or 64 rounds, in about a fifth of the time. Of two times `get_int16`, one needs `bit_and` or `shift_right` around it, so that it isn't too large.
+
 ### 0.3.217
 
 - **Faster:** two small loops that put rows side by side, with numbers or ints of 32 bits, as in `out[to + k * 8 + r] = a[at + r * wide + k]` with `for k in 0..8` and `for r in 0..8` around it, or the same with `put_int32` and `get_int32`. A square of eight takes 6 instead of 34 ns, and one of four 3 instead of 12. To turn a large table, go through it in such squares: 1024 rows with 1024 numbers took 9.4 ms with two plain loops, and take 1.4 ms that way.

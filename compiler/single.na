@@ -1,0 +1,308 @@
+noira 1
+# Loops that add up products of bytes into an int, and from that one number in each round, such as the product of a row of weights and a column:
+#
+#     for s in 0..parts
+#       let total = 0
+#       for b in 0..4
+#         for i in 0..32
+#           total += bit_and(get_byte(raw, at + s * 128 + b * 32 + i), 15) * (bit_xor(get_byte(a, s * 128 + b * 32 + i), 128) - 128) * get_int16(sizes, s * 8 + b * 2)
+#       sum = multiply_add(steps[s], number(total), sum)
+#
+# The int can have several such loops, with 16, 32, 48 or 64 rounds, and those can be in loops with a few rounds, which are written out. The third side of
+# the products can be left out. It is `get_int16`, maybe with `shift_right` around it, which says that it isn't large, and it stays the same for 32 or for 16
+# rounds: `get_int16(sizes, at + i // 16 * 2)`.
+#
+# The sides can also have 16 bits, as in `total += get_byte(a, at + i) * get_int16(b, from + i * 2)`, and then 8 rounds are enough too. Two times
+# `get_int16` could be too large for that, unless one of them is in `bit_and` or `shift_right`.
+#
+# The int is exact, in whatever order it is added up. What doesn't fit in 32 bits for sure goes on with 64. The numbers are added up in the
+# order of the rounds, as always. `nests.na` has most of what this needs, and everything is asked in front of the loop as it is there.
+use lex
+use parse
+use check
+use middle
+use lower
+use eights
+use dots
+use sure
+use slow
+use nests
+
+# Gives back whether the loop is done as far as it can be. Then `values[outer]` has where the usual one goes on.
+fn lower_single(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: int, to: int) -> bool
+  if s.kind != "range" or w.owners[p.function] or w.raw[p.function] or not w.choose or w.arm or function_named(w, true, "plain_wide_ready") >= 0
+    return false
+  if m.at < 0 or m.parts[m.at].gone or not has_single(s.body, 0)
+    return false
+  let by = Sure(name=s.name, writes=writes)
+  names_changed(s.body, by.changed)
+  if is_in(by.changed, s.name)
+    return false
+  let n = Nest(by=[by], inside=[p], single=true, width=1)
+  if not single_body(w, m, p, n, s.body) or length(n.numbers) == 0 or n.inner > 32
+    return false
+  let from = m.values[outer]
+  let end = new_join(m)
+  go_on_unless(m, both(m, "eq", false, is_wide_ready(w, m), whole_number(m, 0)), end)
+  go_on_if(m, both(m, "lt", false, from, to), end)
+  go_on_unless(m, both(m, "lt", false, from, whole_number(m, 0)), end)
+  go_on_if(m, both(m, "lt", false, to, whole_number(m, shift_left(1, part_bits()))), end)
+  let bad = place_nest_rows(w, m, p, n, [], both(m, "sub", false, to, whole_number(m, 1)), whole_number(m, 0), end)
+  go_on_unless(m, both(m, "lt", false, bad, whole_number(m, 0)), end)
+  let sets = [outer]
+  let before: [int] = []
+  for name in n.numbers
+    let place = variable(m, p, name)
+    push(sets, place)
+    push(before, m.values[place])
+  let ones: [int] = []
+  for e in n.ones
+    push(ones, value(w, m, p, e))
+  let failed = -1
+  if n.asks
+    failed = new_join(m)
+  if m.at >= 0 and not m.parts[m.at].gone
+    for whole in n.wholes
+      push(n.wholes_at, wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, bit_and(whole, 65535) * 65537))]))
+    for v in ones
+      push(n.ones_at, wide_op(m, "wide_all", [v]))
+    for i in 0..length(before)
+      m.values[sets[i + 1]] = wide_op(m, "wide_all", [before[i]])
+    if n.asks
+      n.lowest = length(m.values)
+      push(sets, n.lowest)
+      add_variable(m, "", wide_op(m, "wide_all", [whole_number(m, 0)]))
+    let rows_from = length(m.values)
+    start_nest_rows(m, n, from, sets)
+    let done = new_join(m)
+    let loop = start_loop(m, sets, writes)
+    go_on_if(m, both(m, "lt", false, m.values[outer], to), done)
+    let at = m.values[outer]
+    let widest = 0
+    for i in 0..length(n.rows)
+      n.rows[i].at = m.values[rows_from + i]
+      if n.rows[i].bytes
+        widest = max(widest, n.rows[i].step)
+    for row in n.rows
+      # What takes most is rather the small side, as in `nests.na`.
+      if row.bytes and row.step < widest and row.step <= 512
+        let far = 0
+        while far < row.step
+          add_op(m, Op(kind="ask_ahead", args=[row.at, whole_number(m, 0)], n=1536 + far, size=1))
+          far += 64
+    n.making = true
+    n.names = []
+    let sure = p.sure
+    p.sure = n.sure
+    let values = length(m.values)
+    add_variable(m, s.name, at)
+    single_body(w, m, p, n, s.body)
+    while length(m.values) > values
+      pop(m.values)
+      pop(m.names)
+    p.sure = sure
+    if m.at >= 0
+      m.values[outer] = both(m, "add", false, at, whole_number(m, 1))
+      go_on_nest_rows(m, n, rows_from)
+    end_loop(m, loop, sets)
+    land(m, done)
+    if n.asks
+      go_on_if(m, both(m, "eq", false, bits_without_lowest(m, m.values[n.lowest]), whole_number(m, 255)), failed)
+    for i in 0..length(before)
+      m.values[sets[i + 1]] = add_op(m, Op(kind="wide_one_number", args=[m.values[sets[i + 1]]], number=true))
+    add_op(m, Op(kind="wide_end"))
+    while length(m.values) > outer + 1
+      pop(m.values)
+      pop(m.names)
+  leave(m, end, -1)
+  if failed >= 0
+    land(m, failed)
+    if m.at >= 0
+      # The usual loop starts from the beginning.
+      add_op(m, Op(kind="wide_end"))
+      m.values[outer] = from
+      for i in 0..length(before)
+        m.values[sets[i + 1]] = before[i]
+    leave(m, end, -1)
+  land(m, end)
+  return true
+
+# A first quick look: whether there is nothing but `let`, loops with a few rounds, ints that those add up, and numbers that get another value.
+fn has_single(body: [Stmt], depth: int) -> bool
+  let found = false
+  for s in body
+    if length(s.arms) > 0
+      return false
+    if s.kind == "range"
+      if depth > 3 or s.args[0].kind != "int" or s.args[1].kind != "int" or not has_single(s.body, depth + 1)
+        return false
+      found = true
+    else if s.kind == "set"
+      if s.args[0].kind != "name" or depth > 0 and s.op != "+="
+        return false
+      found = found or depth > 0
+    else if s.kind != "let"
+      return false
+  return found
+
+# Goes through the loop once: first only to see whether all of it can be done, and then, with `making`, to write it.
+fn single_body(w: Whole, m: Maker, p: Place, n: Nest, body: [Stmt]) -> bool
+  let names = length(n.names)
+  let values = length(m.values)
+  for s in body
+    if s.kind == "let"
+      if length(s.args) != 1 or s.name == "" or not is_kind(s.args[0].type, "int")
+        return blame_line(w, "nests", s)
+      let e = s.args[0]
+      if e.kind == "int" and e.value == 0 and is_added_up(body, s.name)
+        push(n.names, NestName(name=s.name, way="whole"))
+        if n.making
+          add_variable(m, s.name, -1)
+        continue
+      if not nest_int(w, p, n, e)
+        return blame_line(w, "nests", s)
+      if n.making
+        add_variable(m, s.name, index_value(w, m, p, e))
+      push(n.names, NestName(name=s.name, way="int", from=[e]))
+    else if s.kind == "range" and not has_loop(s.body)
+      n.inner += 1
+      if not single_loop(w, m, n, s)
+        return blame_line(w, "nests", s)
+    else if s.kind == "range"
+      if s.args[1].value - s.args[0].value < 1 or s.args[1].value - s.args[0].value > 16 or n.inner > 32
+        return blame_line(w, "nests", s)
+      for i in s.args[0].value..s.args[1].value
+        push(n.names, NestName(name=s.name, way="fixed", n=i))
+        if n.making
+          add_variable(m, s.name, whole_number(m, i))
+        if not single_body(w, m, p, n, s.body)
+          return false
+        pop(n.names)
+        if n.making
+          pop(m.values)
+          pop(m.names)
+    else if not single_set(w, m, p, n, s)
+      return blame_line(w, "nests", s)
+  let fits = drop_names(n, names)
+  while length(m.values) > values
+    pop(m.values)
+    pop(m.names)
+  return fits
+
+fn is_added_up(body: [Stmt], name: text) -> bool
+  for s in body
+    if s.kind == "set" and s.op == "+=" and s.args[0].kind == "name" and s.args[0].name == name or is_added_up(s.body, name)
+      return true
+  return false
+
+# A number that gets another value. It is the first one of eight, because older instructions would be slow in between.
+fn single_set(w: Whole, m: Maker, p: Place, n: Nest, s: Stmt) -> bool
+  let to = s.args[0]
+  if s.name != "" or to.kind != "name" or not is_plain(to) or not is_number(to.type) or nest_name(n, to.name) >= 0 or not is_in(["=", "+=", "-="], s.op)
+    return false
+  let v = nest_number(w, m, p, n, s.args[1])
+  if v == -1
+    return false
+  if not n.making
+    if not is_in(n.numbers, to.name)
+      push(n.numbers, to.name)
+    return true
+  let place = variable(m, p, to.name)
+  if s.op == "+="
+    v = wide_op(m, "wide_add", [m.values[place], v])
+  else if s.op == "-="
+    v = wide_op(m, "wide_sub", [m.values[place], v])
+  m.values[place] = v
+  return true
+
+# The loop that adds products to an int.
+fn single_loop(w: Whole, m: Maker, n: Nest, s: Stmt) -> bool
+  let count = s.args[1].value
+  if s.args[0].value != 0 or count != 8 and count != 16 and count != 32 and count != 48 and count != 64
+    return false
+  let before = length(n.names)
+  n.lane = s.name
+  n.chunk = 32
+  let halves = count == 8 or has_halves(w, n, s.body)
+  if count == 8
+    n.chunk = 8
+  else if halves or count % 32 != 0
+    n.chunk = 16
+  for i in 0..count // n.chunk
+    n.skip = i * n.chunk
+    for inner in s.body
+      if inner.kind == "let"
+        if length(inner.args) != 1 or inner.name == "" or not is_kind(inner.args[0].type, "int")
+          return false
+        push(n.names, NestName(name=inner.name, way="int", from=inner.args))
+        continue
+      let at = nest_name(n, inner.args[0].name)
+      if inner.kind != "set" or inner.op != "+=" or at < 0 or at >= before or n.names[at].way != "whole"
+        return false
+      let scales: [Expr] = []
+      let terms: [Expr] = []
+      if not take_terms(n, without_scale(w, inner.args[1], scales), terms) or length(scales) > 0 and not nest_scale(w, m, n, scales[0], n.names[at])
+        return false
+      if length(scales) == 0 and length(n.names[at].scale) > 0
+        nest_halves_in(m, n, n.names[at])
+        n.names[at].scale = []
+      for term in terms
+        if halves
+          if length(scales) > 0 or not single_halves(w, m, n, term, n.names[at])
+            return false
+        else if not nest_pair(w, m, n, term.args[0], term.args[1], 1, 1, [], [], n.names[at])
+          return false
+    if not drop_names(n, before)
+      return false
+  n.lane = ""
+  return true
+
+# Whether a product in this loop has a side with 16 bits.
+fn has_halves(w: Whole, n: Nest, body: [Stmt]) -> bool
+  for s in body
+    if s.kind == "set"
+      let terms: [Expr] = []
+      if take_terms(n, without_scale(w, s.args[1], []), terms)
+        for term in terms
+          for side in term.args
+            if reads_halves(w, side) or side.kind == "name" and lets_halves(w, body, side.name)
+              return true
+  return false
+
+fn lets_halves(w: Whole, body: [Stmt], name: text) -> bool
+  for s in body
+    if s.kind == "let" and s.name == name and length(s.args) == 1 and reads_halves(w, s.args[0])
+      return true
+  return false
+
+fn reads_halves(w: Whole, e: Expr) -> bool
+  if not is_plain(e)
+    return false
+  if is_built_in(w, e, "get_int16")
+    return true
+  if is_built_in(w, e, "get_byte")
+    return false
+  for arg in e.args
+    if reads_halves(w, arg)
+      return true
+  return false
+
+# Adds 8 or 16 products whose sides have 16 bits.
+fn single_halves(w: Whole, m: Maker, n: Nest, term: Expr, sum: NestName) -> bool
+  let a = nest_half(w, m, n, term.args[0])
+  let b = nest_half(w, m, n, term.args[1])
+  if not a.fits or not b.fits
+    return false
+  let most = 2 * furthest(a) * furthest(b)
+  if most > 2147483647
+    return blame(w, "nests", term.line, "multiplies two values of `get_int16`, and the sum of two such products could need more than 32 bits. `bit_and` or `shift_right` around one of them can say that it's smaller")
+  nest_halves_in(m, n, sum)
+  if sum.most + most > 2147483647
+    nest_long_in(m, n, sum)
+  sum.most += most
+  if n.making
+    let more = wide_op(m, "wide_pairs", [a.v, b.v])
+    if sum.v >= 0
+      more = wide_op(m, "wide_int_add", [sum.v, more])
+    sum.v = more
+  return true

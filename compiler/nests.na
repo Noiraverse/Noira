@@ -55,18 +55,22 @@ use largest
 # What a name inside of the loop stands for. `way` is "int" or "number" for a `let`, and "fixed" for the place of a loop that is written
 # out. With "whole", it is an int that the inner loop adds up: `v` has eight ints, and `halves` 16 with 16 bits that are still to be added, -1 without
 # any. `most` and `most_halves` say how far from 0 these can be. `used` says whether anything looked at what an int is made of.
-record NestName name="" way="" from:[Expr] n=0 v=-1 halves=-1 most=0 most_halves=0 used=false
+record NestName name="" way="" from:[Expr] n=0 v=-1 halves=-1 most=0 most_halves=0 used=false scale:[NestScale] long=-1
+
+# What the products that are still to be added have as their third side. It is in `row` at `way`, a lane of the inner loop `lane` times, and for the second
+# 16 products `half` bytes further. `by` is how far it is shifted, and `v` has it 16 times.
+record NestScale row=0 off=0 lane=0 half=0 by=0 v=-1
 
 # Where an index goes: one thing that stays the same, the place of the outer loop `step` times, that of the inner one `lane` times, and `off`.
 # Then `far` times another thing that stays the same, `by`. With `each`, it is that often more for each round of the inner loop.
 # `stride` is something that stays the same, which the place of the outer loop is multiplied with. `place` is an int from a list, which is another one in each
 # round.
-record NestWay stride:[Expr] place:[Expr] start:[Expr] step=0 lane=0 off=0 by:[Expr] far=0 each=0
+record NestWay stride:[Expr] place:[Expr] start:[Expr] step=0 lane=0 off=0 by:[Expr] far=0 each=0 half=0
 
 # A list or block that is read along the way. `size` is how many bytes an item has, and `top` how far it goes behind the last round.
 # With `no_lowest`, no byte of it may be -128. `ahead` is how far behind it the rows come that are next, or -1 when that isn't known.
 # A `placed` one begins somewhere else in each round, which has to be from 0 to `left`. `more` is how much further it goes in each round for its `stride`.
-record NestRow parts:[Expr] start:[Expr] by:[Expr] far=0 step=0 size=0 top=0 at=0 list=false no_lowest=false ahead=-1 stride:[Expr] more=-1 placed=false left=-1
+record NestRow parts:[Expr] start:[Expr] by:[Expr] far=0 step=0 size=0 top=0 at=0 list=false no_lowest=false ahead=-1 stride:[Expr] more=-1 placed=false left=-1 bytes=false
 
 # Eight sums, or four. They are `far` times `sums_by` behind the first ones, and `off` more. `place` is where `values` has them.
 record NestSums off=0 far=0 place=0 size=8
@@ -76,8 +80,8 @@ record NestSums off=0 far=0 place=0 size=8
 # `width` is how many sums the inner loop has. In a loop that adds up an int for each of four sums, `chunk` is how many bytes are taken at a time, and
 # `skip` how many there were before. With `asks`, the lowest of all bytes that may not be -128 is kept along the way, and `lowest` is where `values`
 # has those. `inside` is the function at hand, `lanes_from` says from which one on the `names` belong to the inner loop, and `failed` is where a round goes that
-# reads something that isn't there. `pass`, `late`, `early`, `early_at`, `read` and `near` are for `sums_first`.
-record Nest by:[Sure] width=8 chunk=0 skip=0 asks=false lowest=-1 making=false names:[NestName] lane="" rows:[NestRow] sums_in:[Expr] sums_start:[Expr] sums_by:[Expr] sums:[NestSums] lists:[Expr] ones:[Expr] ones_at:[int] wholes:[int] wholes_at:[int] done:[int] sure:[Expr] inner=0 most=0 pass=-1 late=false early:[NestName] early_at=0 read:[NestWay] near:[Dot] inside:[Place] lanes_from=1000000 spots:[NestSpot] failed=-1
+# reads something that isn't there. With `single`, it is for `single.na`, and `numbers` are those that get another value. `pass`, `late`, `early`, `early_at`, `read` and `near` are for `sums_first`.
+record Nest by:[Sure] width=8 chunk=0 skip=0 asks=false lowest=-1 making=false names:[NestName] lane="" rows:[NestRow] sums_in:[Expr] sums_start:[Expr] sums_by:[Expr] sums:[NestSums] lists:[Expr] ones:[Expr] ones_at:[int] wholes:[int] wholes_at:[int] done:[int] sure:[Expr] inner=0 most=0 pass=-1 late=false early:[NestName] early_at=0 read:[NestWay] near:[Dot] inside:[Place] lanes_from=1000000 spots:[NestSpot] failed=-1 single=false numbers:[text]
 
 # Where a `placed` row begins in this round: `at` is the address for the int `v`.
 record NestSpot row=0 v=0 at=0
@@ -137,41 +141,7 @@ fn lower_nest(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: int,
   let others: [int] = []
   for e in n.lists
     push(others, fixed_value(w, m, p, e, end))
-  for row in n.rows
-    let v = fixed_value(w, m, p, row.parts[0], end)
-    let size = -1
-    if row.list
-      let kind = tag_of_list(w, row.parts[0].type)
-      size = length_of(w, m, v, kind)
-      row.at = items_of(w, m, v, kind)
-      push(others, v)
-    else
-      size = pure(m, Op(kind="field", args=[v]))
-      row.at = both(m, "add", false, v, whole_number(m, 8))
-    left = both(m, "sub", false, size, both(m, "add", false, both(m, "mul", false, last, whole_number(m, row.step)), whole_number(m, row.top)))
-    bad = both(m, "or", false, bad, left)
-    if length(row.start) > 0
-      let start = fixed_value(w, m, p, row.start[0], end)
-      bad = both(m, "or", false, bad, start)
-      bad = both(m, "or", false, bad, both(m, "sub", false, left, start))
-      row.at = both(m, "add", false, row.at, both(m, "mul", false, start, whole_number(m, row.size)))
-      left = both(m, "sub", false, left, start)
-    if length(row.stride) > 0
-      row.more = fixed_value(w, m, p, row.stride[0], end)
-      bad = both(m, "or", false, bad, row.more)
-      bad = both(m, "or", false, bad, both(m, "sub", false, whole_number(m, shift_left(1, 30)), row.more))
-      left = both(m, "sub", false, left, both(m, "mul", false, row.more, last))
-      bad = both(m, "or", false, bad, left)
-    if row.far > 0
-      # `left` may be far below 0 by now, but then `bad` knows it already.
-      let wide = fixed_value(w, m, p, row.by[0], end)
-      bad = both(m, "or", false, bad, wide)
-      bad = both(m, "or", false, bad, both(m, "sub", false, whole_number(m, shift_left(1, 40)), wide))
-      let more = both(m, "mul", false, wide, whole_number(m, row.far))
-      bad = both(m, "or", false, bad, both(m, "sub", false, left, more))
-      row.at = both(m, "add", false, row.at, both(m, "mul", false, more, whole_number(m, row.size)))
-      left = both(m, "sub", false, left, more)
-    row.left = left
+  bad = place_nest_rows(w, m, p, n, others, last, bad, end)
   go_on_unless(m, both(m, "lt", false, bad, whole_number(m, 0)), end)
   # What is read may not change on the way.
   for v in others
@@ -214,15 +184,8 @@ fn lower_nest(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: int,
       n.lowest = length(m.values)
       push(sets, n.lowest)
       add_variable(m, "", wide_op(m, "wide_all", [whole_number(m, 0)]))
-    # Each row goes on by adding, because a product takes longer.
     let rows_from = length(m.values)
-    for row in n.rows
-      push(sets, length(m.values))
-      let first = both(m, "mul", false, from, whole_number(m, row.step * row.size))
-      if row.more >= 0
-        row.more = both(m, "mul", false, row.more, whole_number(m, row.size))
-        first = both(m, "add", false, first, both(m, "mul", false, from, row.more))
-      add_variable(m, "", both(m, "add", false, row.at, first))
+    start_nest_rows(m, n, from, sets)
     let done = new_join(m)
     let loop = start_loop(m, sets, writes)
     go_on_if(m, both(m, "lt", false, m.values[outer], to), done)
@@ -255,10 +218,7 @@ fn lower_nest(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: int,
     p.sure = before
     if m.at >= 0
       m.values[outer] = both(m, "add", false, at, whole_number(m, 1))
-      for i in 0..length(n.rows)
-        m.values[rows_from + i] = both(m, "add", false, n.rows[i].at, whole_number(m, n.rows[i].step * n.rows[i].size))
-        if n.rows[i].more >= 0
-          m.values[rows_from + i] = both(m, "add", false, m.values[rows_from + i], n.rows[i].more)
+      go_on_nest_rows(m, n, rows_from)
     end_loop(m, loop, sets)
     land(m, done)
     if n.asks
@@ -281,6 +241,63 @@ fn lower_nest(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: int,
     leave(m, end, -1)
   land(m, end)
   return true
+
+# Gives each row its place in the first round and adds to `bad` what may not be below 0, so that all of them are there up to the round `last`. The lists
+# that are read go to `others`.
+fn place_nest_rows(w: Whole, m: Maker, p: Place, n: Nest, others: [int], last: int, so_far: int, end: int) -> int
+  let bad = so_far
+  for row in n.rows
+    let v = fixed_value(w, m, p, row.parts[0], end)
+    let size = -1
+    if row.list
+      let kind = tag_of_list(w, row.parts[0].type)
+      size = length_of(w, m, v, kind)
+      row.at = items_of(w, m, v, kind)
+      push(others, v)
+    else
+      size = pure(m, Op(kind="field", args=[v]))
+      row.at = both(m, "add", false, v, whole_number(m, 8))
+    let left = both(m, "sub", false, size, both(m, "add", false, both(m, "mul", false, last, whole_number(m, row.step)), whole_number(m, row.top)))
+    bad = both(m, "or", false, bad, left)
+    if length(row.start) > 0
+      let start = fixed_value(w, m, p, row.start[0], end)
+      bad = both(m, "or", false, bad, start)
+      bad = both(m, "or", false, bad, both(m, "sub", false, left, start))
+      row.at = both(m, "add", false, row.at, both(m, "mul", false, start, whole_number(m, row.size)))
+      left = both(m, "sub", false, left, start)
+    if length(row.stride) > 0
+      row.more = fixed_value(w, m, p, row.stride[0], end)
+      bad = both(m, "or", false, bad, row.more)
+      bad = both(m, "or", false, bad, both(m, "sub", false, whole_number(m, shift_left(1, 30)), row.more))
+      left = both(m, "sub", false, left, both(m, "mul", false, row.more, last))
+      bad = both(m, "or", false, bad, left)
+    if row.far > 0
+      # `left` may be far below 0 by now, but then `bad` knows it already.
+      let wide = fixed_value(w, m, p, row.by[0], end)
+      bad = both(m, "or", false, bad, wide)
+      bad = both(m, "or", false, bad, both(m, "sub", false, whole_number(m, shift_left(1, 40)), wide))
+      let more = both(m, "mul", false, wide, whole_number(m, row.far))
+      bad = both(m, "or", false, bad, both(m, "sub", false, left, more))
+      row.at = both(m, "add", false, row.at, both(m, "mul", false, more, whole_number(m, row.size)))
+      left = both(m, "sub", false, left, more)
+    row.left = left
+  return bad
+
+# Each row goes on by adding, because a product takes longer.
+fn start_nest_rows(m: Maker, n: Nest, from: int, sets: [int])
+  for row in n.rows
+    push(sets, length(m.values))
+    let first = both(m, "mul", false, from, whole_number(m, row.step * row.size))
+    if row.more >= 0
+      row.more = both(m, "mul", false, row.more, whole_number(m, row.size))
+      first = both(m, "add", false, first, both(m, "mul", false, from, row.more))
+    add_variable(m, "", both(m, "add", false, row.at, first))
+
+fn go_on_nest_rows(m: Maker, n: Nest, rows_from: int)
+  for i in 0..length(n.rows)
+    m.values[rows_from + i] = both(m, "add", false, n.rows[i].at, whole_number(m, n.rows[i].step * n.rows[i].size))
+    if n.rows[i].more >= 0
+      m.values[rows_from + i] = both(m, "add", false, m.values[rows_from + i], n.rows[i].more)
 
 # Where the row of these sums begins.
 fn sums_row(m: Maker, at: int, wide: int, a: NestSums) -> int
@@ -590,7 +607,7 @@ fn nest_fours(w: Whole, m: Maker, n: Nest, e: Expr, sum: NestName) -> bool
   if n.pass >= 0 and sum.most_halves * 2 > 32767
     # The next ones don't fit as well. Until then, the others would need the register more.
     nest_halves_in(m, n, sum)
-  return sum.most <= 1073741824
+  return sum.most <= 2147483647
 
 # Adds the products of two sides with 32 bytes to `sum`. How the places of each go on is in `first` and `second`, as in `nest_four_bytes`.
 fn nest_pair(w: Whole, m: Maker, n: Nest, left: Expr, right: Expr, first: int, second: int, read: [NestWay], near: [Dot], sum: NestName) -> bool
@@ -740,11 +757,22 @@ fn goes_on_behind(w: Whole, n: Nest, s: Stmt, next: Stmt, names: int) -> bool
   n.lane = lane
   return out
 
-# Adds the sums with 16 bits to those with 32.
+# Adds the sums with 16 bits to those with 32, and multiplies them with their third side first.
 fn nest_halves_in(m: Maker, n: Nest, sum: NestName)
-  sum.most += sum.most_halves * 2
+  if sum.most_halves == 0
+    return
+  let times = 1
+  let by = -1
+  if length(sum.scale) > 0
+    times = shift_right(32768, sum.scale[0].by)
+    by = sum.scale[0].v
+  else
+    by = nest_whole(n, 1)
+  let more_most = sum.most_halves * 2 * times
   sum.most_halves = 0
-  let by = nest_whole(n, 1)
+  if n.single and sum.most + more_most > 2147483647
+    nest_long_in(m, n, sum)
+  sum.most += more_most
   if not n.making or sum.halves < 0
     return
   let more = wide_op(m, "wide_pairs", [sum.halves, by])
@@ -752,6 +780,87 @@ fn nest_halves_in(m: Maker, n: Nest, sum: NestName)
     more = wide_op(m, "wide_int_add", [sum.v, more])
   sum.v = more
   sum.halves = -1
+
+# Adds the sums with 32 bits to four with 64.
+fn nest_long_in(m: Maker, n: Nest, sum: NestName)
+  sum.most = 0
+  if not n.making or sum.v < 0
+    return
+  let long = sum.long
+  if long < 0
+    long = wide_op(m, "wide_all", [whole_number(m, 0)])
+  sum.long = wide_op(m, "wide_long_add", [long, sum.v])
+  sum.v = -1
+
+# The number for all eight sums together, as the first one of eight.
+fn single_total(m: Maker, n: Nest, sum: NestName) -> int
+  sum.used = true
+  if not n.making
+    return 0
+  if sum.v < 0 and sum.long < 0
+    return wide_op(m, "wide_all", [whole_number(m, 0)])
+  if sum.long < 0 and sum.most <= 268435455
+    return nest_op(m, n, "wide_int_to", [nest_op(m, n, "wide_int_total", [sum.v], 0)], 0)
+  # What comes later begins with this.
+  nest_long_in(m, n, sum)
+  return nest_op(m, n, "wide_long_total", [sum.long], 0)
+
+# The products without `get_int16` as their third side, which goes to `scales`.
+fn without_scale(w: Whole, e: Expr, scales: [Expr]) -> Expr
+  if e.kind != "*" or not is_plain(e)
+    return e
+  for i in 0..2
+    let one = e.args[i]
+    if is_built_in(w, one, "shift_right") and is_plain(one)
+      one = one.args[0]
+    let rest = e.args[1 - i]
+    if is_built_in(w, one, "get_int16") and (rest.kind == "*" or rest.kind == "+")
+      push(scales, e.args[i])
+      return rest
+  return e
+
+# Gets the third side for the next products of this sum. What is there for another one is added first.
+fn nest_scale(w: Whole, m: Maker, n: Nest, what: Expr, sum: NestName) -> bool
+  let e = what
+  let now = NestScale()
+  if is_built_in(w, e, "shift_right")
+    if e.args[1].kind != "int" or e.args[1].value < 0 or e.args[1].value > 15
+      return false
+    now.by = e.args[1].value
+    e = e.args[0]
+  let way = NestWay()
+  if not is_plain(e) or not nest_way(w, n, e.args[1], 1, way) or not is_simple_way(way)
+    return false
+  let count = 2
+  if n.single and way.lane != 0 or way.half > 0 and not n.single
+    return false
+  if not n.single
+    # One for each of the eight sums.
+    if way.lane != 2
+      return false
+    count = 16
+  now.row = nest_row(w, n, e.args[0], way, 1, way.half + count)
+  if now.row < 0
+    return false
+  now.off = way.off
+  now.lane = way.lane
+  now.half = way.half
+  if length(sum.scale) > 0
+    let old = sum.scale[0]
+    if old.row == now.row and old.off == now.off and old.half == now.half and old.by == now.by
+      return true
+  nest_halves_in(m, n, sum)
+  if n.making
+    let kind = "wide_halves_beside"
+    let args = [n.rows[now.row].at, whole_number(m, 0)]
+    if n.single
+      kind = "wide_halves_all"
+    now.v = add_op(m, Op(kind=kind, args=args, n=way.off, size=way.half, number=true, wide=true))
+    if now.by > 0
+      now.v = wide_op(m, "wide_half_down", [now.v])
+      m.ops[now.v].n = now.by
+  sum.scale = [now]
+  return true
 
 # 32 bytes: with 4 as `lane`, those next to each other, and with 0, four of them eight times. With 1, they are `n.chunk` next to each other.
 fn nest_four_bytes(w: Whole, m: Maker, n: Nest, what: Expr, lane: int, read: [NestWay], near: [Dot]) -> Dot
@@ -788,9 +897,30 @@ fn nest_four_bytes(w: Whole, m: Maker, n: Nest, what: Expr, lane: int, read: [Ne
     if n.making
       out.v = nest_near(m, n, kind, [a.v, b.v], 0, lane)
     return out
-  if is_built_in(w, e, "shift_left") and e.args[1].kind == "int" and e.args[1].value >= 0 and e.args[1].value < 8
+  let picked = nest_picked(w, n, e)
+  if length(picked) > 0
+    # `shift_left(bit_and(shift_right(x, a), mask), b)` needs one shift, and then only the bits that the mask lets through.
+    let a = nest_four_bytes(w, m, n, picked[0], lane, read, near)
+    if not a.fits or a.low < 0
+      return Dot()
+    let by = nest_const(n, e.args[1])
+    let inner = nest_meant(n, e.args[0])
+    let down = nest_const(n, nest_meant(n, inner.args[0]).args[1])
+    let most = bit_and(nest_const(n, inner.args[1]), shift_right(255, down)) * shift_left(1, by)
+    if most > 255
+      return Dot()
+    let out = Dot(fits=true, v=a.v, high=most)
+    let keep = nest_whole(n, most * 257)
+    if n.making and by > down
+      out.v = nest_near(m, n, "wide_half_left", [a.v], by - down, lane)
+    else if n.making and by < down
+      out.v = nest_near(m, n, "wide_half_right", [a.v], down - by, lane)
+    if n.making
+      out.v = nest_near(m, n, "wide_and", [out.v, keep], 0, lane)
+    return out
+  if is_built_in(w, e, "shift_left") and nest_const(n, e.args[1]) >= 0 and nest_const(n, e.args[1]) < 8
     let a = nest_four_bytes(w, m, n, e.args[0], lane, read, near)
-    let by = e.args[1].value
+    let by = nest_const(n, e.args[1])
     # Then no bits get to the byte above.
     if not a.fits or a.low < 0 or a.high * shift_left(1, by) > 255
       return Dot()
@@ -798,10 +928,25 @@ fn nest_four_bytes(w: Whole, m: Maker, n: Nest, what: Expr, lane: int, read: [Ne
     if n.making and by > 0
       out.v = nest_near(m, n, "wide_half_left", [a.v], by, lane)
     return out
-  if not is_built_in(w, e, "bit_and") and not is_built_in(w, e, "shift_right") or e.args[1].kind != "int" or e.args[1].value < 0
+  if not is_built_in(w, e, "bit_and") and not is_built_in(w, e, "shift_right") or nest_const(n, e.args[1]) < 0
     return Dot()
+  let moved = nest_meant(n, e.args[0])
+  if is_built_in(w, e, "bit_and") and is_built_in(w, moved, "shift_right") and is_plain(moved) and nest_const(n, moved.args[1]) >= 0 and nest_const(n, moved.args[1]) < 8
+    # What came from the byte above goes together with the rest.
+    let a = nest_four_bytes(w, m, n, moved.args[0], lane, read, near)
+    if not a.fits or a.low < 0
+      return Dot()
+    let down = nest_const(n, moved.args[1])
+    let most = bit_and(nest_const(n, e.args[1]), shift_right(255, down))
+    let out = Dot(fits=true, v=a.v, high=smaller_of_two(shift_right(a.high, down), most))
+    let keep = nest_whole(n, most * 257)
+    if n.making and down > 0
+      out.v = nest_near(m, n, "wide_half_right", [a.v], down, lane)
+    if n.making
+      out.v = nest_near(m, n, "wide_and", [out.v, keep], 0, lane)
+    return out
   let a = nest_four_bytes(w, m, n, e.args[0], lane, read, near)
-  let by = e.args[1].value
+  let by = nest_const(n, e.args[1])
   if not a.fits or a.low < 0 or by > 255
     return Dot()
   if is_built_in(w, e, "shift_right")
@@ -825,6 +970,18 @@ fn nest_four_bytes(w: Whole, m: Maker, n: Nest, what: Expr, lane: int, read: [Ne
     out.v = nest_near(m, n, "wide_and", [a.v, keep], 0, lane)
   return out
 
+# `x` when this is `shift_left(bit_and(shift_right(x, a), mask), b)`, with numbers below 8 that are known.
+fn nest_picked(w: Whole, n: Nest, e: Expr) -> [Expr]
+  if not is_built_in(w, e, "shift_left") or nest_const(n, e.args[1]) < 0 or nest_const(n, e.args[1]) > 7
+    return []
+  let inner = nest_meant(n, e.args[0])
+  if not is_built_in(w, inner, "bit_and") or nest_const(n, inner.args[1]) < 0
+    return []
+  let moved = nest_meant(n, inner.args[0])
+  if not is_built_in(w, moved, "shift_right") or nest_const(n, moved.args[1]) < 0 or nest_const(n, moved.args[1]) > 7
+    return []
+  return [moved.args[0]]
+
 fn nest_four_read(w: Whole, m: Maker, n: Nest, e: Expr, lane: int, read: [NestWay], near: [Dot]) -> Dot
   let way = NestWay()
   if not nest_way(w, n, e.args[1], 1, way) or way.lane != lane
@@ -842,6 +999,7 @@ fn nest_four_read(w: Whole, m: Maker, n: Nest, e: Expr, lane: int, read: [NestWa
   let row = nest_row(w, n, e.args[0], way, 1, count)
   if row < 0
     return Dot()
+  n.rows[row].bytes = true
   let out = Dot(fits=true, high=255)
   if n.making and lane == 1
     out.v = nest_load(m, n, kind, row, way.off)
@@ -928,6 +1086,11 @@ fn nest_way(w: Whole, n: Nest, e: Expr, times: int, way: NestWay) -> bool
       return way.step <= 1000000
   if e.kind == "+"
     return nest_way(w, n, e.args[0], times, way) and nest_way(w, n, e.args[1], times, way)
+  if e.kind == "//" and n.single and is_named(e.args[0], n.lane) and e.args[1].kind == "int" and (e.args[1].value == 16 or e.args[1].value == 32) and way.half == 0
+    way.off += n.skip // e.args[1].value * times
+    if e.args[1].value == 16 and n.chunk == 32
+      way.half = times
+    return way.off <= 1000000
   if e.kind == "*"
     for i in 0..2
       let by = nest_const(n, e.args[i])
@@ -985,6 +1148,13 @@ fn nest_const(n: Nest, e: Expr) -> int
     let i = nest_name(n, e.name)
     if i >= 0 and n.names[i].way == "fixed"
       return n.names[i].n
+  if (e.kind == "+" or e.kind == "*") and is_plain(e)
+    let a = nest_const(n, e.args[0])
+    let b = nest_const(n, e.args[1])
+    if a >= 0 and b >= 0 and a < 65536 and b < 65536
+      if e.kind == "+"
+        return a + b
+      return a * b
   return -1
 
 # The row that this list or block is read along, or -1. `count` is how many items it takes from there on.
@@ -1079,6 +1249,10 @@ fn nest_number(w: Whole, m: Maker, p: Place, n: Nest, e: Expr) -> int
     let i = nest_name(n, e.name)
     if i >= 0
       return n.names[i].v
+    if n.single and is_in(n.by[0].changed, e.name)
+      if n.making
+        return m.values[variable(m, p, e.name)]
+      return 0
   if is_written_number(e) or e.kind == "name" or e.kind == "field" and is_fixed(w, n.by[0], e, 4)
     for i in 0..length(n.ones)
       if same_steady(n.ones[i], e)
@@ -1154,11 +1328,13 @@ fn nest_number(w: Whole, m: Maker, p: Place, n: Nest, e: Expr) -> int
     if row < 0 or not n.making
       return smaller_of_two(row, 0)
     return nest_load(m, n, kind, row, way.off)
-  if name == "number" and e.args[0].kind == "name" and n.lane != ""
+  if name == "number" and e.args[0].kind == "name" and (n.lane != "" or n.single)
     let at = nest_name(n, e.args[0].name)
     if at >= 0 and n.names[at].way == "whole"
       let sum = n.names[at]
       nest_halves_in(m, n, sum)
+      if n.single
+        return single_total(m, n, sum)
       if sum.most == 0
         return -1
       if not n.making
@@ -1369,14 +1545,30 @@ fn nest_two(m: Maker, n: Nest, kind: text, a: int, b: int) -> int
 fn nest_bytes(w: Whole, m: Maker, n: Nest, e: Expr, kind: text, low: int, high: int) -> Dot
   let size = bytes_read(without_mark(e.name))
   let way = NestWay()
-  if not nest_way(w, n, e.args[1], 1, way) or way.lane != 2 * size
+  let count = 16
+  let step = 2 * size
+  let how = kind
+  if n.single
+    # There, the round of the loop is the place, and not the sum.
+    step = size
+    count = n.chunk
+    if count == 8
+      # Only as many are there.
+      how = "wide_load_four"
+      if kind == "wide_half_bytes"
+        how = "wide_eight_bytes"
+      else if kind == "wide_half_signs"
+        how = "wide_eight_signs"
+  if not nest_way(w, n, e.args[1], 1, way) or way.lane != step
     return Dot()
-  let row = nest_row(w, n, e.args[0], way, 1, 16 * size)
+  if n.single
+    way.off += n.skip * size
+  let row = nest_row(w, n, e.args[0], way, 1, count * size)
   if row < 0
     return Dot()
   let out = Dot(fits=true, low=low, high=high)
   if n.making
-    out.v = nest_load(m, n, kind, row, way.off)
+    out.v = nest_load(m, n, how, row, way.off)
   return out
 
 fn nest_whole(n: Nest, whole: int) -> int
