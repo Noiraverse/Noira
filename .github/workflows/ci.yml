@@ -26,6 +26,14 @@ jobs:
         shell: cmd
     steps:
       - uses: actions/checkout@v7
+      # The release can only be read with a token. `bootstrap.bat` still checks that it is the file that `stage0` names.
+      - name: Get stage 0
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if not exist build\stage0 mkdir build\stage0
+          gh release download compiler-v0.0.32 --repo ${{ github.repository }} --pattern noira.exe --output build\stage0\noira-0.0.32.exe
       - run: bootstrap.bat
       - run: build\bootstrap\stage2.exe build tests/all.na --out build/all.exe
       - run: build\all.exe build/bootstrap/stage2.exe build/tests
@@ -106,5 +114,13 @@ jobs:
       - run: cargo build --release --manifest-path build/old/Cargo.toml
         if: steps.old.outputs.cache-hit != 'true'
         shell: cmd
+      # The release can only be read with a token. `bootstrap.bat` still checks that it is the file that `stage0` names.
+      - name: Get stage 0
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if not exist build\stage0 mkdir build\stage0
+          gh release download compiler-v0.0.32 --repo ${{ github.repository }} --pattern noira.exe --output build\stage0\noira-0.0.32.exe
       - run: bootstrap.bat verify build\old\target\release\noira.exe
         shell: cmd

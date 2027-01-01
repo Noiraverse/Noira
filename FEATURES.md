@@ -697,6 +697,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.228
+
+- The tests on GitHub run again. They start from an old release, which can only be read with a token since the repository moved. Nothing in the language changed.
+
 ### 0.3.227
 
 - **New:** below `library` without the name of a file are functions whose address the program finds out while it runs, as in `fn add(at: int, a: int32, b: int32) -> int32 = at`. So a program can look for a library that not everybody has, open one in any folder, and go on when it's missing. "Libraries in C" above says how.
