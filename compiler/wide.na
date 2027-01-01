@@ -15,6 +15,8 @@ noira 1
 # `wide_pairs` takes 16 ints of 16 bits with a sign from each side, and gives the 8 sums of two products beside each other. `wide_half_signs`
 # and `wide_signs` make 16 or 8 ints of bytes with a sign, and `wide_int_sum` adds up 8 ints whose sum fits in 32 bits.
 #
+# `wide_load_four` and `wide_store_four` are for the first four of eight numbers, or 16 bytes.
+#
 # `wide_byte_pairs` takes 32 bytes from each side, of which only the second ones have a sign, and gives the 16 sums of two products beside each other.
 # `wide_byte_size` leaves out the sign of 32 bytes, and `wide_byte_sign` changes the sign of the first ones where the second ones are below 0, and
 # makes them 0 where those are. `wide_byte_min` has the lower one of each two with a sign, and `wide_byte_equal` -1 where they are the same.
@@ -45,6 +47,14 @@ fn write_wide(f: Fast, a: Code, o: Op)
     # vmovups
     let from = held_wide(f, a, o.args[2], 16)
     wide_spot(a, 1, 0, 17, from, 0, spot_of(f, a, o))
+    return
+  if kind == "wide_store_four"
+    # vmovups, with 128 bits
+    let from = held_wide(f, a, o.args[2], 16)
+    let spot = spot_of(f, a, o)
+    let at = length(a.code)
+    wide_spot(a, 1, 0, 17, from, 0, spot)
+    make_half(a, at)
     return
   if kind == "wide_store_bytes"
     let from = held_wide(f, a, o.args[2], 16)
@@ -146,6 +156,12 @@ fn write_wide(f: Fast, a: Code, o: Op)
   if kind == "wide_load"
     # vmovups
     wide_spot(a, 1, 0, 16, to, 0, spot_of(f, a, o))
+  else if kind == "wide_load_four"
+    # vmovups, with 128 bits. The other four become 0.
+    let spot = spot_of(f, a, o)
+    let at = length(a.code)
+    wide_spot(a, 1, 0, 16, to, 0, spot)
+    make_half(a, at)
   else if kind == "wide_one"
     # vbroadcastss to, [spot]
     wide_spot(a, 2, 1, 24, to, 0, spot_of(f, a, o))

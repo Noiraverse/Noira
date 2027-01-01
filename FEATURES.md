@@ -633,6 +633,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.202
+
+- **Faster:** a loop that multiplies one row of bytes with four others at once, where `for t in 0..4` adds up an int in a loop of 16 to 64 rounds and then adds it to `sums[t]`. `row_four_q8` and `row_four_q4` in `tests/programs/eight_rows.na` are such loops. They do 29 to 36 billion products in a second on one core with 8 bits, and 26 to 32 billion with 4 bits.
+
 ### 0.3.201
 
 - **New:** `get_int16(block, at)` and `put_int16(block, at, n)` read and write ints with 16 bits in `bytes`. What is read has a sign, and what is written can go from -32768 to 65535.

@@ -95,6 +95,32 @@ fn row_q4(raw: bytes, from: int, packed: bytes, scales: [number], packed_at: int
     sum = multiply_add(get_number16(raw, at) * scales[packed_at + b], number(block_q4(raw, at + 2, packed, first + b * 32)), sum)
   return sum
 
+# One row as it is in the file, for four tokens. `sums` has one number for each token.
+fn row_four_q8(raw: bytes, from: int, packed: bytes, scales: [number], packed_at: int, blocks: int, sums: [number])
+  let first = packed_at * 32
+  for b in 0..blocks
+    let at = from + b * 34
+    let scale = get_number16(raw, at)
+    for t in 0..4
+      let token = first + b * 128 + t * 32
+      let sum = 0
+      for i in 0..32
+        sum += (bit_xor(get_byte(raw, at + 2 + i), 128) - 128) * (bit_xor(get_byte(packed, token + i), 128) - 128)
+      sums[t] = multiply_add(scale * scales[packed_at + b * 4 + t], number(sum), sums[t])
+
+fn row_four_q4(raw: bytes, from: int, packed: bytes, scales: [number], less: [number], packed_at: int, blocks: int, sums: [number])
+  let first = packed_at * 32
+  for b in 0..blocks
+    let at = from + b * 18
+    let scale = get_number16(raw, at)
+    for t in 0..4
+      let token = first + b * 128 + t * 32
+      let sum = 0
+      for i in 0..16
+        let one = get_byte(raw, at + 2 + i)
+        sum += bit_and(one, 15) * (bit_xor(get_byte(packed, token + i), 128) - 128) + shift_right(one, 4) * (bit_xor(get_byte(packed, token + 16 + i), 128) - 128)
+      sums[t] = multiply_add(scale * scales[packed_at + b * 4 + t], number(sum) - less[packed_at + b * 4 + t], sums[t])
+
 # `multiply_add` with numbers that are known, next to the sums of four blocks at once.
 fn known_ones(raw: bytes, packed: bytes, n: int) -> [number]
   let out = [0.0, 0.0, 0.0, 1.0, 0.0]
@@ -189,6 +215,31 @@ fn slow_one_q4(lanes: int, rows: bytes, from: int, packed: bytes, scales: [numbe
         sum += shift_right(get_byte(rows, a), 4) * (bit_xor(get_byte(packed, c + 16), 128) - 128) + shift_right(get_byte(rows, a + 1), 4) * (bit_xor(get_byte(packed, c + 17), 128) - 128) + shift_right(get_byte(rows, a + 2), 4) * (bit_xor(get_byte(packed, c + 18), 128) - 128) + shift_right(get_byte(rows, a + 3), 4) * (bit_xor(get_byte(packed, c + 19), 128) - 128)
       sums[j] = multiply_add(get_number16(rows, at + j * 2) * by, number(sum) - low, sums[j])
 
+fn slow_row_four_q8(lanes: int, raw: bytes, from: int, packed: bytes, scales: [number], packed_at: int, blocks: int, sums: [number])
+  let first = packed_at * 32
+  for b in 0..blocks
+    let at = from + b * 34
+    let scale = get_number16(raw, at)
+    for t in 0..lanes
+      let token = first + b * 128 + t * 32
+      let sum = 0
+      for i in 0..32
+        sum += (bit_xor(get_byte(raw, at + 2 + i), 128) - 128) * (bit_xor(get_byte(packed, token + i), 128) - 128)
+      sums[t] = multiply_add(scale * scales[packed_at + b * 4 + t], number(sum), sums[t])
+
+fn slow_row_four_q4(lanes: int, raw: bytes, from: int, packed: bytes, scales: [number], less: [number], packed_at: int, blocks: int, sums: [number])
+  let first = packed_at * 32
+  for b in 0..blocks
+    let at = from + b * 18
+    let scale = get_number16(raw, at)
+    for t in 0..lanes
+      let token = first + b * 128 + t * 32
+      let sum = 0
+      for i in 0..16
+        let one = get_byte(raw, at + 2 + i)
+        sum += bit_and(one, 15) * (bit_xor(get_byte(packed, token + i), 128) - 128) + shift_right(one, 4) * (bit_xor(get_byte(packed, token + 16 + i), 128) - 128)
+      sums[t] = multiply_add(scale * scales[packed_at + b * 4 + t], number(sum) - less[packed_at + b * 4 + t], sums[t])
+
 # Puts eight rows with blocks of `size` bytes and the scale in front of each together.
 fn beside(raw: bytes, row: int, size: int, blocks: int, out: bytes)
   for b in 0..blocks
@@ -266,15 +317,28 @@ fn main()
           slow_four_q4(8, rows, 0, packed, scales, less, 0, blocks, slow)
           one_q4(rows, 0, alone, own, own_less, 0, blocks, single)
           slow_one_q4(8, rows, 0, alone, own, own_less, 0, blocks, slow_single)
+        let other_wrong = 0
         for j in 0..8
           let sum = 0.0
+          let tokens = filled(4, 0.0)
+          let slow_tokens = filled(4, 0.0)
+          if bits == 8
+            row_four_q8(raw, j * row, packed, scales, 0, blocks, tokens)
+            slow_row_four_q8(4, raw, j * row, packed, scales, 0, blocks, slow_tokens)
+          else
+            row_four_q4(raw, j * row, packed, scales, less, 0, blocks, tokens)
+            slow_row_four_q4(4, raw, j * row, packed, scales, less, 0, blocks, slow_tokens)
+          other_wrong += differ(tokens, slow_tokens)
+          for t in 0..4
+            if tokens[t] != four[t * 8 + j]
+              other_wrong += 1
           if bits == 8
             sum = row_q8(raw, j * row, alone, own, 0, blocks)
           else
             sum = row_q4(raw, j * row, alone, own, 0, blocks)
           if sum != single[j] or sum != four[16 + j]
             wrong += 1
-        print(f"{bits} bits, {blocks} blocks: {differ(four, slow)} {differ(single, slow_single)} {wrong} wrong, {four[0]} {four[31]}")
+        print(f"{bits} bits, {blocks} blocks: {differ(four, slow)} {differ(single, slow_single)} {wrong} {other_wrong} wrong, {four[0]} {four[31]}")
 
   for n in [3, 4, 30]
     let one = known_ones(raw, packed, n)
