@@ -58,11 +58,7 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
       go_on_if(m, both(m, "eq", false, both(m, "eq", false, l.rows[i].v, l.rows[l.writes].v), whole_number(m, 0)), end)
   let ones: [int] = []
   for e in l.ones
-    let v = steady(w, m, p, e, end)
-    push(ones, one(m, "number_at", true, v))
-    let more = both(m, "add", false, v, whole_number(m, 2147483648))
-    go_on_unless(m, both(m, "lt", false, more, whole_number(m, 0)), end)
-    go_on_if(m, both(m, "lt", false, more, whole_number(m, 4294967296)), end)
+    push(ones, small_steady(w, m, p, e, l.ones_to, end))
   # All rounds together add less than 2^61 for each line that adds something, so a sum can't get too large on the way.
   let limit = shift_left(1, 61)
   let places: [int] = []
@@ -84,7 +80,12 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
     for name in l.sums
       push(sets, length(m.values))
       add_variable(m, "", wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, 0))]))
-    # For values up to 65535, 16 at once come first, and eight for what is left.
+    # For bytes, 32 at once come first, then 16 for values up to 65535, and eight for what is left.
+    if list < 0 and length(l.sums) == 0 and length(l.ones) == 0
+      let b = Dots(name=s.name, by=[by], sure=sure, bytes=true)
+      if dots_of_body(w, m, b, s.body, -1) and not b.apart and only_bytes(b)
+        b.rows = l.rows
+        write_rows(w, m, p, s, b, list, to, sets, ones)
     if not l.large and not fits_pairs(w, l)
       l.halves = true
       write_rows(w, m, p, s, l, list, to, sets, ones)
@@ -103,6 +104,20 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
   pop(m.values)
   pop(m.names)
   return start
+
+fn only_bytes(l: Dots) -> bool
+  for row in l.rows
+    if row.size != 1
+      return false
+  return true
+
+# The 32 bits of an int that stays the same. It goes on at `end` when it isn't from `-most` to `most - 1`.
+fn small_steady(w: Whole, m: Maker, p: Place, e: Expr, most: int, end: int) -> int
+  let v = steady(w, m, p, e, end)
+  let more = both(m, "add", false, v, whole_number(m, most))
+  go_on_unless(m, both(m, "lt", false, more, whole_number(m, 0)), end)
+  go_on_if(m, both(m, "lt", false, more, whole_number(m, most * 2)), end)
+  return one(m, "number_at", true, v)
 
 # Where each row starts. `list` is as in `lower_rows`.
 fn place_rows(w: Whole, m: Maker, p: Place, l: Dots, by: Sure, list: int, from: int, end: int)
@@ -228,6 +243,8 @@ fn write_rows(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, list: int, to: int
   let many = 8
   if l.halves
     many = 16
+  if l.bytes
+    many = 32
   let last = both(m, "sub", false, to, whole_number(m, many - 1))
   l.wide = []
   l.wide_whole = []
@@ -237,6 +254,8 @@ fn write_rows(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, list: int, to: int
     if l.halves
       # The same 16 bits twice.
       n = n * 65537
+    if l.bytes
+      n = bit_and(n, 255) * 16843009
     push(l.wide_whole, wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, n))]))
   let done = new_join(m)
   let loop = start_loop(m, sets, find_writes(w, p, s))

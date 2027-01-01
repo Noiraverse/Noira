@@ -1,0 +1,220 @@
+noira 1
+# Short loops over rows of bytes, next to each other, that always have the same number of rounds:
+#
+#     for i in 0..32
+#       put_byte(out, to + i, bit_and(get_byte(raw, at + i), 15))
+#     for i in 0..32
+#       put_byte(out, to + 32 + i, shift_right(get_byte(raw, at + i), 4))
+#
+# Asking whether all places are there would take longer than the loops themselves. So this asks once for all of them, in front of the first, and
+# writes their rounds out. When something isn't there, the usual loops do everything, and stop where they have to. Each loop
+# is done in its turn, so a later one can read what an earlier one wrote.
+use lex
+use parse
+use check
+use middle
+use lower
+use eights
+use dots
+use sure
+use slow
+
+# One of these loops. `l` does `many` rounds at once.
+record Short l:[Dots] s:[Stmt] from=0 to=0 many=0
+
+# Rows that only differ in `off`. `start` is where they are in the first round without it, and they need all from `low` up to `high` behind that.
+record Near row:[Row] name="" from=0 start=0 low=0 high=0
+
+# The same value in all places, for loops that work with as many bits. `n` is the 32 bits that are there eight times.
+record Everywhere n=0 v=0
+
+# Does as many loops from `at` on as it can, and gives back how many.
+fn lower_short(w: Whole, m: Maker, p: Place, body: [Stmt], at: int) -> int
+  if body[at].kind != "range" or w.owners[p.function] or w.raw[p.function] or not w.choose or function_named(w, true, "plain_wide_ready") >= 0 and not w.arm
+    return 0
+  let loops: [Short] = []
+  let i = at
+  let rounds = 0
+  while i < length(body) and body[i].kind == "range"
+    let one = short_loop(w, m, p, body[i])
+    if not one
+      break
+    rounds += (one.to - one.from) // one.many
+    if rounds > 16
+      break
+    push(loops, one)
+    i += 1
+  if length(loops) == 0
+    return 0
+  let usual = new_join(m)
+  let end = new_join(m)
+  let bad = both(m, "sub", false, is_wide_ready(w, m), whole_number(m, 1))
+  let nears: [Near] = []
+  let asked: [int] = []
+  for one in loops
+    bad = place_short(w, m, p, one, nears, asked, bad, usual)
+  for near in nears
+    let first = both(m, "add", false, near.start, whole_number(m, near.low))
+    let last = both(m, "add", false, near.start, whole_number(m, near.high))
+    let size = pure(m, Op(kind="field", args=[near.row[0].v]))
+    bad = also(m, also(m, bad, first), both(m, "sub", false, size, last))
+  go_on_unless(m, both(m, "lt", false, bad, whole_number(m, 0)), usual)
+  if m.at >= 0 and not m.parts[m.at].gone
+    let known: [Everywhere] = []
+    for one in loops
+      let l = one.l[0]
+      for n in l.whole
+        push(l.wide_whole, everywhere(m, known, bits_of_all(l, n)))
+      l.at = whole_number(m, 0)
+      for k in 0..(one.to - one.from) // one.many
+        l.further = k * one.many
+        l.held = -1
+        l.making = true
+        write_dots(w, m, l, one.s[0].body, -1)
+        l.making = false
+    add_op(m, Op(kind="wide_end"))
+    leave(m, end, -1)
+  land(m, usual)
+  let before = length(m.loops)
+  w.choose = false
+  for one in loops
+    loop_begins(w, p, one.s[0])
+    if m.at >= 0 and not m.parts[m.at].gone
+      lower_loop(w, m, p, one.s[0])
+    loop_is_wide(w)
+    loop_ends(w)
+  w.choose = true
+  for k in before..length(m.loops)
+    m.loops[k].rare = true
+  leave(m, end, -1)
+  land(m, end)
+  return length(loops)
+
+# What `n` is as 32 bits, when each place has fewer.
+fn bits_of_all(l: Dots, n: int) -> int
+  if l.bytes
+    return bit_and(n, 255) * 16843009
+  if l.halves
+    return bit_and(n, 65535) * 65537
+  return bit_and(n, 4294967295)
+
+fn everywhere(m: Maker, known: [Everywhere], n: int) -> int
+  for one in known
+    if one.n == n
+      return one.v
+  let v = wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, n))])
+  push(known, Everywhere(n=n, v=v))
+  return v
+
+fn short_loop(w: Whole, m: Maker, p: Place, s: Stmt) -> Short?
+  let from = short_end(w, m, p, s.args[0])
+  let to = short_end(w, m, p, s.args[1])
+  let count = to - from
+  if from < 0 or count < 8 or count > 512 or count % 8 != 0
+    return none
+  let r = report_of(w)
+  if r
+    # If this doesn't work, `lower_loop` says why.
+    push(r.open, -1)
+  let by = Sure(name=s.name, writes=find_writes(w, p, s))
+  names_changed(s.body, by.changed)
+  look_for_items(w, p, by, s.body, false)
+  let places: [Expr] = []
+  for e in by.found
+    push(places, e.args[1])
+  let out: Short? = none
+  if by.fits
+    for many in [32, 16, 8]
+      if not out and count % many == 0
+        let l = Dots(name=s.name, by=[by], sure=places, bytes=many == 32, halves=many == 16)
+        if dots_of_body(w, m, l, s.body, -1) and fits_short(l, many)
+          out = Short(l=[l], s=[s], from=from, to=to, many=many)
+  if r
+    pop(r.open)
+  return out
+
+# One of the ends of a loop, or -1 when it isn't always the same.
+fn short_end(w: Whole, m: Maker, p: Place, e: Expr) -> int
+  if e.kind == "int"
+    return e.value
+  if e.kind == "name" and is_plain(e)
+    let v = m.values[variable(m, p, e.name)]
+    if v >= 0 and is_const(m, v)
+      return m.ops[v].n
+  return -1
+
+fn fits_short(l: Dots, many: int) -> bool
+  if l.writes < 0 or length(l.sums) > 0 or length(l.ones) > 0 or l.bytes and l.apart or l.halves and l.large
+    return false
+  for i in 0..length(l.rows)
+    let row = l.rows[i]
+    if row.list or many > 8 and row.size != 1 or not is_steady(l, row.parts[0]) or length(row.terms) > 4
+      return false
+    # What one round writes, a later one could read.
+    if i != l.writes and same_steady(row.parts[0], l.rows[l.writes].parts[0])
+      return false
+    for e in row.terms
+      if not starts_simply(l, e)
+        return false
+  return true
+
+# Whether this part of a place is the place of the loop, maybe times a fixed int, or stays the same and is easy to work out.
+fn starts_simply(l: Dots, e: Expr) -> bool
+  if not is_plain(e)
+    return false
+  if e.kind == "*"
+    for i in 0..2
+      if e.args[i].kind == "name" and e.args[i].name == l.name
+        return e.args[1 - i].kind == "int" and e.args[1 - i].value < 1000
+    return is_steady(l, e.args[0]) and is_steady(l, e.args[1])
+  return e.kind == "name" and e.name == l.name or is_steady(l, e)
+
+# Gives all rows of a loop their place, and adds to `bad` what may not be below 0.
+fn place_short(w: Whole, m: Maker, p: Place, one: Short, nears: [Near], asked: [int], bad: int, usual: int) -> int
+  let l = one.l[0]
+  for row in l.rows
+    row.v = steady(w, m, p, row.parts[0], usual)
+    let low = row.off
+    let high = low + (one.to - one.from) * row.size
+    let near: Near? = none
+    for other in nears
+      if other.name == l.name and other.from == one.from and same_steady(other.row[0].parts[0], row.parts[0]) and same_terms(other.row[0], row)
+        near = other
+    if near
+      near.low = min(near.low, low)
+      near.high = max(near.high, high)
+      row.at = near.row[0].at
+      continue
+    let start = whole_number(m, 0)
+    for i in 0..length(row.terms)
+      let parts = [row.terms[i]]
+      # So small that nothing can get too large here.
+      let bits = 59
+      if parts[0].kind == "*"
+        parts = parts[0].args
+        bits = 29
+      let v = -1
+      for e in parts
+        let more = whole_number(m, one.from)
+        if e.kind != "name" or e.name != l.name
+          more = steady(w, m, p, e, usual)
+          bad = also(m, bad, more)
+          if not is_const(m, more)
+            bad = also(m, bad, both(m, "sub", false, whole_number(m, shift_left(1, bits)), more))
+        if v >= 0
+          more = both(m, "mul", false, v, more)
+        v = more
+      if row.signs[i] > 0
+        start = both(m, "add", false, start, v)
+      else
+        start = both(m, "sub", false, start, v)
+    row.at = both(m, "add", false, both(m, "add", false, row.v, start), whole_number(m, 8))
+    push(nears, Near(row=[row], name=l.name, from=one.from, start=start, low=low, high=high))
+  # Another place in the block that changes could have what an earlier round wrote.
+  for i in 0..length(l.rows)
+    if i != l.writes
+      let same = both(m, "eq", false, l.rows[i].v, l.rows[l.writes].v)
+      if not is_among(asked, same)
+        push(asked, same)
+        bad = also(m, bad, both(m, "sub", false, whole_number(m, 0), same))
+  return bad

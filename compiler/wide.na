@@ -22,7 +22,7 @@ noira 1
 # makes them 0 where those are. `wide_byte_min` has the lower one of each two with a sign, and `wide_byte_equal` -1 where they are the same.
 #
 # `wide_int_beside` adds each two ints beside each other, four of the first value and four of the second, both in halves. `wide_int_halves` adds
-# the last four to the first four, and `wide_one_int` and `wide_one_number` are one of those first four.
+# the last four to the first four, `wide_int_upper` only moves them there, and `wide_one_int` and `wide_one_number` are one of those first four.
 #
 # `wide_from_halves` reads eight numbers with 16 bits, `wide_one_half` one of them that it has eight times, and `wide_fused` is `multiply_add` for eight.
 # `wide_four_halves` reads one from each of four places, and the other four become 0.
@@ -278,6 +278,12 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_byte_min"
     # vpminsb
     wide_with(f, a, 2, 1, 56, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
+  else if kind == "wide_byte_add" or kind == "wide_byte_sub"
+    # vpaddb or vpsubb
+    let op = 252
+    if kind == "wide_byte_sub"
+      op = 248
+    wide_with(f, a, 1, 1, op, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
   else if kind == "wide_byte_equal"
     # vpcmpeqb
     wide_with(f, a, 1, 1, 116, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
@@ -322,6 +328,10 @@ fn write_wide(f: Fast, a: Code, o: Op)
     wide_reg(a, 3, 1, 57, from, 0, 17)
     push(a.code, 1)
     wide_half_reg(a, 1, 1, 254, to, from, 17)
+  else if kind == "wide_int_upper"
+    # vextracti128 to, from, 1
+    wide_reg(a, 3, 1, 57, held_wide(f, a, o.args[0], 16), 0, to)
+    push(a.code, 1)
   else if kind == "wide_int_mul"
     # vpmulld
     wide_with(f, a, 2, 1, 64, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)

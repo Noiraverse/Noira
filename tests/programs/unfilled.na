@@ -1,0 +1,95 @@
+# A list that the next loop gives all of its items isn't filled first. All others have to be.
+fn sums(a: [number], b: [number], n: int) -> [number]
+  let out = filled(n, 9.0)
+  for i in 0..n
+    out[i] = a[i] + b[i]
+  return out
+
+fn squares(a: [number]) -> [int]
+  let out = filled(length(a), 9)
+  for i in 0..length(a)
+    let x = int(a[i])
+    out[i] = x * x
+  return out
+
+# These read what the list was filled with, or don't get to all items.
+fn adds(a: [number]) -> [number]
+  let out = filled(length(a), 9.0)
+  for i in 0..length(a)
+    out[i] += a[i]
+  return out
+
+fn runs_on(a: [number]) -> [number]
+  let out = filled(length(a), 9.0)
+  for i in 0..length(a)
+    out[i] = a[i] + out[length(a) - 1 - i]
+  return out
+
+fn leaves(a: [number]) -> [number]
+  let out = filled(length(a), 9.0)
+  for i in 0..length(a)
+    if a[i] > 3.0
+      break
+    out[i] = a[i]
+  return out
+
+fn some(a: [number]) -> [number]
+  let out = filled(length(a), 9.0)
+  for i in 0..length(a)
+    if a[i] > 3.0
+      out[i] = a[i]
+  return out
+
+fn fewer(a: [number], n: int) -> [number]
+  let out = filled(length(a), 9.0)
+  for i in 0..n
+    out[i] = a[i]
+  return out
+
+fn second(a: [number]) -> [number]
+  let out = filled(length(a), 9.0)
+  for i in 1..length(a)
+    out[i] = a[i]
+  return out
+
+fn total(x: [number]) -> number
+  let out = 0.0
+  for one in x
+    out += one
+  return out
+
+# Leaves numbers behind in memory that others get next.
+fn dirty(n: int) -> number
+  let x = filled(n, 1000.0)
+  return x[n - 1]
+
+fn main()
+  let dirt = 0.0
+  for n in [3, 40, 5000]
+    let a = filled(n, 2.0)
+    a[1] = 5.0
+    let out = ""
+    for k in 0..8
+      dirt += dirty(n)
+      if k == 0
+        out += f"{total(sums(a, a, n))} "
+      if k == 1
+        let all = 0
+        for one in squares(a)
+          all += one
+        out += f"{all} "
+      if k == 2
+        out += f"{total(adds(a))} "
+      if k == 3
+        out += f"{total(runs_on(a))} "
+      if k == 4
+        out += f"{total(leaves(a))} "
+      if k == 5
+        out += f"{total(some(a))} "
+      if k == 6
+        out += f"{total(fewer(a, 2))} "
+      if k == 7
+        out += f"{total(second(a))}"
+    print(out)
+  print(f"{length(sums([], [], 0))} {dirt}")
+  print(length(sums([1.0], [1.0], 2)))

@@ -1,0 +1,113 @@
+# Four rows of bytes and one other, where each 16 bytes have a size of their own, next to the same in a way that only works for one place at a time.
+fn four_rows(raw: bytes, from: int, wide: int, sizes: [number], sizes_at: int, packed: bytes, scales: [number], first: int, blocks: int, sums: [number], to: int)
+  let packed_at = first * 32
+  for b in 0..blocks
+    let at = from + b * 32
+    for t in 0..4
+      let row = at + t * wide
+      let low = 0
+      let high = 0
+      for i in 0..16
+        low += (bit_xor(get_byte(raw, row + i), 128) - 128) * (bit_xor(get_byte(packed, packed_at + b * 32 + i), 128) - 128)
+      for i in 0..16
+        high += (bit_xor(get_byte(raw, row + 16 + i), 128) - 128) * (bit_xor(get_byte(packed, packed_at + b * 32 + 16 + i), 128) - 128)
+      sums[to + t] = multiply_add(sizes[sizes_at + b * 16 + t] * scales[first + b], number(low), sums[to + t])
+      sums[to + t] = multiply_add(sizes[sizes_at + b * 16 + 8 + t] * scales[first + b], number(high), sums[to + t])
+
+# One of 4 bits, and the first loop is about the upper half.
+fn four_small(raw: bytes, wide: int, packed: bytes, blocks: int, sums: [number])
+  for b in 0..blocks
+    for t in 0..4
+      let high = 0
+      let low = 0
+      for i in 0..16
+        high += shift_right(get_byte(raw, b * 32 + t * wide + i), 4) * (bit_xor(get_byte(packed, b * 32 + i), 128) - 128)
+      for i in 0..16
+        low += shift_right(get_byte(raw, b * 32 + t * wide + 16 + i), 4) * (bit_xor(get_byte(packed, b * 32 + 16 + i), 128) - 128)
+      sums[t] += number(low) * 0.5
+      sums[t] += number(high) * 0.1
+
+# The second loop doesn't go on behind the first.
+fn four_apart(raw: bytes, wide: int, packed: bytes, blocks: int, sums: [number])
+  for b in 0..blocks
+    for t in 0..4
+      let one = 0
+      let two = 0
+      for i in 0..16
+        one += bit_and(get_byte(raw, b * 32 + t * wide + i), 15) * (bit_xor(get_byte(packed, b * 32 + i), 128) - 128)
+      for i in 0..16
+        two += bit_and(get_byte(raw, b * 32 + t * wide + 16 + i), 15) * (bit_xor(get_byte(packed, b * 32 + 8 + i), 128) - 128)
+      sums[t] += number(one) * 0.5
+      sums[t] += number(two) * 0.1
+
+fn with_sign(block: bytes, at: int) -> int
+  let out = get_byte(block, at)
+  if out > 127
+    return out - 256
+  return out
+
+fn sum_slowly(way: int, raw: bytes, at: int, packed: bytes, from: int) -> int
+  let out = 0
+  for i in 0..16
+    if way == 0
+      out += with_sign(raw, at + i) * with_sign(packed, from + i)
+    else if way == 1
+      out += get_byte(raw, at + i) // 16 * with_sign(packed, from + i)
+    else
+      out += get_byte(raw, at + i) % 16 * with_sign(packed, from + i)
+  return out
+
+fn main()
+  let raw = bytes(4000)
+  let packed = bytes(600)
+  let seed = 11
+  for i in 0..4000
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    put_byte(raw, i, seed // 65536 % 256)
+    if i < 600
+      put_byte(packed, i, seed // 8388608 % 256)
+  let sizes: [number] = []
+  for i in 0..400
+    push(sizes, number(i * 37 % 101) / 64.0 - 0.7)
+  let wrong = 0
+  for round in 0..40
+    let blocks = round % 9
+    if round == 20
+      # As far from 0 as these can be.
+      for i in 0..600
+        put_byte(packed, i, 129)
+      for i in 0..4000
+        put_byte(raw, i, 128)
+    if round == 30
+      # The fast loop can't do these.
+      for i in 0..600
+        put_byte(packed, i, 128)
+    else if round < 20
+      for i in 0..600
+        if get_byte(packed, i) == 128 and round % 3 > 0
+          put_byte(packed, i, 7)
+    let wide = 300 + round
+    let sums = filled(6, 0.25)
+    let small = filled(4, 0.25)
+    let apart = filled(4, 0.25)
+    four_rows(raw, round, wide, sizes, round, packed, sizes, 3, blocks, sums, 1)
+    four_small(raw, wide, packed, blocks, small)
+    four_apart(raw, wide, packed, blocks, apart)
+    for t in 0..4
+      let out = 0.25
+      let two = 0.25
+      let three = 0.25
+      for b in 0..blocks
+        for half in 0..2
+          let by = sizes[round + b * 16 + half * 8 + t] * sizes[3 + b]
+          out = multiply_add(by, number(sum_slowly(0, raw, round + b * 32 + t * wide + half * 16, packed, 96 + b * 32 + half * 16)), out)
+        two += number(sum_slowly(1, raw, b * 32 + t * wide + 16, packed, b * 32 + 16)) * 0.5
+        two += number(sum_slowly(1, raw, b * 32 + t * wide, packed, b * 32)) * 0.1
+        three += number(sum_slowly(2, raw, b * 32 + t * wide, packed, b * 32)) * 0.5
+        three += number(sum_slowly(2, raw, b * 32 + t * wide + 16, packed, b * 32 + 8)) * 0.1
+      if sums[1 + t] != out or small[t] != two or apart[t] != three
+        wrong += 1
+    if sums[0] != 0.25 or sums[5] != 0.25
+      wrong += 1
+    if round % 10 == 9
+      print(f"{wrong} wrong, {sums[1]} {small[2]} {apart[3]}")

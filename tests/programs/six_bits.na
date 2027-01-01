@@ -1,0 +1,104 @@
+# Four rows of weights with 6 bits and one other row: the low 4 bits and the high 2 bits of a weight are in different bytes. Each 16 weights have a size
+# of their own. Next to it is the same in a way that only works for one place at a time.
+fn six_bits(raw: bytes, from: int, wide: int, sizes: [number], packed: bytes, scales: [number], less: [number], blocks: int, sums: [number])
+  for s in 0..blocks
+    for half in 0..2
+      let p = s * 256 + half * 128
+      for t in 0..4
+        let low = from + s * 210 + t * wide + half * 64
+        let high = from + s * 210 + t * wide + 128 + half * 32
+        let a = 0
+        let b = 0
+        for i in 0..16
+          a += bit_or(bit_and(get_byte(raw, low + 0 + i), 15), shift_left(bit_and(get_byte(raw, high + 0 + i), 3), 4)) * (bit_xor(get_byte(packed, p + 0 + i), 128) - 128)
+        for i in 0..16
+          b += bit_or(bit_and(get_byte(raw, low + 16 + i), 15), shift_left(bit_and(get_byte(raw, high + 16 + i), 3), 4)) * (bit_xor(get_byte(packed, p + 16 + i), 128) - 128)
+        sums[t] = multiply_add(sizes[s * 128 + half * 64 + 0 + t] * scales[s], number(a) - less[s * 16 + half * 8 + 0], sums[t])
+        sums[t] = multiply_add(sizes[s * 128 + half * 64 + 8 + t] * scales[s], number(b) - less[s * 16 + half * 8 + 1], sums[t])
+      for t in 0..4
+        let low = from + s * 210 + t * wide + half * 64
+        let high = from + s * 210 + t * wide + 128 + half * 32
+        let a = 0
+        let b = 0
+        for i in 0..16
+          a += (bit_and(get_byte(raw, low + 32 + i), 15) + shift_left(bit_and(get_byte(raw, high + 0 + i), 12), 2)) * (bit_xor(get_byte(packed, p + 32 + i), 128) - 128)
+        for i in 0..16
+          b += (bit_and(get_byte(raw, low + 48 + i), 15) + shift_left(bit_and(get_byte(raw, high + 16 + i), 12), 2)) * (bit_xor(get_byte(packed, p + 48 + i), 128) - 128)
+        sums[t] = multiply_add(sizes[s * 128 + half * 64 + 16 + t] * scales[s], number(a) - less[s * 16 + half * 8 + 2], sums[t])
+        sums[t] = multiply_add(sizes[s * 128 + half * 64 + 24 + t] * scales[s], number(b) - less[s * 16 + half * 8 + 3], sums[t])
+      for t in 0..4
+        let low = from + s * 210 + t * wide + half * 64
+        let high = from + s * 210 + t * wide + 128 + half * 32
+        let a = 0
+        let b = 0
+        for i in 0..16
+          a += bit_or(shift_right(get_byte(raw, low + 0 + i), 4), bit_and(get_byte(raw, high + 0 + i), 48)) * (bit_xor(get_byte(packed, p + 64 + i), 128) - 128)
+        for i in 0..16
+          b += bit_or(shift_right(get_byte(raw, low + 16 + i), 4), bit_and(get_byte(raw, high + 16 + i), 48)) * (bit_xor(get_byte(packed, p + 80 + i), 128) - 128)
+        sums[t] = multiply_add(sizes[s * 128 + half * 64 + 32 + t] * scales[s], number(a) - less[s * 16 + half * 8 + 4], sums[t])
+        sums[t] = multiply_add(sizes[s * 128 + half * 64 + 40 + t] * scales[s], number(b) - less[s * 16 + half * 8 + 5], sums[t])
+      for t in 0..4
+        let low = from + s * 210 + t * wide + half * 64
+        let high = from + s * 210 + t * wide + 128 + half * 32
+        let a = 0
+        let b = 0
+        for i in 0..16
+          a += bit_or(shift_right(get_byte(raw, low + 32 + i), 4), shift_right(bit_and(get_byte(raw, high + 0 + i), 192), 2)) * (bit_xor(get_byte(packed, p + 96 + i), 128) - 128)
+        for i in 0..16
+          b += bit_or(shift_right(get_byte(raw, low + 48 + i), 4), shift_right(bit_and(get_byte(raw, high + 16 + i), 192), 2)) * (bit_xor(get_byte(packed, p + 112 + i), 128) - 128)
+        sums[t] = multiply_add(sizes[s * 128 + half * 64 + 48 + t] * scales[s], number(a) - less[s * 16 + half * 8 + 6], sums[t])
+        sums[t] = multiply_add(sizes[s * 128 + half * 64 + 56 + t] * scales[s], number(b) - less[s * 16 + half * 8 + 7], sums[t])
+
+fn weight(raw: bytes, at: int, i: int) -> int
+  let low = get_byte(raw, at + i // 128 * 64 + i % 64)
+  if i % 128 > 63
+    low = low // 16
+  return low % 16 + get_byte(raw, at + 128 + i // 128 * 32 + i % 32) // [1, 4, 16, 64][i % 128 // 32] % 4 * 16
+
+fn with_sign(block: bytes, at: int) -> int
+  let out = get_byte(block, at)
+  if out > 127
+    return out - 256
+  return out
+
+fn main()
+  let raw = bytes(4000)
+  let packed = bytes(1024)
+  let seed = 5
+  for i in 0..4000
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    put_byte(raw, i, seed // 65536 % 256)
+    if i < 1024
+      put_byte(packed, i, seed // 8388608 % 256)
+  let sizes: [number] = []
+  for i in 0..520
+    push(sizes, number(i * 37 % 101) / 64.0 - 0.7)
+  let wrong = 0
+  for round in 0..20
+    let blocks = round % 5
+    if round == 12
+      # As far from 0 as these can be.
+      for i in 0..4000
+        put_byte(raw, i, 255)
+      for i in 0..1024
+        put_byte(packed, i, 128)
+    if round == 16
+      for i in 0..1024
+        put_byte(packed, i, 127)
+    let wide = 850 + round
+    let sums = filled(5, 0.25)
+    six_bits(raw, round, wide, sizes, packed, sizes, sizes, blocks, sums)
+    for t in 0..4
+      let out = 0.25
+      for s in 0..blocks
+        for part in 0..16
+          let sum = 0
+          for i in 0..16
+            sum += weight(raw, round + s * 210 + t * wide, part * 16 + i) * with_sign(packed, s * 256 + part * 16 + i)
+          out = multiply_add(sizes[s * 128 + part * 8 + t] * sizes[s], number(sum) - sizes[s * 16 + part], out)
+      if sums[t] != out
+        wrong += 1
+    if sums[4] != 0.25
+      wrong += 1
+    if round % 5 == 4
+      print(f"{wrong} wrong, {sums[1]} {sums[3]}")

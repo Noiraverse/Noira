@@ -1,0 +1,163 @@
+# Loops that make numbers of bytes and other ints, next to the same ones in an order that only one at a time can do.
+fn plain(out: [number], to: int, raw: bytes, at: int, count: int, by: number)
+  for i in 0..count
+    out[to + i] = number(get_byte(raw, at + i)) * by
+
+fn from_zero(out: [number], to: int, raw: bytes, at: int, count: int, zero: int, by: number)
+  for i in 0..count
+    let n = get_byte(raw, at + i) - zero
+    out[to + i] = multiply_add(number(n), by, out[to + i])
+
+fn signed(out: [number], to: int, raw: bytes, at: int, count: int, by: number)
+  for i in 0..count
+    out[to + i] = number(bit_xor(get_byte(raw, at + i), 128) - 128) * by - 0.5
+
+fn small(out: [number], to: int, raw: bytes, at: int, count: int, by: number)
+  for i in 0..count
+    let n = bit_and(shift_right(get_byte(raw, at + i), 4), 15)
+    out[to + i] = number(n - 8) * by + number(bit_and(get_byte(raw, at + i), 15))
+
+fn whole(out: [number], to: int, raw: bytes, at: int, count: int, by: number)
+  for i in 0..count
+    out[to + i] = number(get_int32(raw, at + i * 4)) * by
+
+fn of_list(out: [number], to: int, x: [int32], at: int, count: int) -> int
+  let sum = 0
+  for i in 0..count
+    let n = x[at + i]
+    out[to + i] = number(n) / 3.0
+    sum += n
+  return sum
+
+fn places(out: [number], to: int, x: [number], at: int, count: int) -> int
+  let sum = 0
+  for i in 0..count
+    let j = at + i
+    out[to + i] = x[j] + number(j)
+    sum += j
+  return sum
+
+fn largest(raw: bytes, at: int, count: int, by: number) -> number
+  let most = -1000.0
+  for i in 0..count
+    most = max(most, number(get_byte(raw, at + i) * 3 - 100) * by)
+  return most
+
+# What one round writes, a later one reads.
+fn in_place(raw: bytes, to: int, at: int, count: int, by: number)
+  for i in 0..count
+    put_byte(raw, to + i, bit_and(int(number(get_byte(raw, at + i)) * by), 255))
+
+# One round reads what it has written just before.
+fn twice(raw: bytes, out: [number], count: int)
+  for i in 0..count
+    put_byte(raw, i, bit_and(int(out[i]), 255))
+    out[i] = number(get_byte(raw, i)) * 2.0
+
+# `do` says which one.
+fn one_way(do: int, out: [number], to: int, raw: bytes, x: [int32], at: int, count: int, zero: int, by: number) -> number
+  if do == 0
+    plain(out, to, raw, at, count, by)
+  if do == 1
+    from_zero(out, to, raw, at, count, zero, by)
+  if do == 2
+    signed(out, to, raw, at, count, by)
+  if do == 3
+    small(out, to, raw, at, count, by)
+  if do == 4
+    whole(out, to, raw, at, count, by)
+  if do == 5
+    return number(of_list(out, to, x, at, count) % 65536)
+  if do == 6
+    return number(places(out, to, filled(at + count, 0.25), at, count))
+  if do == 7
+    return largest(raw, at, count, by)
+  if do == 8
+    in_place(raw, to + 3, to, count, by)
+  if do == 9
+    twice(raw, out, count)
+  return 0.0
+
+fn slowly(do: int, out: [number], to: int, raw: bytes, x: [int32], at: int, count: int, zero: int, by: number) -> number
+  let sum = 0
+  let most = -1000.0
+  let i = 0
+  while i < count
+    if do == 0
+      out[to + i] = number(get_byte(raw, at + i)) * by
+    if do == 1
+      out[to + i] = multiply_add(number(get_byte(raw, at + i) - zero), by, out[to + i])
+    if do == 2
+      out[to + i] = number(bit_xor(get_byte(raw, at + i), 128) - 128) * by - 0.5
+    if do == 3
+      out[to + i] = number(get_byte(raw, at + i) // 16 - 8) * by + number(get_byte(raw, at + i) % 16)
+    if do == 4
+      out[to + i] = number(get_int32(raw, at + i * 4)) * by
+    if do == 5
+      out[to + i] = number(x[at + i]) / 3.0
+      sum += x[at + i]
+    if do == 6
+      out[to + i] = 0.25 + number(at + i)
+      sum += at + i
+    if do == 7
+      most = max(most, number(get_byte(raw, at + i) * 3 - 100) * by)
+    if do == 8
+      put_byte(raw, to + 3 + i, bit_and(int(number(get_byte(raw, to + i)) * by), 255))
+    if do == 9
+      put_byte(raw, i, bit_and(int(out[i]), 255))
+      out[i] = number(get_byte(raw, i)) * 2.0
+    i = i + 1 + 0 * length(text(i))
+  if do == 5
+    return number(sum % 65536)
+  if do == 6
+    return number(sum)
+  if do == 7
+    return most
+  return 0.0
+
+fn same(a: number, b: number) -> bool
+  return text(a) == text(b) and (a != a or text(1.0 / a) == text(1.0 / b))
+
+fn some_bytes(count: int, from: int) -> bytes
+  let out = bytes(count)
+  let next = from
+  for i in 0..count
+    next = (next * 1103515245 + 12345) % 2147483648
+    put_byte(out, i, next // 65536 % 256)
+  return out
+
+fn some_numbers(count: int) -> [number]
+  let out: [number] = []
+  for i in 0..count
+    push(out, number(i * 37 % 300) - 20.0)
+  return out
+
+fn main()
+  let wrong = 0
+  let total = 0.0
+  for do in 0..10
+    for round in 0..36
+      let count = [0, 1, 7, 8, 9, 15, 16, 31, 33, 64, 100, 200][round % 12]
+      let at = round % 5
+      let to = round % 3
+      let zero = [0, 128, -7, 5000000000][round % 4]
+      let by = [0.1, -3.0, 0.007][round % 3]
+      let raw = some_bytes(count * 4 + 20, round + do)
+      let other = some_bytes(count * 4 + 20, round + do)
+      let x: [int32] = []
+      for i in 0..count + at
+        push(x, get_int32(raw, i * 4))
+      let one = some_numbers(count + to + 2)
+      let two = some_numbers(count + to + 2)
+      let a = one_way(do, one, to, raw, x, at, count, zero, by)
+      let b = slowly(do, two, to, other, x, at, count, zero, by)
+      if not same(a, b)
+        wrong += 1
+      for i in 0..length(one)
+        if not same(one[i], two[i])
+          wrong += 1
+        total += one[i] / 1000000.0
+      for i in 0..length(raw)
+        if get_byte(raw, i) != get_byte(other, i)
+          wrong += 1
+  print(f"{wrong} wrong, {total}")

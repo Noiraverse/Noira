@@ -445,7 +445,7 @@ fn main()
 The program does exactly the same as without `at once`, on every computer and each time, and it only takes less time. So a round can't change anything that another round looks at, and Noira says so where it does. There are no locks, and nothing else to take care of.
 
 - It works for ints, as in `for i in 0..n at once`, and for a list, as in `for wall in walls at once` or `for i, wall in walls at once`.
-- A round can read everything from around the loop. It can change what it made itself, and its own place in a list: `out[i]`, all that is inside of `rows[i]` or `wall`, and in a flat list `out[i * width + x]` in a loop `for x in 0..width`. What is the same in all rounds can be added to that, as in `out[start + i]`.
+- A round can read everything from around the loop. It can change what it made itself, and its own place in a list: `out[i]`, all that is inside of `rows[i]` or `wall`, and in a flat list `out[i * width + x]` in a loop `for x in 0..width`. With several rows for each round, that is `out[(i * many + q) * width + x]` with `for q in 0..many` too. What is the same in all rounds can be added to that, as in `out[start + i]`.
 - To add something up, let each round set its own place in a list, and add those up after the loop.
 - A round can call functions, and those can make texts, lists and records. It can't print, use files, run programs or call a library in C, but `put_memory` copies from an address that a library gave before the loop. `continue` ends a round, but `break`, `return`, `fail` and `try` would end the loop, so they don't work there. A dictionary from around the loop can only be read.
 - When rounds stop the program, it stops at the first of them, as it would without `at once`.
@@ -633,6 +633,41 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.213
+
+- **New:** a round of a loop with `at once` can have several rows of its own in a flat list: `out[(i * many + q) * width + x]` with `for q in 0..many` and `for x in 0..width`.
+- **Faster:** loops with sums side by side also keep them in registers when a row that is read goes on by something that stays the same, as in `b[at + k * step + j]`, or begins at a place from a list of ints, as in `b[places[k] + j]`. `kernel` in `tests/programs/far_steps.na` takes about a 30th of the time.
+
+### 0.3.212
+
+- **Faster:** a loop over several rows at once, where each begins `wide` behind the last one, tells the processor to get the rows after those already. With tables that don't fit in the near cache, `six_bits` in `tests/programs/six_bits.na` is more than twice as fast, and loops over four rows with 8 or 4 bits are 40 to 60% faster when the rows are long.
+
+### 0.3.211
+
+- **Faster:** in loops that multiply several rows of bytes with one other at once, a byte can be put together from two places, as in `bit_or(bit_and(get_byte(raw, a + i), 15), shift_left(bit_and(get_byte(raw, b + i), 3), 4))`, and `+` does the same. `six_bits` in `tests/programs/six_bits.na` does about ten times as many products in a second.
+
+### 0.3.210
+
+- **Faster:** a list that is made with `filled(count, 0.0)` right in front of a loop `for i in 0..count` isn't filled first when that loop sets all of its items, as in `out[i] = a[i] + b[i]`. Adding two lists of 65,536 numbers into a new one takes about 40% less time. Both can say `length(a)` instead of `count`.
+
+### 0.3.209
+
+- **Faster:** loops with a fixed number below 0, as in `x[i] = max(-88.0, min(88.0, x[i]))`, work on eight at once, and take about a sixth of the time.
+
+### 0.3.208
+
+- **Faster:** in loops that multiply four rows of bytes with one other at once, two loops of 16 rounds right after each other, for 16 bytes and the next 16, are done as one with 32. So each 16 bytes can have a size of their own. `four_rows` in `tests/programs/two_sizes.na` does about 55% more products in a second.
+
+### 0.3.207
+
+- **Faster:** loops that make bytes of bytes, as in `put_byte(out, i, bit_and(shift_right(get_byte(raw, at + i), 2), 3))`, work on 32 at once instead of 16, and do up to four times as many bytes in a second.
+- **Faster:** short loops over bytes that always have as many rounds, such as `for i in 0..32`, ask for all of their places once in front of the first when they come right after each other, and have their rounds written out. Four such loops in `tests/programs/short_rows.na` take about 40% of the time.
+- **Faster:** `bit_or` and `bit_xor` of two bytes are known to fit in a byte, so `put_byte` of them works on many at once.
+
+### 0.3.206
+
+- **Faster:** loops that make numbers of bytes or other ints, as in `out[i] = number(get_byte(block, at + i) - zero) * by`, work on eight at once, and take about a fifth of the time. The ints can go through `bit_and`, `shift_right`, `+`, `-` and `*` first, and come from a list of `int32` too.
 
 ### 0.3.205
 
