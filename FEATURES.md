@@ -697,6 +697,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.231
+
+- The test for `NOIRA_CORES` also works on a processor with one core. Nothing in the language changed.
+
 ### 0.3.230
 
 - The test for `NOIRA_CORES` says what it got when that is wrong. Nothing in the language changed.

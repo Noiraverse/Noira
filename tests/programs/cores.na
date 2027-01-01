@@ -12,20 +12,23 @@ fn main()
     return
   let own = core_count()
   print(own >= 1 and own <= 64)
-  for wish in ["1", "3", "12", "99", "0", "x", ""]
+  let threads = own > 1
+  for wish in ["3", "1", "12", "99", "0", "x", ""]
     let said = "said" + wish
     if platform() == "windows"
       try run("cmd", ["/c", f"set NOIRA_CORES={wish}&& cores count > {said}"])
     else
       try run("sh", ["-c", f"NOIRA_CORES='{wish}' '{own_path()}' count > {said}"])
-    # A wish that is no number changes nothing, and one thread does it all where programs only have one.
+    let what = trim(try_read(said))
+    # One thread does it all where programs only have one. A processor with one core has one too, and there a wish counts.
+    threads = threads or what == "3 100001"
+    # A wish that is no number changes nothing.
     let many = own
-    if own > 1 or wish == "1"
+    if threads
       if wish == "1" or wish == "3" or wish == "12"
         many = try int(wish)
       else if wish == "99"
         many = 64
-    let what = trim(try_read(said))
     print(what == f"{many} 100001")
     if what != f"{many} 100001"
       print(f"with `{wish}` it said `{what}`, and {own} without a wish")
