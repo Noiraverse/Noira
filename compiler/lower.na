@@ -2857,7 +2857,10 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
   let twin = in_runtime(name, kind)
   if name == "filled" and e.later
     twin = "@unfilled_list"
-    push(args, value(w, m, p, e.args[0].args[0]))
+    if e.args[0].kind == "*"
+      push(args, value(w, m, p, e.args[0].args[0]))
+    else
+      push(args, args[0])
   if name == "split" and length(args) == 1
     twin = "split_at_spaces"
   if slice(twin, 0, 1) == "@"

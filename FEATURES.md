@@ -634,6 +634,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.210
+
+- **Faster:** a list that is made with `filled(count, 0.0)` right in front of a loop `for i in 0..count` isn't filled first when that loop sets all of its items, as in `out[i] = a[i] + b[i]`. Adding two lists of 65,536 numbers into a new one takes about 40% less time. Both can say `length(a)` instead of `count`.
+
 ### 0.3.209
 
 - **Faster:** loops with a fixed number below 0, as in `x[i] = max(-88.0, min(88.0, x[i]))`, work on eight at once, and take about a sixth of the time.

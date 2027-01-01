@@ -864,6 +864,9 @@ fn walk_to(types: [text], type: text, front: text) -> text
 # The loops become functions.
 
 fn take_rounds_out(program: Program)
+  for f in program.functions
+    if f.shader == ""
+      leave_out_fills(program, f.body)
   let made: [Function] = []
   for f in program.functions
     if f.shader == "" and has_rounds(f.body)
@@ -914,6 +917,42 @@ fn leave_unfilled(program: Program, made: Stmt, s: Stmt)
         let at = set.args[0].args[1]
         if at.kind == "+" and at.args[0].kind == "*" and is_called(at.args[1], line.name) and is_called(at.args[0].args[0], s.name) and is_same_count(at.args[0].args[1], width)
           e.later = true
+
+# The same for a loop on one core:
+#
+#     let out = filled(count, 0.0)
+#     for i in 0..count
+#       out[i] = ...
+fn leave_out_fills(program: Program, body: [Stmt])
+  for i in 0..length(body)
+    let s = body[i]
+    leave_out_fills(program, s.body)
+    for arm in s.arms
+      leave_out_fills(program, arm.body)
+    if i > 0 and not s.at_once and s.kind == "range"
+      leave_one_unfilled(program, body[i - 1], s)
+
+fn leave_one_unfilled(program: Program, made: Stmt, s: Stmt)
+  if made.kind != "let" or length(made.args) != 1 or length(made.arms) > 0 or s.args[0].kind != "int" or s.args[0].value != 0 or length(s.arms) > 0
+    return
+  let e = made.args[0]
+  if e.kind != "call" or built_in_name(e) != "filled" or number_called(program, e) >= 0 or length(e.args) != 2 or e.args[1].kind != "number" and e.args[1].kind != "int"
+    return
+  if not is_same_length(program, e.args[0], s.args[1], made.name) or count_names(s.body, made.name) != 1 or count_names(s.body, s.name) < 1 or can_leave_round(s.body)
+    return
+  for line in s.body
+    if line.kind != "let" and line.kind != "set"
+      return
+    if line.name == s.name or line.first == s.name
+      return
+    if line.kind == "set" and line.op == "=" and length(line.args) == 2 and line.args[0].kind == "index" and is_called(line.args[0].args[0], made.name) and is_called(line.args[0].args[1], s.name)
+      e.later = true
+
+# The same count, or the length of the same list. There is nothing in between that could change it.
+fn is_same_length(program: Program, a: Expr, b: Expr, made: text) -> bool
+  if is_same_count(a, b)
+    return not is_called(b, made)
+  return a.kind == "call" and b.kind == "call" and built_in_name(a) == "length" and built_in_name(b) == "length" and number_called(program, a) < 0 and number_called(program, b) < 0 and length(a.args) == 1 and length(b.args) == 1 and a.args[0].kind == "name" and is_called(b.args[0], a.args[0].name) and a.args[0].name != made
 
 fn is_called(e: Expr, name: text) -> bool
   return e.kind == "name" and e.name == name
