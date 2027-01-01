@@ -697,6 +697,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.233
+
+- **Faster:** in a loop for eight rows that take turns in memory, a loop over blocks such as `for b in 0..8` stays a loop, and is no longer written out. The code for it takes a quarter of the space. A processor remembers the last code that it ran, and now it has room for the code around the loop too. A Ryzen 5700X3D took about 690 ns for 8192 weights with the long code when other code ran in between, and about 430 ns with a loop. That was measured with the same steps in C.
+- **Faster:** in a long loop, a sum only has a register when nothing else there needs it more often.
+
 ### 0.3.232
 
 - **Faster:** a loop for one row can keep something in a block for later in the same round, such as the sizes that the next products need, without leaving the fast way. It writes them with `put_int32`, or with a loop of 8 or 16 `put_int16`, at places that are the same in each round, and the ints for that can come from `get_int32`. What follows takes them from registers, so nothing waits for memory. Such a loop takes 3 to 8% of the time that it took before.

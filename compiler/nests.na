@@ -69,12 +69,12 @@ record NestScale row=0 off=0 lane=0 half=0 by=0 v=-1 halves=-1 most=0
 # Then `far` times another thing that stays the same, `by`. With `each`, it is that often more for each round of the inner loop.
 # `stride` is something that stays the same, which the place of the outer loop is multiplied with. `place` is an int from a list, which is another one in each
 # round.
-record NestWay stride:[Expr] place:[Expr] start:[Expr] step=0 lane=0 off=0 by:[Expr] far=0 each=0 half=0
+record NestWay stride:[Expr] place:[Expr] start:[Expr] step=0 lane=0 off=0 by:[Expr] far=0 each=0 half=0 along=0
 
 # A list or block that is read along the way. `size` is how many bytes an item has, and `top` how far it goes behind the last round.
 # With `no_lowest`, no byte of it may be -128. `ahead` is how far behind it the rows come that are next, or -1 when that isn't known.
 # A `placed` one begins somewhere else in each round, which has to be from 0 to `left`. `more` is how much further it goes in each round for its `stride`.
-record NestRow parts:[Expr] start:[Expr] by:[Expr] far=0 step=0 size=0 top=0 at=0 list=false no_lowest=false ahead=-1 stride:[Expr] more=-1 placed=false left=-1 bytes=false block=-1
+record NestRow parts:[Expr] start:[Expr] by:[Expr] far=0 step=0 size=0 top=0 at=0 list=false no_lowest=false ahead=-1 stride:[Expr] more=-1 placed=false left=-1 bytes=false block=-1 along=-1
 
 # Eight sums, or four. They are `far` times `sums_by` behind the first ones, and `off` more. `place` is where `values` has them.
 record NestSums off=0 far=0 place=0 size=8
@@ -86,7 +86,10 @@ record NestSums off=0 far=0 place=0 size=8
 # has those. `inside` is the function at hand, `lanes_from` says from which one on the `names` belong to the inner loop, and `failed` is where a round goes that
 # reads something that isn't there. With `single`, it is for `single.na`, and `numbers` are those that get another value. `adds` says whether the
 # inner loop adds up ints. `tight` says that only few products fit in 16 bits. `pass`, `round`, `many`, `late`, `early`, `early_at`, `read` and `near` are for `sums_first`.
-record Nest by:[Sure] width=8 chunk=0 skip=0 asks=false lowest=-1 making=false names:[NestName] lane="" rows:[NestRow] sums_in:[Expr] sums_start:[Expr] sums_by:[Expr] sums:[NestSums] lists:[Expr] ones:[Expr] ones_at:[int] wholes:[int] wholes_at:[int] done:[int] sure:[Expr] inner=0 most=0 pass=-1 late=false early:[NestName] early_at=0 read:[NestWay] near:[Dot] inside:[Place] lanes_from=1000000 spots:[NestSpot] failed=-1 single=false round=0 many=1 tight=false adds=false numbers:[text] room:[Expr] wet:[NestWet] putting=false
+record Nest by:[Sure] width=8 chunk=0 skip=0 asks=false lowest=-1 making=false names:[NestName] lane="" rows:[NestRow] sums_in:[Expr] sums_start:[Expr] sums_by:[Expr] sums:[NestSums] lists:[Expr] ones:[Expr] ones_at:[int] wholes:[int] wholes_at:[int] done:[int] sure:[Expr] inner=0 most=0 pass=-1 late=false early:[NestName] early_at=0 read:[NestWay] near:[Dot] inside:[Place] lanes_from=1000000 spots:[NestSpot] failed=-1 single=false round=0 many=1 tight=false adds=false numbers:[text] room:[Expr] wet:[NestWet] putting=false over=0 turns=1 uneven=false
+
+# `over` is the line of a loop that stays a loop, as `sums_over` says. Its place is a name with "along", and `along` of a row how much further that goes in each of
+# its rounds. Each time it does `turns` of them. With `uneven`, that isn't possible.
 
 # What a round of `single.na` wrote into `room`, a block that it only uses to keep something for later in the same round: `size` bytes from `from` on. `v` has
 # them, as an int of 32 bits with 4, and as ints of 16 bits otherwise. So nothing has to wait until it is in memory.
@@ -510,6 +513,16 @@ fn sums_first(w: Whole, m: Maker, p: Place, n: Nest, s: Stmt) -> bool
     # Otherwise, what each round of `s` has still to multiply would need more registers than there are. So it does four rows of bytes in its turn, and has
     # nothing left then.
     n.many = 4
+  if not sums_over(w, m, p, n, s, loops[0], rounds)
+    sums_in_turns(w, m, p, n, s, rounds)
+  n.pass = -1
+  n.late = true
+  n.early_at = 0
+  n.done = []
+  n.inner = before
+  return true
+
+fn sums_in_turns(w: Whole, m: Maker, p: Place, n: Nest, s: Stmt, rounds: int)
   for i in 0..rounds
     if i % n.many > 0
       continue
@@ -519,11 +532,120 @@ fn sums_first(w: Whole, m: Maker, p: Place, n: Nest, s: Stmt) -> bool
     n.near = []
     n.done = []
     nest_all(w, m, p, n, s)
-  n.pass = -1
-  n.late = true
+
+# The same for a loop such as `for b in 0..4` with others in it, which stays a loop when each of its rounds does the same a bit further along the rows.
+# Written out, all of it can be more than a processor remembers of what it has read and taken apart. A Ryzen 5700X3D took 690 instead of 430 ns for 8192
+# weights and four words then, as soon as it did anything else in between.
+fn sums_over(w: Whole, m: Maker, p: Place, n: Nest, s: Stmt, loop: Stmt, rounds: int) -> bool
+  let count = loop.args[1].value - loop.args[0].value
+  if count < 2 or n.single or not has_loop(loop.body)
+    return false
+  let each = how_often(rounds, count)
+  let many = n.many
+  if each < 8 or each % many != 0
+    return false
+  # First only to see whether it can be done.
+  for row in n.rows
+    row.along = -1
+  n.over = loop.line
+  n.turns = 1
+  n.uneven = false
+  n.making = false
+  n.pass = 0
+  n.many = each
   n.early_at = 0
-  n.done = []
-  n.inner = before
+  let fits = nest_all(w, m, p, n, s)
+  # Whether all rounds together are too much for 32 bits. Then each round adds its sums to some with 64.
+  let long = false
+  let most: [int] = []
+  for sum in n.early
+    nest_scales_in(m, n, sum)
+    push(most, sum.most)
+    long = long or sum.most * count > 2147483647
+  n.making = true
+  n.many = many
+  if not fits or n.uneven
+    n.over = 0
+    n.early = []
+    return false
+  let from = length(m.values)
+  let sets: [int] = []
+  for sum in n.early
+    push(sets, length(m.values))
+    add_variable(m, "", wide_op(m, "wide_all", [whole_number(m, 0)]))
+    if long
+      push(sets, length(m.values))
+      add_variable(m, "", wide_op(m, "wide_all", [whole_number(m, 0)]))
+  # So that it does that as rarely as it can, but still half of the code is left.
+  while long and count % (n.turns * 4) == 0 and fits_times(most, n.turns * 2)
+    n.turns *= 2
+  let counter = length(m.values)
+  push(sets, counter)
+  add_variable(m, "", whole_number(m, 0))
+  let before: [int] = []
+  for row in n.rows
+    push(before, row.at)
+    if row.along > 0
+      push(sets, length(m.values))
+      add_variable(m, "", row.at)
+  if n.asks
+    push(sets, n.lowest)
+  let done = new_join(m)
+  let id = start_loop(m, sets, [])
+  go_on_if(m, both(m, "lt", false, m.values[counter], whole_number(m, count)), done)
+  let place = counter
+  for row in n.rows
+    if row.along > 0
+      place += 1
+      row.at = m.values[place]
+  for i in 0..length(n.early)
+    let sum = n.early[i]
+    sum.v = -1
+    sum.most = 0
+    if not long
+      sum.v = m.values[from + i]
+      sum.most = most[i] * (count - 1)
+  sums_in_turns(w, m, p, n, s, each * n.turns)
+  for i in 0..length(n.early)
+    let sum = n.early[i]
+    nest_scales_in(m, n, sum)
+    if long
+      sum.long = m.values[from + i * 2]
+      sum.upper = m.values[from + i * 2 + 1]
+      nest_doubles_in(m, n, sum)
+      m.values[from + i * 2] = sum.long
+      m.values[from + i * 2 + 1] = sum.upper
+    else
+      m.values[from + i] = sum.v
+  m.values[counter] = both(m, "add", false, m.values[counter], whole_number(m, n.turns))
+  place = counter
+  for row in n.rows
+    if row.along > 0
+      place += 1
+      m.values[place] = both(m, "add", false, row.at, whole_number(m, row.along * row.size * n.turns))
+  end_loop(m, id, sets)
+  land(m, done)
+  for i in 0..length(n.early)
+    let sum = n.early[i]
+    if long
+      sum.long = m.values[from + i * 2]
+      sum.upper = m.values[from + i * 2 + 1]
+      sum.most = 1
+    else
+      sum.v = m.values[from + i]
+      sum.most = most[i] * count
+  for i in 0..length(n.rows)
+    n.rows[i].at = before[i]
+  while length(m.values) > from
+    pop(m.values)
+    pop(m.names)
+  n.over = 0
+  return true
+
+fn fits_times(most: [int], times: int) -> bool
+  for one in most
+    if one * times > 2147483647
+      return false
   return true
 
 # Whether each loop without others in it has 4 rounds, or 8 and so on.
@@ -618,12 +740,17 @@ fn nest_whole_loop(w: Whole, m: Maker, n: Nest, s: Stmt, names: int) -> bool
     return false
   let before = length(n.names)
   let inmost = not has_loop(s.body)
-  for i in s.args[0].value..s.args[1].value
+  let rounds_to = s.args[1].value
+  let kind = "fixed"
+  if s.line == n.over
+    rounds_to = s.args[0].value + n.turns
+    kind = "along"
+  for i in s.args[0].value..rounds_to
     if inmost
       n.round += 1
       if n.pass >= 0 and (n.round <= n.pass or n.round > n.pass + n.many)
         continue
-    push(n.names, NestName(name=s.name, way="fixed", n=i))
+    push(n.names, NestName(name=s.name, way=kind, n=i))
     for inner in s.body
       if inner.kind == "range"
         if not nest_whole_loop(w, m, n, inner, names)
@@ -905,6 +1032,7 @@ fn nest_long_in(m: Maker, n: Nest, sum: NestName)
 # The same for eight sums, which go to numbers with 64 bits: four to `long` and four to `upper`. Those are as exact as ints here, because they have room for
 # 53 bits.
 fn nest_doubles_in(m: Maker, n: Nest, sum: NestName)
+  n.uneven = true
   sum.most = 0
   if not n.making or sum.v < 0
     return
@@ -1237,6 +1365,10 @@ fn nest_way(w: Whole, n: Nest, e: Expr, times: int, way: NestWay) -> bool
       if name.way == "fixed"
         way.off += name.n * times
         return name.n >= 0 and way.off <= 1000000
+      if name.way == "along"
+        way.off += name.n * times
+        way.along += times
+        return name.n >= 0 and way.off <= 1000000 and way.along <= 1000000
       if name.way != "int" or not nest_way(w, n, name.from[0], times, way)
         return false
       name.used = true
@@ -1350,7 +1482,12 @@ fn nest_row(w: Whole, n: Nest, list: Expr, way: NestWay, size: int, count: int) 
     let row = n.rows[i]
     if row.list == is_list and row.placed == (length(way.place) > 0) and same_start(row.stride, way.stride) and row.step == way.step and same_steady(row.parts[0], list) and same_start(row.start, way.start) and same_far(way, row.far, row.by)
       row.top = larger_of_two(row.top, way.off + count)
+      if n.over > 0 and row.along < 0
+        row.along = way.along
+      else if n.over > 0 and row.along != way.along
+        n.uneven = true
       return i
+  n.uneven = true
   if n.making
     return -1
   push(n.rows, NestRow(stride=way.stride, placed=length(way.place) > 0, parts=[list], start=way.start, by=way.by, far=way.far, step=way.step, size=size, top=way.off + count, list=is_list))

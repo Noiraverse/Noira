@@ -1,0 +1,117 @@
+fn few(rows: bytes, packed: bytes, sizes: bytes, steps: [number], count: int, sums: [number])
+  for s in 0..count
+    for t in 0..4
+      for j in 0..8
+        let total = 0
+        for b in 0..4
+          let z = t * 1024 + b * 128 + s * 16 + j * 2
+          for i in 0..4
+            let a = s * 2048 + b * 256 + i * 32 + j * 4 + 0
+            let c = s * 1024 + b * 128 + t * 32 + i * 4 + 0
+            total += (bit_and(get_byte(rows, a + 0), 15) * (bit_xor(get_byte(packed, c + 0), 128) - 128) + bit_and(get_byte(rows, a + 1), 15) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 15) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 15) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, z + 0), 3)
+          for i in 0..4
+            let a = s * 2048 + b * 256 + i * 32 + j * 4 + 128
+            let c = s * 1024 + b * 128 + t * 32 + i * 4 + 16
+            total += (bit_and(get_byte(rows, a + 0), 15) * (bit_xor(get_byte(packed, c + 0), 128) - 128) + bit_and(get_byte(rows, a + 1), 15) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 15) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 15) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, z + 64), 3)
+        sums[t * 8 + j] = multiply_add(steps[s * 8 + j], number(total), sums[t * 8 + j])
+
+fn few_slowly(rows: bytes, packed: bytes, sizes: bytes, steps: [number], count: int, sums: [number])
+  for s in 0..count
+    for t in 0..4
+      for j in 0..8
+        let total = 0
+        let b = 0
+        while b < 4
+          let z = t * 1024 + b * 128 + s * 16 + j * 2
+          for i in 0..4
+            let a = s * 2048 + b * 256 + i * 32 + j * 4 + 0
+            let c = s * 1024 + b * 128 + t * 32 + i * 4 + 0
+            total += (bit_and(get_byte(rows, a + 0), 15) * (bit_xor(get_byte(packed, c + 0), 128) - 128) + bit_and(get_byte(rows, a + 1), 15) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 15) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 15) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, z + 0), 3)
+          for i in 0..4
+            let a = s * 2048 + b * 256 + i * 32 + j * 4 + 128
+            let c = s * 1024 + b * 128 + t * 32 + i * 4 + 16
+            total += (bit_and(get_byte(rows, a + 0), 15) * (bit_xor(get_byte(packed, c + 0), 128) - 128) + bit_and(get_byte(rows, a + 1), 15) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 15) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 15) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, z + 64), 3)
+          b += 1
+        sums[t * 8 + j] = multiply_add(steps[s * 8 + j], number(total), sums[t * 8 + j])
+
+fn most(rows: bytes, packed: bytes, sizes: bytes, steps: [number], count: int, sums: [number])
+  for s in 0..count
+    for t in 0..4
+      for j in 0..8
+        let total = 0
+        for b in 0..8
+          let z = t * 1024 + b * 128 + s * 16 + j * 2
+          for i in 0..4
+            let a = s * 2048 + b * 256 + i * 32 + j * 4 + 0
+            let c = s * 1024 + b * 128 + t * 32 + i * 4 + 0
+            total += (bit_and(get_byte(rows, a + 0), 63) * (bit_xor(get_byte(packed, c + 0), 128) - 128) + bit_and(get_byte(rows, a + 1), 63) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 63) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 63) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, z + 0), 3)
+          for i in 0..4
+            let a = s * 2048 + b * 256 + i * 32 + j * 4 + 128
+            let c = s * 1024 + b * 128 + t * 32 + i * 4 + 16
+            total += (bit_and(get_byte(rows, a + 0), 63) * (bit_xor(get_byte(packed, c + 0), 128) - 128) + bit_and(get_byte(rows, a + 1), 63) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 63) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 63) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, z + 64), 3)
+        sums[t * 8 + j] = multiply_add(steps[s * 8 + j], number(total), sums[t * 8 + j])
+
+fn most_slowly(rows: bytes, packed: bytes, sizes: bytes, steps: [number], count: int, sums: [number])
+  for s in 0..count
+    for t in 0..4
+      for j in 0..8
+        let total = 0
+        let b = 0
+        while b < 8
+          let z = t * 1024 + b * 128 + s * 16 + j * 2
+          for i in 0..4
+            let a = s * 2048 + b * 256 + i * 32 + j * 4 + 0
+            let c = s * 1024 + b * 128 + t * 32 + i * 4 + 0
+            total += (bit_and(get_byte(rows, a + 0), 63) * (bit_xor(get_byte(packed, c + 0), 128) - 128) + bit_and(get_byte(rows, a + 1), 63) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 63) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 63) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, z + 0), 3)
+          for i in 0..4
+            let a = s * 2048 + b * 256 + i * 32 + j * 4 + 128
+            let c = s * 1024 + b * 128 + t * 32 + i * 4 + 16
+            total += (bit_and(get_byte(rows, a + 0), 63) * (bit_xor(get_byte(packed, c + 0), 128) - 128) + bit_and(get_byte(rows, a + 1), 63) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 63) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 63) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, z + 64), 3)
+          b += 1
+        sums[t * 8 + j] = multiply_add(steps[s * 8 + j], number(total), sums[t * 8 + j])
+
+fn show(name: text, sums: [number], slowly: [number])
+  let same = 0
+  for i in 0..32
+    if sums[i] == slowly[i]
+      same += 1
+  print(f"{name}: {same} of 32 are the same, such as {sums[0]}, {sums[13]} and {sums[31]}")
+
+fn main()
+  let rows = bytes(6144)
+  let packed = bytes(4096)
+  let sizes = bytes(4300)
+  let steps: [number] = []
+  let x = 77
+  for high in 0..2
+    for i in 0..length(rows)
+      x = (x * 1103515245 + 12345) % 2147483648
+      put_byte(rows, i, shift_right(x, 12) % 256)
+    for i in 0..length(packed)
+      x = (x * 1103515245 + 12345) % 2147483648
+      put_byte(packed, i, shift_right(x, 12) % 256)
+    for i in 0..length(sizes)
+      x = (x * 1103515245 + 12345) % 2147483648
+      put_byte(sizes, i, shift_right(x, 12) % 256)
+    if high == 1
+      # As large as it gets, so that the sums of all blocks need more than 32 bits.
+      for i in 0..length(rows)
+        put_byte(rows, i, 255)
+      for i in 0..length(packed)
+        put_byte(packed, i, 128)
+      for i in 0..length(sizes) // 2
+        put_int16(sizes, i * 2, 0 - 32768)
+    steps = []
+    for i in 0..24
+      push(steps, 0.001 * number(i + 1))
+    for count in 1..4
+      let sums = filled(32, 0.5)
+      let slowly = filled(32, 0.5)
+      few(rows, packed, sizes, steps, count, sums)
+      few_slowly(rows, packed, sizes, steps, count, slowly)
+      show(f"four bits, {count}", sums, slowly)
+      sums = filled(32, 0.5)
+      slowly = filled(32, 0.5)
+      most(rows, packed, sizes, steps, count, sums)
+      most_slowly(rows, packed, sizes, steps, count, slowly)
+      show(f"six bits, {count}", sums, slowly)
