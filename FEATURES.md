@@ -634,6 +634,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.206
+
+- **Faster:** loops that make numbers of bytes or other ints, as in `out[i] = number(get_byte(block, at + i) - zero) * by`, work on eight at once, and take about a fifth of the time. The ints can go through `bit_and`, `shift_right`, `+`, `-` and `*` first, and come from a list of `int32` too.
+
 ### 0.3.205
 
 - **Faster:** when each round of a loop that is written out, such as `for t in 0..4`, adds up ints for the same eight rows of bytes, those bytes are only read and prepared once for all of them. `four_q4` in `tests/programs/eight_rows.na` does about 40% more products in a second, and `four_q8` about 20% more.

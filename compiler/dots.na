@@ -32,7 +32,8 @@ record Row parts:[Expr] more=0 size=0 v=0 at=0 off=0 list=false block=0 start=0 
 #
 # `pairs` is for sums whose parts are products of values that fit in 16 bits with a sign. `beyond` says that something doesn't, and `most` is how much
 # a round can add. `further` is how many rounds after `at` the values are for.
-record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] whole:[int] wide_whole:[int] rows:[Row] writes=-1 held=-1 at=0 by:[Sure] sure:[Expr] sums:[text] places:[text] first_sum=0 adds=0 large=false halves=false beyond=false pairs=false most=0 further=0
+# With `by`, a value of `ones` is at least `-ones_to` and less than `ones_to`, which is asked in front of the loop.
+record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] whole:[int] wide_whole:[int] rows:[Row] writes=-1 held=-1 at=0 by:[Sure] sure:[Expr] sums:[text] places:[text] first_sum=0 adds=0 large=false halves=false beyond=false pairs=false most=0 further=0 ones_to=2147483648
 
 # Gives back where the usual loop starts.
 fn lower_dots(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
@@ -445,7 +446,8 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
       i += 1
     let out = Dot(fits=true, low=-2147483648, high=4294967295)
     if length(l.by) > 0
-      out.high = 2147483647
+      out.high = l.ones_to - 1
+      out.low = -l.ones_to
     if l.making
       out.v = l.wide[i]
     else if i == length(l.ones)
