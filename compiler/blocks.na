@@ -191,6 +191,9 @@ fn lower_blocks(w: Whole, m: Maker, p: Place, s: Stmt, blocks: SumBlocks, sets: 
     for b in blocks.found
       push(sums, four_sums(w, m, b, at))
     add_op(m, Op(kind="wide_end"))
+    # Here the processor has everything that `nests.na` needs, too.
+    let before = p.fused
+    p.fused = true
     for i in 0..many
       if m.at < 0
         break
@@ -201,6 +204,7 @@ fn lower_blocks(w: Whole, m: Maker, p: Place, s: Stmt, blocks: SumBlocks, sets: 
       for b in blocks.found
         pop(p.known)
         pop(p.known_as)
+    p.fused = before
     if m.at >= 0
       m.values[outer] = both(m, "add", false, at, whole_number(m, many))
     end_loop(m, loop, sets)

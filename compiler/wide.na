@@ -15,10 +15,15 @@ noira 1
 # `wide_pairs` takes 16 ints of 16 bits with a sign from each side, and gives the 8 sums of two products beside each other. `wide_half_signs`
 # and `wide_signs` make 16 or 8 ints of bytes with a sign, and `wide_int_sum` adds up 8 ints whose sum fits in 32 bits.
 #
+# `wide_byte_pairs` takes 32 bytes from each side, of which only the second ones have a sign, and gives the 16 sums of two products beside each other.
+# `wide_byte_size` leaves out the sign of 32 bytes, and `wide_byte_sign` changes the sign of the first ones where the second ones are below 0, and
+# makes them 0 where those are. `wide_byte_min` has the lower one of each two with a sign, and `wide_byte_equal` -1 where they are the same.
+#
 # `wide_int_beside` adds each two ints beside each other, four of the first value and four of the second, both in halves. `wide_int_halves` adds
 # the last four to the first four, and `wide_one_int` and `wide_one_number` are one of those first four.
 #
 # `wide_from_halves` reads eight numbers with 16 bits, `wide_one_half` one of them that it has eight times, and `wide_fused` is `multiply_add` for eight.
+# `wide_one_from_half` and `wide_one_fused` do that for one number, which isn't wide.
 #
 # With 64 as `n`, `wide_all`, `wide_add`, `wide_sub`, `wide_mul`, `wide_div` and `wide_root` work with 4 numbers that have 64 bits.
 #
@@ -111,6 +116,17 @@ fn write_wide(f: Fast, a: Code, o: Op)
     op_reg(a, 0, true, 99, to, to)
     move(f, a, o.place, to)
     return
+  if kind == "wide_one_from_half"
+    # vmovd xmm0, half; vcvtph2ps to, xmm0
+    let from = held(f, a, o.args[0], 0)
+    let to = target(f, a, o, -1)
+    wide_half_reg(a, 1, 1, 110, 16, 0, from)
+    wide_half_reg(a, 2, 1, 19, to, 0, 16)
+    move(f, a, o.place, to)
+    return
+  if kind == "wide_one_fused"
+    write_one_fused(f, a, o)
+    return
   if kind == "wide_bits"
     # vmovmskps
     let to = target(f, a, o, -1)
@@ -201,6 +217,21 @@ fn write_wide(f: Fast, a: Code, o: Op)
     wide_reg(a, 2, 1, 19, to, 0, 16)
   else if kind == "wide_fused"
     write_fused(f, a, o, to)
+  else if kind == "wide_byte_size"
+    # vpabsb
+    wide_reg(a, 2, 1, 28, to, 0, held_wide(f, a, o.args[0], 16))
+  else if kind == "wide_byte_sign"
+    # vpsignb
+    wide_with(f, a, 2, 1, 8, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
+  else if kind == "wide_byte_pairs"
+    # vpmaddubsw
+    wide_with(f, a, 2, 1, 4, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
+  else if kind == "wide_byte_min"
+    # vpminsb
+    wide_with(f, a, 2, 1, 56, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
+  else if kind == "wide_byte_equal"
+    # vpcmpeqb
+    wide_with(f, a, 1, 1, 116, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
   else if kind == "wide_half_signs"
     # vpmovsxbw
     wide_spot(a, 2, 1, 32, to, 0, spot_of(f, a, o))
@@ -343,6 +374,37 @@ fn write_fused(f: Fast, a: Code, o: Op, to: int)
   move_wide(f, a, to, f.ops[o.args[2]].place)
   # vfmadd231ps to, one, two
   wide_with(f, a, 2, 1, 184, to, held_wide(f, a, one, 17), two, 0)
+
+# The same for one number. Not all three may be known already.
+fn write_one_fused(f: Fast, a: Code, o: Op)
+  let one = o.args[0]
+  let two = o.args[1]
+  let more = o.args[2]
+  let to = 16
+  if f.ops[more].kind == "const" or o.place < 32 and place_of(f, more) == o.place and place_of(f, one) != o.place and place_of(f, two) != o.place
+    # vfmadd231ss to, one, two
+    if f.ops[two].kind == "const"
+      one = o.args[1]
+      two = o.args[0]
+    if f.ops[more].kind == "const"
+      bring(f, a, 16, more)
+    else
+      to = o.place
+    fused_with(f, a, 185, to, held(f, a, one, 17), two)
+  else
+    # vfmadd213ss xmm0, two, more
+    bring(f, a, 16, one)
+    fused_with(f, a, 169, 16, held(f, a, two, 17), more)
+  move(f, a, o.place, to)
+
+fn fused_with(f: Fast, a: Code, op: int, reg: int, left: int, v: int)
+  let at = length(a.code)
+  let place = place_of(f, v)
+  if place < 32
+    wide_reg(a, 2, 1, op, reg, left, place)
+  else
+    wide_spot(a, 2, 1, op, reg, left, stack_spot(f, place))
+  make_half(a, at)
 
 # Moves a wide value to another place. The register in between is never the one where a value waits in `move_all`.
 fn move_wide(f: Fast, a: Code, to: int, from: int)

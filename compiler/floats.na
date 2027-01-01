@@ -13,10 +13,10 @@ fn multiply_and_add(a: number, b: number, c: number) -> number
   let all_bits = bits64(sum)
   if (lost > 0.0 or lost < 0.0) and bit_and(all_bits, 1) == 0
     # An odd last bit says that it isn't exact. So the second rounding never takes something for the middle between two numbers.
+    # Nothing is set here, so that a loop with this still counts as one that changes no memory.
     if (lost > 0.0) == (sum > 0.0)
-      all_bits += 1
-    else
-      all_bits -= 1
+      return number(number64_at(all_bits + 1))
+    return number(number64_at(all_bits - 1))
   return number(number64_at(all_bits))
 
 fn number_of_half(half: int) -> number

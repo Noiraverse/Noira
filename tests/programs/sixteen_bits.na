@@ -1,0 +1,22 @@
+# Ints with 16 bits in bytes.
+fn main()
+  let b = bytes(20)
+  for n in [-32768, -1, 0, 1, 255, 256, 32767, 32768, 65535]
+    put_int16(b, 3, n)
+    print(f"{n}: {get_int16(b, 3)}, as bytes {get_byte(b, 2)} {get_byte(b, 3)} {get_byte(b, 4)} {get_byte(b, 5)}")
+  put_int16(b, 18, -2)
+  put_int32(b, 0, -3)
+  print(f"{get_int16(b, 18)} {get_int16(b, 0)} {get_int16(b, 1)}")
+  let sum = 0
+  for i in 0..30000
+    let at = i % 10 * 2
+    put_int16(b, at, i * 2 - 30000)
+    sum += get_int16(b, (at + 6) % 20)
+  print(sum)
+  # What was read before counts only as long as nothing writes there.
+  let before = get_int16(b, 4)
+  put_byte(b, 5, 1)
+  print(before - get_int16(b, 4))
+  for n in [5, 65535, 65536]
+    put_int16(b, 0, n)
+    print(get_int16(b, n % 20))

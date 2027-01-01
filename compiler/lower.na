@@ -35,7 +35,7 @@ record Whole program:Program runtime:Program functions:[Function] owners:[bool] 
 # its value matters. `depth` says how many are inlined around it, and `counted` whether calls count here. `sure` are
 # indexes that need no check, as `sure.na` says, and `certain` is whether one of them is being worked out.
 # `known` are those whose value is there already, and `known_as` has it, for `blocks.na`.
-record Place function=0 base=0 counted=false out=-1 yes=-1 no=-1 depth=0 ends:[int] nexts:[int] sure:[Expr] certain=false known:[Expr] known_as:[int]
+record Place function=0 base=0 counted=false out=-1 yes=-1 no=-1 depth=0 ends:[int] nexts:[int] sure:[Expr] certain=false known:[Expr] known_as:[int] fused=false
 
 record Lower whole:Whole maker:Maker
 
@@ -2753,8 +2753,12 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     if name == "unsigned_shift_right"
       return both(m, "shr", false, args[0], args[1])
     return both(m, "sar", false, args[0], args[1])
-  if is_in(["get_byte", "get_int32", "get_number", "put_byte", "put_int32", "put_number", "get_number64", "put_number64"], name)
+  if is_in(["get_byte", "get_int16", "get_int32", "get_number", "put_byte", "put_int16", "put_int32", "put_number", "get_number64", "put_number64"], name)
     return lower_bytes(w, m, name, args, packed_place(e), sure)
+  if name == "multiply_add" and p.fused and not (is_const(m, args[0]) and is_const(m, args[1]) and is_const(m, args[2]))
+    return pure(m, Op(kind="wide_one_fused", args=args, number=true))
+  if name == "get_number16" and p.fused
+    return pure(m, Op(kind="wide_one_from_half", args=[lower_bytes(w, m, name, args, packed_place(e), sure)], number=true))
   if name == "get_number16"
     return call_named(w, m, p, "number_of_half", [lower_bytes(w, m, name, args, packed_place(e), sure)], e)
   if name == "length" and (kind == "text" or kind == "bytes")
@@ -2896,17 +2900,20 @@ fn lower_remove(w: Whole, m: Maker, p: Place, e: Expr, type: text, args: [int]) 
   wrote(w, m, p, tag + 1)
   return out
 
-# Reads or writes 1 or 4 bytes. `args` are the block, the place in it and what to write.
+# Reads or writes 1, 2, 4 or 8 bytes. `args` are the block, the place in it and what to write.
 fn lower_bytes(w: Whole, m: Maker, name: text, args: [int], at: int, sure: bool) -> int
   let size = 4
   if name == "get_byte" or name == "put_byte"
     size = 1
   else if name == "get_number64" or name == "put_number64"
     size = 8
-  else if name == "get_number16"
+  else if name == "get_number16" or name == "get_int16" or name == "put_int16"
     size = 2
   if name == "put_byte"
     check_fits(m, args[2], args[2], 256, size, at)
+  else if name == "put_int16"
+    # From -32768 to 65535, with a sign or without one.
+    check_fits(m, args[2], both(m, "add", false, args[2], whole_number(m, 32768)), 98304, size, at)
   else if name == "put_int32"
     # The upper 33 bits are -1, 0 or 1 for everything that fits, with a sign or without one.
     check_fits(m, args[2], both(m, "add", false, both(m, "sar", false, args[2], whole_number(m, 31)), whole_number(m, 1)), 3, size, at)
@@ -2926,10 +2933,19 @@ fn lower_bytes(w: Whole, m: Maker, name: text, args: [int], at: int, sure: bool)
     from = inner.args[0]
     more += m.ops[inner.args[1]].n
   let place = both(m, "add", false, both(m, "add", false, args[0], from), whole_number(m, more))
+  if name == "put_int16"
+    add_op(m, Op(kind="set_item", args=[place, whole_number(m, 0), both(m, "and", false, args[2], whole_number(m, 255))], size=1))
+    let upper = both(m, "and", false, both(m, "sar", false, args[2], whole_number(m, 8)), whole_number(m, 255))
+    let out = add_op(m, Op(kind="set_item", args=[both(m, "add", false, place, whole_number(m, 1)), whole_number(m, 0), upper], size=1))
+    changed(m, w.own)
+    return out
   if size == 2
     let low = pure(m, Op(kind="item", args=[place, whole_number(m, 0)], size=1, tag=w.own, version=version_of(m.parts[m.at], w.own)))
     let high = pure(m, Op(kind="item", args=[both(m, "add", false, place, whole_number(m, 1)), whole_number(m, 0)], size=1, tag=w.own, version=version_of(m.parts[m.at], w.own)))
-    return both(m, "or", false, low, both(m, "shl", false, high, whole_number(m, 8)))
+    let both_bytes = both(m, "or", false, low, both(m, "shl", false, high, whole_number(m, 8)))
+    if name == "get_int16"
+      return both(m, "sar", false, both(m, "shl", false, both_bytes, whole_number(m, 48)), whole_number(m, 48))
+    return both_bytes
   if starts_with(name, "get_")
     return pure(m, Op(kind="item", number=name == "get_number", args=[place, whole_number(m, 0)], size=size, tag=w.own, version=version_of(m.parts[m.at], w.own)))
   let what = args[2]

@@ -1147,10 +1147,12 @@ fn fill_part(block: text, at: int, count: int, n: int, place: int)
     copy(to, to + done, step)
     done += step
 
-# `count` is how many bytes there are for it, 1 or 4.
+# `count` is how many bytes there are for it, 1, 2 or 4.
 fn bad_fit(n: int, count: int, at: int)
   if count == 1
     stop(at, text(n) + " isn't a byte, which goes from 0 to 255.")
+  if count == 2
+    stop(at, text(n) + " doesn't fit in 16 bits, which go from -32768 to 65535.")
   # `put_int32` takes ints with a sign or without one, but fields and items that are `int32` always have a sign.
   if n > 2147483647 and n <= 4294967295
     stop(at, text(n) + " doesn't fit in an int32, which goes from -2147483648 to 2147483647.")

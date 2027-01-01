@@ -121,6 +121,27 @@ fn scaled_slowly(lanes: int, raw: bytes, x: [number], sums: [number], n: int)
     for j in 0..lanes
       sums[j] += by * x[b * 8 + j]
 
+# Products of ints with 16 bits and bytes, for two rows at once.
+fn halves(raw: bytes, x: bytes, scales: [number], sums: [number], n: int)
+  for b in 0..n
+    let at = b * 34 + 1
+    for t in 0..2
+      let by = scales[b * 2 + t]
+      for j in 0..8
+        let a = at + 2 + j * 2
+        let c = b * 128 + t * 64 + j * 4
+        sums[t * 8 + j] = multiply_add(by, number((bit_xor(get_byte(raw, a), 128) - 128) * get_int16(x, c) + (bit_xor(get_byte(raw, a + 1), 128) - 128) * get_int16(x, c + 2) + get_byte(raw, a + 16) * get_int16(x, c + 32) + get_byte(raw, a + 17) * get_int16(x, c + 34)), sums[t * 8 + j])
+
+fn halves_slowly(lanes: int, raw: bytes, x: bytes, scales: [number], sums: [number], n: int)
+  for b in 0..n
+    let at = b * 34 + 1
+    for t in 0..2
+      let by = scales[b * 2 + t]
+      for j in 0..lanes
+        let a = at + 2 + j * 2
+        let c = b * 128 + t * 64 + j * 4
+        sums[t * 8 + j] = multiply_add(by, number((bit_xor(get_byte(raw, a), 128) - 128) * get_int16(x, c) + (bit_xor(get_byte(raw, a + 1), 128) - 128) * get_int16(x, c + 2) + get_byte(raw, a + 16) * get_int16(x, c + 32) + get_byte(raw, a + 17) * get_int16(x, c + 34)), sums[t * 8 + j])
+
 fn same(what: text, one: [number], two: [number])
   let block = bytes(8)
   let wrong = 0
@@ -186,6 +207,11 @@ fn main()
     scaled(floats, x, one, n)
     scaled_slowly(8, floats, x, two, n)
     same(f"{n} with a scale each", one, two)
+    one = filled(16, 0.5)
+    two = filled(16, 0.5)
+    halves(raw, packed, scales, one, n)
+    halves_slowly(8, raw, packed, scales, two, n)
+    same(f"{n} with 16 bits", one, two)
   let block = bytes(4)
   for bits in [0, 1, 1023, 1024, 15360, 31743, 31744, 32768, 49152, 64512]
     put_byte(block, 0, bits % 256)

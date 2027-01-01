@@ -29,7 +29,7 @@ A test fails when a word or function is missing here.
 | Many letters at once | `mask_of`, `mask_between`, `first_one`, `count_ones`, `eight_bytes`, for programs that read a lot of text |
 | Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)`. `number64_bits(x)` is the 64 bits of a `number64` as an int, and `number64_of_bits(n)` turns them back |
-| Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number16`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)`, `fill_int32(block, at, count, n)` and `put_memory(block, at, address, count)`, which copies from an address that a library gave |
+| Bytes | `bytes`, `get_byte`, `get_int16`, `get_int32`, `get_number`, `get_number16`, `get_number64`, `get_text`, `put_byte`, `put_int16`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)`, `fill_int32(block, at, count, n)` and `put_memory(block, at, address, count)`, which copies from an address that a library gave |
 | System | `args`, `embed`, `exists`, `read_file`, `file_bytes`, `write_file`, `append_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `free_unused`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
@@ -632,6 +632,13 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.201
+
+- **New:** `get_int16(block, at)` and `put_int16(block, at, n)` read and write ints with 16 bits in `bytes`. What is read has a sign, and what is written can go from -32768 to 65535.
+- **Faster:** products of bytes that are added up side by side can also have `get_int16` on one side. When the same numbers meet many rows of bytes, they only have to be made wider once that way.
+- **Faster:** a loop that works on eight rows of bytes at once, as for the weights of a language model, with an int for each row that adds up products in a loop of its own. Four bytes of one row lie next to each other in memory, then four of the next one. `tests/programs/eight_rows.na` has such loops for 8 and 4 bits. For four tokens they do 45 to 55 billion products in a second on one core with 8 bits, and 57 billion with 4 bits, where a loop for one row at a time does 23.
+- **Faster:** `multiply_add` and `get_number16` take one or two instructions in a loop that works out the sums of four blocks of bytes at once. Such a loop over one row of weights is four times as fast.
 
 ### 0.3.200
 
