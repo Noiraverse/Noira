@@ -1,0 +1,173 @@
+# Single rows whose products have a third side, which is read eight at a time. With several rows, its place has a product of two names.
+fn f0(raw: bytes, pack: bytes, sizes: bytes, steps: [number], rows: int, count: int, from: int, out: [number])
+  for r in 0..rows
+    let sum = 0.0
+    let less = 0.0
+    for s in 0..count
+      let z = from * 2 + s * 32
+      let total = 0
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 0 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 0 + i), 128) - 128) * shift_right(get_int16(sizes, z + 2), 3)
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 32 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 32 + i), 128) - 128) * shift_right(get_int16(sizes, z + 16), 3)
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 64 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 64 + i), 128) - 128) * shift_right(get_int16(sizes, z + 4 + i // 16 * 6), 3)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 96 + i), 15) * (bit_xor(get_byte(pack, s * 320 + 96 + i), 128) - 128) * shift_right(get_int16(sizes, z + 12), 3)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 128 + i), 15) * (bit_xor(get_byte(pack, s * 320 + 128 + i), 128) - 128) * shift_right(get_int16(sizes, z + 18), 3)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 160 + i), 15) * (bit_xor(get_byte(pack, s * 320 + 160 + i), 128) - 128) * shift_right(get_int16(sizes, z + 6 + i // 16 * 2), 3)
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 192 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 192 + i), 128) - 128) * shift_right(get_int16(sizes, z + 14), 3)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 224 + i), 15) * (bit_xor(get_byte(pack, s * 320 + 224 + i), 128) - 128) * shift_right(get_int16(sizes, z + 10), 3)
+      sum = multiply_add(steps[s], number(total), sum)
+      let other = 0
+      for i in 0..8
+        other += get_byte(raw, s * 32 + i) * get_int16(sizes, s * 32 + i * 2)
+      less = less + number(other) * steps[s]
+    out[r] = sum - less
+
+fn f1(raw: bytes, pack: bytes, sizes: bytes, steps: [number], rows: int, count: int, from: int, out: [number])
+  for r in 0..rows
+    let sum = 0.0
+    let less = 0.0
+    for s in 0..count
+      let total = 0
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 0 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 0 + i), 128) - 128) * shift_right(get_int16(sizes, from + s * 32 + 6 + i // 16 * 2), 5)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 32 + i), 127) * (bit_xor(get_byte(pack, s * 320 + 32 + i), 128) - 128) * shift_right(get_int16(sizes, from + s * 32 + 0), 5)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 64 + i), 127) * (bit_xor(get_byte(pack, s * 320 + 64 + i), 128) - 128) * shift_right(get_int16(sizes, from + s * 32 + 12), 5)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 96 + i), 127) * (bit_xor(get_byte(pack, s * 320 + 96 + i), 128) - 128) * shift_right(get_int16(sizes, from + s * 32 + 18 + i // 16 * 6), 5)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 128 + i), 127) * (bit_xor(get_byte(pack, s * 320 + 128 + i), 128) - 128) * shift_right(get_int16(sizes, from + s * 32 + 4 + i // 16 * 6), 5)
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 160 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 160 + i), 128) - 128) * shift_right(get_int16(sizes, from + s * 32 + 10), 5)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 192 + i), 127) * (bit_xor(get_byte(pack, s * 320 + 192 + i), 128) - 128) * shift_right(get_int16(sizes, from + s * 32 + 8), 5)
+      sum = multiply_add(steps[s], number(total), sum)
+      let other = 0
+      for i in 0..16
+        other += get_byte(raw, s * 32 + i) * get_int16(sizes, s * 32 + i * 2)
+      less = less + number(other) * steps[s]
+    out[r] = sum - less
+
+fn f2(raw: bytes, pack: bytes, sizes: bytes, steps: [number], rows: int, count: int, from: int, out: [number])
+  for r in 0..rows
+    let sum = 0.0
+    let less = 0.0
+    for s in 0..count
+      let total = 0
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 0 + i), 15) * (bit_xor(get_byte(pack, s * 320 + 0 + i), 128) - 128) * shift_right(get_int16(sizes, s * 32 + 16 + i // 16 * 2), 1)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 32 + i), 15) * (bit_xor(get_byte(pack, s * 320 + 32 + i), 128) - 128) * shift_right(get_int16(sizes, s * 32 + 20), 1)
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 64 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 64 + i), 128) - 128) * shift_right(get_int16(sizes, s * 32 + 22 + i // 16 * 2), 1)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 96 + i), 15) * (bit_xor(get_byte(pack, s * 320 + 96 + i), 128) - 128) * shift_right(get_int16(sizes, s * 32 + 26), 1)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 128 + i), 15) * (bit_xor(get_byte(pack, s * 320 + 128 + i), 128) - 128) * shift_right(get_int16(sizes, s * 32 + 28), 1)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 160 + i), 15) * (bit_xor(get_byte(pack, s * 320 + 160 + i), 128) - 128) * shift_right(get_int16(sizes, s * 32 + 30), 1)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 192 + i), 15) * (bit_xor(get_byte(pack, s * 320 + 192 + i), 128) - 128) * shift_right(get_int16(sizes, s * 32 + 32 + i // 16 * 4), 1)
+      sum = multiply_add(steps[s], number(total), sum)
+      let other = 0
+      for i in 0..8
+        other += get_byte(raw, s * 32 + i) * get_int16(sizes, s * 32 + i * 2)
+      less = less + number(other) * steps[s]
+    out[r] = sum - less
+
+fn f3(raw: bytes, pack: bytes, sizes: bytes, steps: [number], rows: int, count: int, from: int, out: [number])
+  for r in 0..rows
+    let sum = 0.0
+    let less = 0.0
+    for s in 0..count
+      let total = 0
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 0 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 0 + i), 128) - 128) * bit_and(get_int16(sizes, from + s * 16 + 2), 4095)
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 32 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 32 + i), 128) - 128) * bit_and(get_int16(sizes, from + s * 16 + 6 + i // 16 * 6), 4095)
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 64 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 64 + i), 128) - 128) * bit_and(get_int16(sizes, from + s * 16 + 8 + i // 16 * 2), 4095)
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 96 + i), 63) * (bit_xor(get_byte(pack, s * 320 + 96 + i), 128) - 128) * bit_and(get_int16(sizes, from + s * 16 + 10), 4095)
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 128 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 128 + i), 128) - 128) * bit_and(get_int16(sizes, from + s * 16 + 14 + i // 16 * 2), 4095)
+      sum = multiply_add(steps[s], number(total), sum)
+      let other = 0
+      for i in 0..8
+        other += get_byte(raw, s * 32 + i) * get_int16(sizes, s * 32 + i * 2)
+      less = less + number(other) * steps[s]
+    out[r] = sum - less
+
+fn f4(raw: bytes, pack: bytes, sizes: bytes, steps: [number], rows: int, count: int, from: int, out: [number])
+  for r in 0..rows
+    let sum = 0.0
+    let less = 0.0
+    for s in 0..count
+      let z = r * count * 32 + s * 32
+      let total = 0
+      for i in 0..32
+        total += bit_and(get_byte(raw, s * 256 + 0 + i), 63) * (bit_xor(get_byte(pack, s * 320 + 0 + i), 128) - 128) * shift_right(get_int16(sizes, z + 0 + i // 16 * 2), 3)
+      for i in 0..32
+        total += shift_right(get_byte(raw, s * 256 + 32 + i), 4) * (bit_xor(get_byte(pack, s * 320 + 32 + i), 128) - 128) * shift_right(get_int16(sizes, z + 0 + i // 16 * 2), 2)
+      sum = multiply_add(steps[s], number(total), sum)
+      let other = 0
+      for i in 0..16
+        other += get_byte(raw, s * 32 + i) * get_int16(sizes, s * 32 + i * 2)
+      less = less + number(other) * steps[s]
+    out[r] = sum - less
+
+fn fill(b: bytes, seed: int, way: text)
+  let x = seed
+  for i in 0..length(b)
+    x = (x * 1103515245 + 12345) % 2147483648
+    put_byte(b, i, shift_right(x, 12) % 256)
+  for i in 0..length(b) // 2
+    if way == "low"
+      put_int16(b, i * 2, -32768)
+    else if way == "high"
+      put_int16(b, i * 2, 32767)
+
+fn run_one(way: text, which: int, cut: int)
+  let raw = bytes(1600)
+  let pack = bytes(2000)
+  let sizes = bytes(cut)
+  fill(raw, 3, "x")
+  fill(pack, 4, way)
+  fill(sizes, 5, way)
+  if way == "high"
+    for i in 0..length(raw)
+      put_byte(raw, i, 255)
+  let steps = [0.5, 1.25, -0.001, 3.0, 7.5, 1.0]
+  let out = filled(4, 0.0)
+  for count in [0, 1, 3, 6]
+    for rows in 1..4
+      if which == 0
+        f0(raw, pack, sizes, steps, rows, count, count * 3 + 2, out)
+      if which == 1
+        f1(raw, pack, sizes, steps, rows, count, count * 3 + 2, out)
+      if which == 2
+        f2(raw, pack, sizes, steps, rows, count, count * 3 + 2, out)
+      if which == 3
+        f3(raw, pack, sizes, steps, rows, count, count * 3 + 2, out)
+      if which == 4
+        f4(raw, pack, sizes, steps, rows, count, count * 3 + 2, out)
+      print(f"{out[0]} {out[1]} {out[2]}")
+
+fn main()
+  if length(args()) > 0
+    # The sizes end too early, which the loop has to notice where it happens.
+    let which = int(args()[0]) else 0
+    run_one("x", which, 150)
+    return
+  for way in ["x", "low", "high"]
+    for which in 0..5
+      print(f"{way} {which}")
+      run_one(way, which, 2000)

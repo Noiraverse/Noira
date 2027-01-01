@@ -170,9 +170,13 @@ fn place_of_fixed(a: Code, h: Helper, from: Code, at: int) -> int
       h.whats[from.texts_at[i]] = i
     for i in 0..length(from.pool)
       h.whats[from.pool_at[i]] = -1 - i
+    for i in 0..length(from.picks) // 2
+      h.whats[from.picks[i * 2 + 1]] = 1000000000 + from.picks[i * 2]
   if h.moved[at] < 0
     let what = h.whats[at]
-    if what >= 0
+    if what >= 1000000000
+      h.moved[at] = picks_in_pool(a, (what - 1000000000) // 8, (what - 1000000000) % 8)
+    else if what >= 0
       h.moved[at] = constant(a, from.texts[what])
     else
       h.moved[at] = in_pool(a, from.pool[-1 - what])

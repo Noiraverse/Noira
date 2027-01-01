@@ -40,7 +40,8 @@ noira 1
 # `wide_int_total` has the sum of eight ints as the first one of eight, and `wide_long_total` the number for the sum of four ints with 64 bits.
 #
 # `wide_halves_all` has one int of 16 bits 16 times, or with `size` another one in the upper half, which is that many bytes further. `wide_halves_beside`
-# reads eight of them, and has each of them twice, beside each other.
+# reads eight of them, and has each of them twice, beside each other. `wide_halves_twice` has the same eight in both halves, and `wide_halves_pick` makes
+# what `wide_halves_all` has of those: the one at `n` 8 times, and the one at `size` in the upper half.
 #
 # `wide_most` is the largest of eight numbers, and `wide_least` the smallest. None of them may be NaN.
 #
@@ -344,13 +345,17 @@ fn write_wide(f: Fast, a: Code, o: Op)
     wide_reg(a, 2, 1, 19, to, 0, 16)
   else if kind == "wide_int_total"
     # vextracti128 xmm1, from, 1; vpaddd xmm0, from, xmm1; then twice vpshufd xmm1, xmm0, what; vpaddd xmm0, xmm0, xmm1
+    # The first two aren't there when the last four are 0.
     let from = held_wide(f, a, o.args[0], 16)
-    wide_reg(a, 3, 1, 57, from, 0, 17)
-    push(a.code, 1)
-    wide_half_reg(a, 1, 1, 254, 16, from, 17)
-    wide_half_reg(a, 1, 1, 112, 17, 0, 16)
+    let low = from
+    if not is_lower_only(f, f.ops[o.args[0]])
+      wide_reg(a, 3, 1, 57, from, 0, 17)
+      push(a.code, 1)
+      wide_half_reg(a, 1, 1, 254, 16, from, 17)
+      low = 16
+    wide_half_reg(a, 1, 1, 112, 17, 0, low)
     push(a.code, 78)
-    wide_half_reg(a, 1, 1, 254, 16, 16, 17)
+    wide_half_reg(a, 1, 1, 254, 16, low, 17)
     wide_half_reg(a, 1, 1, 112, 17, 0, 16)
     push(a.code, 177)
     wide_half_reg(a, 1, 1, 254, to, 16, 17)
@@ -379,6 +384,14 @@ fn write_wide(f: Fast, a: Code, o: Op)
       wide_spot(a, 2, 1, 121, 17, 0, spot)
       wide_reg(a, 3, 1, 2, to, to, 17)
       push(a.code, 240)
+  else if kind == "wide_halves_twice"
+    # vbroadcasti128 to, [spot]
+    wide_spot(a, 2, 1, 90, to, 0, Spot(base=held(f, a, o.args[0], 0), more=o.n))
+  else if kind == "wide_halves_pick"
+    # vpshufb to, from, [fixed]
+    put_wide(a, 2, 1, 0, to, held_wide(f, a, o.args[0], 16), 0, 0)
+    push(a.code, bit_and(to, 7) * 8 + 5)
+    fix(a, "fixed", picks_in_pool(a, o.n, o.size))
   else if kind == "wide_halves_beside"
     # vpmovzxwd to, [spot]; vpslld ymm1, to, 16; vpor to, to, ymm1
     wide_spot(a, 2, 1, 51, to, 0, Spot(base=held(f, a, o.args[0], 0), more=o.n))
@@ -528,6 +541,33 @@ fn write_wide(f: Fast, a: Code, o: Op)
 fn steps_in_pool(a: Code) -> int
   return in_pool(a, 506097522914230528)
 
+# Whether these are products with 0 in the upper half.
+fn is_lower_only(f: Fast, o: Op) -> bool
+  if o.kind != "wide_pairs"
+    return false
+  for v in o.args
+    if is_in(["wide_eight_bytes", "wide_eight_signs", "wide_load_four"], f.ops[v].kind)
+      return true
+  return false
+
+# 32 bytes that pick one int of 16 bits for the lower half, and another one for the upper half.
+fn picks_in_pool(a: Code, low: int, high: int) -> int
+  let key = low * 8 + high
+  for i in 0..length(a.picks) // 2
+    if a.picks[i * 2] == key
+      return a.picks[i * 2 + 1]
+  while length(a.fixed) % 32 != 0
+    push(a.fixed, 0)
+  let at = length(a.fixed)
+  for i in 0..8
+    push(a.fixed, low * 2)
+    push(a.fixed, low * 2 + 1)
+  for i in 0..8
+    push(a.fixed, high * 2)
+    push(a.fixed, high * 2 + 1)
+  push_all(a.picks, [key, at])
+  return at
+
 # vandps, vandnps, vorps, vxorps, vaddps, vmulps, vsubps, vminps, vdivps and vmaxps. `wide_not_but(a, b)` is b where a
 # isn't true.
 fn wide_number(kind: text) -> int
@@ -639,7 +679,9 @@ fn move_wide(f: Fast, a: Code, to: int, from: int)
 # An instruction whose last value can be on the stack. `rest` is how many bytes come after it.
 fn wide_with(f: Fast, a: Code, map: int, pre: int, op: int, reg: int, left: int, v: int, rest: int)
   let place = f.ops[v].place
-  if place < 32
+  if f.ops[v].inside
+    wide_spot(a, map, pre, op, reg, left, spot_of(f, a, f.ops[v]))
+  else if place < 32
     wide_reg(a, map, pre, op, reg, left, place)
   else
     wide_spot(a, map, pre, op, reg, left, stack_spot(f, place))

@@ -261,6 +261,8 @@ fn give_places(m: Maker, r: Registers) -> Places
   shorten_steps(m)
   if r.in_place
     read_in_place(m)
+    for at in m.order
+      read_halves_together(m, m.parts[at])
     read_aside(m)
   let s = Seat()
   let numbers = r.numbers
@@ -290,7 +292,92 @@ fn read_aside(m: Maker)
       if (kind == "wide_one" or kind == "wide_load") and m.ops[part.ops[i]].used
         if length(uses) == 0
           uses = count_uses(m)
-        read_one_aside(m, part, i, uses)
+        if not read_with_pairs(m, part, i, uses)
+          read_one_aside(m, part, i, uses)
+
+# When all eight ints of 16 bits in 16 bytes are read one at a time and each is moved to the right as far, one instruction reads them, one moves them,
+# and each value only picks its ones.
+fn read_halves_together(m: Maker, part: Block)
+  let at = 0
+  while at + 1 < length(part.ops)
+    if is_moved_half(m, part, at)
+      share_halves(m, part, at)
+    at += 1
+
+fn is_moved_half(m: Maker, part: Block, at: int) -> bool
+  if at + 1 >= length(part.ops)
+    return false
+  let o = m.ops[part.ops[at]]
+  let down = m.ops[part.ops[at + 1]]
+  return o.used and o.kind == "wide_halves_all" and down.used and down.kind == "wide_half_down" and down.args[0] == part.ops[at]
+
+fn share_halves(m: Maker, part: Block, at: int)
+  let first = m.ops[part.ops[at]]
+  let by = m.ops[part.ops[at + 1]].n
+  let found: [int] = []
+  let low = first.n
+  let k = at
+  while k < length(part.ops)
+    let o = m.ops[part.ops[k]]
+    if is_moved_half(m, part, k) and o.args[0] == first.args[0] and m.ops[part.ops[k + 1]].n == by and o.size >= 0
+      push(found, k)
+      if o.n < low
+        low = o.n
+    else if o.used and has_effect(o) and o.kind != "ask_ahead" and not starts_with(o.kind, "check_")
+      k = length(part.ops)
+    k += 1
+  let there = filled(8, false)
+  let taken: [int] = []
+  for i in found
+    let o = m.ops[part.ops[i]]
+    let one = o.n - low
+    let two = one + o.size
+    if two < 16 and one % 2 == 0 and two % 2 == 0
+      there[one // 2] = true
+      there[two // 2] = true
+      push(taken, i)
+  # Nothing may be read that the program doesn't read itself. And the first one has to be among them, because they are read there.
+  for one in there
+    if not one
+      return
+  if not is_among(taken, at)
+    return
+  let eight = length(m.ops)
+  push(m.ops, Op(kind="wide_halves_twice", args=first.args, n=low, number=true, wide=true, used=true, part=first.part))
+  push(m.ops, Op(kind="wide_half_down", args=[eight], n=by, number=true, wide=true, used=true, part=first.part))
+  for i in taken
+    let o = m.ops[part.ops[i]]
+    let down = m.ops[part.ops[i + 1]]
+    o.used = false
+    down.kind = "wide_halves_pick"
+    down.args = [eight + 1]
+    down.n = (o.n - low) // 2
+    down.size = down.n + o.size // 2
+  let ops = slice(part.ops, 0, at)
+  push(ops, eight)
+  push(ops, eight + 1)
+  push_all(ops, slice(part.ops, at, length(part.ops)))
+  part.ops = ops
+
+# 32 bytes of a list that only one multiplication of pairs needs are read by that instruction itself, when nothing writes before it.
+fn read_with_pairs(m: Maker, part: Block, at: int, uses: [int]) -> bool
+  let v = part.ops[at]
+  if uses[v] != 1 or m.ops[v].kind != "wide_load"
+    return false
+  for i in at + 1..length(part.ops)
+    let o = m.ops[part.ops[i]]
+    if o.used and is_among(o.args, v)
+      if o.kind != "wide_byte_pairs" and o.kind != "wide_pairs" or m.ops[o.args[0]].inside or m.ops[o.args[1]].inside
+        return false
+      if o.args[0] == v
+        if o.kind == "wide_byte_pairs"
+          return false
+        o.args = [o.args[1], v]
+      m.ops[v].inside = true
+      return true
+    if o.used and has_effect(o) and not starts_with(o.kind, "check_")
+      return false
+  return false
 
 fn count_uses(m: Maker) -> [int]
   let out = filled(length(m.ops), 0)

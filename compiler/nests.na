@@ -135,7 +135,7 @@ fn lower_nest(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: int,
   bad = both(m, "or", false, bad, left)
   let sums_at = items_of(w, m, sums_list, tag)
   if length(n.sums_start) > 0
-    let start = fixed_value(w, m, p, n.sums_start[0], end)
+    let start = nest_fixed(w, m, p, n.sums_start[0], end)
     bad = both(m, "or", false, bad, start)
     bad = both(m, "or", false, bad, both(m, "sub", false, left, start))
     sums_at = both(m, "add", false, sums_at, both(m, "shl", false, start, whole_number(m, 2)))
@@ -269,7 +269,7 @@ fn place_nest_rows(w: Whole, m: Maker, p: Place, n: Nest, others: [int], last: i
     let left = both(m, "sub", false, size, both(m, "add", false, both(m, "mul", false, last, whole_number(m, row.step)), whole_number(m, row.top)))
     bad = both(m, "or", false, bad, left)
     if length(row.start) > 0
-      let start = fixed_value(w, m, p, row.start[0], end)
+      let start = nest_fixed(w, m, p, row.start[0], end)
       bad = both(m, "or", false, bad, start)
       bad = both(m, "or", false, bad, both(m, "sub", false, left, start))
       row.at = both(m, "add", false, row.at, both(m, "mul", false, start, whole_number(m, row.size)))
@@ -1261,6 +1261,9 @@ fn nest_way(w: Whole, n: Nest, e: Expr, times: int, way: NestWay) -> bool
       if one.kind == "name" and one.name == n.lane and times == 1 and way.each == 0 and nest_by(w, n, e.args[1 - i], way)
         way.each = 1
         return true
+    if times == 1 and length(way.start) == 0 and is_fixed_product(w, n, e)
+      push(way.start, e)
+      return true
     return false
   if times == 1 and length(way.start) == 0 and is_fixed(w, n.by[0], e, 4)
     push(way.start, e)
@@ -1272,6 +1275,22 @@ fn nest_way(w: Whole, n: Nest, e: Expr, times: int, way: NestWay) -> bool
     return false
   way.far += times
   return way.far <= 64
+
+# Whether this is a product of ints that stay the same in all rounds, such as `r * (count * 16)` in a loop over `r` around this one.
+fn is_fixed_product(w: Whole, n: Nest, e: Expr) -> bool
+  if e.kind == "int"
+    return e.value >= 0
+  if not is_plain(e) or not is_kind(e.type, "int")
+    return false
+  if e.kind == "*"
+    return is_fixed_product(w, n, e.args[0]) and is_fixed_product(w, n, e.args[1])
+  return e.kind == "name" and nest_name(n, e.name) < 0 and e.name != n.lane and is_fixed(w, n.by[0], e, 4)
+
+# The value of something that stays the same. Goes to `no` when it isn't certain that it's a small one.
+fn nest_fixed(w: Whole, m: Maker, p: Place, e: Expr, no: int) -> int
+  if e.kind == "*"
+    return steady(w, m, p, e, no)
+  return fixed_value(w, m, p, e, no)
 
 fn is_named(e: Expr, name: text) -> bool
   return e.kind == "name" and e.name == name

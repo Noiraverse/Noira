@@ -676,6 +676,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.226
+
+- **Faster:** loops for one row at a time whose products have a third side take about 20% less time for weights with 6 bits and 8% less for those with 4. The eight sizes in 16 bytes are now read and moved to the right together, and each register of products picks its own. Bytes that only one multiplication needs are read by the multiplication itself.
+- **Faster:** such a loop can stand in another one over the rows, with places such as `r * (count * 16) + s * 16`. A product of names that stay the same was too much for it before, and those loops took more than 100 times as long.
+
 ### 0.3.225
 
 - **Faster:** the loops for eight rows and several words at once take about 15% less time when only two products fit in 16 bits, as for weights with 6 bits and a third side. They now go through four rows of bytes at a time for all words, so that nothing has to wait in memory in between.
