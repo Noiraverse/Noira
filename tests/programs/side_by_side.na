@@ -108,6 +108,19 @@ fn odd_slowly(lanes: int, x: [number], sums: [number], start: int, n: int)
     for j in 0..lanes
       sums[start + j] -= (x[b] - 0.25) / (x[b * 3 + j] + 2.5) * sqrt(x[start + j + 9] + 1.0)
 
+# A scale that is a number with 16 bits, or one with 32, in front of each block.
+fn scaled(raw: bytes, x: [number], sums: [number], n: int)
+  for b in 0..n
+    let by = get_number16(raw, b * 34) - get_number(raw, b * 32 + 1000)
+    for j in 0..8
+      sums[j] += by * x[b * 8 + j]
+
+fn scaled_slowly(lanes: int, raw: bytes, x: [number], sums: [number], n: int)
+  for b in 0..n
+    let by = get_number16(raw, b * 34) - get_number(raw, b * 32 + 1000)
+    for j in 0..lanes
+      sums[j] += by * x[b * 8 + j]
+
 fn same(what: text, one: [number], two: [number])
   let block = bytes(8)
   let wrong = 0
@@ -168,6 +181,11 @@ fn main()
     odd(one, one, 30, min(n, 20))
     odd_slowly(8, two, two, 30, min(n, 20))
     same(f"{n} in the same list", one, two)
+    one = filled(8, 0.5)
+    two = filled(8, 0.5)
+    scaled(floats, x, one, n)
+    scaled_slowly(8, floats, x, two, n)
+    same(f"{n} with a scale each", one, two)
   let block = bytes(4)
   for bits in [0, 1, 1023, 1024, 15360, 31743, 31744, 32768, 49152, 64512]
     put_byte(block, 0, bits % 256)

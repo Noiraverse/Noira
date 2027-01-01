@@ -633,6 +633,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.199
+
+- **Faster:** in loops with sums side by side, `get_number(block, at)` and `get_number16(block, at)` can also be at a place that is the same for all eight, such as the scale of a block. Reading the scale of a block takes one instruction then, and no check in each round.
+
 ### 0.3.198
 
 - **Faster:** sums that lie side by side in a list stay in registers, eight in each, on Windows and Linux with an x64 processor. That is for a loop with `for j in 0..8` inside of it, where each line is like `sums[t * 8 + j] += by * a[b * 32 + t * 8 + j]`. Around the inner loop there can be others with up to 16 rounds, such as `for t in 0..4`, so that several registers take turns. Besides items, the numbers can come from `get_number`, `get_number16`, and `number(...)` around products of bytes, always two that are next to each other. Multiplying two tables with 1024 rows and columns this way takes 8 ms on four cores, where three plain loops take 35.

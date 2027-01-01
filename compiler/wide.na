@@ -18,7 +18,7 @@ noira 1
 # `wide_int_beside` adds each two ints beside each other, four of the first value and four of the second, both in halves. `wide_int_halves` adds
 # the last four to the first four, and `wide_one_int` and `wide_one_number` are one of those first four.
 #
-# `wide_from_halves` reads eight numbers with 16 bits, and `wide_fused` is `multiply_add` for eight.
+# `wide_from_halves` reads eight numbers with 16 bits, `wide_one_half` one of them that it has eight times, and `wide_fused` is `multiply_add` for eight.
 #
 # With 64 as `n`, `wide_all`, `wide_add`, `wide_sub`, `wide_mul`, `wide_div` and `wide_root` work with 4 numbers that have 64 bits.
 #
@@ -195,6 +195,10 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_from_halves"
     # vcvtph2ps
     wide_spot(a, 2, 1, 19, to, 0, spot_of(f, a, o))
+  else if kind == "wide_one_half"
+    # vpbroadcastw ymm0, [spot]; vcvtph2ps to, xmm0
+    wide_spot(a, 2, 1, 121, 16, 0, spot_of(f, a, o))
+    wide_reg(a, 2, 1, 19, to, 0, 16)
   else if kind == "wide_fused"
     write_fused(f, a, o, to)
   else if kind == "wide_half_signs"

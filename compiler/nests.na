@@ -493,10 +493,17 @@ fn nest_number(w: Whole, m: Maker, p: Place, n: Nest, e: Expr) -> int
       size = 2
       kind = "wide_from_halves"
     let way = NestWay()
-    if not nest_way(w, n, e.args[1], 1, way) or way.lane != size
+    if not nest_way(w, n, e.args[1], 1, way) or way.lane != size and way.lane != 0
       blame_number(w, "nests", e, false)
       return -1
-    let row = nest_row(w, n, e.args[0], way, 1, size * 8)
+    let count = 8
+    if way.lane == 0
+      # The same one eight times.
+      count = 1
+      kind = "wide_one"
+      if size == 2
+        kind = "wide_one_half"
+    let row = nest_row(w, n, e.args[0], way, 1, size * count)
     if row < 0 or not n.making
       return smaller_of_two(row, 0)
     return nest_load(m, n, kind, row, way.off)
