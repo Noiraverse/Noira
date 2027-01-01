@@ -676,6 +676,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.225
+
+- **Faster:** the loops for eight rows and several words at once take about 15% less time when only two products fit in 16 bits, as for weights with 6 bits and a third side. They now go through four rows of bytes at a time for all words, so that nothing has to wait in memory in between.
+
 ### 0.3.224
 
 - **Fixed:** a function that used one name for two lists, one after the other, could get wrong numbers without a message. That happened when they had items of different types, such as an `[int]` in a loop and a `[number]` after it, and when the first one was another name for a list that the function got. Programs where each list in a function has its own name weren't affected.

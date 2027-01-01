@@ -85,8 +85,8 @@ record NestSums off=0 far=0 place=0 size=8
 # `skip` how many there were before. With `asks`, the lowest of all bytes that may not be -128 is kept along the way, and `lowest` is where `values`
 # has those. `inside` is the function at hand, `lanes_from` says from which one on the `names` belong to the inner loop, and `failed` is where a round goes that
 # reads something that isn't there. With `single`, it is for `single.na`, and `numbers` are those that get another value. `adds` says whether the
-# inner loop adds up ints. `pass`, `round`, `late`, `early`, `early_at`, `read` and `near` are for `sums_first`.
-record Nest by:[Sure] width=8 chunk=0 skip=0 asks=false lowest=-1 making=false names:[NestName] lane="" rows:[NestRow] sums_in:[Expr] sums_start:[Expr] sums_by:[Expr] sums:[NestSums] lists:[Expr] ones:[Expr] ones_at:[int] wholes:[int] wholes_at:[int] done:[int] sure:[Expr] inner=0 most=0 pass=-1 late=false early:[NestName] early_at=0 read:[NestWay] near:[Dot] inside:[Place] lanes_from=1000000 spots:[NestSpot] failed=-1 single=false round=0 adds=false numbers:[text]
+# inner loop adds up ints. `tight` says that only few products fit in 16 bits. `pass`, `round`, `many`, `late`, `early`, `early_at`, `read` and `near` are for `sums_first`.
+record Nest by:[Sure] width=8 chunk=0 skip=0 asks=false lowest=-1 making=false names:[NestName] lane="" rows:[NestRow] sums_in:[Expr] sums_start:[Expr] sums_by:[Expr] sums:[NestSums] lists:[Expr] ones:[Expr] ones_at:[int] wholes:[int] wholes_at:[int] done:[int] sure:[Expr] inner=0 most=0 pass=-1 late=false early:[NestName] early_at=0 read:[NestWay] near:[Dot] inside:[Place] lanes_from=1000000 spots:[NestSpot] failed=-1 single=false round=0 many=1 tight=false adds=false numbers:[text]
 
 # Where a `placed` row begins in this round: `at` is the address for the int `v`.
 record NestSpot row=0 v=0 at=0
@@ -500,7 +500,14 @@ fn sums_first(w: Whole, m: Maker, p: Place, n: Nest, s: Stmt) -> bool
     return false
   let before = n.inner
   n.early = []
+  n.many = 1
+  if n.tight and by_fours(loops[0])
+    # Otherwise, what each round of `s` has still to multiply would need more registers than there are. So it does four rows of bytes in its turn, and has
+    # nothing left then.
+    n.many = 4
   for i in 0..rounds
+    if i % n.many > 0
+      continue
     n.pass = i
     n.early_at = 0
     n.read = []
@@ -512,6 +519,15 @@ fn sums_first(w: Whole, m: Maker, p: Place, n: Nest, s: Stmt) -> bool
   n.early_at = 0
   n.done = []
   n.inner = before
+  return true
+
+# Whether each loop without others in it has 4 rounds, or 8 and so on.
+fn by_fours(s: Stmt) -> bool
+  if not has_loop(s.body)
+    return (s.args[1].value - s.args[0].value) % 4 == 0
+  for inner in s.body
+    if inner.kind == "range" and not by_fours(inner)
+      return false
   return true
 
 # How many rounds all loops without others in them have together. Too many when a loop with others also adds something up itself.
@@ -600,7 +616,7 @@ fn nest_whole_loop(w: Whole, m: Maker, n: Nest, s: Stmt, names: int) -> bool
   for i in s.args[0].value..s.args[1].value
     if inmost
       n.round += 1
-      if n.pass >= 0 and n.round - 1 != n.pass
+      if n.pass >= 0 and (n.round <= n.pass or n.round > n.pass + n.many)
         continue
     push(n.names, NestName(name=s.name, way="fixed", n=i))
     for inner in s.body
@@ -656,7 +672,7 @@ fn nest_fours(w: Whole, m: Maker, n: Nest, e: Expr, sum: NestName) -> bool
         return false
     if not nest_pair(w, m, n, terms[i * 4].args[0], terms[i * 4].args[1], 4, 0, read, near, sum) and not nest_pair(w, m, n, terms[i * 4].args[1], terms[i * 4].args[0], 4, 0, read, near, sum)
       return false
-  if n.pass >= 0 and length(sum.scale) == 0 and sum.most_halves * 2 > 32767
+  if n.pass >= 0 and (length(sum.scale) == 0 and sum.most_halves * 2 > 32767 or n.many > 1 and n.round == n.pass + n.many)
     # The next ones don't fit as well. Until then, the others would need the register more.
     nest_halves_in(m, n, sum)
   return true
@@ -721,6 +737,7 @@ fn nest_pair(w: Whole, m: Maker, n: Nest, left: Expr, right: Expr, first: int, s
     return false
   # Two products fit in 16 bits. Several such sums may, too.
   if sum.most_halves + most > 32767
+    n.tight = n.tight or length(sum.scale) > 0
     nest_halves_in(m, n, sum)
   if n.making
     let pairs = wide_op(m, "wide_byte_pairs", [one, two])
