@@ -10,7 +10,8 @@ noira 1
 # has it eight times.
 #
 # `wide_half_...` is the same with 16 ints of 16 bits, which are never below 0. `wide_half_bytes` makes them from 16 bytes, and
-# `wide_store_halves` writes those up to 255 as 16 bytes.
+# `wide_store_halves` writes those up to 255 as 16 bytes. `wide_read_halves` makes 8 ints of 32 bits from 8 of 16 bits with a sign, and
+# `wide_store_int_halves` writes the last 16 bits of 8 ints.
 #
 # `wide_pairs` takes 16 ints of 16 bits with a sign from each side, and gives the 8 sums of two products beside each other. `wide_half_signs`
 # and `wide_signs` make 16 or 8 ints of bytes with a sign, and `wide_int_sum` adds up 8 ints whose sum fits in 32 bits.
@@ -92,6 +93,23 @@ fn write_wide(f: Fast, a: Code, o: Op)
     let spot = spot_of(f, a, o)
     at = length(a.code)
     wide_spot(a, 1, 1, 214, 16, 0, spot)
+    make_half(a, at)
+    return
+  if kind == "wide_store_int_halves"
+    let from = held_wide(f, a, o.args[2], 16)
+    # vpslld ymm0, from, 16; vpsrad ymm0, ymm0, 16; vextracti128 xmm1, ymm0, 1; vpackssdw xmm0, xmm0, xmm1; vmovups [spot], xmm0
+    wide_reg(a, 1, 1, 114, 6, 16, from)
+    push(a.code, 16)
+    wide_reg(a, 1, 1, 114, 4, 16, 16)
+    push(a.code, 16)
+    wide_reg(a, 3, 1, 57, 16, 0, 17)
+    push(a.code, 1)
+    let at = length(a.code)
+    wide_reg(a, 1, 1, 107, 16, 16, 17)
+    make_half(a, at)
+    let spot = spot_of(f, a, o)
+    at = length(a.code)
+    wide_spot(a, 1, 0, 17, 16, 0, spot)
     make_half(a, at)
     return
   if kind == "wide_store_halves"
@@ -290,6 +308,9 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_half_bytes"
     # vpmovzxbw
     wide_spot(a, 2, 1, 48, to, 0, spot_of(f, a, o))
+  else if kind == "wide_read_halves"
+    # vpmovsxwd
+    wide_spot(a, 2, 1, 35, to, 0, spot_of(f, a, o))
   else if kind == "wide_signs"
     # vpmovsxbd
     wide_spot(a, 2, 1, 33, to, 0, spot_of(f, a, o))
@@ -318,7 +339,8 @@ fn write_wide(f: Fast, a: Code, o: Op)
     push(a.code, 177)
     wide_half_reg(a, 1, 1, 254, to, 16, 17)
   else if kind == "wide_long_total"
-    # vextracti128 xmm1, from, 1; vpaddq xmm0, from, xmm1; vpunpckhqdq xmm1, xmm0, xmm0; vpaddq xmm0, xmm0, xmm1; vmovq rax, xmm0; vcvtsi2ss to, xmm0, rax
+    # vextracti128 xmm1, from, 1; vpaddq xmm0, from, xmm1; vpunpckhqdq xmm1, xmm0, xmm0; vpaddq xmm0, xmm0, xmm1; vmovq rax, xmm0; vxorps xmm0, xmm0, xmm0
+    # vcvtsi2ss to, xmm0, rax. What else is in `xmm0` goes along, and processors are very slow with such small numbers as the bits of an int can be.
     let from = held_wide(f, a, o.args[0], 16)
     wide_reg(a, 3, 1, 57, from, 0, 17)
     push(a.code, 1)
@@ -328,6 +350,7 @@ fn write_wide(f: Fast, a: Code, o: Op)
     let at = length(a.code)
     wide_half_reg(a, 1, 1, 126, 16, 0, 0)
     a.code[at + 2] = a.code[at + 2] + 128
+    wide_half_reg(a, 1, 0, 87, 16, 16, 16)
     at = length(a.code)
     wide_half_reg(a, 1, 2, 42, to, 16, 0)
     a.code[at + 2] = a.code[at + 2] + 128

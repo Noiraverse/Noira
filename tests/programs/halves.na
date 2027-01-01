@@ -1,0 +1,119 @@
+# Rows of ints with 16 bits that are worked out several at a time, and what has to stop.
+
+
+fn fill(b: bytes, seed: int)
+  let x = seed
+  for i in 0..length(b)
+    x = (x * 1103515245 + 12345) % 2147483648
+    put_byte(b, i, shift_right(x, 12) % 256)
+
+fn mixed(b: bytes) -> int
+  let out = 7
+  for i in 0..length(b)
+    out = (out * 31 + get_byte(b, i)) % 1000000007
+  return out
+
+fn scaled(out: bytes, bits: bytes, ratios: bytes, count: int)
+  for i in 0..count
+    put_int16(out, i * 2, get_byte(bits, i) * get_byte(ratios, i))
+
+fn with_signs(out: bytes, bits: bytes, ratios: bytes, count: int)
+  for i in 0..count
+    put_int16(out, i * 2, (bit_xor(get_byte(bits, i), 128) - 128) * get_byte(ratios, i))
+
+fn from_halves(out: bytes, a: bytes, b: bytes, count: int)
+  for i in 0..count
+    put_int16(out, i * 2, shift_right(get_int16(a, i * 2) * get_int16(b, i * 2), 16))
+
+fn bytes_times(out: bytes, a: bytes, b: bytes, count: int)
+  for i in 0..count
+    put_int16(out, i * 2, bit_and(get_byte(a, i), 15) * bit_and(get_int16(b, i * 2), 2047))
+
+fn in_place(out: bytes, a: bytes, count: int)
+  for i in 0..count
+    put_int16(out, i * 2, shift_right(get_int16(out, i * 2), 1) + get_byte(a, i))
+
+fn some(out: bytes, a: bytes, count: int)
+  for i in 0..count
+    if get_byte(a, i) > 99
+      put_int16(out, i * 2, get_byte(a, i) * 200)
+
+fn set_and_read(out: bytes, a: bytes, sums: bytes, count: int)
+  for i in 0..count
+    put_int16(out, i * 2, get_byte(a, i) * 257)
+    put_int32(sums, i * 4, get_int16(out, i * 2))
+
+fn read_ahead(out: bytes, count: int)
+  for i in 0..count
+    put_int16(out, i * 2 + 2, bit_and(get_int16(out, i * 2) + 1, 32767))
+
+fn too_large(out: bytes, a: bytes, count: int)
+  for i in 0..count
+    put_int16(out, i * 2, get_byte(a, i) * 400)
+
+fn total(a: bytes, b: bytes, count: int) -> int
+  let sum = 0
+  for i in 0..count
+    sum += get_byte(a, i) * get_int16(b, i * 2)
+  return sum
+
+fn total_halves(a: bytes, b: bytes, count: int) -> int
+  let sum = 0
+  for i in 0..count
+    sum += get_int16(a, i * 2) * get_int16(b, i * 2)
+  return sum
+
+fn widened(out: bytes, a: bytes, count: int)
+  for i in 0..count
+    put_int32(out, i * 4, get_int16(a, i * 2) * 3)
+
+fn main()
+  let a = bytes(400)
+  let b = bytes(400)
+  fill(a, 1)
+  fill(b, 2)
+  let out = bytes(402)
+  let wide = bytes(800)
+  for count in [0, 1, 7, 8, 9, 15, 16, 17, 31, 64, 75, 200]
+    fill(out, count)
+    scaled(out, a, b, count)
+    let all = [mixed(out)]
+    with_signs(out, a, b, count)
+    push(all, mixed(out))
+    from_halves(out, a, b, count)
+    push(all, mixed(out))
+    bytes_times(out, a, b, count)
+    push(all, mixed(out))
+    in_place(out, a, count)
+    push(all, mixed(out))
+    some(out, a, count)
+    push(all, mixed(out))
+    set_and_read(out, a, wide, count)
+    push(all, mixed(out))
+    push(all, mixed(wide))
+    read_ahead(out, count)
+    push(all, mixed(out))
+    push(all, total(a, b, count))
+    push(all, total_halves(a, b, count))
+    widened(wide, a, count)
+    push(all, mixed(wide))
+    let line = f"{count}:"
+    for n in all
+      line += f" {n}"
+    print(line)
+  # The lowest and the highest, also in both sides at once.
+  for i in 0..200
+    put_int16(a, i * 2, -32768)
+    put_int16(b, i * 2, -32768)
+  from_halves(out, a, b, 200)
+  print(f"{total_halves(a, b, 200)} {get_int16(out, 0)} {get_int16(out, 398)}")
+  # The same block on both sides.
+  in_place(a, a, 200)
+  print(mixed(a))
+  if length(args()) > 0 and args()[0] == "far"
+    scaled(out, a, b, 202)
+  fill(a, 5)
+  for i in 0..30
+    put_byte(a, i, 9)
+  put_byte(a, 21, 255)
+  too_large(out, a, 30)

@@ -655,9 +655,15 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.219
+
+- **Faster:** the loops for eight rows and several words at once can have a third side for each row too, as in `(four products) * shift_right(get_int16(sizes, at + j * 2), 3)`, and other loops with few rounds around them. 2048 weights and four words take 143 instead of 7900 ns that way. Without the `shift_right`, such sums could need more than 32 bits, and then it stays one at a time.
+- **Faster:** loops that fill a row with `put_int16`, such as `put_int16(out, i * 2, get_byte(a, i) * get_byte(b, i))`, or that read one with `get_int16`, in rows, sums and `if`. 64 products take 8 instead of 57 ns. It has to be certain that each value fits in 16 bits, and `bit_and` can say so: `bit_and(get_byte(a, i), 63) * bit_and(get_byte(b, i), 63) * 8`.
+- **Fixed:** sums from the loops of 0.3.218 took up to ten times as long when some of the ints with 16 bits were below 0. Now that makes no difference.
+
 ### 0.3.218
 
-- **Faster:** loops that add up products of bytes into an int and make one number of it in each round, as for a row of weights with few bits and a column. The products can have a third side that stays the same for 16 or 32 of them: `total += bit_and(get_byte(raw, at + i), 15) * (bit_xor(get_byte(a, from + i), 128) - 128) * get_int16(sizes, place + i // 16 * 2)` with `for i in 0..32`, several such loops, and `sum = multiply_add(steps[s], number(total), sum)` behind them. 2048 weights with 4 bits take 69 instead of 1290 ns that way, and with 6 bits 136 instead of 6400. The int is as exact as before. With `shift_right(get_int16(...), 3)`, it is certain that 32 bits are enough, and then it takes 57 and 100 ns.
+- **Faster:** loops that add up products of bytes into an int and make one number of it in each round, as for a row of weights with few bits and a column. The products can have a third side that stays the same for 16 or 32 of them: `total += bit_and(get_byte(raw, at + i), 15) * (bit_xor(get_byte(a, from + i), 128) - 128) * get_int16(sizes, place + i // 16 * 2)` with `for i in 0..32`, several such loops, and `sum = multiply_add(steps[s], number(total), sum)` behind them. 2048 weights with 4 bits take 69 instead of 2800 ns that way, and with 6 bits 136 instead of 6900. Written with an int for each size, those with 4 bits took 347 ns. The int is as exact as before. With `shift_right(get_int16(...), 3)`, it is certain that 32 bits are enough, and then it takes 57 and 100 ns.
 - **Faster:** so do sums of products where a side has 16 bits, such as `sum += get_byte(a, s * 8 + i) * get_int16(b, s * 16 + i * 2)` with 8, 16, 32, 48 or 64 rounds, in about a fifth of the time. Of two times `get_int16`, one needs `bit_and` or `shift_right` around it, so that it isn't too large.
 
 ### 0.3.217

@@ -1761,6 +1761,8 @@ fn spot_with(f: Fast, a: Code, o: Op, one: int, two: int) -> Spot
       out.scale = 3
     else if o.size == 4
       out.scale = 2
+    else if o.size == 2 and is_in(["wide_load", "wide_store", "wide_read_halves", "wide_store_int_halves"], o.kind)
+      out.scale = 1
     let index = f.ops[o.args[1]]
     if index.kind == "const" and index.n >= 0 and index.n < 1000000
       out.more += shift_left(index.n, out.scale)

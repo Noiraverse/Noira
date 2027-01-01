@@ -123,8 +123,12 @@ fn write_dots(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int)
       let kind = "wide_store"
       if row.size == 1
         kind = "wide_store_bytes"
+      if row.size == 2
+        kind = "wide_store_int_halves"
       if l.halves
         kind = "wide_store_halves"
+        if row.size == 2
+          kind = "wide_store"
       if l.bytes
         kind = "wide_store"
       add_op(m, Op(kind=kind, args=[row.at, l.at, l.held], n=bytes_off(row) + l.further * row.size, size=row.size))
@@ -182,8 +186,12 @@ fn load_row(m: Maker, l: Dots, row: Row) -> int
   let kind = "wide_load"
   if row.size == 1
     kind = "wide_bytes"
+  if row.size == 2
+    kind = "wide_read_halves"
   if l.halves
     kind = "wide_half_bytes"
+    if row.size == 2
+      kind = "wide_load"
   if l.bytes
     kind = "wide_load"
   return load_places(m, l, row, kind)
@@ -264,7 +272,7 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
         v = s.args[1]
         if v.kind == "call" and v.name == "@int32"
           v = v.args[0]
-      if size != 1
+      if size == 4
         l.large = true
       let row = row_of(w, l, e, size)
       if row < 0
@@ -276,7 +284,7 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
       if not d.fits or d.low < -2147483648 or d.high > 4294967295
         return blame(w, pass_of(l), s.line, "could need more than 32 bits for one value")
       # Whatever doesn't fit has to stop the program.
-      if size == 1 and (d.low < 0 or d.high > 255) or e.kind == "index" and not has_sign(d)
+      if size == 1 and (d.low < 0 or d.high > 255) or size == 2 and (d.low < -32768 or d.high > 65535) or e.kind == "index" and not has_sign(d)
         return blame(w, pass_of(l), s.line, "sets " + quoted(e) + " to something that may not fit in there")
       if l.making and mask >= 0
         l.held = wide_op(m, "wide_pick", [mask, d.v, held_dots(m, l)])
@@ -318,7 +326,7 @@ fn puts_row(w: Whole, l: Dots, s: Stmt) -> bool
     return false
   let e = s.args[0]
   if s.kind == "call"
-    return is_built_in(w, e, "put_int32") or length(l.by) > 0 and is_built_in(w, e, "put_byte")
+    return is_built_in(w, e, "put_int32") or length(l.by) > 0 and (is_built_in(w, e, "put_byte") or not w.arm and is_built_in(w, e, "put_int16"))
   return s.kind == "set" and length(l.by) > 0 and s.op == "" and s.name == "" and e.kind == "index" and is_plain(e) and is_small_list(e.args[0].type)
 
 fn is_small_list(type: text) -> bool
@@ -504,6 +512,17 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
     if row < 0
       return none_of_it
     let out = Dot(fits=true, high=255)
+    if l.making and row == l.writes
+      out.v = held_dots(m, l)
+    else if l.making
+      out.v = load_row(m, l, l.rows[row])
+    return out
+  if length(l.by) > 0 and not w.arm and is_built_in(w, e, "get_int16")
+    let row = row_of(w, l, e, 2)
+    # What was set up to 65535 in this round has a sign when it's read, so that isn't for this.
+    if row < 0 or row == l.writes and not l.making
+      return none_of_it
+    let out = Dot(fits=true, low=-32768, high=32767)
     if l.making and row == l.writes
       out.v = held_dots(m, l)
     else if l.making
