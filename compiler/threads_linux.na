@@ -16,6 +16,52 @@ fn count_cores() -> int
     return 1
   return out
 
+# How many cores those belong to. Many processors have two for each core, which share what it can do. Linux has a folder for each of them,
+# where a file names those of the same core, such as `0,8`, and one for all says whether any core has two. Without that file, each counts.
+fn count_real_cores() -> int
+  let some = alloc(1120)
+  if first_number("/sys/devices/system/cpu/smt/active", some) != 1
+    return count_cores()
+  let set = some + 32
+  let seen = some + 1056
+  # More than 512 don't matter, because a crew has at most 64 threads.
+  let size = system(204, 0, 1024, set, 0, 0, 0)
+  if size > 64
+    size = 64
+  let out = 0
+  for i in 0..size * 8
+    if bit_and(shift_right(load_byte(set + i / 8), i % 8), 1) == 0
+      continue
+    let core = first_number("/sys/devices/system/cpu/cpu" + text(i) + "/topology/thread_siblings_list", some)
+    if core < 0 or core > 511
+      return count_cores()
+    let bit = shift_left(1, core % 8)
+    let old = load_byte(seen + core / 8)
+    if bit_and(old, bit) == 0
+      store_byte(seen + core / 8, old + bit)
+      out += 1
+  if out < 1
+    return 1
+  return out
+
+# The number that a file begins with, or -1. `room` has 32 bytes for it.
+fn first_number(path: text, room: int) -> int
+  # 257 is openat, 0 read and 3 close.
+  let file = system(257, -100, ended(path), 524288, 0, 0, 0)
+  if file < 0
+    return -1
+  let size = system(0, file, room, 32, 0, 0, 0)
+  system(3, file, 0, 0, 0, 0, 0)
+  let out = -1
+  for i in 0..size
+    let digit = load_byte(room + i) - 48
+    if digit < 0 or digit > 9
+      return out
+    if out < 0
+      out = 0
+    out = out * 10 + digit
+  return out
+
 # As much stack as the first thread has. It only takes memory once it is used.
 fn size_of_stack() -> int
   return 1073741824

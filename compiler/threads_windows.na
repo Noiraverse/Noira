@@ -1,11 +1,47 @@
 noira 1
 # Threads on Windows for x64. `threads.na` says more.
 
-# How many this computer has.
+# Which processors the program may use, one bit for each, or 0 on a computer with more than 64, which Windows divides into groups.
+fn own_processors() -> int
+  let out = alloc(16)
+  store(out, 0)
+  # -1 is this program.
+  if half(win_GetProcessAffinityMask(-1, out, out + 8)) == 0 or half(win_GetActiveProcessorCount(65535)) > 64
+    return 0
+  return load(out)
+
+# How many this program may use.
 fn count_cores() -> int
-  let out = bit_and(win_GetActiveProcessorCount(65535), 65535)
+  let bits = own_processors()
+  let out = 0
+  if bits == 0
+    out = half(win_GetActiveProcessorCount(65535))
+  while bits != 0
+    bits = bit_and(bits, bits - 1)
+    out += 1
   if out < 1
     return 1
+  return out
+
+# How many cores those belong to. Many processors have two for each core, which share what it can do. Windows makes a list with 32 bytes
+# for each part of the processor: which bits belong to it, and at 8 a 0 when it's a core.
+fn count_real_cores() -> int
+  let bits = own_processors()
+  let size = alloc(8)
+  store(size, 0)
+  win_GetLogicalProcessorInformation(0, size)
+  let room = half(load(size))
+  if bits == 0 or room == 0
+    return count_cores()
+  let list = alloc(room)
+  if half(win_GetLogicalProcessorInformation(list, size)) == 0
+    return count_cores()
+  let out = 0
+  for i in 0..half(load(size)) / 32
+    if load_byte(list + i * 32 + 8) == 0 and bit_and(load(list + i * 32), bits) != 0
+      out += 1
+  if out < 1
+    return count_cores()
   return out
 
 # 208 has what Windows calls the thread. Its stack can be as large as that of the first one, and only takes memory once it is used.

@@ -452,7 +452,8 @@ The program does exactly the same as without `at once`, on every computer and ea
 - A loop with `at once` inside another one runs on the core of its round.
 - `blend(photo, photo, ...)` hands over the same list twice. Noira can't always see that when it checks the program, so the loop looks for it when it begins, and then runs one round after the other.
 - The threads start with the first such loop and wait for the next one. Threads that wait for more join a loop at once, and after a millisecond without one they sleep, so a loop of a few microseconds runs on one core. It pays off most when each round has much to do, so put `at once` on the outer loop.
-- `core_count()` gives how many cores such a loop uses, at most 64, and 1 where it runs on one core. A program can choose by that how many parts it makes of its work.
+- The loop uses one thread for each core that the program may use, also where the processor has room for two on each. Whoever starts the program can choose another number, up to 64, with `NOIRA_CORES` in its environment: `NOIRA_CORES=12 ./server`. The result is the same with each number. Try some when a program calculates for long, because the best one depends on what it does.
+- `core_count()` gives how many threads such a loop uses, at most 64, and 1 where it runs on one core. A program can choose by that how many parts it makes of its work.
 - It works in programs for Windows and Linux on x64 processors. Elsewhere, and in libraries for other programs, the loop runs on one core.
 
 ### Shaders
@@ -653,6 +654,13 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.216
+
+- **Faster:** loops with `at once` no longer slow down when there are more threads than free cores. A thread without work now lets others have its core, so one that was stopped in the middle of its part goes on. Eight threads on four cores took twice as long as four, and now take the same time. It helps as well when another program is busy.
+- **Changed:** these loops use one thread for each core, and not two on processors that have room for two on each. Two share the memory and the sums of their core, so they gain little.
+- **New:** `NOIRA_CORES=12 ./server` chooses how many threads the loops of a program use. The result is the same with each number.
+- **Fixed:** on Windows, such loops only count the processors that the program may use, as with `start /affinity`.
 
 ### 0.3.215
 

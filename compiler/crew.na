@@ -4,7 +4,7 @@ noira 1
 # Where programs have only one thread, `no_crew.na` takes its place. The functions here with the same names as in `memory.na` and
 # `runtime.na` take the place of those.
 #
-# The first such loop starts one thread for each core of the processor but one, and they stay. The rounds are cut into parts, in order, and each
+# The first such loop starts one thread for each core of the processor but one, and they stay. `NOIRA_CORES` can say another number. The rounds are cut into parts, in order, and each
 # thread takes the next one when it is done with the last. The first thread never waits for others to come: it puts the loop where they can see
 # it and begins. A thread without work looks for the next loop for a moment, because it often comes soon, and then sleeps. Waking it takes a few
 # microseconds, so that only happens in a loop that takes longer. When no part is left, the first thread closes the loop and waits for those that
@@ -103,6 +103,11 @@ fn do_rounds(which: int, block: int, from: int, to: int, alone: bool)
 fn awake_for() -> int
   return 3000000
 
+# After this, a thread that looks for the next loop lets others have its core in between. One of those may be a thread that is in the middle of its
+# part while all others wait for it.
+fn alone_for() -> int
+  return 30000
+
 # Ticks are about a third of a nanosecond long. A loop that takes less than this isn't worth telling anybody.
 fn tiny_loop() -> int
   return 6000
@@ -130,15 +135,30 @@ fn threads_of_crew() -> int
     return 1
   return load(crew + 264) + 1
 
+# How many threads the loops use, with the first one: what whoever started the program set `NOIRA_CORES` to, or one for each core. Two on the
+# same core share its memory and its sums, so they gain little, and with one for each processor nothing is left for other programs: as soon as
+# one of those runs, a thread has to stop in the middle of its part, and all others wait for it.
+fn wanted_threads() -> int
+  let wish = environment_of("NOIRA_CORES")
+  let out = 0
+  for i in 0..length(wish)
+    let digit = load_byte(address(wish) + 8 + i) - 48
+    if digit < 0 or digit > 9 or out > most_threads()
+      break
+    out = out * 10 + digit
+  if out == 0
+    out = count_real_cores()
+  if out > most_threads()
+    return most_threads()
+  return out
+
 # The crew of this program. It gets one the first time.
 fn crew_here() -> int
   let all_pieces = pieces()
   let old = load(all_pieces + 2864)
   if old != 0
     return old
-  let count = count_cores()
-  if count > most_threads()
-    count = most_threads()
+  let count = wanted_threads()
   let crew = bit_and(more_memory(2624 + most_threads() * 64 + count * size_for_thread()) + 63, -64)
   store(all_pieces + 2864, crew)
   store(crew + 248, all_pieces)
@@ -177,6 +197,8 @@ fn thread_begins()
     let start = ticks()
     while loop == seen or bit_and(loop, 1) == 0
       a_moment()
+      if ticks() - start > alone_for()
+        let_others()
       loop = load(crew + 384)
       if ticks() - start > awake_for() and (loop == seen or bit_and(loop, 1) == 0)
         # It says that it sleeps before it looks once more, and the others look at this after they put a loop there.
