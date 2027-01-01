@@ -1,0 +1,44 @@
+# What a `compute fn` becomes. A changed hash is no mistake by itself, but then `spirv-val --target-env vulkan1.0` has to accept both
+# files that this program writes.
+record Plan rows=0 inner=0 wide=0
+record Item at:vec3 kind=0
+
+bind plan: Plan at 0
+bind left: [number] at 1
+bind right: [number] at 2
+bind product: [number] at 3
+
+bind items: [Item] at 0
+bind marks: [ivec4] at 1
+
+# One number of a table times a table.
+compute fn multiply(index: int)
+  if index >= plan.rows * plan.wide
+    return
+  let row = index // plan.wide
+  let column = index % plan.wide
+  let sum = 0.0
+  for k in 0..plan.inner
+    sum += left[row * plan.inner + k] * right[k * plan.wide + column]
+  product[index] = sum
+
+shader fn mark(i: int)
+  marks[i].yz = marks[i].zy + 10
+  marks[i][3] = i
+  marks[i].x += 5
+
+compute fn change(index: int)
+  let old = items[index]
+  items[index] = Item(at=old.at * 2.0, kind=old.kind + index)
+  items[index].at.y = 7.0
+  mark(index)
+
+fn main()
+  for code in [spirv(multiply), spirv(change)]
+    print(f"{code[0]} {code[1]} {code[2]} {code[3]} {length(code) % 4}")
+    let hash = 0
+    for i in 0..length(code)
+      hash = bit_and(hash * 31 + code[i], 4294967295)
+    print(hash)
+  try write_file("multiply.spv", spirv(multiply))
+  try write_file("change.spv", spirv(change))

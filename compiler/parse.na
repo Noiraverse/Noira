@@ -52,8 +52,9 @@ record Fixed file=0 line=0 col=0 name="" type="" value:Expr state=0 used=false
 # `pe.na` makes of all libraries, where a 0 follows each one. `exported` is for one with `export`, which other programs can call.
 # `callback` is for one with that word, whose address a library can call.
 # `fails` is for one with `or mistake`, and `reached` is what `uses` says about it.
-# `shader` is `vertex`, `pixel` or `shader` for those that run on the graphics card, and `pixels` what it uses that only works in pixels.
-record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false callback=false shader="" pixels="" broken=false effects=0 fails=false fresh=false reached=false stops=false
+# `shader` is `vertex`, `pixel`, `compute` or `shader` for those that run on the graphics card, `pixels` what it uses that only works
+# in pixels, and `writes` the list that it changes, which only works in `compute`.
+record Function file=0 line=0 col=0 name="" params:[Param] gives="" body:[Stmt] outside="" slot=0 exported=false callback=false shader="" pixels="" writes="" broken=false effects=0 fails=false fresh=false reached=false stops=false
 
 # `taken` is whether the function becomes the owner.
 record Param file=0 line=0 col=0 name="" type="" taken=false
@@ -194,10 +195,10 @@ fn is_other_start(p: Parser) -> bool
       return true
   return false
 
-# `vertex`, `pixel` or `shader` in front of `fn`, or "".
+# `vertex`, `pixel`, `compute` or `shader` in front of `fn`, or "".
 fn shader_word(p: Parser) -> text
   if p.rules == newest_rules() and is_next(p, "fn")
-    for word in ["vertex", "pixel", "shader"]
+    for word in ["vertex", "pixel", "compute", "shader"]
       if is(p, word)
         return word
   return ""

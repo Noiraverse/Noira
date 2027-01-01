@@ -1,5 +1,5 @@
 noira 1
-# Checks `vertex fn`, `pixel fn` and `shader fn`, which run on a graphics card, and turns them into SPIR-V. `spirv(sky)` in a
+# Checks `vertex fn`, `pixel fn`, `compute fn` and `shader fn`, which run on a graphics card, and turns them into SPIR-V. `spirv(sky)` in a
 # program becomes a text with that, and after the checker nothing is left of the shaders themselves.
 #
 # Values here are numbers and ints with 32 bits, bools, and up to four of them together: `vec2` to `vec4` and `ivec2` to
@@ -15,8 +15,8 @@ use types
 
 # `quiet` is for shaders that were checked already. With `alone`, only one function is written, to see what is wrong with it.
 # `waiting` are the functions that others called and that still have to be written. `used` are the names of `bind` that the shader needs,
-# `with_reader` the pictures that it reads with a reader of their own, and `asks_place` whether it uses `position`.
-record Shading c:Checker program:Program s:Spirv quiet=false alone=false waiting:[Function] made:[text] places:[CardNamed] f:Function rounds:[CardRound] used:[text] with_reader:[text] asks_place=false
+# `with_reader` the pictures that it reads with a reader of their own, `written` the lists that it changes, and `asks_place` whether it uses `position`.
+record Shading c:Checker program:Program s:Spirv quiet=false alone=false waiting:[Function] made:[text] places:[CardNamed] f:Function rounds:[CardRound] used:[text] with_reader:[text] written:[text] asks_place=false
 
 # What a name stands for. `at` is the number of its value, or with `held` that of the variable that has it.
 record CardNamed name="" type="" at=0 held=false
@@ -172,21 +172,24 @@ fn type_id(g: Shading, type: text) -> int
     return shape(s, type, 26, [])
   return struct_id(g, type)
 
-# `Dot` is one in a variable. `@block Dot` is one that the program hands over, `@list Dot` a list of them, and `@item Dot` one
+# `Dot` is one in a variable. `@block Dot` is one that the program hands over, `@list Dot` a list of them, `@open Dot` one that the shader changes, and `@item Dot` one
 # in such a list. Those say where each field is.
 fn struct_id(g: Shading, type: text) -> int
   let s = spirv_of(g)
-  if starts_with(type, "@list ")
+  if starts_with(type, "@list ") or starts_with(type, "@open ")
     let item = slice(type, 6, length(type))
     let inner = item
     if not is_card_value(item)
       inner = "@item " + item
-    let many = shape(s, "@many " + item, 29, [type_id(g, inner)])
-    put_step(s.marks, 71, [many, 6, moved_up(card_size(g, item), card_align(g, item))])
+    let many = id_of(s, "@many " + item)
+    if many == 0
+      many = shape(s, "@many " + item, 29, [type_id(g, inner)])
+      put_step(s.marks, 71, [many, 6, moved_up(card_size(g, item), card_align(g, item))])
     let id = shape(s, type, 30, [many])
     put_step(s.marks, 72, [id, 0, 35, 0])
-    # The card may only read it.
-    put_step(s.marks, 72, [id, 0, 24])
+    if starts_with(type, "@list ")
+      # The card may only read it.
+      put_step(s.marks, 72, [id, 0, 24])
     put_step(s.marks, 71, [id, 3])
     return id
   let name = type
@@ -277,6 +280,17 @@ fn load_from(g: Shading, from: CardSpot) -> Val
 fn store_in(g: Shading, to: int, v: int)
   put_step(spirv_of(g).body, 62, [to, v])
 
+# The same for a whole record, which has another type in a list of the program.
+fn store_whole(g: Shading, to: CardSpot, v: Val)
+  if is_card_value(to.type) or to.kind == 7
+    store_in(g, to.at, v.id)
+    return
+  let r = find_record(program_of(g), to.type)
+  if r
+    for i in 0..length(r.fields)
+      let own = card_field(r.fields[i])
+      store_in(g, part_spot(g, to, own, i).at, step(g, 81, own, [v.id, i]).id)
+
 fn new_variable(g: Shading, type: text) -> int
   let id = card_new_id(spirv_of(g))
   put_step(spirv_of(g).variables, 59, [pointer_id(g, 7, type), id, 7])
@@ -341,6 +355,8 @@ fn bound_id(g: Shading, b: Binding) -> int
       type = "@image"
   if kind_of(b.type) == "list"
     type = "@list " + item_of(b.type)
+    if is_in(g.written, b.name)
+      type = "@open " + item_of(b.type)
   let to = pointer_id(g, kind, type)
   let id = card_new_id(s)
   put_step(s.shapes, 59, [to, id, kind])
@@ -1039,7 +1055,7 @@ fn for_pixels(g: Shading, e: Expr, what: int, type: text, words: [int]) -> Val
 
 fn only_in_pixels(g: Shading, e: Expr, why: text) -> bool
   let f = g.f
-  if f and f.shader == "vertex"
+  if f and (f.shader == "vertex" or f.shader == "compute")
     card_wrong(g, e, "`" + without_mark(e.name) + "` " + why + ", so it only works in a `pixel fn`.")
     return false
   # `check_shaders` was or will be here too. Several threads can write the same shader quietly.
@@ -1284,6 +1300,17 @@ fn write_let(g: Shading, line: Stmt)
     return
   add_named(g, line.file, line.line, line.col, one)
 
+# Whether the shader may change this. Only what runs for a list of its own can, and only lists.
+fn may_change(g: Shading, to: Expr, b: Binding) -> bool
+  let f = g.f
+  if not f or kind_of(b.type) != "list" or to.kind == "name" or f.shader == "vertex" or f.shader == "pixel"
+    card_wrong(g, to, "a shader can only read what the program hands over with `bind`. Only a `compute fn` can change it, and only the items of a list.")
+    return false
+  # `check_shaders` was or will be here too, as in `only_in_pixels`.
+  if f.shader == "shader" and not g.quiet
+    f.writes = short_name(b.name)
+  return true
+
 fn write_set(g: Shading, line: Stmt)
   let s = spirv_of(g)
   let to = line.args[0]
@@ -1291,24 +1318,26 @@ fn write_set(g: Shading, line: Stmt)
   let inner = to
   while (inner.kind == "field" or inner.kind == "index") and length(inner.args) > 0 and not bound_of(g, inner)
     inner = inner.args[0]
-  if bound_of(g, inner)
-    card_wrong(g, to, "a shader can only read what the program hands over with `bind`.")
-    return
-  if inner.kind != "name"
+  let given = bound_of(g, inner)
+  if given
+    if not may_change(g, to, given)
+      return
+  else if inner.kind != "name"
     card_wrong(g, to, "this can't get another value.")
     return
-  let one = find_named(g, inner.name)
-  if not one
-    card_value(g, inner)
-    return
-  if one.type == ""
-    return
-  if to.kind == "name" and not is_card_value(one.type)
-    card_wrong(g, to, "`" + to.name + "` stays the same record in a shader. Set its fields one by one, or make a new one with `let`.")
-    return
-  if not one.held
-    card_wrong(g, to, "this can't get another value.")
-    return
+  else
+    let one = find_named(g, inner.name)
+    if not one
+      card_value(g, inner)
+      return
+    if one.type == ""
+      return
+    if to.kind == "name" and not is_card_value(one.type)
+      card_wrong(g, to, "`" + to.name + "` stays the same record in a shader. Set its fields one by one, or make a new one with `let`.")
+      return
+    if not one.held
+      card_wrong(g, to, "this can't get another value.")
+      return
   let value = from
   if line.op != "="
     # `a += b` is `a = a + b`.
@@ -1326,7 +1355,7 @@ fn write_set(g: Shading, line: Stmt)
       if v.type != "" and v.type != spot.type
         v = wrong_type(g, from, spot.type, v.type)
     if v.type != ""
-      store_in(g, spot.at, v.id)
+      store_whole(g, spot, v)
     return
   # A part of a vector.
   let whole = card_spot_of(g, to.args[0])
@@ -1342,7 +1371,7 @@ fn write_set(g: Shading, line: Stmt)
     let which = wanted_value(g, to.args[1], "int")
     let v = wanted_value(g, value, got.type)
     if v.type != ""
-      store_in(g, worked_step(s, 65, pointer_id(g, 7, got.type), [whole.at, which.id]), v.id)
+      store_in(g, worked_step(s, 65, pointer_id(g, whole.kind, got.type), [whole.at, which.id]), v.id)
     return
   if part_count(whole.type) < 2
     card_value(g, to)
@@ -1359,7 +1388,7 @@ fn write_set(g: Shading, line: Stmt)
   if v.type == ""
     return
   if length(parts) == 1
-    store_in(g, worked_step(s, 65, pointer_id(g, 7, v.type), [whole.at, int_id(g, parts[0])]), v.id)
+    store_in(g, worked_step(s, 65, pointer_id(g, whole.kind, v.type), [whole.at, int_id(g, parts[0])]), v.id)
     return
   let before = load_from(g, whole)
   let words = [before.id, v.id]
@@ -1581,7 +1610,15 @@ fn card_write_entry(g: Shading, f: Function)
   let pixel = f.shader == "pixel"
   let place = 0
   let words = [function_id(g, f)]
+  let compute = f.shader == "compute"
   for p in f.params
+    if compute
+      if p.name != "index" or p.type != "int"
+        say_wrong(g, p.file, p.line, p.col, "a `compute fn` only takes `index: int`, which says which of the many it is. Everything else comes from `bind`.")
+        return
+      let three = step(g, 61, "ivec3", [passing(g, 1, "ivec3", 0, 28, false)])
+      push(words, step(g, 81, "int", [three.id, 0]).id)
+      continue
     if is_card_value(p.type)
       if not pixel and (p.name == "vertex_index" or p.name == "instance_index")
         if p.type != "int"
@@ -1620,7 +1657,11 @@ fn card_write_entry(g: Shading, f: Function)
   let out = step(g, 57, f.gives, words)
   place = 0
   let deep = false
-  if is_card_value(f.gives)
+  if compute
+    if kind_of(f.gives) != "nothing"
+      say_wrong(g, f.file, f.line, f.col, entry_gives(f))
+      return
+  else if is_card_value(f.gives)
     if f.gives != "vec4"
       say_wrong(g, f.file, f.line, f.col, entry_gives(f))
       return
@@ -1664,6 +1705,10 @@ fn card_write_entry(g: Shading, f: Function)
     put_step(s.modes, 16, [id, 7])
     if deep
       put_step(s.modes, 16, [id, 12])
+  if compute
+    entry[0] = 5
+    # How many the card starts together.
+    put_step(s.modes, 16, [id, 17, 64, 1, 1])
   for word in letters_as_words(short_name(f.name))
     push(entry, word)
   for link in s.links
@@ -1671,6 +1716,8 @@ fn card_write_entry(g: Shading, f: Function)
   put_step(s.entry, 15, entry)
 
 fn entry_gives(f: Function) -> text
+  if f.shader == "compute"
+    return "a `compute fn` gives nothing back. It writes into the lists of `bind`."
   if f.shader == "pixel"
     return "a `pixel fn` gives back its color as a `vec4`, or a record with several of them, in the order in which the program draws into them."
   return "a `vertex fn` gives back where the corner is on the screen: a `vec4`, or a record with `position: vec4` and what goes on to the `pixel fn`."
@@ -1709,6 +1756,15 @@ fn find_inside(e: Expr, out: [Expr])
     if given.value
       find_inside(given.value, out)
 
+# What the lines give another value to.
+fn find_changed(body: [Stmt], out: [Expr])
+  for s in body
+    if s.kind == "set"
+      push(out, s.args[0])
+    for arm in s.arms
+      find_changed(arm.body, out)
+    find_changed(s.body, out)
+
 fn find_calls(body: [Stmt], out: [Expr])
   let whole: [Expr] = []
   find_every(body, whole)
@@ -1720,6 +1776,15 @@ fn find_calls(body: [Stmt], out: [Expr])
 # whether it asks where it is on the screen.
 fn look_through(g: Shading, f: Function, seen: [text])
   push(seen, f.name)
+  let changed: [Expr] = []
+  find_changed(f.body, changed)
+  for e in changed
+    let to = e
+    while (to.kind == "field" or to.kind == "index") and length(to.args) > 0 and not bound_of(g, to)
+      to = to.args[0]
+    let b = bound_of(g, to)
+    if b and not is_in(g.written, b.name)
+      push(g.written, b.name)
   let whole: [Expr] = []
   find_every(f.body, whole)
   for e in whole
@@ -1762,27 +1827,31 @@ fn check_shaders(c: Checker, program: Program)
     write_function(g, f)
     if f.shader != "shader" and length(c.mistakes) == before
       card_write_entry(g, f)
-  # Only now is it known what works in pixels alone.
+  # Only now is it known what works in pixels alone, and what changes a list.
   for f in program.functions
-    if f.shader == "vertex" and not f.broken
-      let g = Shading(c=c, program=program, s=Spirv())
-      let why = asks_for_pixels(g, f, [])
-      if why != ""
-        mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` uses `" + why + "` in a function that it calls, and that only works in a `pixel fn`.")
+    if f.shader == "" or f.shader == "shader" or f.broken
+      continue
+    let g = Shading(c=c, program=program, s=Spirv())
+    let wrong = called_wrongly(g, f, f.shader, [])
+    if wrong and wrong.pixels != "" and f.shader != "pixel"
+      mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` uses `" + wrong.pixels + "` in a function that it calls, and that only works in a `pixel fn`.")
+    else if wrong
+      mistake(c, f.file, f.line, f.col, "`" + short_name(f.name) + "` changes `" + wrong.writes + "` in a function that it calls, and that only works in a `compute fn`.")
 
-fn asks_for_pixels(g: Shading, f: Function, seen: [text]) -> text
-  if f.pixels != ""
-    return f.pixels
+# The first function among `f` and those it calls that doesn't work in a shader of this kind.
+fn called_wrongly(g: Shading, f: Function, kind: text, seen: [text]) -> Function?
+  if f.pixels != "" and kind != "pixel" or f.writes != "" and kind != "compute"
+    return f
   push(seen, f.name)
   let calls: [Expr] = []
   find_calls(f.body, calls)
   for e in calls
     let other = find_function(program_of(g), without_mark(e.name))
     if other and other.shader == "shader" and not is_in(seen, other.name)
-      let why = asks_for_pixels(g, other, seen)
-      if why != ""
-        return why
-  return ""
+      let wrong = called_wrongly(g, other, kind, seen)
+      if wrong
+        return wrong
+  return none
 
 fn check_bindings(c: Checker, program: Program)
   let g = Shading(c=c, program=program, s=Spirv())
@@ -1817,12 +1886,12 @@ fn type_of_spirv(c: Checker, e: Expr) -> text
     return ""
   let what = e.args[0]
   if what.kind != "used"
-    return wrong_value(c, what, "`spirv` needs the name of a `vertex fn` or a `pixel fn`, such as `spirv(sky)`.")
+    return wrong_value(c, what, "`spirv` needs the name of a `vertex fn`, `pixel fn` or `compute fn`, such as `spirv(sky)`.")
   let f = find_function(program, what.name)
   if not f
-    return wrong_value(c, what, "there is no function `" + what.name + "`. `spirv` needs a `vertex fn` or a `pixel fn`.")
-  if f.shader != "vertex" and f.shader != "pixel"
-    return wrong_value(c, what, "`spirv` needs a function that the graphics card calls. Write `vertex fn " + short_name(f.name) + "` or `pixel fn " + short_name(f.name) + "` where it begins.")
+    return wrong_value(c, what, "there is no function `" + what.name + "`. `spirv` needs a `vertex fn`, `pixel fn` or `compute fn`.")
+  if f.shader == "" or f.shader == "shader"
+    return wrong_value(c, what, "`spirv` needs a function that the graphics card calls. Write `vertex fn " + short_name(f.name) + "`, `pixel fn " + short_name(f.name) + "` or `compute fn " + short_name(f.name) + "` where it begins.")
   if not is_in(c.shaders, f.name)
     push(c.shaders, f.name)
   if length(c.mistakes) == 0 and not program.only_types

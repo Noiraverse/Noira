@@ -716,7 +716,7 @@ fn check_type(c: Checker, file: int, line: int, col: int, type: text) -> text
       mistake(c, file, line, col, "a `" + name_of(type) + "` is never missing. Leave out the `?`, and give the `enum` a choice for it, such as `unknown`.")
     return "#" + name_of(type)
   if is_shader_type(name_of(type))
-    mistake(c, file, line, col, "only shaders have `" + name_of(type) + "`, which are functions with `vertex fn`, `pixel fn` or `shader fn`.")
+    mistake(c, file, line, col, "only shaders have `" + name_of(type) + "`, which are functions with `vertex fn`, `pixel fn`, `compute fn` or `shader fn`.")
     return ""
   let r = find_record(c.program, name_of(type))
   if r and has_shader_field(r)
@@ -1456,7 +1456,7 @@ fn type_of_call(c: Checker, e: Expr) -> text
         push(options, known.name)
     return wrong_value(c, e, "there is no function `" + e.name + "`." + did_you_mean(e.name, options))
   if f.shader != ""
-    return wrong_value(c, e, "`" + short_name(f.name) + "` runs on the graphics card, so only other shaders can call it. `spirv(...)` makes what the card needs of a `vertex fn` or `pixel fn`.")
+    return wrong_value(c, e, "`" + short_name(f.name) + "` runs on the graphics card, so only other shaders can call it. `spirv(...)` makes what the card needs of a `vertex fn`, `pixel fn` or `compute fn`.")
   if length(e.args) == length(f.params)
     look_for_swap(c, e, f)
   if not has_count(c, e, length(f.params))

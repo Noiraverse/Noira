@@ -60,17 +60,17 @@
 $ noira check bad.na
 bad.na:4:1: a shader can't use `Bad`, because its field `name` is text. Its fields can be numbers, ints, bools, vectors and matrices.
 bad.na:6:1: a program can hand over a record, a list of records, numbers, ints or vectors, a `picture` and a `reader`, and this is a `text`.
-bad.na:8:15: there is no function `nothing`. `spirv` needs a `vertex fn` or a `pixel fn`.
-bad.na:9:15: `spirv` needs a function that the graphics card calls. Write `vertex fn helper` or `pixel fn helper` where it begins.
+bad.na:8:15: there is no function `nothing`. `spirv` needs a `vertex fn`, `pixel fn` or `compute fn`.
+bad.na:9:15: `spirv` needs a function that the graphics card calls. Write `vertex fn helper`, `pixel fn helper` or `compute fn helper` where it begins.
 bad.na:11:11: only shaders can use `Dot`, because it has vectors or matrices. Give this a record with numbers. The same: line 14.
-bad.na:12:3: `helper` runs on the graphics card, so only other shaders can call it. `spirv(...)` makes what the card needs of a `vertex fn` or `pixel fn`.
+bad.na:12:3: `helper` runs on the graphics card, so only other shaders can call it. `spirv(...)` makes what the card needs of a `vertex fn`, `pixel fn` or `compute fn`.
 bad.na:13:11: there is no function `vec3`.
-bad.na:14:20: only shaders have `vec2`, which are functions with `vertex fn`, `pixel fn` or `shader fn`.
+bad.na:14:20: only shaders have `vec2`, which are functions with `vertex fn`, `pixel fn`, `compute fn` or `shader fn`.
 bad.na:18:1: `v1` uses `ddx` in a function that it calls, and that only works in a `pixel fn`.
 bad.na:19:15: expected an int, but this is a number. `int(...)` drops the part after the dot. The same: line 23.
 bad.na:20:16: expected a number, but this is an int. `number(...)` turns it into one, and `1.0` is a number. The same: line 28.
 bad.na:22:26: `vec3` has no `q`. Its parts are `xyz` or `rgb`, and up to four of them make a new vector, as in `.xy`.
-bad.na:24:3: a shader can only read what the program hands over with `bind`.
+bad.na:24:3: a shader can only read what the program hands over with `bind`. Only a `compute fn` can change it, and only the items of a list.
 bad.na:25:11: a shader has no texts.
 bad.na:26:3: `print` doesn't work in a shader, which runs on the graphics card.
 bad.na:27:11: `vec2` needs 2 parts, and this gives it 3.
@@ -174,5 +174,39 @@ twice.na:16:11: `<` compares two numbers or ints. Compare the parts of vectors o
 twice.na:17:13: an int has 32 bits in a shader, so it goes from -2147483648 to 2147483647.
 twice.na:18:17: only records and vectors have parts, and this is a number.
 twice.na:19:12: the items of a `vec4` are 0 to 3.
-twice.na:21:3: only shaders have `vec2`, which are functions with `vertex fn`, `pixel fn` or `shader fn`.
+twice.na:21:3: only shaders have `vec2`, which are functions with `vertex fn`, `pixel fn`, `compute fn` or `shader fn`.
+exit 1
+@ many.na
+|record Plan count=0
+|bind plan: Plan at 0
+|bind list: [number] at 1
+|shader fn puts()
+|  list[0] = 1.0
+|shader fn looks()
+|  list[0] = ddx(1.0)
+|vertex fn corner() -> vec4
+|  puts()
+|  return vec4(1.0)
+|compute fn blurs(index: int)
+|  looks()
+|compute fn other(place: int)
+|  list[0] = 1.0
+|compute fn gives(index: int) -> int
+|  return index
+|compute fn leaves(index: int)
+|  plan.count = index
+|  discard()
+|pixel fn sky() -> vec4
+|  list[0] = 1.0
+|  return vec4(1.0)
+|fn main()
+|  let compute = 1
+|  print(compute)
+$ noira check many.na
+many.na:8:1: `corner` changes `list` in a function that it calls, and that only works in a `compute fn`.
+many.na:11:1: `blurs` uses `ddx` in a function that it calls, and that only works in a `pixel fn`.
+many.na:13:18: a `compute fn` only takes `index: int`, which says which of the many it is. Everything else comes from `bind`.
+many.na:15:1: a `compute fn` gives nothing back. It writes into the lists of `bind`.
+many.na:18:8: a shader can only read what the program hands over with `bind`. Only a `compute fn` can change it, and only the items of a list. The same: line 21.
+many.na:19:3: `discard` leaves out a pixel, so it only works in a `pixel fn`.
 exit 1

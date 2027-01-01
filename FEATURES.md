@@ -12,7 +12,7 @@ A test fails when a word or function is missing here.
 | Libraries of Noira | `use physics` also finds `libraries/physics.na`, and then its names are `physics.load()` and `physics.Body` |
 | Libraries in C | `library "SDL3.dll", "libSDL3.so.0", "libSDL3.dylib"`, or `library "Metal.framework"` for one of macOS, and below it a line such as `fn sdl_init(what: int32) -> bool = "SDL_Init"` for each function to use |
 | Functions that a C library calls | `callback fn closed(window: int, code: int32) -> int32`, and `address_of(closed)`. "Libraries in C" below says how |
-| Shaders for the graphics card | `vertex fn`, `pixel fn`, `shader fn`, `bind`, and `spirv(sky)`, which is the finished shader as a text. "Shaders" below says how |
+| Shaders for the graphics card | `vertex fn`, `pixel fn`, `compute fn`, `shader fn`, `bind`, and `spirv(sky)`, which is the finished shader as a text. "Shaders" below says how |
 | Functions for other languages | `export fn half(n: int) -> int`, in a library from `noira build --library` |
 | Data | `record Node value=0 left:Node items:[int]`, made with `Node(value=1)`. The fields can also stand on lines of their own below, indented |
 | Choices | `enum Page list new import`, used as `Page.list`, and `match`. "Choices" below says how |
@@ -486,12 +486,32 @@ fn main()
 - `vertex fn` runs for each corner and `pixel fn` for each pixel. The card calls those, and `shader fn` is for what they share. `spirv(sky)` is a text with the shader and all that it calls, and its first function is called `sky` in there. Noice's `StagePlan` takes such texts. `noira check` looks at every shader, also at those that nothing uses yet.
 - The params of a `vertex fn` come from the lists of corners, in their order: the first one is at location 0. `vertex_index` and `instance_index` are the numbers of the corner and of the copy. It gives back a `vec4` with the place on the screen, or a record with `position: vec4`. The other fields go on to the `pixel fn`, which takes the same record. Numbers change evenly between the corners, and ints stay as they are at the first one. In a `pixel fn`, `position` is the pixel.
 - A `pixel fn` gives back a `vec4`, or a record with one color for each picture that it draws into. A field `depth=0.0` there says how far away the pixel is. `discard()` leaves the pixel out.
-- `bind weather: Weather at 0` is what the program hands over: a record with values, a list such as `[ivec4]`, a `picture` or a `reader`. The number is Vulkan's binding, and `at 1, 0` is binding 0 of set 1. Shaders can only read it.
+- `bind weather: Weather at 0` is what the program hands over: a record with values, a list such as `[ivec4]`, a `picture` or a `reader`. The number is Vulkan's binding, and `at 1, 0` is binding 0 of set 1. Shaders can only read it, apart from a `compute fn`, which can change the items of a list.
 - `vec2`, `vec3` and `vec4` are numbers side by side, `ivec2` to `ivec4` ints, and `mat3` and `mat4` matrices, made of their columns. `vec4(at, 0.0, 1.0)` puts parts together, and `vec3(1.0)` is the same number three times. `place.xy` and `color.rgb` are some of the parts, and can be set too. `+`, `-`, `*` and `/` work part by part, also with a single number, and `==` compares all parts. `m * v` turns a vector by a matrix, and `v * m` does it with rows and columns the other way round.
 - Shaders have most functions for math and bits that programs have, and they also take vectors. New are `sample`, `sample_level`, `picture_size`, `dot`, `cross`, `length`, `distance`, `normalize`, `reflect`, `pow`, `exp`, `log`, `tan`, `asin`, `acos`, `ceil`, `fract`, `step`, `smoothstep`, `transpose`, `inverse`, `ddx`, `ddy`, `fwidth`, `as_int` and `as_number` for the bits of a number, and `pick(yes, a, b)`, which works out both.
 - `ddx`, `ddy`, `fwidth` and `sample` compare pixels next to each other. Call them before an `if` that only some of these pixels go into, or the result can be anything. `sample_level` works everywhere.
 - `sample(photo, at)` reads a picture that has its reader with it, which Vulkan calls a combined image sampler. `sample(photo, smooth, at)` uses a `reader` of its own.
 - Records are shared as everywhere in Noira, so a `shader fn` can change one that it gets.
+
+A `compute fn` draws nothing. It runs many times at once and writes its results into lists:
+
+```
+record Plan count=0 much=1.0
+
+bind plan: Plan at 0
+bind numbers: [number] at 1
+bind results: [number] at 2
+
+compute fn scale(index: int)
+  if index < plan.count
+    results[index] = numbers[index] * plan.much
+```
+
+- `index` says which of the many it is, from 0. That is the only param it can have, and it gives nothing back.
+- The card starts 64 of them together, so a program asks Vulkan for `(count + 63) // 64` groups, and the function leaves out those after the last item itself.
+- It can change whole items, their fields and the parts of a vector, and so can a `shader fn` that it calls.
+- They don't wait for each other. When two of them change the same item, or one reads what another changes, the result can be anything.
+- Noira only makes the shader. Starting it is up to a library, as with drawing.
 
 What is different on the card:
 
@@ -633,6 +653,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.215
+
+- **New:** `compute fn change(index: int)` runs many times at once on the graphics card, and can change the items of a list from `bind`. `spirv(change)` gives the finished shader. The card starts 64 of them together, and a program or a library starts them through Vulkan. Drawing shaders can still only read. "Shaders" above says how.
 
 ### 0.3.214
 
