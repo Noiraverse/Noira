@@ -634,6 +634,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.209
+
+- **Faster:** loops with a fixed number below 0, as in `x[i] = max(-88.0, min(88.0, x[i]))`, work on eight at once, and take about a sixth of the time.
+
 ### 0.3.208
 
 - **Faster:** in loops that multiply four rows of bytes with one other at once, two loops of 16 rounds right after each other, for 16 bytes and the next 16, are done as one with 32. So each 16 bytes can have a size of their own. `four_rows` in `tests/programs/two_sizes.na` does about 55% more products in a second.

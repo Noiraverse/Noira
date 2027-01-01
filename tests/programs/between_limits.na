@@ -1,0 +1,60 @@
+# Keeps numbers between two limits, eight at once, and next to that one at a time.
+fn clamp(x: [number], at: int, count: int)
+  for i in 0..count
+    x[at + i] = max(-88.0, min(88.0, x[at + i]))
+
+fn other_way(x: [number], at: int, count: int, out: [number])
+  for i in 0..count
+    out[i] = min(max(x[at + i], -0.0), -1.0 * x[at + i]) + -0.5
+
+fn clamp_slowly(x: [number], at: int, count: int)
+  let i = 0
+  while i < count
+    x[at + i] = max(-88.0, min(88.0, x[at + i]))
+    i = i + 1 + 0 * length(text(i))
+
+fn other_slowly(x: [number], at: int, count: int, out: [number])
+  let i = 0
+  while i < count
+    out[i] = min(max(x[at + i], -0.0), -1.0 * x[at + i]) + -0.5
+    i = i + 1 + 0 * length(text(i))
+
+# For the sums of eight with a fixed number below 0.
+fn sums_of(x: [number], blocks: int, sums: [number])
+  for b in 0..blocks
+    for j in 0..8
+      sums[j] += x[b * 8 + j] * -0.25
+
+fn same(a: number, b: number) -> bool
+  return text(a) == text(b) and (a != a or text(1.0 / a) == text(1.0 / b))
+
+fn some_numbers(count: int) -> [number]
+  let odd = [0.0, -0.0, 88.0, -88.0, 1.0 / 0.0, -1.0 / 0.0, sqrt(-1.0), 3.5]
+  let out: [number] = []
+  for i in 0..count
+    if i % 3 == 0
+      push(out, odd[i // 3 % 8])
+    else
+      push(out, number(i * 7919 % 4001) / 10.0 - 200.0)
+  return out
+
+fn main()
+  let wrong = 0
+  for count in [0, 1, 7, 8, 9, 16, 31, 100]
+    for at in 0..3
+      let one = some_numbers(count + 4)
+      let two = some_numbers(count + 4)
+      let first = filled(count, 1.0)
+      let second = filled(count, 1.0)
+      other_way(one, at, count, first)
+      other_slowly(two, at, count, second)
+      clamp(one, at, count)
+      clamp_slowly(two, at, count)
+      for i in 0..count + 4
+        if not same(one[i], two[i]) or i < count and not same(first[i], second[i])
+          wrong += 1
+  let sums = filled(8, 0.0)
+  let x = filled(64, 0.5)
+  x[9] = 7.0
+  sums_of(x, 8, sums)
+  print(f"{wrong} wrong, {sums[0]} {sums[1]}")

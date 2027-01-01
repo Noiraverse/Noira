@@ -50,6 +50,7 @@ use dots
 use blocks
 use sure
 use slow
+use largest
 
 # What a name inside of the loop stands for. `way` is "int" or "number" for a `let`, and "fixed" for the place of a loop that is written
 # out. With "whole", it is an int that the inner loop adds up: `v` has eight ints, and `halves` 16 with 16 bits that are still to be added, -1 without
@@ -977,7 +978,7 @@ fn nest_number(w: Whole, m: Maker, p: Place, n: Nest, e: Expr) -> int
     let i = nest_name(n, e.name)
     if i >= 0
       return n.names[i].v
-  if e.kind == "number" or e.kind == "name" or e.kind == "field" and is_fixed(w, n.by[0], e, 4)
+  if is_written_number(e) or e.kind == "name" or e.kind == "field" and is_fixed(w, n.by[0], e, 4)
     for i in 0..length(n.ones)
       if same_steady(n.ones[i], e)
         if n.making

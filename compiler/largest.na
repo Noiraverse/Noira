@@ -294,6 +294,10 @@ fn many_dots(w: Whole, m: Maker, l: Largest, e: Expr) -> Dot
   push(l.bad, wide_op(m, "wide_int_equal", [out, l.wholes[0]]))
   return Dot(fits=true, v=out, low=-2147483648, high=2147483647)
 
+# A number that is written out, maybe with a `-` in front.
+fn is_written_number(e: Expr) -> bool
+  return e.kind == "number" or e.kind == "neg" and e.args[0].kind == "number"
+
 fn many_named(l: Largest, name: text) -> int
   for i in 0..length(l.names)
     if l.names[length(l.names) - 1 - i] == name
@@ -312,7 +316,7 @@ fn many_numbers(w: Whole, m: Maker, l: Largest, e: Expr) -> int
     return wide_op(m, "wide_int_to", [v])
   if e.kind == "name" and is_in(l.names, e.name)
     return many_named(l, e.name)
-  if e.kind == "number" or (e.kind == "name" or e.kind == "field") and is_fixed(w, l.l[0].by[0], e, 4)
+  if is_written_number(e) or (e.kind == "name" or e.kind == "field") and is_fixed(w, l.l[0].by[0], e, 4)
     for i in 0..length(l.ones)
       if same_steady(l.ones[i], e)
         if l.making
