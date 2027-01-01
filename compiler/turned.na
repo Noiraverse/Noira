@@ -1,0 +1,346 @@
+noira 1
+# Two small loops that put rows side by side, so that what was a row becomes a column. `k` and `r` can also be the other way round:
+#
+#     for k in 0..8
+#       for r in 0..8
+#         put_int32(out, to + k * 32 + r * 4, get_int32(raw, at + r * wide + k * 4))
+#
+#     for k in 0..4
+#       for r in 0..4
+#         out[to + k * many + r] = a[at + r * wide + k]
+#
+# With numbers and with ints of 32 bits, and when both have a multiple of four rounds, squares of eight or four go there at once. As in `short.na`, this
+# asks in front of the loops whether all places are there, and when one isn't, the usual loops do everything and stop where they have to.
+use lex
+use parse
+use check
+use middle
+use lower
+use eights
+use dots
+use sure
+use slow
+
+# One side. `near` is the name that goes along a row, and `far` the one that goes from row to row. `far_by` is how far that is, or -1 when only the
+# running program knows, and then `step` has it. Both count bytes. `base` is the address of the first one, and `rows` those of all rows.
+record Side block=-1 e:[Expr] list=false near=0 far_by=0 step=0 base=0 rows:[int]
+
+# The two names, where they start and how many rounds they have.
+record Turned names:[text] from:[int] count:[int] out:[Side] raw:[Side] by:[Sure] leaves=0
+
+fn lower_turned(w: Whole, m: Maker, p: Place, s: Stmt) -> bool
+  if s.kind != "range" or length(s.body) != 1 or s.body[0].kind != "range" or length(s.body[0].body) != 1 or w.arm or w.owners[p.function] or w.raw[p.function] or not w.choose
+    return false
+  if function_named(w, true, "plain_wide_ready") >= 0
+    return false
+  let t = Turned()
+  for loop in [s, s.body[0]]
+    let from = loop.args[0]
+    let to = loop.args[1]
+    if from.kind != "int" or to.kind != "int" or from.value < 0 or to.value > 1000 or loop.name == "" or is_in(t.names, loop.name)
+      return false
+    let count = to.value - from.value
+    if count < 4 or count > 16 or count % 4 != 0
+      return false
+    push(t.names, loop.name)
+    push(t.from, from.value)
+    push(t.count, count)
+  let square = 4
+  if t.count[0] % 8 == 0 and t.count[1] % 8 == 0
+    square = 8
+  if t.count[0] * t.count[1] > square * square * 4
+    return false
+  let by = Sure(name=s.name, writes=find_writes(w, p, s))
+  names_changed(s.body, by.changed)
+  push(t.by, by)
+  if not turned_sides(w, t, s.body[0].body[0]) or t.leaves > 12
+    return false
+  let out = t.out[0]
+  let raw = t.raw[0]
+  if out.near == raw.near
+    return false
+  let usual = new_join(m)
+  let end = new_join(m)
+  let asked: [int] = []
+  let bad = both(m, "sub", false, is_wide_ready(w, m), whole_number(m, 1))
+  bad = place_side(w, m, p, t, out, asked, bad, usual)
+  bad = place_side(w, m, p, t, raw, asked, bad, usual)
+  if out.list == raw.list
+    # What one round writes, a later one could read.
+    bad = also(m, bad, both(m, "sub", false, whole_number(m, 0), both(m, "eq", false, out.block, raw.block)))
+  go_on_unless(m, both(m, "lt", false, bad, whole_number(m, 0)), usual)
+  if m.at >= 0 and not m.parts[m.at].gone
+    for side in [out, raw]
+      push(side.rows, side.base)
+      for i in 1..t.count[1 - side.near]
+        if side.far_by >= 0
+          push(side.rows, side.base)
+        else
+          push(side.rows, both(m, "add", false, side.rows[i - 1], side.step))
+    let i = 0
+    while i < t.count[raw.near]
+      let j = 0
+      while j < t.count[out.near]
+        turn_square(m, out, raw, i, j, square)
+        j += square
+      i += square
+    if out.list
+      wrote(w, m, p, tag_of_list(w, out.e[0].type) + 1)
+    else
+      changed(m, w.own)
+    add_op(m, Op(kind="wide_end"))
+    leave(m, end, -1)
+  land(m, usual)
+  let before = length(m.loops)
+  w.choose = false
+  loop_begins(w, p, s)
+  loop_is_wide(w)
+  if m.at >= 0 and not m.parts[m.at].gone
+    lower_loop(w, m, p, s)
+  loop_is_wide(w)
+  loop_ends(w)
+  w.choose = true
+  for k in before..length(m.loops)
+    m.loops[k].rare = true
+  leave(m, end, -1)
+  land(m, end)
+  return true
+
+# Whether the line in the loops is one that this can do.
+fn turned_sides(w: Whole, t: Turned, s: Stmt) -> bool
+  let out = Side()
+  let raw = Side()
+  if length(s.args) == 0
+    return false
+  let what = s.args[0]
+  let wants = ""
+  if s.kind == "call" and (is_built_in(w, what, "put_int32") or is_built_in(w, what, "put_number"))
+    wants = "get_int32"
+    if is_built_in(w, what, "put_number")
+      wants = "get_number"
+    push(out.e, what.args[0])
+    push(out.e, what.args[1])
+    what = what.args[2]
+  else if s.kind == "set" and what.kind == "index" and s.op == "=" and s.name == "" and is_plain(what) and has_four_bytes(what)
+    wants = "get_int32"
+    if is_number(item_of(what.args[0].type))
+      wants = "get_number"
+    push(out.e, what.args[0])
+    push(out.e, what.args[1])
+    out.list = true
+    what = s.args[1]
+  else
+    return false
+  if is_built_in(w, what, wants)
+    raw.list = false
+  else if what.kind == "index" and is_plain(what) and has_four_bytes(what) and is_number(item_of(what.args[0].type)) == (wants == "get_number")
+    raw.list = true
+  else
+    return false
+  push(raw.e, what.args[0])
+  push(raw.e, what.args[1])
+  push(t.out, out)
+  push(t.raw, raw)
+  return side_goes(w, t, out) and side_goes(w, t, raw)
+
+fn has_four_bytes(e: Expr) -> bool
+  return is_small_list(e.args[0].type) or is_kind(e.args[0].type, "list") and is_number(item_of(e.args[0].type))
+
+# Finds out which name goes along the rows of this side.
+fn side_goes(w: Whole, t: Turned, side: Side) -> bool
+  if not is_fixed(w, t.by[0], side.e[0], 4) or evenly(w, t, side.e[1]) != 1
+    return false
+  let size = 4
+  if side.list
+    size = 1
+  let first = goes_with(t, side.e[1], t.names[0])
+  let second = goes_with(t, side.e[1], t.names[1])
+  side.far_by = second
+  if first != size
+    side.near = 1
+    side.far_by = first
+    if second != size
+      return false
+  if side.far_by == 0 or side.far_by > 1000000
+    return false
+  if side.list and side.far_by > 0
+    side.far_by *= 4
+  return true
+
+# 0 for what stays the same in both loops, 1 for what goes on evenly with their names, and -1 for anything else.
+fn evenly(w: Whole, t: Turned, e: Expr) -> int
+  if not is_plain(e) or not is_kind(e.type, "int")
+    return -1
+  if e.kind == "int"
+    if e.value < 0 or e.value >= shift_left(1, 24)
+      return -1
+    return 0
+  if e.kind == "name" and is_in(t.names, e.name)
+    return 1
+  if e.kind == "name" or e.kind == "field"
+    t.leaves += 1
+    if is_fixed(w, t.by[0], e, 4)
+      return 0
+    return -1
+  if e.kind != "+" and e.kind != "-" and e.kind != "*"
+    return -1
+  let a = evenly(w, t, e.args[0])
+  let b = evenly(w, t, e.args[1])
+  if a < 0 or b < 0 or e.kind == "-" and b > 0 or e.kind == "*" and (a + b > 1 or not fit_together(e.args[0], e.args[1]))
+    return -1
+  return max(a, b)
+
+# Whether a product of these can't get too large: one of them may have products with small fixed numbers in it, as in `(i * 8 + r) * wide`.
+fn fit_together(a: Expr, b: Expr) -> bool
+  return times_in(a) + times_in(b) < 2
+
+# 0 without a product in there, 1 for those with a small fixed number, and otherwise 2.
+fn times_in(e: Expr) -> int
+  if e.kind != "+" and e.kind != "-" and e.kind != "*"
+    return 0
+  let most = max(times_in(e.args[0]), times_in(e.args[1]))
+  if e.kind != "*"
+    return most
+  for side in e.args
+    if most == 0 and side.kind == "int" and side.value <= 64
+      return 1
+  return 2
+
+# How much larger this is when `name` is one more, or -1 when only the running program knows.
+fn goes_with(t: Turned, e: Expr, name: text) -> int
+  if e.kind == "name" and e.name == name
+    return 1
+  if e.kind != "+" and e.kind != "-" and e.kind != "*"
+    return 0
+  let a = goes_with(t, e.args[0], name)
+  if e.kind == "-"
+    return a
+  let b = goes_with(t, e.args[1], name)
+  if a < 0 or b < 0
+    return -1
+  if e.kind == "+"
+    return a + b
+  if a == 0 and b == 0
+    return 0
+  let other = e.args[1]
+  if a == 0
+    other = e.args[0]
+  if other.kind != "int"
+    return -1
+  return (a + b) * other.value
+
+# What this is when the names are `now`. The line that reads it runs for sure, so every record in there is there. Adds what may not be below 0
+# to `bad[0]`, so that nothing gets too large: with at most 12 parts of 2^24, no product of two sums gets to 2^62, also when one of them has parts that are 64 times as large.
+fn value_there(w: Whole, m: Maker, p: Place, t: Turned, e: Expr, now: [int], bits: int, asked: [int], bad: [int], usual: int) -> int
+  if e.kind == "int"
+    return whole_number(m, e.value)
+  if e.kind == "name" and is_in(t.names, e.name)
+    if e.name == t.names[0]
+      return whole_number(m, now[0])
+    return whole_number(m, now[1])
+  if e.kind == "name" or e.kind == "field"
+    let v = steady(w, m, p, e, usual)
+    bad[0] = also(m, bad[0], v)
+    if not is_const(m, v)
+      let left = both(m, "sub", false, whole_number(m, shift_left(1, bits)), v)
+      if not is_among(asked, left)
+        push(asked, left)
+        bad[0] = also(m, bad[0], left)
+    return v
+  let more = bits
+  let kind = "add"
+  if e.kind == "*"
+    kind = "mul"
+    more = 24
+  else if e.kind == "-"
+    kind = "sub"
+  let a = value_there(w, m, p, t, e.args[0], now, more, asked, bad, usual)
+  let b = value_there(w, m, p, t, e.args[1], now, more, asked, bad, usual)
+  return both(m, kind, false, a, b)
+
+# Gives the rows of this side their place, and adds to `bad` what may not be below 0.
+fn place_side(w: Whole, m: Maker, p: Place, t: Turned, side: Side, asked: [int], bad: int, usual: int) -> int
+  let bad_all = [bad]
+  side.block = steady(w, m, p, side.e[0], usual)
+  let far = 1 - side.near
+  let now = [t.from[0], t.from[1]]
+  let base = value_there(w, m, p, t, side.e[1], now, 58, asked, bad_all, usual)
+  let items = -1
+  let size = -1
+  if side.list
+    let tag = tag_of_list(w, side.e[0].type)
+    size = both(m, "mul", false, length_of(w, m, side.block, tag), whole_number(m, 4))
+    items = items_of(w, m, side.block, tag)
+  else
+    size = pure(m, Op(kind="field", args=[side.block]))
+    items = both(m, "add", false, side.block, whole_number(m, 8))
+  let step = whole_number(m, side.far_by)
+  if side.far_by < 0
+    now[far] += 1
+    step = both(m, "sub", false, value_there(w, m, p, t, side.e[1], now, 58, asked, bad_all, usual), base)
+    if side.list
+      step = both(m, "mul", false, step, whole_number(m, 4))
+    bad_all[0] = also(m, bad_all[0], step)
+    bad_all[0] = also(m, bad_all[0], both(m, "sub", false, whole_number(m, shift_left(1, 40)), step))
+  bad_all[0] = also(m, bad_all[0], base)
+  if side.list
+    base = both(m, "mul", false, base, whole_number(m, 4))
+  let wide = t.count[side.near] * 4
+  let last = both(m, "add", false, base, both(m, "mul", false, step, whole_number(m, t.count[far] - 1)))
+  bad_all[0] = also(m, bad_all[0], both(m, "sub", false, both(m, "sub", false, size, whole_number(m, wide)), last))
+  if side.e[1] == t.out[0].e[1]
+    # Otherwise a later round could write where an earlier one did.
+    bad_all[0] = also(m, bad_all[0], both(m, "sub", false, step, whole_number(m, wide)))
+  side.step = step
+  side.base = both(m, "add", false, items, base)
+  return bad_all[0]
+
+# Where the item is that is `along` a row of this side, as the address of the row and what comes on top of it.
+fn off_in(side: Side, row: int, along: int) -> int
+  return max(side.far_by, 0) * row + along * 4
+
+# A square of eight or four. `i` is where it begins along the rows that are read, and `j` where along those that are written.
+fn turn_square(m: Maker, out: Side, raw: Side, i: int, j: int, square: int)
+  if square == 4
+    let pairs: [int] = []
+    for k in 0..2
+      push(pairs, two_rows(m, raw, j + k, j + k + 2, i))
+    for k in 0..2
+      let v = wide_op(m, turned_name(0, k), pairs)
+      v = wide_op(m, "wide_twos_across", [v])
+      for n in 0..2
+        let row = i + k * 2 + n
+        let kind = "wide_store_four"
+        if n == 1
+          kind = "wide_store_upper"
+        add_op(m, Op(kind=kind, args=[out.rows[row], whole_number(m, 0), v], n=off_in(out, row, j), size=4))
+    return
+  for half in 0..2
+    let rows: [int] = []
+    for k in 0..4
+      push(rows, two_rows(m, raw, j + k, j + k + 4, i + half * 4))
+    let pairs: [int] = []
+    for k in 0..4
+      push(pairs, wide_op(m, turned_name(0, k % 2), [rows[k / 2 * 2], rows[k / 2 * 2 + 1]]))
+    for k in 0..4
+      let v = wide_op(m, turned_name(1, k % 2), [pairs[k / 2], pairs[k / 2 + 2]])
+      let row = i + half * 4 + k
+      add_op(m, Op(kind="wide_store", args=[out.rows[row], whole_number(m, 0), v], n=off_in(out, row, j), size=4))
+
+# Four items of one row and four of another, next to each other.
+fn two_rows(m: Maker, raw: Side, one: int, two: int, along: int) -> int
+  # Both have the same number on top, so the rest goes into the address.
+  let first = raw.rows[one]
+  let second = raw.rows[two]
+  if raw.far_by >= 0
+    second = both(m, "add", false, second, whole_number(m, raw.far_by * (two - one)))
+  return add_op(m, Op(kind="wide_load_two", args=[first, second], n=off_in(raw, one, along), number=true, wide=true, size=4))
+
+fn turned_name(twos: int, high: int) -> text
+  if twos == 1
+    if high == 1
+      return "wide_twos_high"
+    return "wide_twos_low"
+  if high == 1
+    return "wide_ones_high"
+  return "wide_ones_low"

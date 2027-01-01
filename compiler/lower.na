@@ -18,6 +18,7 @@ use slow
 use loose
 use pairs
 use short
+use turned
 use pushes
 use carried
 use apart
@@ -580,7 +581,11 @@ fn lower_body(w: Whole, m: Maker, p: Place, body: [Stmt])
       else if lower_pair(w, m, p, body, i)
         i += 1
       else if body[i].kind == "range"
-        let many = lower_short(w, m, p, body, i)
+        let many = 0
+        if not lower_turned(w, m, p, body[i])
+          many = lower_short(w, m, p, body, i)
+        else
+          many = 1
         if many > 0
           i += many - 1
         else

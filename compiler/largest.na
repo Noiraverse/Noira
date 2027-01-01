@@ -10,7 +10,7 @@ noira 1
 #       sum += whole
 #
 #     for i in 0..count
-#       out[to + i] = get_number16(block, at + i * 2)
+#       out[to + i] = get_number16(block, at + i * 2)      (or with `i * 4`)
 #
 #     for i in 0..count
 #       out[i] = number(get_byte(block, at + i) - zero) * by
@@ -29,8 +29,8 @@ use rows
 
 # `l` has the rows that are read and written. `names` are the names of the loop, and `now` their values. `ones` stays the same in all rounds. `best` are the
 # names that get the largest number, or the smallest with `least`, and `sums` those that ints are added to. `wholes` has eight times the bit for a sign,
-# all others, and the last 8. `writes` are the rows that change, one of lists and one of bytes at most. `bad` has a value for each thing to ask about in every round.
-record Largest l:[Dots] names:[text] now:[int] ones:[Expr] ones_at:[int] best:[text] least:[bool] writes:[int] sums:[text] wholes:[int] bad:[int] making=false numbers=false
+# all others, and the last 8. `halves` are the rows with 16 bits in each 32. `writes` are the rows that change, one of lists and one of bytes at most. `bad` has a value for each thing to ask about in every round.
+record Largest l:[Dots] names:[text] now:[int] ones:[Expr] ones_at:[int] best:[text] least:[bool] writes:[int] sums:[text] wholes:[int] bad:[int] making=false numbers=false halves:[int]
 
 # Gives back where the usual loop starts.
 fn lower_largest(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int, by: Sure, sure: [Expr]) -> int
@@ -91,6 +91,12 @@ fn lower_largest(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int, by: 
     for whole in dots.whole
       push(dots.wide_whole, wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, whole))]))
     let last = both(m, "sub", false, to, whole_number(m, 7))
+    for i in l.halves
+      # This reads two bytes more than the loop does. Where the block ends before those, the last round is for the usual loop.
+      let r = dots.rows[i]
+      let block = both(m, "add", false, r.v, pure(m, Op(kind="field", args=[r.v])))
+      let row_ends = both(m, "add", false, r.at, both(m, "shl", false, to, whole_number(m, 2)))
+      last = both(m, "sub", false, last, both(m, "lt", false, block, both(m, "add", false, row_ends, whole_number(m, bytes_off(r) - 8))))
     let done = new_join(m)
     let loop = start_loop(m, sets, find_writes(w, p, s))
     go_on_if(m, both(m, "lt", false, m.values[outer], last), done)
@@ -327,11 +333,18 @@ fn many_numbers(w: Whole, m: Maker, l: Largest, e: Expr) -> int
   if is_built_in(w, e, "get_number16") or is_built_in(w, e, "get_number")
     let size = bytes_read(without_mark(e.name))
     let row = row_of(w, l.l[0], e, size)
+    let apart = row < 0 and size == 2
+    if apart
+      row = row_of(w, l.l[0], e, 4)
     if not can_read_row(l, row)
       return -1
     if not l.making
+      if apart and not is_among(l.halves, row)
+        push(l.halves, row)
       return 0
     let r = l.l[0].rows[row]
+    if apart
+      return add_op(m, Op(kind="wide_from_lower_halves", args=[r.at, l.l[0].at], n=bytes_off(r), number=true, wide=true, size=4))
     if size == 4
       return add_op(m, Op(kind="wide_load", args=[r.at, l.l[0].at], n=bytes_off(r), number=true, wide=true, size=4))
     let at = both(m, "add", false, r.at, both(m, "shl", false, l.l[0].at, whole_number(m, 1)))

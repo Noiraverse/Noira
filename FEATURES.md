@@ -655,6 +655,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.217
+
+- **Faster:** two small loops that put rows side by side, with numbers or ints of 32 bits, as in `out[to + k * 8 + r] = a[at + r * wide + k]` with `for k in 0..8` and `for r in 0..8` around it, or the same with `put_int32` and `get_int32`. A square of eight takes 6 instead of 34 ns, and one of four 3 instead of 12. To turn a large table, go through it in such squares: 1024 rows with 1024 numbers took 9.4 ms with two plain loops, and take 1.4 ms that way.
+- **Faster:** `out[i] = get_number16(block, at + i * 4)`, where each number with 16 bits takes 4 bytes, reads eight at once. 32 of them take 4 instead of 75 ns.
+
 ### 0.3.216
 
 - **Faster:** loops with `at once` no longer slow down when there are more threads than free cores. A thread without work now lets others have its core, so one that was stopped in the middle of its part goes on. Eight threads on four cores took twice as long as four, and now take the same time. It helps as well when another program is busy.

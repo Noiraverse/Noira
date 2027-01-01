@@ -28,6 +28,12 @@ noira 1
 # `wide_four_halves` reads one from each of four places, and the other four become 0.
 # `wide_one_from_half` and `wide_one_fused` do that for one number, which isn't wide.
 #
+# `wide_from_lower_halves` takes them from the lower half of eight ints.
+#
+# `wide_load_two` reads four numbers from each of two places. `wide_ones_low` takes the first two of each of those fours from both values in turn, and
+# `wide_ones_high` the last two. `wide_twos_low` and `wide_twos_high` do that with two numbers at a time, and `wide_twos_across` swaps the two in the middle
+# of the four such pairs. `wide_store_upper` writes the last four of eight numbers.
+#
 # `wide_most` is the largest of eight numbers, and `wide_least` the smallest. None of them may be NaN.
 #
 # With 64 as `n`, `wide_all`, `wide_add`, `wide_sub`, `wide_mul`, `wide_div` and `wide_root` work with 4 numbers that have 64 bits.
@@ -58,6 +64,12 @@ fn write_wide(f: Fast, a: Code, o: Op)
     let at = length(a.code)
     wide_spot(a, 1, 0, 17, from, 0, spot)
     make_half(a, at)
+    return
+  if kind == "wide_store_upper"
+    # vextractf128 [spot], from, 1
+    let from = held_wide(f, a, o.args[2], 16)
+    wide_spot(a, 3, 1, 25, from, 0, spot_of(f, a, o))
+    push(a.code, 1)
     return
   if kind == "wide_store_bytes"
     let from = held_wide(f, a, o.args[2], 16)
@@ -183,6 +195,26 @@ fn write_wide(f: Fast, a: Code, o: Op)
     let at = length(a.code)
     wide_spot(a, 1, 0, 16, to, 0, spot)
     make_half(a, at)
+  else if kind == "wide_load_two"
+    # vmovups to, [first], with 128 bits; vinsertf128 to, to, [second], 1
+    let first = Spot(base=held(f, a, o.args[0], 0), more=o.n)
+    let at = length(a.code)
+    wide_spot(a, 1, 0, 16, to, 0, first)
+    make_half(a, at)
+    wide_spot(a, 3, 1, 24, to, to, Spot(base=held(f, a, o.args[1], 0), more=o.n))
+    push(a.code, 1)
+  else if kind == "wide_ones_low" or kind == "wide_ones_high" or kind == "wide_twos_low" or kind == "wide_twos_high"
+    # vunpcklps, vunpckhps, vunpcklpd or vunpckhpd
+    let op = 20
+    if ends_with(kind, "high")
+      op = 21
+    let pre = 0
+    if starts_with(kind, "wide_twos")
+      pre = 1
+    wide_with(f, a, 1, pre, op, to, held_wide(f, a, o.args[0], 16), o.args[1], 0)
+  else if kind == "wide_twos_across"
+    # vpermq to, from, 216
+    wide_long_reg(a, to, held_wide(f, a, o.args[0], 16), 216)
   else if kind == "wide_one"
     # vbroadcastss to, [spot]
     wide_spot(a, 2, 1, 24, to, 0, spot_of(f, a, o))
@@ -248,6 +280,15 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_from_halves"
     # vcvtph2ps
     wide_spot(a, 2, 1, 19, to, 0, spot_of(f, a, o))
+  else if kind == "wide_from_lower_halves"
+    # vxorps ymm0, ymm0, ymm0; vpblendw ymm0, ymm0, [spot], 85; vpackusdw ymm0, ymm0, ymm0; vpermq ymm0, ymm0, 216; vcvtph2ps to, xmm0
+    let spot = spot_of(f, a, o)
+    wide_reg(a, 1, 0, 87, 16, 16, 16)
+    wide_spot(a, 3, 1, 14, 16, 16, spot)
+    push(a.code, 85)
+    wide_reg(a, 2, 1, 43, 16, 16, 16)
+    wide_long_reg(a, 16, 16, 216)
+    wide_reg(a, 2, 1, 19, to, 0, 16)
   else if kind == "wide_one_half"
     # vpbroadcastw ymm0, [spot]; vcvtph2ps to, xmm0
     wide_spot(a, 2, 1, 121, 16, 0, spot_of(f, a, o))
@@ -516,6 +557,14 @@ fn long_part(o: Op) -> int
 # The instruction that starts there works with 128 bits instead of 256.
 fn make_half(a: Code, at: int)
   a.code[at + 2] = a.code[at + 2] - 4
+
+# vpermq
+fn wide_long_reg(a: Code, to: int, from: int, what: int)
+  let at = length(a.code)
+  wide_reg(a, 3, 1, 0, to, 0, from)
+  # The bit that says 64 bits.
+  a.code[at + 2] = a.code[at + 2] + 128
+  push(a.code, what)
 
 fn wide_half_reg(a: Code, map: int, pre: int, op: int, reg: int, left: int, other: int)
   let at = length(a.code)

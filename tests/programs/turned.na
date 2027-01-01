@@ -1,0 +1,164 @@
+# Two small loops that put rows side by side, and numbers with 16 bits that each take 4 bytes. `plain` and `plain_halves` do the same one at a
+# time, in `while` loops. A word in `stop` picks a place that isn't there.
+record Spot at=0 wide=0
+
+fn four(raw: bytes, at: int, wide: int, out: bytes, to: int)
+  for k in 0..4
+    for r in 0..4
+      put_int32(out, to + k * 128 + r * 4, get_int32(raw, at + r * wide + k * 4))
+
+fn eight(raw: bytes, at: int, wide: int, out: bytes, to: int, far: int)
+  for r in 0..8
+    for k in 0..8
+      put_number(out, to + k * far + r * 4, get_number(raw, at + r * wide + k * 4))
+
+fn apart(raw: bytes, s: Spot, out: bytes, to: int)
+  for k in 0..8
+    for r in 2..6
+      put_int32(out, (to + k) * 20 + r * 4 - 8, get_int32(raw, (s.at + r) * s.wide + k * 4))
+
+fn lists(raw: [number], at: int, wide: int, out: [number], to: int, far: int)
+  for k in 0..8
+    for r in 0..16
+      out[to + k * far + r] = raw[at + r * wide + k]
+
+fn small(raw: [int32], wide: int, out: bytes)
+  for k in 0..4
+    for r in 0..8
+      put_int32(out, k * 32 + r * 4, raw[r * wide + k])
+
+fn plain(raw: bytes, at: int, wide: int, rows: int, out: bytes, to: int, far: int, columns: int)
+  let k = 0
+  while k < columns
+    let r = 0
+    while r < rows
+      put_int32(out, to + k * far + r * 4, get_int32(raw, at + r * wide + k * 4))
+      r += 1
+    k += 1
+
+fn halves(raw: bytes, at: int, out: [number], count: int)
+  for i in 0..count
+    out[i] = get_number16(raw, at + i * 4)
+
+fn plain_halves(raw: bytes, at: int, out: [number], count: int)
+  let i = 0
+  while i < count
+    out[i] = get_number16(raw, at + i * 4)
+    i += 1
+
+fn filled_block(size: int, by: int) -> bytes
+  let out = bytes(size)
+  for i in 0..size
+    put_byte(out, i, bit_and(i * by + i // 7, 127))
+  return out
+
+fn differ(a: bytes, b: bytes) -> int
+  let out = 0
+  for i in 0..length(a)
+    if get_byte(a, i) != get_byte(b, i)
+      out += 1
+  return out
+
+# NaN differs from itself.
+fn differs(a: number, b: number) -> bool
+  return a != b and (a == a or b == b)
+
+fn main()
+  let raw = filled_block(4096, 37)
+  let wrong = 0
+  let set = 0
+  # Rows that overlap in the block that is read, and in the one that changes, where the order matters.
+  for wide in [0, 4, 12, 16, 33, 200]
+    for to in [0, 3, 68]
+      let a = bytes(600)
+      let b = bytes(600)
+      four(raw, to * 5, wide, a, to)
+      plain(raw, to * 5, wide, 4, b, to, 128, 4)
+      wrong += differ(a, b)
+      set += differ(a, bytes(600))
+      for far in [4, 28, 32, 50]
+        a = bytes(600)
+        b = bytes(600)
+        eight(raw, to, wide, a, to, far)
+        # There, the last row that is read is the last one that writes.
+        let r = 0
+        while r < 8
+          plain(raw, to + r * wide, 0, 1, b, to + r * 4, far, 8)
+          r += 1
+        wrong += differ(a, b)
+        set += differ(a, bytes(600))
+    let s = Spot(at=3, wide=wide + 4)
+    let a = bytes(600)
+    let b = bytes(600)
+    apart(raw, s, a, 5)
+    plain(raw, 5 * s.wide, s.wide, 4, b, 100, 20, 8)
+    wrong += differ(a, b)
+  # The same block on both sides.
+  let a = filled_block(700, 11)
+  let b = filled_block(700, 11)
+  four(a, 4, 24, a, 8)
+  plain(b, 4, 24, 4, b, 8, 128, 4)
+  wrong += differ(a, b)
+  print(f"{wrong} wrong, {set} set")
+
+  let numbers: [number] = []
+  let ints: [int32] = []
+  for i in 0..400
+    push(numbers, number(i) / 4.0)
+    push(ints, i * 7919 - 1000000)
+  let out = filled(200, 0.0)
+  lists(numbers, 3, 20, out, 1, 21)
+  wrong = 0
+  for k in 0..8
+    for r in 0..16
+      if out[1 + k * 21 + r] != numbers[3 + r * 20 + k]
+        wrong += 1
+  let own = bytes(128)
+  small(ints, 9, own)
+  for i in 0..32
+    if get_int32(own, i * 4) != ints[i % 8 * 9 + i // 8]
+      wrong += 1
+  # Within one list.
+  lists(numbers, 0, 16, numbers, 0, 16)
+  print(f"{wrong} wrong, {numbers[17]} {numbers[33]} {out[0]} {out[17]}")
+
+  # Every number with 16 bits, at both halves, and up to the last byte of a block.
+  let words = bytes(262144)
+  for i in 0..65536
+    put_int16(words, i * 4, i)
+    put_int16(words, i * 4 + 2, 65535 - i)
+  wrong = 0
+  for at in [0, 2]
+    let fast = filled(65536, 0.0)
+    let slow = filled(65536, 0.0)
+    halves(words, at, fast, 65536)
+    plain_halves(words, at, slow, 65536)
+    for i in 0..65536
+      if differs(fast[i], slow[i])
+        wrong += 1
+  for size in [2, 30, 32, 34, 62, 64, 66, 130]
+    let end = filled_block(size, 51)
+    let count = (size + 2) // 4
+    let fast = filled(count, 0.0)
+    let slow = filled(count, 0.0)
+    halves(end, 0, fast, count)
+    plain_halves(end, 0, slow, count)
+    for i in 0..count
+      if differs(fast[i], slow[i])
+        wrong += 1
+  print(f"{wrong} wrong")
+
+  let words_given = args()
+  let what = ""
+  if length(words_given) > 0
+    what = words_given[0]
+  if what == "read"
+    four(raw, 4096 - 3 * 16 - 15, 16, bytes(600), 0)
+  else if what == "write"
+    four(raw, 0, 16, bytes(399), 0)
+  else if what == "before"
+    eight(raw, -4, 16, bytes(600), 0, 32)
+  else if what == "list"
+    lists(numbers, 0, 20, out, 50, 20)
+  else if what == "half"
+    halves(raw, 4066, out, 9)
