@@ -161,6 +161,7 @@ fn lower_blocks(w: Whole, m: Maker, p: Place, s: Stmt, blocks: SumBlocks, sets: 
   let from = m.values[outer]
   let end = new_join(m)
   go_on_unless(m, both(m, "eq", false, is_wide_ready(w, m), whole_number(m, 0)), end)
+  go_on_if(m, both(m, "lt", false, from, to), end)
   go_on_if(m, both(m, "lt", false, whole_number(m, many - 1), both(m, "sub", false, to, from)), end)
   go_on_unless(m, both(m, "lt", false, from, whole_number(m, 0)), end)
   go_on_if(m, both(m, "lt", false, to, whole_number(m, shift_left(1, part_bits()))), end)

@@ -34,6 +34,9 @@ noira 1
 #         sum += a product of two bytes, both at `i`
 #       sums[t] += by * number(sum)
 #
+# The same works for four rows and one other, when a place has `t * size` in it, where `size` is how many bytes a row has. Each of the four is a row of
+# its own then.
+#
 # Everything is asked in front of the loop, as in `sure.na`: whether all places are there, and whether the sums are in a list of
 # their own. If not, the usual loop does it all. Indexes that come from memory are asked about in each round.
 use lex
@@ -49,15 +52,16 @@ use slow
 
 # What a name inside of the loop stands for. `way` is "int" or "number" for a `let`, and "fixed" for the place of a loop that is written
 # out. With "whole", it is an int that the inner loop adds up: `v` has eight ints, and `halves` 16 with 16 bits that are still to be added, -1 without
-# any. `most` and `most_halves` say how far from 0 these can be.
-record NestName name="" way="" from:[Expr] n=0 v=-1 halves=-1 most=0 most_halves=0
+# any. `most` and `most_halves` say how far from 0 these can be. `used` says whether anything looked at what an int is made of.
+record NestName name="" way="" from:[Expr] n=0 v=-1 halves=-1 most=0 most_halves=0 used=false
 
 # Where an index goes: one thing that stays the same, the place of the outer loop `step` times, that of the inner one `lane` times, and `off`.
-record NestWay start:[Expr] step=0 lane=0 off=0
+# Then `far` times another thing that stays the same, `by`. With `each`, it is that often more for each round of the inner loop.
+record NestWay start:[Expr] step=0 lane=0 off=0 by:[Expr] far=0 each=0
 
 # A list or block that is read along the way. `size` is how many bytes an item has, and `top` how far it goes behind the last round.
 # With `no_lowest`, no byte of it may be -128.
-record NestRow parts:[Expr] start:[Expr] step=0 size=0 top=0 at=0 list=false no_lowest=false
+record NestRow parts:[Expr] start:[Expr] by:[Expr] far=0 step=0 size=0 top=0 at=0 list=false no_lowest=false
 
 # Eight sums, or four. `place` is where `values` has them.
 record NestSums off=0 place=0 size=8
@@ -132,6 +136,15 @@ fn lower_nest(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: int,
       bad = both(m, "or", false, bad, start)
       bad = both(m, "or", false, bad, both(m, "sub", false, left, start))
       row.at = both(m, "add", false, row.at, both(m, "mul", false, start, whole_number(m, row.size)))
+      left = both(m, "sub", false, left, start)
+    if row.far > 0
+      # `left` may be far below 0 by now, but then `bad` knows it already.
+      let wide = fixed_value(w, m, p, row.by[0], end)
+      bad = both(m, "or", false, bad, wide)
+      bad = both(m, "or", false, bad, both(m, "sub", false, whole_number(m, shift_left(1, 40)), wide))
+      let more = both(m, "mul", false, wide, whole_number(m, row.far))
+      bad = both(m, "or", false, bad, both(m, "sub", false, left, more))
+      row.at = both(m, "add", false, row.at, both(m, "mul", false, more, whole_number(m, row.size)))
   go_on_unless(m, both(m, "lt", false, bad, whole_number(m, 0)), end)
   # What is read may not change on the way.
   for v in others
@@ -395,9 +408,7 @@ fn nest_lanes(w: Whole, m: Maker, p: Place, n: Nest, body: [Stmt]) -> bool
       else if s.op == "-="
         v = nest_op(m, n, "wide_sub", [m.values[sums.place], v], 0)
       m.values[sums.place] = v
-  while length(n.names) > names
-    pop(n.names)
-  return true
+  return drop_names(n, names)
 
 # A loop that adds to ints of the inner loop. Those are behind `names` in `n.names`.
 fn nest_whole_loop(w: Whole, m: Maker, n: Nest, s: Stmt, names: int) -> bool
@@ -415,9 +426,18 @@ fn nest_whole_loop(w: Whole, m: Maker, n: Nest, s: Stmt, names: int) -> bool
       let at = nest_name(n, inner.args[0].name)
       if at < names or n.names[at].way != "whole" or not nest_fours(w, m, n, inner.args[1], n.names[at])
         return false
-    while length(n.names) > before
-      pop(n.names)
+    if not drop_names(n, before)
+      return false
   return true
+
+# An int that nothing was made of could still be too large, and only the usual loop stops the program then.
+fn drop_names(n: Nest, to: int) -> bool
+  let out = true
+  while length(n.names) > to
+    let name = pop(n.names)
+    if name.way == "int" and not name.used
+      out = false
+  return out or n.making
 
 # Adds products to `sum`, always four whose places are next to each other.
 fn nest_fours(w: Whole, m: Maker, n: Nest, e: Expr, sum: NestName) -> bool
@@ -529,8 +549,8 @@ fn nest_long_loop(w: Whole, m: Maker, n: Nest, s: Stmt, names: int) -> bool
         for term in terms
           if not nest_pair(w, m, n, term.args[0], term.args[1], 1, 1, [], [], sum)
             return false
-      while length(n.names) > before + 1
-        pop(n.names)
+      if not drop_names(n, before + 1)
+        return false
     nest_halves_in(m, n, sum)
     pop(n.names)
     push(parts, sum.v)
@@ -638,7 +658,7 @@ fn nest_sums(w: Whole, n: Nest, e: Expr, adds: bool) -> int
   if length(n.sums_in) > 0 and not same_steady(n.sums_in[0], e.args[0])
     return -1
   let way = NestWay()
-  if not nest_way(w, n, e.args[1], 1, way) or way.step != 0 or way.lane != 1 or way.off < 0
+  if not nest_way(w, n, e.args[1], 1, way) or way.step != 0 or way.lane != 1 or way.off < 0 or way.far > 0 or way.each > 0
     return -1
   if length(n.sums_in) == 0
     if not adds
@@ -681,6 +701,7 @@ fn nest_way(w: Whole, n: Nest, e: Expr, times: int, way: NestWay) -> bool
         return name.n >= 0 and way.off <= 1000000
       if name.way != "int" or not nest_way(w, n, name.from[0], times, way)
         return false
+      name.used = true
       if not n.making and not is_among_exprs(n.sure, name.from[0])
         # Its parts can't get too large, because a place that is made of it is there.
         push(n.sure, name.from[0])
@@ -695,11 +716,30 @@ fn nest_way(w: Whole, n: Nest, e: Expr, times: int, way: NestWay) -> bool
       let by = nest_const(n, e.args[i])
       if by >= 0 and by <= 1000000 and times * by <= 1000000
         return nest_way(w, n, e.args[1 - i], times * by, way)
+    for i in 0..2
+      let one = e.args[i]
+      if one.kind == "name" and one.name == n.lane and times == 1 and way.each == 0 and nest_by(w, n, e.args[1 - i], way)
+        way.each = 1
+        return true
     return false
-  if times != 1 or length(way.start) > 0 or not is_fixed(w, n.by[0], e, 4)
+  if times == 1 and length(way.start) == 0 and is_fixed(w, n.by[0], e, 4)
+    push(way.start, e)
+    return true
+  if times > 64 or not nest_by(w, n, e, way)
     return false
-  push(way.start, e)
-  return true
+  way.far += times
+  return way.far <= 64
+
+# Whether this can be what a place has several times.
+fn nest_by(w: Whole, n: Nest, e: Expr, way: NestWay) -> bool
+  if not is_plain(e) or e.kind != "name" and e.kind != "field" or not is_kind(e.type, "int") or not is_fixed(w, n.by[0], e, 4)
+    return false
+  if length(way.by) == 0
+    push(way.by, e)
+  return same_steady(way.by[0], e)
+
+fn same_far(a: NestWay, far: int, by: [Expr]) -> bool
+  return a.far == far and (far == 0 or same_steady(a.by[0], by[0]))
 
 fn is_among_exprs(list: [Expr], e: Expr) -> bool
   for other in list
@@ -719,17 +759,17 @@ fn nest_const(n: Nest, e: Expr) -> int
 
 # The row that this list or block is read along, or -1. `count` is how many items it takes from there on.
 fn nest_row(w: Whole, n: Nest, list: Expr, way: NestWay, size: int, count: int) -> int
-  if way.off < 0 or not is_plain(list) or not is_fixed(w, n.by[0], list, 4)
+  if way.off < 0 or way.each > 0 or not is_plain(list) or not is_fixed(w, n.by[0], list, 4)
     return -1
   let is_list = is_kind(list.type, "list")
   for i in 0..length(n.rows)
     let row = n.rows[i]
-    if row.list == is_list and row.step == way.step and same_steady(row.parts[0], list) and same_start(row.start, way.start)
+    if row.list == is_list and row.step == way.step and same_steady(row.parts[0], list) and same_start(row.start, way.start) and same_far(way, row.far, row.by)
       row.top = larger_of_two(row.top, way.off + count)
       return i
   if n.making
     return -1
-  push(n.rows, NestRow(parts=[list], start=way.start, step=way.step, size=size, top=way.off + count, list=is_list))
+  push(n.rows, NestRow(parts=[list], start=way.start, by=way.by, far=way.far, step=way.step, size=size, top=way.off + count, list=is_list))
   return length(n.rows) - 1
 
 # The same op with the same values only once in each round. Nothing that these read changes on the way.
@@ -850,6 +890,22 @@ fn nest_number(w: Whole, m: Maker, p: Place, n: Nest, e: Expr) -> int
     if not nest_way(w, n, e.args[1], 1, way) or way.lane != size and way.lane != 0 or way.lane == 2 and n.width == 4
       blame_number(w, "nests", e, false)
       return -1
+    if way.each > 0
+      if size != 2 or way.lane != 0 or n.width != 4
+        blame_number(w, "nests", e, false)
+        return -1
+      # One from each of four rows.
+      let rows: [int] = []
+      way.each = 0
+      for i in 0..4
+        let row = nest_row(w, n, e.args[0], way, 1, size)
+        if row < 0
+          return -1
+        push(rows, n.rows[row].at)
+        way.far += 1
+      if not n.making
+        return 0
+      return nest_op(m, n, "wide_four_halves", rows, way.off)
     let count = n.width
     kind = for_width(kind, count)
     if way.lane == 0
@@ -985,6 +1041,7 @@ fn nest_meant(n: Nest, e: Expr) -> Expr
     let i = nest_name(n, out.name)
     if i < 0 or n.names[i].way != "int"
       return out
+    n.names[i].used = true
     out = n.names[i].from[0]
   return out
 
@@ -1003,7 +1060,7 @@ fn nest_next(w: Whole, n: Nest, one: Expr, two: Expr, each: int) -> bool
     let second = NestWay()
     if not nest_way(w, n, a.args[1], 1, first) or not nest_way(w, n, b.args[1], 1, second)
       return false
-    return first.lane == second.lane and (first.lane == size * each or each == 4 and first.lane == 0) and first.step == second.step and second.off == first.off + size and same_start(first.start, second.start)
+    return first.lane == second.lane and (first.lane == size * each or each == 4 and first.lane == 0) and first.step == second.step and second.off == first.off + size and same_start(first.start, second.start) and same_far(first, second.far, second.by) and first.each == 0 and second.each == 0
   if a.kind == "name"
     return false
   for i in 0..length(a.args)

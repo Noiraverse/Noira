@@ -30,7 +30,7 @@ A test fails when a word or function is missing here.
 | Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)`. `number64_bits(x)` is the 64 bits of a `number64` as an int, and `number64_of_bits(n)` turns them back |
 | Bytes | `bytes`, `get_byte`, `get_int16`, `get_int32`, `get_number`, `get_number16`, `get_number64`, `get_text`, `put_byte`, `put_int16`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)`, `fill_int32(block, at, count, n)` and `put_memory(block, at, address, count)`, which copies from an address that a library gave |
-| System | `args`, `embed`, `exists`, `read_file`, `file_bytes`, `write_file`, `append_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `free_unused`, `own_path` |
+| System | `args`, `embed`, `exists`, `read_file`, `file_bytes`, `write_file`, `append_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `core_count`, `sleep`, `free_unused`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
 | Can't be names | The words in this table that begin a line or stand between values |
@@ -452,6 +452,7 @@ The program does exactly the same as without `at once`, on every computer and ea
 - A loop with `at once` inside another one runs on the core of its round.
 - `blend(photo, photo, ...)` hands over the same list twice. Noira can't always see that when it checks the program, so the loop looks for it when it begins, and then runs one round after the other.
 - The threads start with the first such loop and wait for the next one. Threads that wait for more join a loop at once, and after a millisecond without one they sleep, so a loop of a few microseconds runs on one core. It pays off most when each round has much to do, so put `at once` on the outer loop.
+- `core_count()` gives how many cores such a loop uses, at most 64, and 1 where it runs on one core. A program can choose by that how many parts it makes of its work.
 - It works in programs for Windows and Linux on x64 processors. Elsewhere, and in libraries for other programs, the loop runs on one core.
 
 ### Shaders
@@ -632,6 +633,17 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.204
+
+- **New:** `core_count()` gives how many cores a loop with `at once` uses.
+- **Faster:** loops that look for the largest or the smallest number, as in `most = max(most, abs(x[at + i]))`, work on eight at once.
+- **Faster:** loops that make bytes of numbers, as in `put_byte(block, to + i, bit_and(int(x[at + i] * by), 255))`, work on eight at once, and can add up the ints too. For 32 numbers, looking for the largest one and making bytes takes a fourth of the time.
+- **Faster:** `out[to + i] = get_number16(block, at + i * 2)` makes eight numbers at once, and takes about a 25th of the time.
+- **Faster:** a loop that multiplies four rows of bytes with one other at once, where each row begins `wide` bytes behind the last one and `t * wide` is in the place. `four_rows_q4` in `tests/programs/four_rows.na` is such a loop, and does nearly twice as many products in a second as a loop for one row at a time.
+- **Faster:** when a loop has more sums side by side than there are registers, the sums keep theirs, and what is only read goes to memory. Loops with three rows and 32 sums for each are about 15% faster.
+- **Fixed:** an int that a loop with sums side by side worked out but never used could get too large without stopping the program.
+- **Fixed:** a loop over `[int32]` or `bytes` that ends near the smallest int there is, and so has no rounds, could crash.
 
 ### 0.3.203
 

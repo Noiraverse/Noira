@@ -120,6 +120,16 @@ fn cost_of(time: int, count: int) -> int
 fn thread_of_crew(crew: int, i: int) -> int
   return crew + 2560 + most_threads() * 64 + i * size_for_thread()
 
+# `core_count()`: how many threads share the rounds of a loop.
+fn threads_of_crew() -> int
+  # A thread other than the first one is always in such a loop.
+  let crew = load(globals() + 136)
+  if crew == 0
+    crew = crew_here()
+  if crew == 0
+    return 1
+  return load(crew + 264) + 1
+
 # The crew of this program. It gets one the first time.
 fn crew_here() -> int
   let all_pieces = pieces()

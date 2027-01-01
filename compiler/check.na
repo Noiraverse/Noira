@@ -73,7 +73,7 @@ fn groups() -> [text]
 
 fn newer(group: text) -> [text]
   if group == "files"
-    return ["spirv:t:t", "address_of:t:i", "file_bytes:t:B", "is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
+    return ["spirv:t:t", "address_of:t:i", "core_count::i", "file_bytes:t:B", "is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
   if group == "texts"
     return for_texts()
   if group == "lists"
@@ -107,6 +107,8 @@ fn extra_file(b: Builtin, kind: text) -> text
     return "texts.na"
   if b.name == "read_input" or b.name == "read_line"
     return "input.na"
+  if b.name == "core_count"
+    return "crew.na"
   if b.name == "count_cores" or b.name == "on_all_cores" or b.name == "next_number"
     return "threads.na"
   if b.name == "file_bytes"
@@ -2145,7 +2147,7 @@ fn only_gives(c: Checker, name: text) -> bool
   let b = find_builtin(c, name)
   if b and b.group != "" and b.group != "files"
     return b.group == "math" or b.group == "texts"
-  for f in ["@count_entries", "@get_entry", "@has_entry", "@int32", "@same slice", "@same slices", "address_of", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
+  for f in ["@count_entries", "@get_entry", "@has_entry", "@int32", "@same slice", "@same slices", "address_of", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "core_count", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
     if f == name
       return true
   return false

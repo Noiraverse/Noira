@@ -47,34 +47,12 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
   add_variable(m, "", from)
   let end = new_join(m)
   go_on_unless(m, both(m, "eq", false, is_wide_ready(w, m), whole_number(m, 0)), end)
+  # Otherwise `to` could be so low that there is no `to - 7`.
+  go_on_if(m, both(m, "lt", false, from, to), end)
   if list >= 0 and length(sure) == 0
     go_on_if(m, both(m, "lt", false, whole_number(m, 15), to), end)
     go_on_if(m, both(m, "lt", false, to, whole_number(m, shift_left(1, part_bits()))), end)
-  for i in 0..length(l.rows)
-    let row = l.rows[i]
-    let index = row.parts[1]
-    if i == 0 and list >= 0
-      row.v = list
-    else
-      row.v = fixed_value(w, m, p, row.parts[0], end)
-    let first = i
-    for j in 0..i
-      if first == i and l.rows[j].size == row.size and same_steady(l.rows[j].parts[0], row.parts[0]) and same_terms(l.rows[j], row)
-        first = j
-    if first < i
-      row.at = l.rows[first].at
-    else
-      let start = both(m, "sub", false, value_at(w, m, p, by, index, from, end), whole_number(m, row.off))
-      let items = -1
-      if row.list
-        items = items_of(w, m, row.v, tag_of_list(w, row.parts[0].type))
-        start = both(m, "sub", false, start, from)
-      else
-        items = both(m, "add", false, row.v, whole_number(m, 8))
-        start = both(m, "sub", false, start, both(m, "mul", false, from, whole_number(m, row.size)))
-      if row.list
-        start = both(m, "mul", false, start, whole_number(m, 4))
-      row.at = both(m, "add", false, items, start)
+  place_rows(w, m, p, l, by, list, from, end)
   for i in 0..length(l.rows)
     if l.writes >= 0 and i != l.writes and l.rows[i].list == l.rows[l.writes].list
       go_on_if(m, both(m, "eq", false, both(m, "eq", false, l.rows[i].v, l.rows[l.writes].v), whole_number(m, 0)), end)
@@ -125,6 +103,34 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
   pop(m.values)
   pop(m.names)
   return start
+
+# Where each row starts. `list` is as in `lower_rows`.
+fn place_rows(w: Whole, m: Maker, p: Place, l: Dots, by: Sure, list: int, from: int, end: int)
+  for i in 0..length(l.rows)
+    let row = l.rows[i]
+    let index = row.parts[1]
+    if i == 0 and list >= 0
+      row.v = list
+    else
+      row.v = fixed_value(w, m, p, row.parts[0], end)
+    let first = i
+    for j in 0..i
+      if first == i and l.rows[j].size == row.size and same_steady(l.rows[j].parts[0], row.parts[0]) and same_terms(l.rows[j], row)
+        first = j
+    if first < i
+      row.at = l.rows[first].at
+    else
+      let start = both(m, "sub", false, value_at(w, m, p, by, index, from, end), whole_number(m, row.off))
+      let items = -1
+      if row.list
+        items = items_of(w, m, row.v, tag_of_list(w, row.parts[0].type))
+        start = both(m, "sub", false, start, from)
+      else
+        items = both(m, "add", false, row.v, whole_number(m, 8))
+        start = both(m, "sub", false, start, both(m, "mul", false, from, whole_number(m, row.size)))
+      if row.list
+        start = both(m, "mul", false, start, whole_number(m, 4))
+      row.at = both(m, "add", false, items, start)
 
 # Whether the sums can have 32 bits for a while. ARM processors have other instructions for that.
 fn fits_pairs(w: Whole, l: Dots) -> bool

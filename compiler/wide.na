@@ -25,7 +25,10 @@ noira 1
 # the last four to the first four, and `wide_one_int` and `wide_one_number` are one of those first four.
 #
 # `wide_from_halves` reads eight numbers with 16 bits, `wide_one_half` one of them that it has eight times, and `wide_fused` is `multiply_add` for eight.
+# `wide_four_halves` reads one from each of four places, and the other four become 0.
 # `wide_one_from_half` and `wide_one_fused` do that for one number, which isn't wide.
+#
+# `wide_most` is the largest of eight numbers, and `wide_least` the smallest. None of them may be NaN.
 #
 # With 64 as `n`, `wide_all`, `wide_add`, `wide_sub`, `wide_mul`, `wide_div` and `wide_root` work with 4 numbers that have 64 bits.
 #
@@ -153,6 +156,24 @@ fn write_wide(f: Fast, a: Code, o: Op)
     if o.place >= 32
       wide_spot(a, 1, 2, 17, to, 0, stack_spot(f, o.place))
     return
+  if kind == "wide_most" or kind == "wide_least"
+    # vextracti128 xmm1, from, 1; vmaxps xmm0, from, xmm1; then twice vpshufd xmm1, xmm0, what; vmaxps xmm0, xmm0, xmm1. Or vminps.
+    let op = 95
+    if kind == "wide_least"
+      op = 93
+    let from = held_wide(f, a, o.args[0], 16)
+    wide_reg(a, 3, 1, 57, from, 0, 17)
+    push(a.code, 1)
+    wide_half_reg(a, 1, 0, op, 16, from, 17)
+    wide_half_reg(a, 1, 1, 112, 17, 0, 16)
+    push(a.code, 78)
+    wide_half_reg(a, 1, 0, op, 16, 16, 17)
+    wide_half_reg(a, 1, 1, 112, 17, 0, 16)
+    push(a.code, 177)
+    wide_half_reg(a, 1, 0, op, to, 16, 17)
+    if o.place >= 32
+      wide_spot(a, 1, 2, 17, to, 0, stack_spot(f, o.place))
+    return
   if kind == "wide_load"
     # vmovups
     wide_spot(a, 1, 0, 16, to, 0, spot_of(f, a, o))
@@ -230,6 +251,16 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_one_half"
     # vpbroadcastw ymm0, [spot]; vcvtph2ps to, xmm0
     wide_spot(a, 2, 1, 121, 16, 0, spot_of(f, a, o))
+    wide_reg(a, 2, 1, 19, to, 0, 16)
+  else if kind == "wide_four_halves"
+    # vxorps xmm0, xmm0, xmm0; four times vpinsrw xmm0, xmm0, [spot], i; vcvtph2ps to, xmm0
+    wide_half_reg(a, 1, 0, 87, 16, 16, 16)
+    for i in 0..4
+      let spot = Spot(base=held(f, a, o.args[i], 0), more=o.n)
+      let at = length(a.code)
+      wide_spot(a, 1, 1, 196, 16, 16, spot)
+      make_half(a, at)
+      push(a.code, i)
     wide_reg(a, 2, 1, 19, to, 0, 16)
   else if kind == "wide_fused"
     write_fused(f, a, o, to)
@@ -387,8 +418,11 @@ fn write_fused(f: Fast, a: Code, o: Op, to: int)
       one = o.args[1]
       two = o.args[0]
     if f.aside != one
-      # vbroadcastss ymm0, [spot]. The next ones find it there.
-      wide_spot(a, 2, 1, 24, 16, 0, spot_of(f, a, f.ops[one]))
+      # vbroadcastss ymm0, [spot], or vmovups. The next ones find it there.
+      if f.ops[one].kind == "wide_one"
+        wide_spot(a, 2, 1, 24, 16, 0, spot_of(f, a, f.ops[one]))
+      else
+        wide_spot(a, 1, 0, 16, 16, 0, spot_of(f, a, f.ops[one]))
       f.aside = one
     let sums = to
     if o.place >= 32 or f.ops[two].place == to

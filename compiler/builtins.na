@@ -138,6 +138,8 @@ fn add_crew(program: Program, runtime: Program, more: [text], threads: bool)
       push(out, "  if which == " + id)
       push(out, line + ")")
       push(more, "rounds_" + id + ":" + takes + ":-")
+  if length(out) == 2
+    push(out, "  return")
   add_runtime(program, runtime, "run_rounds", join(out, "\n") + "\n")
   if not threads
     add_runtime(program, runtime, "no_crew.na", embed("no_crew.na"))
@@ -292,6 +294,8 @@ fn in_runtime(name: text, kind: text) -> text
     return "is_readable"
   if name == "changed_at"
     return "time_of_change"
+  if name == "core_count"
+    return "threads_of_crew"
   if name == "clock"
     return "microseconds"
   if name == "create_folder"

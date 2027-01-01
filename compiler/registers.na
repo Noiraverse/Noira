@@ -274,14 +274,15 @@ fn give_places(m: Maker, r: Registers) -> Places
   r.numbers_kept = kept
   return out
 
-# One number for all eight that only the next few `wide_fused` need doesn't take a register that others could have: `write_fused` reads it into one that
+# One number for all eight, or eight of a list, that only the next few `wide_fused` need doesn't take a register that others could have: `write_fused` reads it into one that
 # is free for a moment. With six rows and two registers of sums for each, a table multiplication has just enough registers this way.
 fn read_aside(m: Maker)
   let uses: [int] = []
   for at in m.order
     let part = m.parts[at]
     for i in 0..length(part.ops)
-      if m.ops[part.ops[i]].kind == "wide_one" and m.ops[part.ops[i]].used
+      let kind = m.ops[part.ops[i]].kind
+      if (kind == "wide_one" or kind == "wide_load") and m.ops[part.ops[i]].used
         if length(uses) == 0
           uses = count_uses(m)
         read_one_aside(m, part, i, uses)
@@ -312,7 +313,7 @@ fn read_one_aside(m: Maker, part: Block, at: int, uses: [int])
     if o.kind == "wide_fused" and (o.args[0] == v) != (o.args[1] == v) and o.args[2] != v
       left -= 1
       push(then, part.ops[i])
-    else if o.kind == "wide_load" and not is_among(o.args, v)
+    else if (o.kind == "wide_load" or o.kind == "wide_from_halves") and not is_among(o.args, v)
       push(first, part.ops[i])
     else if not is_loose(o) and o.used
       return
@@ -360,10 +361,15 @@ fn give_places_with(m: Maker, r: Registers, s: Seat) -> Places
     let weight = weight_of(m, part.loop)
     if part.how == "stop"
       weight = 0.01
+    let sums = has_wide_sums(m, part)
     for i in 0..length(part.ops)
       let o = m.ops[part.ops[i]]
       if o.used and not is_loose(o)
         o.weight += weight
+        if sums and o.kind == "phi"
+          # When not all values have a register, each round would wait for the last one to get such a sum or place back from memory. Others can
+          # be read early.
+          o.weight += weight * 64.0
         if o.kind == "phi"
           for j in 0..length(o.args)
             let from = m.parts[part.from[j]]
@@ -386,6 +392,13 @@ fn give_places_with(m: Maker, r: Registers, s: Seat) -> Places
       else
         use_value(m, part.by, part.end, part, weight)
   return seat_all(m, r, s)
+
+# Whether a loop starts here that goes on with wide values from the last round.
+fn has_wide_sums(m: Maker, part: Block) -> bool
+  for v in part.ops
+    if m.ops[v].kind == "phi" and m.ops[v].wide and m.ops[v].used
+      return true
+  return false
 
 # How many calls there are before this time.
 fn calls_before(s: Seat, time: int) -> int

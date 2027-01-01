@@ -1,0 +1,328 @@
+noira 1
+# Loops over lists with numbers that look for the largest or the smallest one, or make bytes of them, for eight at once:
+#
+#     for i in 0..32
+#       most = max(most, abs(x[at + i]))
+#
+#     for i in 0..32
+#       let whole = int(x[at + i] * by)
+#       put_byte(block, to + i, bit_and(whole, 255))
+#       sum += whole
+#
+#     for i in 0..count
+#       out[to + i] = get_number16(block, at + i * 2)
+#
+# `sure.na` has asked already whether every place is there. When the order of the rounds makes a difference, as with NaN and -0, or when something
+# doesn't fit in 32 bits, this stops in front of those eight, and the usual loop goes on.
+use lex
+use parse
+use check
+use middle
+use lower
+use eights
+use dots
+use sure
+use rows
+
+# `l` has the rows that are read and written. `names` are the names of the loop, and `now` their values. `ones` stays the same in all rounds. `best` are the
+# names that get the largest number, or the smallest with `least`, and `sums` those that ints are added to. `wholes` has eight times the bit for a sign,
+# all others, and the last 8. `writes` are the rows that change, one of lists and one of bytes at most. `bad` has a value for each thing to ask about in every round.
+record Largest l:[Dots] names:[text] now:[int] ones:[Expr] ones_at:[int] best:[text] least:[bool] writes:[int] sums:[text] wholes:[int] bad:[int] making=false
+
+# Gives back where the usual loop starts.
+fn lower_largest(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int, by: Sure, sure: [Expr]) -> int
+  if s.kind != "range" or w.owners[p.function] or w.raw[p.function] or not w.choose or w.arm or m.at < 0 or m.parts[m.at].gone or function_named(w, true, "plain_wide_ready") >= 0
+    return from
+  let l = Largest(l=[Dots(name=s.name, by=[by], sure=sure)])
+  if not largest_body(w, m, l, s.body, [], []) or length(l.best) + length(l.sums) > 4 or length(l.best) + length(l.writes) == 0
+    return from
+  let outer = length(m.values)
+  add_variable(m, "", from)
+  let end = new_join(m)
+  go_on_unless(m, both(m, "eq", false, is_wide_ready(w, m), whole_number(m, 0)), end)
+  # Otherwise `to` could be so low that there is no `to - 7`.
+  go_on_if(m, both(m, "lt", false, from, to), end)
+  place_rows(w, m, p, l.l[0], by, -1, from, end)
+  for row in l.l[0].rows
+    for i in l.writes
+      let out = l.l[0].rows[i]
+      if row.list == out.list and not same_row(row, out)
+        # What one round writes, a later one could read.
+        go_on_if(m, both(m, "eq", false, both(m, "eq", false, row.v, out.v), whole_number(m, 0)), end)
+  let sets = [outer]
+  let places: [int] = []
+  let ones: [int] = []
+  for e in l.ones
+    push(ones, value(w, m, p, e))
+  for name in l.best
+    let place = variable(m, p, name)
+    push(places, place)
+    # With -0 to begin with, the order could make a difference.
+    go_on_unless(m, both(m, "eq", false, one(m, "bits", false, m.values[place]), whole_number(m, 2147483648)), end)
+  # As in `rows.na`.
+  let limit = shift_left(1, 61)
+  for name in l.sums
+    let place = variable(m, p, name)
+    push(places, place)
+    go_on_unless(m, both(m, "lt", false, m.values[place], whole_number(m, -limit)), end)
+    go_on_if(m, both(m, "lt", false, m.values[place], whole_number(m, limit)), end)
+  if m.at >= 0 and not m.parts[m.at].gone
+    let first = length(m.values)
+    for i in 0..length(places)
+      let start = whole_number(m, 0)
+      if i < length(l.best)
+        start = m.values[places[i]]
+      push(sets, length(m.values))
+      add_variable(m, "", wide_op(m, "wide_all", [start]))
+    for v in ones
+      push(l.ones_at, wide_op(m, "wide_all", [v]))
+    for whole in [2147483648, 2147483647, 255]
+      push(l.wholes, wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, whole))]))
+    let last = both(m, "sub", false, to, whole_number(m, 7))
+    let done = new_join(m)
+    let loop = start_loop(m, sets, find_writes(w, p, s))
+    go_on_if(m, both(m, "lt", false, m.values[outer], last), done)
+    l.l[0].at = m.values[outer]
+    l.making = true
+    let held = slice(m.values, first, first + length(places))
+    let puts: [Op] = []
+    largest_body(w, m, l, s.body, held, puts)
+    if length(l.bad) > 0
+      let bad = l.bad[0]
+      for i in 1..length(l.bad)
+        bad = wide_op(m, "wide_or", [bad, l.bad[i]])
+      go_on_if(m, both(m, "eq", false, add_op(m, Op(kind="wide_bits", args=[bad])), whole_number(m, 0)), done)
+    for o in puts
+      add_op(m, o)
+    if length(puts) > 0
+      changed(m, w.own)
+    for i in l.writes
+      if l.l[0].rows[i].list
+        wrote(w, m, p, tag_of_list(w, l.l[0].rows[i].parts[0].type) + 1)
+    for i in 0..length(held)
+      m.values[first + i] = held[i]
+    m.values[outer] = both(m, "add", false, m.values[outer], whole_number(m, 8))
+    end_loop(m, loop, sets)
+    land(m, done)
+    for i in 0..length(places)
+      let v = m.values[first + i]
+      if i >= length(l.best)
+        v = both(m, "add", false, m.values[places[i]], add_op(m, Op(kind="wide_long_sum", args=[v])))
+      else if l.least[i]
+        v = add_op(m, Op(kind="wide_least", args=[v], number=true))
+      else
+        v = add_op(m, Op(kind="wide_most", args=[v], number=true))
+      m.values[places[i]] = v
+    add_op(m, Op(kind="wide_end"))
+    while length(m.values) > outer + 1
+      pop(m.values)
+      pop(m.names)
+  leave(m, end, -1)
+  land(m, end)
+  let start = m.values[outer]
+  pop(m.values)
+  pop(m.names)
+  return start
+
+# Goes through the loop once: first only to see whether all of it can be done, and then, with `making`, to work it out. `held` are the largest numbers
+# and the sums, and `puts` what is written after everything was asked.
+fn largest_body(w: Whole, m: Maker, l: Largest, body: [Stmt], held: [int], puts: [Op]) -> bool
+  for s in body
+    if length(s.arms) > 0 or length(s.body) > 0
+      return false
+    if s.kind == "let"
+      if length(s.args) != 1 or s.name == ""
+        return false
+      let v = 0
+      if not is_in(l.l[0].by[0].lets, s.name)
+        if gives_number(s.args[0])
+          v = many_numbers(w, m, l, s.args[0])
+        else
+          v = many_ints(w, m, l, s.args[0])
+      if v == -1
+        return false
+      push(l.names, s.name)
+      push(l.now, v)
+    else if s.kind == "set" and s.args[0].kind == "name" and s.op == "+="
+      let name = s.args[0].name
+      if not is_kind(s.args[0].type, "int") or is_in(l.names, name)
+        return false
+      let v = many_ints(w, m, l, s.args[1])
+      if v == -1
+        return false
+      if not is_in(l.sums, name)
+        push(l.sums, name)
+      if l.making
+        let i = length(l.best)
+        while l.sums[i - length(l.best)] != name
+          i += 1
+        held[i] = wide_op(m, "wide_long_add", [held[i], v])
+    else if s.kind == "set" and s.args[0].kind == "name" and s.op == "="
+      if not largest_of(w, m, l, s.args[0], s.args[1], held)
+        return false
+    else if s.kind == "set" and s.args[0].kind == "index" and s.op == "=" and s.name == "" and is_plain(s.args[0]) and is_number_list(s.args[0].args[0].type)
+      let v = many_numbers(w, m, l, s.args[1])
+      let row = row_of(w, l.l[0], s.args[0], 4)
+      if row < 0 or v == -1 or not can_write(l, row)
+        return false
+      if l.making
+        let r = l.l[0].rows[row]
+        push(puts, Op(kind="wide_store", args=[r.at, l.l[0].at, v], n=bytes_off(r), size=4))
+    else if s.kind == "call" and is_built_in(w, s.args[0], "put_byte")
+      let e = s.args[0]
+      let what = e.args[2]
+      if not is_built_in(w, what, "bit_and") or what.args[1].kind != "int" or what.args[1].value != 255
+        return false
+      let row = row_of(w, l.l[0], e, 1)
+      let v = many_ints(w, m, l, what.args[0])
+      if row < 0 or v == -1 or not can_write(l, row)
+        return false
+      if l.making
+        let r = l.l[0].rows[row]
+        push(puts, Op(kind="wide_store_bytes", args=[r.at, l.l[0].at, wide_op(m, "wide_and", [v, l.wholes[2]])], n=bytes_off(r), size=1))
+    else
+      return false
+  return true
+
+# Notes that this row changes. Another one of the same kind could be at the same place.
+fn can_write(l: Largest, row: int) -> bool
+  if l.making
+    return true
+  for other in l.writes
+    if l.l[0].rows[other].list == l.l[0].rows[row].list
+      return false
+  push(l.writes, row)
+  return true
+
+# Whether this can be read. What was written in the same round only gets there at its end.
+fn can_read_row(l: Largest, row: int) -> bool
+  if row < 0
+    return false
+  if not l.making
+    for other in l.writes
+      if other == row
+        return false
+  return true
+
+fn is_number_list(type: text) -> bool
+  return is_kind(type, "list") and is_number(item_of(type))
+
+fn same_row(a: Row, b: Row) -> bool
+  return a.list == b.list and a.off == b.off and same_steady(a.parts[0], b.parts[0]) and same_terms(a, b)
+
+# `most = max(most, ...)`, or with `min`, where `most` can also come last.
+fn largest_of(w: Whole, m: Maker, l: Largest, to: Expr, e: Expr, held: [int]) -> bool
+  let least = is_built_in(w, e, "min")
+  if not is_number(to.type) or is_in(l.names, to.name) or not least and not is_built_in(w, e, "max")
+    return false
+  let other = 1
+  if is_name(e.args[1], to.name)
+    other = 0
+  else if not is_name(e.args[0], to.name)
+    return false
+  let v = many_numbers(w, m, l, e.args[other])
+  if v == -1
+    return false
+  if not l.making
+    if is_in(l.best, to.name)
+      return false
+    push(l.best, to.name)
+    push(l.least, least)
+    return true
+  # NaN is the only number that differs from itself.
+  push(l.bad, wide_op(m, "wide_differs", [v, v]))
+  if not is_built_in(w, e.args[other], "abs")
+    push(l.bad, wide_op(m, "wide_int_equal", [v, l.wholes[0]]))
+  let i = 0
+  while l.best[i] != to.name
+    i += 1
+  let both_of = [held[i], v]
+  if other == 0
+    both_of = [v, held[i]]
+  if least
+    held[i] = wide_op(m, "wide_min", both_of)
+  else
+    held[i] = wide_op(m, "wide_max", both_of)
+  return true
+
+fn is_name(e: Expr, name: text) -> bool
+  return e.kind == "name" and e.name == name and is_plain(e)
+
+# Eight ints that were numbers, or -1. Without `making`, this is 0 instead.
+fn many_ints(w: Whole, m: Maker, l: Largest, e: Expr) -> int
+  if not is_plain(e) or not is_kind(e.type, "int")
+    return -1
+  if e.kind == "name"
+    return many_named(l, e.name)
+  if not is_built_in(w, e, "int") or not gives_number(e.args[0])
+    return -1
+  let v = many_numbers(w, m, l, e.args[0])
+  if v == -1 or not l.making
+    return v
+  # The processor gives the lowest one for everything that doesn't fit.
+  let out = wide_op(m, "wide_int_of", [v])
+  push(l.bad, wide_op(m, "wide_int_equal", [out, l.wholes[0]]))
+  return out
+
+fn many_named(l: Largest, name: text) -> int
+  for i in 0..length(l.names)
+    if l.names[length(l.names) - 1 - i] == name
+      return l.now[length(l.names) - 1 - i]
+  return -1
+
+# Eight numbers, or -1. Without `making`, this is 0 instead.
+fn many_numbers(w: Whole, m: Maker, l: Largest, e: Expr) -> int
+  if not is_plain(e) or not gives_number(e)
+    return -1
+  if e.kind == "name" and is_in(l.names, e.name)
+    return many_named(l, e.name)
+  if e.kind == "number" or (e.kind == "name" or e.kind == "field") and is_fixed(w, l.l[0].by[0], e, 4)
+    for i in 0..length(l.ones)
+      if same_steady(l.ones[i], e)
+        if l.making
+          return l.ones_at[i]
+        return 0
+    push(l.ones, e)
+    return 0
+  if is_built_in(w, e, "get_number16") or is_built_in(w, e, "get_number")
+    let size = bytes_read(without_mark(e.name))
+    let row = row_of(w, l.l[0], e, size)
+    if not can_read_row(l, row)
+      return -1
+    if not l.making
+      return 0
+    let r = l.l[0].rows[row]
+    if size == 4
+      return add_op(m, Op(kind="wide_load", args=[r.at, l.l[0].at], n=bytes_off(r), number=true, wide=true, size=4))
+    let at = both(m, "add", false, r.at, both(m, "shl", false, l.l[0].at, whole_number(m, 1)))
+    return add_op(m, Op(kind="wide_from_halves", args=[at, whole_number(m, 0)], n=bytes_off(r), number=true, wide=true, size=4))
+  if e.kind == "index" and is_number_list(e.args[0].type)
+    let row = row_of(w, l.l[0], e, 4)
+    if not can_read_row(l, row)
+      return -1
+    if not l.making
+      return 0
+    let r = l.l[0].rows[row]
+    return add_op(m, Op(kind="wide_load", args=[r.at, l.l[0].at], n=bytes_off(r), number=true, wide=true, size=4))
+  let kind = ""
+  if e.kind == "+" or e.kind == "-" or e.kind == "*" or e.kind == "/"
+    kind = eight_name(e.kind)
+  else if is_built_in(w, e, "max") or is_built_in(w, e, "min") or is_built_in(w, e, "abs")
+    kind = "wide_" + without_mark(e.name)
+  else if is_built_in(w, e, "sqrt")
+    kind = "wide_root"
+  else if is_built_in(w, e, "multiply_add")
+    kind = "wide_fused"
+  else
+    return -1
+  let args: [int] = []
+  for arg in e.args
+    let v = many_numbers(w, m, l, arg)
+    if v == -1
+      return -1
+    push(args, v)
+  if not l.making
+    return 0
+  if kind == "wide_abs"
+    return wide_op(m, "wide_and", [args[0], l.wholes[1]])
+  return wide_op(m, kind, args)

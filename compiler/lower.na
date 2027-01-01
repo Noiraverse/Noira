@@ -11,6 +11,7 @@ use dots
 use columns
 use sure
 use rows
+use largest
 use blocks
 use nests
 use slow
@@ -788,7 +789,9 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     if length(sure) > 0
       loop_asks_once(w)
       if s.kind != "while" and start < 0
-        m.values[outer] = lower_rows(w, m, p, s, list, first, most, by, sure, end)
+        m.values[outer] = lower_largest(w, m, p, s, first, most, by, sure)
+        if m.values[outer] == first
+          m.values[outer] = lower_rows(w, m, p, s, list, first, most, by, sure, end)
         if m.values[outer] != first
           loop_is_wide(w)
       p.sure = sure
