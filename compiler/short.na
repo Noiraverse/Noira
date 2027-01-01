@@ -148,7 +148,7 @@ fn fits_short(l: Dots, many: int) -> bool
     return false
   for i in 0..length(l.rows)
     let row = l.rows[i]
-    if row.list or many > 8 and row.size != 1 or not is_steady(l, row.parts[0]) or length(row.terms) > 4
+    if row.list or many == 32 and row.size != 1 or many == 16 and row.size > 2 or not is_steady(l, row.parts[0]) or length(row.terms) > 4
       return false
     # What one round writes, a later one could read.
     if i != l.writes and same_steady(row.parts[0], l.rows[l.writes].parts[0])

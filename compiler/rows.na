@@ -253,7 +253,7 @@ fn write_rows(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, list: int, to: int
   for n in l.whole
     if l.halves
       # The same 16 bits twice.
-      n = n * 65537
+      n = bit_and(n, 65535) * 65537
     if l.bytes
       n = bit_and(n, 255) * 16843009
     push(l.wide_whole, wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, n))]))

@@ -58,7 +58,7 @@ use largest
 # What a name inside of the loop stands for. `way` is "int" or "number" for a `let`, and "fixed" for the place of a loop that is written
 # out. With "whole", it is an int that the inner loop adds up: `v` has eight ints, and `halves` 16 with 16 bits that are still to be added, -1 without
 # any. `most` and `most_halves` say how far from 0 these can be. `used` says whether anything looked at what an int is made of.
-record NestName name="" way="" from:[Expr] n=0 v=-1 halves=-1 most=0 most_halves=0 used=false scale:[NestScale] long=-1
+record NestName name="" way="" from:[Expr] n=0 v=-1 halves=-1 most=0 most_halves=0 used=false scale:[NestScale] long=-1 upper=-1
 
 # What the products that are still to be added have as their third side. It is in `row` at `way`, a lane of the inner loop `lane` times, and for the second
 # 16 products `half` bytes further. `by` is how far it is shifted, and `v` has it 16 times.
@@ -635,8 +635,7 @@ fn nest_fours(w: Whole, m: Maker, n: Nest, e: Expr, sum: NestName) -> bool
   if n.pass >= 0 and sum.most_halves * 2 > 32767
     # The next ones don't fit as well. Until then, the others would need the register more.
     nest_halves_in(m, n, sum)
-  # Those with 16 bits that are still to be added count too.
-  return sum.most + sum.most_halves * 2 * nest_times(sum) <= 2147483647
+  return true
 
 # How large the third side of the next products can be.
 fn nest_times(sum: NestName) -> int
@@ -804,8 +803,11 @@ fn nest_halves_in(m: Maker, n: Nest, sum: NestName)
     by = nest_whole(n, 1)
   let more_most = sum.most_halves * 2 * times
   sum.most_halves = 0
-  if n.single and sum.most + more_most > 2147483647
-    nest_long_in(m, n, sum)
+  if sum.most + more_most > 2147483647
+    if n.single
+      nest_long_in(m, n, sum)
+    else
+      nest_doubles_in(m, n, sum)
   sum.most += more_most
   if not n.making or sum.halves < 0
     return
@@ -824,6 +826,24 @@ fn nest_long_in(m: Maker, n: Nest, sum: NestName)
   if long < 0
     long = wide_op(m, "wide_all", [whole_number(m, 0)])
   sum.long = wide_op(m, "wide_long_add", [long, sum.v])
+  sum.v = -1
+
+# The same for eight sums, which go to numbers with 64 bits: four to `long` and four to `upper`. Those are as exact as ints here, because they have room for
+# 53 bits.
+fn nest_doubles_in(m: Maker, n: Nest, sum: NestName)
+  sum.most = 0
+  if not n.making or sum.v < 0
+    return
+  let low = wide_op(m, "wide_int_doubles", [sum.v])
+  let high = wide_op(m, "wide_int_doubles", [sum.v])
+  m.ops[high].n = 1
+  if sum.long >= 0
+    low = wide_op(m, "wide_add", [sum.long, low])
+    high = wide_op(m, "wide_add", [sum.upper, high])
+    m.ops[low].n = 64
+    m.ops[high].n = 64
+  sum.long = low
+  sum.upper = high
   sum.v = -1
 
 # The number for all eight sums together, as the first one of eight.
@@ -1373,6 +1393,9 @@ fn nest_number(w: Whole, m: Maker, p: Place, n: Nest, e: Expr) -> int
         return -1
       if not n.making
         return 0
+      if sum.long >= 0
+        nest_doubles_in(m, n, sum)
+        return nest_op(m, n, "wide_from_doubles", [sum.long, sum.upper], 0)
       return nest_op(m, n, "wide_int_to", [sum.v], 0)
   if name == "number" and is_kind(e.args[0].type, "int") and n.lane != "" and n.width == 8
     return nest_products(w, m, p, n, e.args[0])

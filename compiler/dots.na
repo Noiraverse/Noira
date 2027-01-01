@@ -27,7 +27,7 @@ record Row parts:[Expr] more=0 size=0 v=0 at=0 off=0 list=false block=0 start=0 
 
 # `writes` is the row that changes, and `held` what it has in this round. It is written at the end of the round.
 # `by` and `sure` are only there for `rows.na`, `sums` are the names that every round adds
-# something to, and `places` those that only say where to read. `large` is whether a value needs more than 16 bits. If not, `rows.na`
+# something to, and `places` those that only say where to read. `large` is whether its last 16 bits aren't enough for something. If not, `rows.na`
 # works on 16 places at once, with `halves`.
 #
 # `pairs` is for sums whose parts are products of values that fit in 16 bits with a sign. `beyond` says that something doesn't, and `most` is how much
@@ -462,7 +462,8 @@ fn dot_of(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
   let out = any_dot(w, m, l, e)
   if not out.fits
     blame_int(w, pass_of(l), e)
-  if out.low < 0 or out.high > 65535
+  # On other processors than ARM, 16 bits only need to be the last ones of a value, because `+`, `-`, `*` and the like have the same last ones then.
+  if w.arm and (out.low < 0 or out.high > 65535)
     l.large = true
   if out.low < -32768 or out.high > 32767
     l.beyond = true
@@ -496,11 +497,13 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
       out.v = l.wide[i]
     else if i == length(l.ones)
       push(l.ones, e)
+    l.large = true
     return out
   if is_built_in(w, e, "get_int32") or e.kind == "index" and length(l.by) > 0 and is_small_list(e.args[0].type)
     let row = row_of(w, l, e, 4)
     if row < 0
       return none_of_it
+    l.large = true
     let out = Dot(fits=true, low=-2147483648, high=2147483647)
     if l.making and row == l.writes
       out.v = held_dots(m, l)
@@ -573,6 +576,9 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
       return none_of_it
     if a.low < 0 or a.high > 255
       l.apart = true
+    if a.low < -32768 or a.high > 65535 or a.low < 0 and a.high > 32767
+      # The bits that come down are some of the upper ones.
+      l.large = true
     return Dot(fits=true, v=shifted(m, l, kind, a.v, by), low=shift_right(a.low, by), high=shift_right(a.high, by))
   if e.kind == "mod" and power_of(e.args[1]) >= 0
     let rest = Expr(kind="int", type="int", value=e.args[1].value - 1)
@@ -589,7 +595,6 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
         kind = "wide_load"
       if l.making
         out.v = load_places(m, l, l.rows[row], kind)
-      l.large = true
       return out
   if e.kind != "+" and e.kind != "-" and e.kind != "*"
     return none_of_it
@@ -675,6 +680,8 @@ fn dots_and(w: Whole, m: Maker, l: Dots, left: Expr, right: Expr) -> Dot
       kind = "wide_int_down"
     if a.low < 0 or a.high > 255
       l.apart = true
+    if a.low < 0 or a.high > 65535
+      l.large = true
     if l.bytes
       return Dot(fits=true, v=shifted_bytes(m, l, kind, a.v, by, right.value), high=b.high)
     return Dot(fits=true, v=dots_op(m, l, "wide_and", shifted(m, l, kind, a.v, by), b.v), high=b.high)

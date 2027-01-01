@@ -1,0 +1,84 @@
+# Eight rows of weights with 6 bits and four words at once, whose sums can be larger than 32 bits, and products that are written with 16 bits.
+fn four_q6_k(rows: bytes, packed: bytes, first: int, sizes: bytes, steps: [number], by: [number], count: int, sums: [number])
+  let packed_from = first * 1024
+  let by_from = first * 4
+  for s in 0..count
+    for t in 0..4
+      let step = by[by_from + s * 4 + t]
+      for j in 0..8
+        let total = 0
+        for b in 0..8
+          let z = t * 1024 + b * 128 + s * 16 + j * 2
+          for i in 0..4
+            let a = s * 2048 + b * 256 + i * 32 + j * 4
+            let c = packed_from + s * 1024 + b * 128 + t * 32 + i * 4
+            total += (bit_and(get_byte(rows, a), 63) * (bit_xor(get_byte(packed, c), 128) - 128) + bit_and(get_byte(rows, a + 1), 63) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 63) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 63) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, z), 3)
+          for i in 0..4
+            let a = s * 2048 + b * 256 + i * 32 + j * 4 + 128
+            let c = packed_from + s * 1024 + b * 128 + t * 32 + i * 4 + 16
+            total += (bit_and(get_byte(rows, a), 63) * (bit_xor(get_byte(packed, c), 128) - 128) + bit_and(get_byte(rows, a + 1), 63) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + bit_and(get_byte(rows, a + 2), 63) * (bit_xor(get_byte(packed, c + 2), 128) - 128) + bit_and(get_byte(rows, a + 3), 63) * (bit_xor(get_byte(packed, c + 3), 128) - 128)) * shift_right(get_int16(sizes, z + 64), 3)
+        sums[t * 8 + j] = multiply_add(steps[s * 8 + j] * step, number(total), sums[t * 8 + j])
+
+# Sizes with a sign, which only need their last 16 bits on the way.
+fn signed(out: bytes, sizes: bytes, ratios: bytes, count: int)
+  for i in 0..count
+    put_int16(out, i * 2, (bit_xor(get_byte(sizes, i), 128) - 128) * bit_and(get_byte(ratios, i), 15) * 8)
+
+# In between, it goes far beyond 16 bits, and comes back.
+fn back(out: bytes, sizes: bytes, ratios: bytes)
+  for i in 0..64
+    put_int16(out, i * 2, bit_and((get_byte(sizes, i) - 300) * get_byte(ratios, i) * 7 - 100000, 65535))
+
+# Here the upper bits matter.
+fn upper(out: bytes, sizes: bytes, ratios: bytes)
+  for i in 0..64
+    put_int16(out, i * 2, shift_right((get_byte(sizes, i) - 300) * get_byte(ratios, i), 4))
+
+fn mixed(b: bytes) -> int
+  let out = 7
+  for i in 0..length(b)
+    out = (out * 31 + get_byte(b, i)) % 1000000007
+  return out
+
+fn show(rows: bytes, packed: bytes, sizes: bytes, steps: [number], count: int)
+  let sums = filled(32, 0.0)
+  four_q6_k(rows, packed, 0, sizes, steps, steps, count, sums)
+  let line = f"{count}:"
+  for v in sums
+    line += f" {v}"
+  print(line)
+
+fn main()
+  let rows = bytes(4096)
+  let packed = bytes(2048)
+  let sizes = bytes(4096)
+  for i in 0..4096
+    put_byte(rows, i, i * 37 % 64)
+  for i in 0..2048
+    put_byte(packed, i, i * 91 % 256)
+    put_int16(sizes, i * 2, (i * 37 % 200 - 100) * 64)
+  let steps = filled(32, 0.01)
+  for count in 0..3
+    show(rows, packed, sizes, steps, count)
+  let out = bytes(400)
+  for count in [0, 5, 16, 37, 200]
+    signed(out, packed, rows, count)
+    print(mixed(out))
+  back(out, packed, rows)
+  print(mixed(out))
+  upper(out, packed, rows)
+  print(mixed(out))
+  # The sums are beyond 32 bits with the lowest and the highest.
+  for i in 0..4096
+    put_byte(rows, i, 255)
+  for i in 0..2048
+    put_byte(packed, i, 128)
+    put_int16(sizes, i * 2, -32768)
+  show(rows, packed, sizes, steps, 1)
+  signed(out, packed, rows, 200)
+  print(f"{get_int16(out, 0)} {get_int16(out, 398)}")
+  for i in 0..2048
+    put_byte(packed, i, 127)
+  show(rows, packed, sizes, steps, 2)
+  if length(args()) > 0
+    show(rows, packed, sizes, steps, 3)

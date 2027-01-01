@@ -675,6 +675,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.221
+
+- **Faster:** the loops for eight rows and several words at once also work when the sums could need more than 32 bits, such as those of weights with 6 bits and a third side. 2048 of those and four words take 124 instead of 14300 ns. The results are as exact as before.
+- **Faster:** `put_int16` and `put_byte` in a loop take a third of the time when something on the way is below 0 or has more than 16 bits, as long as only its last 16 bits matter. 768 products such as `(bit_xor(get_byte(a, i), 128) - 128) * bit_and(get_byte(b, i), 15) * 8` take 39 instead of 123 ns, and 64 in a loop that always has as many take 4 instead of 11.
+
 ### 0.3.220
 
 - **New:** the rounds of a `compute fn` that the card starts together can share lists, as in `shared near: [vec4] of 512`, and `wait_for_group()` waits until all of them are there. `compute fn multiply(index: int) of 128` picks how many are in a group. "Shaders" above says how.
