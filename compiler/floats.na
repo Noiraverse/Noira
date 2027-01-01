@@ -1,0 +1,33 @@
+noira 1
+# `multiply_add(a, b, c)` is `a * b + c`, rounded only once at the end, and `get_number16` reads a number with 16 bits. Processors can do both for
+# eight at once, and `nests.na` uses that. This gives the same results to the last bit, on every processor.
+
+fn multiply_and_add(a: number, b: number, c: number) -> number
+  # The product is exact with 64 bits.
+  let product = number64(a) * number64(b)
+  let more = number64(c)
+  let sum = product + more
+  # What the sum with 64 bits left out.
+  let part = sum - product
+  let lost = product - (sum - part) + (more - part)
+  let all_bits = bits64(sum)
+  if (lost > 0.0 or lost < 0.0) and bit_and(all_bits, 1) == 0
+    # An odd last bit says that it isn't exact. So the second rounding never takes something for the middle between two numbers.
+    if (lost > 0.0) == (sum > 0.0)
+      all_bits += 1
+    else
+      all_bits -= 1
+  return number(number64_at(all_bits))
+
+fn number_of_half(half: int) -> number
+  let sign = shift_left(shift_right(half, 15), 31)
+  let size = bit_and(half, 32767)
+  if size < 1024
+    # So small that no bit in front of the dot is left out.
+    return number_at(bit_or(sign, bits(number(size) / 16777216.0)))
+  if size > 31744
+    # NaN. Processors set the first bit behind the dot.
+    return number_at(bit_or(sign + 2143289344, shift_left(size - 31744, 13)))
+  if size == 31744
+    return number_at(sign + 2139095040)
+  return number_at(sign + shift_left(size, 13) + 939524096)

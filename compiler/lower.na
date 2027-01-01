@@ -12,6 +12,7 @@ use columns
 use sure
 use rows
 use blocks
+use nests
 use slow
 use loose
 use pairs
@@ -760,10 +761,16 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   let first = -1
   if s.kind != "while"
     first = m.values[outer]
+  if start < 0 and lower_nest(w, m, p, s, writes, outer, to)
+    loop_is_wide(w)
+    first = m.values[outer]
+    start = first
   if s.kind == "range" and has_few_rounds(w, m, p, s, first, to)
     loop_is_short(w)
     for n in m.ops[first].n..m.ops[to].n
-      write_round(w, m, p, s, whole_number(m, n), end)
+      # After a `break` that always happens, there is nowhere to go on.
+      if m.at >= 0 and not m.parts[m.at].gone
+        write_round(w, m, p, s, whole_number(m, n), end)
     leave(m, end, -1)
     land(m, end)
     return
@@ -2748,6 +2755,8 @@ fn lower_call(w: Whole, m: Maker, p: Place, e: Expr) -> int
     return both(m, "sar", false, args[0], args[1])
   if is_in(["get_byte", "get_int32", "get_number", "put_byte", "put_int32", "put_number", "get_number64", "put_number64"], name)
     return lower_bytes(w, m, name, args, packed_place(e), sure)
+  if name == "get_number16"
+    return call_named(w, m, p, "number_of_half", [lower_bytes(w, m, name, args, packed_place(e), sure)], e)
   if name == "length" and (kind == "text" or kind == "bytes")
     return pure(m, Op(kind="field", args=args))
   if name == "length"
@@ -2894,6 +2903,8 @@ fn lower_bytes(w: Whole, m: Maker, name: text, args: [int], at: int, sure: bool)
     size = 1
   else if name == "get_number64" or name == "put_number64"
     size = 8
+  else if name == "get_number16"
+    size = 2
   if name == "put_byte"
     check_fits(m, args[2], args[2], 256, size, at)
   else if name == "put_int32"
@@ -2915,6 +2926,10 @@ fn lower_bytes(w: Whole, m: Maker, name: text, args: [int], at: int, sure: bool)
     from = inner.args[0]
     more += m.ops[inner.args[1]].n
   let place = both(m, "add", false, both(m, "add", false, args[0], from), whole_number(m, more))
+  if size == 2
+    let low = pure(m, Op(kind="item", args=[place, whole_number(m, 0)], size=1, tag=w.own, version=version_of(m.parts[m.at], w.own)))
+    let high = pure(m, Op(kind="item", args=[both(m, "add", false, place, whole_number(m, 1)), whole_number(m, 0)], size=1, tag=w.own, version=version_of(m.parts[m.at], w.own)))
+    return both(m, "or", false, low, both(m, "shl", false, high, whole_number(m, 8)))
   if starts_with(name, "get_")
     return pure(m, Op(kind="item", number=name == "get_number", args=[place, whole_number(m, 0)], size=size, tag=w.own, version=version_of(m.parts[m.at], w.own)))
   let what = args[2]

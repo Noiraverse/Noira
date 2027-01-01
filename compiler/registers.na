@@ -361,7 +361,7 @@ fn seat_all(m: Maker, r: Registers, s: Seat) -> Places
     push(able, false)
   for v in s.order
     let o = m.ops[v]
-    able[v] = is_sat(o) and o.end > o.start and not o.wide
+    able[v] = is_sat(o) and o.end > o.start
   # When everything has a register and nothing is called, it doesn't matter when exactly each value is needed.
   let c = find_company(m, able, length(s.calls) > 0 or length(s.order) > 30, out.steady)
   # The first one of those that share a place stands for all of them. Afterwards, it is itself again.

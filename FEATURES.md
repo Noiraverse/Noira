@@ -25,11 +25,11 @@ A test fails when a word or function is missing here.
 | Threads | `for i in 0..n at once` runs its rounds on all cores of the processor. "Loops on all cores" below says how |
 | Lists | `push(list, a)` or `push(list, a, b, c)`, `push_all(list, other)`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
-| Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
+| Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `multiply_add`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints. `multiply_add(a, b, c)` is `a * b + c`, rounded once |
 | Many letters at once | `mask_of`, `mask_between`, `first_one`, `count_ones`, `eight_bytes`, for programs that read a lot of text |
 | Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)`. `number64_bits(x)` is the 64 bits of a `number64` as an int, and `number64_of_bits(n)` turns them back |
-| Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)`, `fill_int32(block, at, count, n)` and `put_memory(block, at, address, count)`, which copies from an address that a library gave |
+| Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number16`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)`, `fill_int32(block, at, count, n)` and `put_memory(block, at, address, count)`, which copies from an address that a library gave |
 | System | `args`, `embed`, `exists`, `read_file`, `file_bytes`, `write_file`, `append_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `free_unused`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
@@ -632,6 +632,13 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.198
+
+- **Faster:** sums that lie side by side in a list stay in registers, eight in each, on Windows and Linux with an x64 processor. That is for a loop with `for j in 0..8` inside of it, where each line is like `sums[t * 8 + j] += by * a[b * 32 + t * 8 + j]`. Around the inner loop there can be others with up to 16 rounds, such as `for t in 0..4`, so that several registers take turns. Besides items, the numbers can come from `get_number`, `get_number16`, and `number(...)` around products of bytes, always two that are next to each other. Multiplying two tables with 1024 rows and columns this way takes 8 ms on four cores, where three plain loops take 35.
+- **New:** `multiply_add(a, b, c)` is `a * b + c`, rounded only once. It gives the same on every processor, and in loops as above it is one instruction for eight numbers.
+- **New:** `get_number16(block, at)` reads a number with 16 bits from `bytes`, as files of language models have them.
+- **Fixed:** a loop with at most 8 rounds and a `break` that always happens made the compiler stop. That came with 0.3.197.
 
 ### 0.3.197
 

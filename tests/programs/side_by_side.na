@@ -1,0 +1,180 @@
+# Sums that stay side by side in registers give the same as one after the other, to the last bit. The slow way has `lanes`, which Noira doesn't know.
+
+fn two_bytes(block: bytes, at: int) -> int
+  return get_byte(block, at) + 256 * bit_and(get_byte(block, at + 1), 3)
+
+fn dot_f32(raw: bytes, at: int, x: [number], sums: [number], n: int)
+  for b in 0..n
+    for t in 0..4
+      let from = b * 32 + t * 8
+      for j in 0..8
+        sums[t * 8 + j] += get_number(raw, at + from * 4 + j * 4) * x[from + j]
+
+fn dot_f16(raw: bytes, at: int, x: [number], sums: [number], n: int)
+  for b in 0..n
+    for t in 0..4
+      let from = b * 32 + t * 8
+      for j in 0..8
+        sums[t * 8 + j] += get_number16(raw, at + from * 2 + j * 2) * x[from + j]
+
+fn dots_q8(raw: bytes, from: int, packed: bytes, scales: [number], half_of: [number], blocks: int, sums: [number])
+  for b in 0..blocks
+    let at = from + b * 34
+    let scale = half_of[two_bytes(raw, at)]
+    for t in 0..4
+      let by = scale * scales[b * 4 + t]
+      let x = b * 128 + t * 32
+      for j in 0..8
+        let a = at + 2 + j * 2
+        let c = x + j * 2
+        sums[t * 8 + j] += by * number((bit_xor(get_byte(raw, a), 128) - 128) * (bit_xor(get_byte(packed, c), 128) - 128) + (bit_xor(get_byte(raw, a + 1), 128) - 128) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + (bit_xor(get_byte(raw, a + 16), 128) - 128) * (bit_xor(get_byte(packed, c + 16), 128) - 128) + (bit_xor(get_byte(raw, a + 17), 128) - 128) * (bit_xor(get_byte(packed, c + 17), 128) - 128))
+
+fn dots_q4(raw: bytes, from: int, packed: bytes, scales: [number], half_of: [number], blocks: int, sums: [number])
+  for b in 0..blocks
+    let at = from + b * 18
+    let scale = half_of[two_bytes(raw, at)]
+    for t in 0..4
+      let by = scale * scales[b * 4 + t]
+      let x = b * 128 + t * 32
+      for j in 0..8
+        let one = get_byte(raw, at + 2 + j * 2)
+        let two = get_byte(raw, at + 3 + j * 2)
+        let c = x + j * 2
+        sums[t * 8 + j] += by * number((bit_and(one, 15) - 8) * (bit_xor(get_byte(packed, c), 128) - 128) + (bit_and(two, 15) - 8) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + (shift_right(one, 4) - 8) * (bit_xor(get_byte(packed, c + 16), 128) - 128) + (shift_right(two, 4) - 8) * (bit_xor(get_byte(packed, c + 17), 128) - 128))
+
+fn kernel(a: [number], b: [number], sums: [number], depth: int)
+  for k in 0..depth
+    for r in 0..5
+      let by = a[k * 5 + r]
+      for c in 0..2
+        for j in 0..8
+          sums[r * 16 + c * 8 + j] = multiply_add(by, b[k * 16 + c * 8 + j], sums[r * 16 + c * 8 + j])
+
+# Sums that start in the middle of the list, a minus, and a list that could be the same one.
+fn odd(x: [number], sums: [number], start: int, n: int)
+  for b in 1..n
+    for j in 0..8
+      sums[start + j] -= (x[b] - 0.25) / (x[b * 3 + j] + 2.5) * sqrt(x[start + j + 9] + 1.0)
+
+fn dot_f32_slowly(lanes: int, raw: bytes, at: int, x: [number], sums: [number], n: int)
+  for b in 0..n
+    for t in 0..4
+      let from = b * 32 + t * 8
+      for j in 0..lanes
+        sums[t * 8 + j] += get_number(raw, at + from * 4 + j * 4) * x[from + j]
+
+fn dot_f16_slowly(lanes: int, raw: bytes, at: int, x: [number], sums: [number], n: int)
+  for b in 0..n
+    for t in 0..4
+      let from = b * 32 + t * 8
+      for j in 0..lanes
+        sums[t * 8 + j] += get_number16(raw, at + from * 2 + j * 2) * x[from + j]
+
+fn dots_q8_slowly(lanes: int, raw: bytes, from: int, packed: bytes, scales: [number], half_of: [number], blocks: int, sums: [number])
+  for b in 0..blocks
+    let at = from + b * 34
+    let scale = half_of[two_bytes(raw, at)]
+    for t in 0..4
+      let by = scale * scales[b * 4 + t]
+      let x = b * 128 + t * 32
+      for j in 0..lanes
+        let a = at + 2 + j * 2
+        let c = x + j * 2
+        sums[t * 8 + j] += by * number((bit_xor(get_byte(raw, a), 128) - 128) * (bit_xor(get_byte(packed, c), 128) - 128) + (bit_xor(get_byte(raw, a + 1), 128) - 128) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + (bit_xor(get_byte(raw, a + 16), 128) - 128) * (bit_xor(get_byte(packed, c + 16), 128) - 128) + (bit_xor(get_byte(raw, a + 17), 128) - 128) * (bit_xor(get_byte(packed, c + 17), 128) - 128))
+
+fn dots_q4_slowly(lanes: int, raw: bytes, from: int, packed: bytes, scales: [number], half_of: [number], blocks: int, sums: [number])
+  for b in 0..blocks
+    let at = from + b * 18
+    let scale = half_of[two_bytes(raw, at)]
+    for t in 0..4
+      let by = scale * scales[b * 4 + t]
+      let x = b * 128 + t * 32
+      for j in 0..lanes
+        let one = get_byte(raw, at + 2 + j * 2)
+        let two = get_byte(raw, at + 3 + j * 2)
+        let c = x + j * 2
+        sums[t * 8 + j] += by * number((bit_and(one, 15) - 8) * (bit_xor(get_byte(packed, c), 128) - 128) + (bit_and(two, 15) - 8) * (bit_xor(get_byte(packed, c + 1), 128) - 128) + (shift_right(one, 4) - 8) * (bit_xor(get_byte(packed, c + 16), 128) - 128) + (shift_right(two, 4) - 8) * (bit_xor(get_byte(packed, c + 17), 128) - 128))
+
+fn kernel_slowly(lanes: int, a: [number], b: [number], sums: [number], depth: int)
+  for k in 0..depth
+    for r in 0..5
+      let by = a[k * 5 + r]
+      for c in 0..2
+        for j in 0..lanes
+          sums[r * 16 + c * 8 + j] = multiply_add(by, b[k * 16 + c * 8 + j], sums[r * 16 + c * 8 + j])
+
+fn odd_slowly(lanes: int, x: [number], sums: [number], start: int, n: int)
+  for b in 1..n
+    for j in 0..lanes
+      sums[start + j] -= (x[b] - 0.25) / (x[b * 3 + j] + 2.5) * sqrt(x[start + j + 9] + 1.0)
+
+fn same(what: text, one: [number], two: [number])
+  let block = bytes(8)
+  let wrong = 0
+  for i in 0..length(one)
+    put_number(block, 0, one[i])
+    put_number(block, 4, two[i])
+    if get_int32(block, 0) != get_int32(block, 4) and (one[i] == one[i] or two[i] == two[i])
+      wrong += 1
+  print(f"{what}: {wrong} wrong, {one[0]} {one[length(one) - 1]}")
+
+fn main()
+  let raw = bytes(8000)
+  let packed = bytes(8000)
+  let r = 7
+  for i in 0..8000
+    r = r * 48271 % 2147483647
+    put_byte(packed, i, r % 256)
+    put_byte(raw, i, r // 300 % 256)
+  # The largest products that there can be.
+  for i in 0..300
+    put_byte(packed, i, 128)
+    put_byte(raw, i, 128)
+  let half_of = filled(1024, 0.0)
+  let scales = filled(200, 0.0)
+  let floats = bytes(8000)
+  let x = filled(1000, 0.0)
+  for i in 0..1024
+    half_of[i] = number(i) * 0.001 - 0.3
+  for i in 0..200
+    scales[i] = number(i % 13) * 0.07 - 0.2
+  for i in 0..1000
+    x[i] = number(i * 37 % 101) * 0.02 - 0.9
+  for i in 0..2000
+    put_number(floats, i * 4, number(i * 31 % 97) * 0.03 - 1.1)
+  for n in [0, 1, 2, 7, 28]
+    let one = filled(80, 0.125)
+    let two = filled(80, 0.125)
+    dot_f32(floats, 4, x, one, n)
+    dot_f32_slowly(8, floats, 4, x, two, n)
+    same(f"{n} numbers", one, two)
+    dot_f16(raw, 600, x, one, n)
+    dot_f16_slowly(8, raw, 600, x, two, n)
+    same(f"{n} halves", one, two)
+    one = filled(80, 0.125)
+    two = filled(80, 0.125)
+    dots_q8(raw, 3, packed, scales, half_of, n, one)
+    dots_q8_slowly(8, raw, 3, packed, scales, half_of, n, two)
+    same(f"{n} blocks of 8 bits", one, two)
+    dots_q4(raw, 3, packed, scales, half_of, n, one)
+    dots_q4_slowly(8, raw, 3, packed, scales, half_of, n, two)
+    same(f"{n} blocks of 4 bits", one, two)
+    kernel(x, x, one, n)
+    kernel_slowly(8, x, x, two, n)
+    same(f"{n} steps", one, two)
+    odd(x, one, 70, n)
+    odd_slowly(8, x, two, 70, n)
+    same(f"{n} odd ones", one, two)
+    odd(one, one, 30, min(n, 20))
+    odd_slowly(8, two, two, 30, min(n, 20))
+    same(f"{n} in the same list", one, two)
+  let block = bytes(4)
+  for bits in [0, 1, 1023, 1024, 15360, 31743, 31744, 32768, 49152, 64512]
+    put_byte(block, 0, bits % 256)
+    put_byte(block, 1, bits // 256)
+    print(get_number16(block, 0))
+  # 1 + 2^-12 squared, where the last bit gets lost when it is rounded twice.
+  let a = 1.0 + 1.0 / 4096.0
+  print(f"{multiply_add(a, a, -1.0 - 1.0 / 2048.0) * 16777216.0} {(a * a - 1.0 - 1.0 / 2048.0) * 16777216.0}")
+  # The last round reads one number too many.
+  dot_f32(floats, 8000 - 28 * 128 + 4, x, filled(32, 0.0), 28)

@@ -74,7 +74,7 @@ fn gather(c: Company, m: Maker, able: [bool], depth: int, older: bool)
       for v in m.parts[at].ops
         if m.ops[v].kind == "phi" and able[v]
           for arg in m.ops[v].args
-            if able[arg] and arg != v and not has_int_in(c.alone, arg) and (m.ops[arg].kind == "phi") == older and m.ops[arg].number == m.ops[v].number and m.ops[arg].long == m.ops[v].long
+            if able[arg] and arg != v and not has_int_in(c.alone, arg) and (m.ops[arg].kind == "phi") == older and m.ops[arg].number == m.ops[v].number and m.ops[arg].long == m.ops[v].long and m.ops[arg].wide == m.ops[v].wide
               put_together(c, m, v, arg)
 
 fn larger_depth(a: int, b: int) -> int

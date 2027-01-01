@@ -10,11 +10,11 @@ use parse
 use check
 use code
 
-# Finds out whether this processor has AVX2 and BMI2, and whether the system knows about the registers of AVX2. Then
+# Finds out whether this processor has AVX2, BMI2, FMA and F16C, and whether the system knows about the registers of AVX2. Then
 # `globals + 72` becomes 1.
 fn add_question(a: Code)
-  # mov eax,0x1; cpuid; and ecx,0x18000000; cmp ecx,0x18000000; jne 64; xor ecx,ecx; xgetbv; and eax,0x6
-  put(a, "b8 01 00 00 00 0f a2 81 e1 00 00 00 18 81 f9 00 00 00 18 75 2b 31 c9 0f 01 d0 83 e0 06")
+  # mov eax,0x1; cpuid; and ecx,0x38001000; cmp ecx,0x38001000; jne 64; xor ecx,ecx; xgetbv; and eax,0x6
+  put(a, "b8 01 00 00 00 0f a2 81 e1 00 10 00 38 81 f9 00 10 00 38 75 2b 31 c9 0f 01 d0 83 e0 06")
   # cmp eax,0x6; jne 64; mov eax,0x7; xor ecx,ecx; cpuid; not ebx; test ebx,0x120; sete bl; and ebx,0x1
   put(a, "83 f8 06 75 1e b8 07 00 00 00 31 c9 0f a2 f7 d3 f7 c3 20 01 00 00 0f 94 c3 83 e3 01")
   # mov [globals + 72], rbx

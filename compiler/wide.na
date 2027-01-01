@@ -18,6 +18,8 @@ noira 1
 # `wide_int_beside` adds each two ints beside each other, four of the first value and four of the second, both in halves. `wide_int_halves` adds
 # the last four to the first four, and `wide_one_int` and `wide_one_number` are one of those first four.
 #
+# `wide_from_halves` reads eight numbers with 16 bits, and `wide_fused` is `multiply_add` for eight.
+#
 # With 64 as `n`, `wide_all`, `wide_add`, `wide_sub`, `wide_mul`, `wide_div` and `wide_root` work with 4 numbers that have 64 bits.
 #
 # `wide_long_add` adds 8 ints to 4 sums with 64 bits, and `wide_long_sum` adds up those four.
@@ -190,6 +192,11 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_signs"
     # vpmovsxbd
     wide_spot(a, 2, 1, 33, to, 0, spot_of(f, a, o))
+  else if kind == "wide_from_halves"
+    # vcvtph2ps
+    wide_spot(a, 2, 1, 19, to, 0, spot_of(f, a, o))
+  else if kind == "wide_fused"
+    write_fused(f, a, o, to)
   else if kind == "wide_half_signs"
     # vpmovsxbw
     wide_spot(a, 2, 1, 32, to, 0, spot_of(f, a, o))
@@ -317,6 +324,21 @@ fn held_wide(f: Fast, a: Code, v: int, free: int) -> int
     return place
   wide_spot(a, 1, 0, 16, free, 0, stack_spot(f, place))
   return free
+
+# The first value times the second and the third added to it, rounded once. The register that it ends up in has to have one of them before.
+fn write_fused(f: Fast, a: Code, o: Op, to: int)
+  let one = o.args[0]
+  let two = o.args[1]
+  if f.ops[two].place == to and f.ops[o.args[2]].place != to
+    one = o.args[1]
+    two = o.args[0]
+  if f.ops[one].place == to and f.ops[o.args[2]].place != to
+    # vfmadd213ps to, two, more
+    wide_with(f, a, 2, 1, 168, to, held_wide(f, a, two, 17), o.args[2], 0)
+    return
+  move_wide(f, a, to, f.ops[o.args[2]].place)
+  # vfmadd231ps to, one, two
+  wide_with(f, a, 2, 1, 184, to, held_wide(f, a, one, 17), two, 0)
 
 # Moves a wide value to another place. The register in between is never the one where a value waits in `move_all`.
 fn move_wide(f: Fast, a: Code, to: int, from: int)
