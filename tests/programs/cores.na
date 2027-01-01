@@ -25,7 +25,10 @@ fn main()
         many = try int(wish)
       else if wish == "99"
         many = 64
-    print(try_read(said) == f"{many} 100001\n")
+    let what = trim(try_read(said))
+    print(what == f"{many} 100001")
+    if what != f"{many} 100001"
+      print(f"with `{wish}` it said `{what}`, and {own} without a wish")
 
 fn try_read(path: text) -> text
   return read_file(path) else ""

@@ -697,6 +697,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.230
+
+- The test for `NOIRA_CORES` says what it got when that is wrong. Nothing in the language changed.
+
 ### 0.3.229
 
 - The compiler can be built from its oldest release again. Code since 0.3.214 used `//` and functions such as `push_all`, which that release doesn't have. The programs that it builds are the same.

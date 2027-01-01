@@ -1544,7 +1544,10 @@ fn all_rounds(g: Shading, line: Stmt) -> int
       return 1000000
   for s in line.body
     inner = max_of(inner, most_rounds(g, s))
-  return smaller_of_two(rounds_of(g, line) * inner, 1000000)
+  let many = rounds_of(g, line) * inner
+  if many > 1000000
+    return 1000000
+  return many
 
 fn most_rounds(g: Shading, s: Stmt) -> int
   if s.kind == "range" or s.kind == "while"
