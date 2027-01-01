@@ -634,6 +634,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.214
+
+- **Faster:** loops over lists of numbers work on eight at once when a place has a product of a sum in it, as in `out[(i * many + q) * size + x] = a[x]`.
+
 ### 0.3.213
 
 - **New:** a round of a loop with `at once` can have several rows of its own in a flat list: `out[(i * many + q) * width + x]` with `for q in 0..many` and `for x in 0..width`.

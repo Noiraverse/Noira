@@ -238,16 +238,17 @@ fn shift_of(l: Eights, e: Expr) -> Expr?
     return none
   let a = index.args[0]
   let b = index.args[1]
-  if b.kind == "name" and b.name == l.name and is_plain(b) and is_shift(l, a)
+  if b.kind == "name" and b.name == l.name and is_plain(b) and is_shift(l, a, 8)
     return a
-  if a.kind == "name" and a.name == l.name and is_plain(a) and is_shift(l, b)
+  if a.kind == "name" and a.name == l.name and is_plain(a) and is_shift(l, b, 8)
     return b
   return none
 
-fn is_shift(l: Eights, e: Expr) -> bool
-  if e.kind == "*" and is_plain(e) and is_kind(e.type, "int")
-    return stays_same(l, e.args[0], 8) and stays_same(l, e.args[1], 8)
-  return stays_same(l, e, 8)
+# Products can be anywhere in it, as in `(i * many + q) * size`.
+fn is_shift(l: Eights, e: Expr, far: int) -> bool
+  if far > 0 and (e.kind == "*" or e.kind == "+" or e.kind == "-") and is_plain(e) and is_kind(e.type, "int")
+    return is_shift(l, e.args[0], far - 1) and is_shift(l, e.args[1], far - 1)
+  return stays_same(l, e, far)
 
 # Whether this has the same value in all rounds, and is easy to work out. Only numbers in lists change in this loop.
 fn stays_same(l: Eights, e: Expr, far: int) -> bool
