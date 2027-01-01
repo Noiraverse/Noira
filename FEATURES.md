@@ -634,6 +634,13 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.205
+
+- **Faster:** when each round of a loop that is written out, such as `for t in 0..4`, adds up ints for the same eight rows of bytes, those bytes are only read and prepared once for all of them. `four_q4` in `tests/programs/eight_rows.na` does about 40% more products in a second, and `four_q8` about 20% more.
+- **Faster:** sums side by side can be in rows that are `wide` apart, as in `out[at + r * wide + j] += ...` with `for r in 0..6`. They stay in registers for the whole loop.
+- **Faster:** the loop that only does what a faster one in front of it can't do doesn't take registers away from that one any more.
+- **Fixed:** in a function with a loop in loops that calls a lot, and another call that runs rarely, a value could get lost in the rare one.
+
 ### 0.3.204
 
 - **New:** `core_count()` gives how many cores a loop with `at once` uses.

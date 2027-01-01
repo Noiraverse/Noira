@@ -732,6 +732,8 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   let to = -1
   # Where the usual loop goes on after one for several places at once, or -1 when there is none.
   let start = -1
+  # The first loop that only has to do what the fast one in front of it can't.
+  let usual = -1
   let sets: [int] = []
   find_sets(m, p, s.body, sets)
   let writes = find_writes(w, p, s)
@@ -766,6 +768,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     loop_is_wide(w)
     first = m.values[outer]
     start = first
+    usual = length(m.loops)
   if s.kind == "range" and has_few_rounds(w, m, p, s, first, to)
     loop_is_short(w)
     for n in m.ops[first].n..m.ops[to].n
@@ -776,7 +779,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
     land(m, end)
     return
   if s.kind == "range" or s.kind == "while" or s.kind == "each" and s.first != "" and s.op == "" and not writes[tag_of_list(w, s.args[0].type)]
-    let usual = new_join(m)
+    let careful = new_join(m)
     let most = to
     if s.kind == "each"
       most = length_of(w, m, list, tag_of_list(w, s.args[0].type))
@@ -785,7 +788,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
       blocks = blocks_in(w, m, p, s, writes)
     # What `blocks.na` works out doesn't count, because it isn't there twice.
     let by = Sure(name=s.name, writes=writes, size=-blocks.size)
-    let sure = sure_items(w, m, p, by, s, first, most, usual)
+    let sure = sure_items(w, m, p, by, s, first, most, careful)
     if length(sure) > 0
       loop_asks_once(w)
       if s.kind != "while" and start < 0
@@ -800,7 +803,7 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
         loop_is_wide(w)
       write_loop(w, m, p, s, sets, writes, outer, list, to, end)
       p.sure = []
-      land(m, usual)
+      land(m, careful)
     else if length(blocks.found) > 0
       lower_blocks(w, m, p, s, blocks, sets, writes, outer, to, end)
       loop_is_wide(w)
@@ -814,6 +817,9 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   if m.at >= 0
     write_loop(w, m, p, s, sets, writes, outer, list, to, end)
   land(m, end)
+  if usual >= 0
+    for i in usual..length(m.loops)
+      m.loops[i].rare = true
 
 # Records lie in memory in the order in which they were made. When a program sorts lists of them, a loop over such a list goes to another
 # place in every round, and mostly waits for memory. So this already asks for a record that comes some rounds later. No other

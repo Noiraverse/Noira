@@ -227,6 +227,11 @@ fn weight_of(m: Maker, loop: int) -> number
   for i in 0..m.loops[loop].depth
     if i < 6
       out *= 10.0
+  let at = loop
+  while at >= 0
+    if m.loops[at].rare
+      return out * 0.0001
+    at = m.loops[at].outer
   return out
 
 fn use_value(m: Maker, v: int, at: int, part: Block, weight: number)
@@ -681,7 +686,11 @@ fn calls_within(s: Seat, v: int) -> number
     return out
   for i in 0..s.spans_of[v]
     let span = s.spans[s.spans_at[v] + i]
-    out += s.before[calls_before(s, span % long_time())] - s.before[calls_before(s, span / long_time())]
+    let first = calls_before(s, span / long_time())
+    let last = calls_before(s, span % long_time())
+    if last > first
+      # Next to many others, a call that runs once may not show in the difference. But it's there, and it changes registers.
+      out += s.before[last] - s.before[first] + 0.0001
   return out
 
 fn density(m: Maker, s: Seat, v: int) -> number
