@@ -544,11 +544,11 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
     if a.low >= 0 and b.low >= 0
       # Two ints have no more bits together than the larger one.
       let high = 1
-      if max(a.high, b.high) > shift_left(1, 60)
+      if larger_of_two(a.high, b.high) > shift_left(1, 60)
         return none_of_it
-      while high <= max(a.high, b.high)
+      while high <= larger_of_two(a.high, b.high)
         high *= 2
-      return sum_of(m, l, kind, a, b, 0, min(high - 1, a.high + b.high), 0)
+      return sum_of(m, l, kind, a, b, 0, smaller_of_two(high - 1, a.high + b.high), 0)
     if not has_sign(a) or not has_sign(b)
       return none_of_it
     return Dot(fits=true, v=dots_op(m, l, kind, a.v, b.v), low=-2147483648, high=2147483647)

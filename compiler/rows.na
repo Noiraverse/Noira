@@ -178,7 +178,7 @@ fn write_pairs(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, to: int, outer: i
     end_pairs(m, l, places)
   else
     let sets = [outer]
-    push_all(sets, places)
+    add_ints(sets, places)
     let done = new_join(m)
     let loop = start_loop(m, sets, find_writes(w, p, s))
     go_on_if(m, both(m, "lt", false, m.values[outer], both(m, "sub", false, to, whole_number(m, 15))), done)

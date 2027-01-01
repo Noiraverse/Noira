@@ -260,11 +260,17 @@ fn own_form(a: Around, index: Expr) -> text
           let width = shown_width(a, row.args[1 - j])
           if out == "" and width != "" and goes_up_to(a, k.name, width)
             let before = own_form(a, row.args[j])
-            if before != "" and not contains(before, " + ") and not contains(before, " - ")
+            if before != "" and not has_in(before, " + ") and not has_in(before, " - ")
               out = before + " * " + width
   if out == ""
     return ""
-  sort(same)
+  for i in 1..length(same)
+    let at = i
+    while at > 0 and comes_before(same[at], same[at - 1])
+      let one = same[at]
+      same[at] = same[at - 1]
+      same[at - 1] = one
+      at -= 1
   return out + join(same, "")
 
 # What is added up here. `same` gets how something is written that is the same in all rounds, and `others` the rest. When something of the rest is

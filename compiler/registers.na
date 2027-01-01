@@ -326,15 +326,15 @@ fn share_halves(m: Maker, part: Block, at: int)
     else if o.used and has_effect(o) and o.kind != "ask_ahead" and not starts_with(o.kind, "check_")
       k = length(part.ops)
     k += 1
-  let there = filled(8, false)
+  let there = [false, false, false, false, false, false, false, false]
   let taken: [int] = []
   for i in found
     let o = m.ops[part.ops[i]]
     let one = o.n - low
     let two = one + o.size
-    if two < 16 and one % 2 == 0 and two % 2 == 0
-      there[one // 2] = true
-      there[two // 2] = true
+    if two < 16 and bit_and(one, 1) == 0 and bit_and(two, 1) == 0
+      there[shift_right(one, 1)] = true
+      there[shift_right(two, 1)] = true
       push(taken, i)
   # Nothing may be read that the program doesn't read itself. And the first one has to be among them, because they are read there.
   for one in there
@@ -351,12 +351,12 @@ fn share_halves(m: Maker, part: Block, at: int)
     o.used = false
     down.kind = "wide_halves_pick"
     down.args = [eight + 1]
-    down.n = (o.n - low) // 2
-    down.size = down.n + o.size // 2
+    down.n = shift_right(o.n - low, 1)
+    down.size = down.n + shift_right(o.size, 1)
   let ops = slice(part.ops, 0, at)
   push(ops, eight)
   push(ops, eight + 1)
-  push_all(ops, slice(part.ops, at, length(part.ops)))
+  add_ints(ops, slice(part.ops, at, length(part.ops)))
   part.ops = ops
 
 # 32 bytes of a list that only one multiplication of pairs needs are read by that instruction itself, when nothing writes before it.
@@ -380,7 +380,7 @@ fn read_with_pairs(m: Maker, part: Block, at: int, uses: [int]) -> bool
   return false
 
 fn count_uses(m: Maker) -> [int]
-  let out = filled(length(m.ops), 0)
+  let out = zero_ints(length(m.ops))
   for at in m.order
     let part = m.parts[at]
     for v in part.ops
@@ -418,7 +418,7 @@ fn read_one_aside(m: Maker, part: Block, at: int, uses: [int])
         return
   m.ops[v].inside = true
   push(first, v)
-  push_all(first, then)
+  add_ints(first, then)
   for k in 0..length(first)
     part.ops[at + k] = first[k]
 

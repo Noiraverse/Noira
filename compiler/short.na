@@ -39,7 +39,7 @@ fn lower_short(w: Whole, m: Maker, p: Place, body: [Stmt], at: int) -> int
     let one = short_loop(w, m, p, body[i])
     if not one
       break
-    rounds += (one.to - one.from) // one.many
+    rounds += how_often(one.to - one.from, one.many)
     if rounds > 16
       break
     push(loops, one)
@@ -66,7 +66,7 @@ fn lower_short(w: Whole, m: Maker, p: Place, body: [Stmt], at: int) -> int
       for n in l.whole
         push(l.wide_whole, everywhere(m, known, bits_of_all(l, n)))
       l.at = whole_number(m, 0)
-      for k in 0..(one.to - one.from) // one.many
+      for k in 0..how_often(one.to - one.from, one.many)
         l.further = k * one.many
         l.held = -1
         l.making = true
@@ -181,8 +181,8 @@ fn place_short(w: Whole, m: Maker, p: Place, one: Short, nears: [Near], asked: [
       if other.name == l.name and other.from == one.from and same_steady(other.row[0].parts[0], row.parts[0]) and same_terms(other.row[0], row)
         near = other
     if near
-      near.low = min(near.low, low)
-      near.high = max(near.high, high)
+      near.low = smaller_of_two(near.low, low)
+      near.high = larger_of_two(near.high, high)
       row.at = near.row[0].at
       continue
     let start = whole_number(m, 0)

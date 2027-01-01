@@ -909,6 +909,22 @@ fn add_all(items: [text], more: [text])
   for item in more
     push(items, item)
 
+fn has_in(what: text, part: text) -> bool
+  for i in 0..length(what) - length(part) + 1
+    if slice(what, i, i + length(part)) == part
+      return true
+  return false
+
+fn add_ints(items: [int], more: [int])
+  for item in more
+    push(items, item)
+
+fn zero_ints(count: int) -> [int]
+  let out: [int] = []
+  for i in 0..count
+    push(out, 0)
+  return out
+
 fn starts_with(what: text, start: text) -> bool
   return length(what) >= length(start) and slice(what, 0, length(start)) == start
 

@@ -397,7 +397,7 @@ fn no_lowest_byte(m: Maker, row: NestRow, from: int, to: int, writes: [bool], en
   go_on_if(m, both(m, "lt", false, m.values[first], to), done)
   let at = m.values[first + 1]
   let least = m.values[first + 2]
-  for i in 0..row.top // 32
+  for i in 0..shift_right(row.top, 5)
     let v = add_op(m, Op(kind="wide_load", args=[at, whole_number(m, 0)], n=i * 32, size=4, number=true, wide=true))
     least = wide_op(m, "wide_byte_min", [least, v])
   m.values[first] = both(m, "add", false, m.values[first], whole_number(m, 1))
@@ -666,7 +666,7 @@ fn nest_fours(w: Whole, m: Maker, n: Nest, e: Expr, sum: NestName) -> bool
   if n.pass >= 0
     near = n.near
     read = n.read
-  for i in 0..length(terms) // 4
+  for i in 0..shift_right(length(terms), 2)
     for k in 1..4
       if not nest_next(w, n, terms[i * 4 + k - 1], terms[i * 4 + k], 4, 1)
         return false
@@ -682,7 +682,7 @@ fn nest_twos(w: Whole, m: Maker, n: Nest, terms: [Expr], sum: NestName) -> bool
   if length(terms) % 2 != 0
     return false
   nest_scales_in(m, n, sum)
-  for i in 0..length(terms) // 2
+  for i in 0..shift_right(length(terms), 1)
     if not nest_next(w, n, terms[i * 2], terms[i * 2 + 1], 2, 1)
       return false
     let a = nest_half(w, m, n, terms[i * 2].args[0])
@@ -789,7 +789,7 @@ fn nest_long_loop(w: Whole, m: Maker, n: Nest, s: Stmt, next: [Stmt], names: int
     let sum = NestName()
     n.lane = s.name
     push(n.names, NestName(name=lane, way="fixed", n=t))
-    for i in 0..count // n.chunk
+    for i in 0..how_often(count, n.chunk)
       n.skip = i * n.chunk
       for inner in s.body
         if inner.kind == "let"
@@ -1243,7 +1243,7 @@ fn nest_way(w: Whole, n: Nest, e: Expr, times: int, way: NestWay) -> bool
   if e.kind == "+"
     return nest_way(w, n, e.args[0], times, way) and nest_way(w, n, e.args[1], times, way)
   if e.kind == "//" and n.single and is_named(e.args[0], n.lane) and e.args[1].kind == "int" and (e.args[1].value == 16 or e.args[1].value == 32) and way.half == 0
-    way.off += n.skip // e.args[1].value * times
+    way.off += how_often(n.skip, e.args[1].value) * times
     if e.args[1].value == 16 and n.chunk == 32
       way.half = times
     return way.off <= 1000000

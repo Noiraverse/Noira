@@ -82,7 +82,7 @@ fn lower_single(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool], outer: in
     for i in 0..length(n.rows)
       n.rows[i].at = m.values[rows_from + i]
       if n.rows[i].bytes
-        widest = max(widest, n.rows[i].step)
+        widest = larger_of_two(widest, n.rows[i].step)
     for row in n.rows
       # What takes most is rather the small side, as in `nests.na`.
       if row.bytes and row.step < widest and row.step <= 512
@@ -228,7 +228,7 @@ fn single_loop(w: Whole, m: Maker, n: Nest, s: Stmt) -> bool
     n.chunk = 8
   else if halves or count % 32 != 0
     n.chunk = 16
-  for i in 0..count // n.chunk
+  for i in 0..how_often(count, n.chunk)
     n.skip = i * n.chunk
     for inner in s.body
       if inner.kind == "let"

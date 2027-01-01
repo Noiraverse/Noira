@@ -188,7 +188,7 @@ fn evenly(w: Whole, t: Turned, e: Expr) -> int
   let b = evenly(w, t, e.args[1])
   if a < 0 or b < 0 or e.kind == "-" and b > 0 or e.kind == "*" and (a + b > 1 or not fit_together(e.args[0], e.args[1]))
     return -1
-  return max(a, b)
+  return larger_of_two(a, b)
 
 # Whether a product of these can't get too large: one of them may have products with small fixed numbers in it, as in `(i * 8 + r) * wide`.
 fn fit_together(a: Expr, b: Expr) -> bool
@@ -198,7 +198,7 @@ fn fit_together(a: Expr, b: Expr) -> bool
 fn times_in(e: Expr) -> int
   if e.kind != "+" and e.kind != "-" and e.kind != "*"
     return 0
-  let most = max(times_in(e.args[0]), times_in(e.args[1]))
+  let most = larger_of_two(times_in(e.args[0]), times_in(e.args[1]))
   if e.kind != "*"
     return most
   for side in e.args
@@ -297,7 +297,7 @@ fn place_side(w: Whole, m: Maker, p: Place, t: Turned, side: Side, asked: [int],
 
 # Where the item is that is `along` a row of this side, as the address of the row and what comes on top of it.
 fn off_in(side: Side, row: int, along: int) -> int
-  return max(side.far_by, 0) * row + along * 4
+  return larger_of_two(side.far_by, 0) * row + along * 4
 
 # A square of eight or four. `i` is where it begins along the rows that are read, and `j` where along those that are written.
 fn turn_square(m: Maker, out: Side, raw: Side, i: int, j: int, square: int)

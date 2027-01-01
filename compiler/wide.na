@@ -234,7 +234,7 @@ fn write_wide(f: Fast, a: Code, o: Op)
   else if kind == "wide_ones_low" or kind == "wide_ones_high" or kind == "wide_twos_low" or kind == "wide_twos_high"
     # vunpcklps, vunpckhps, vunpcklpd or vunpckhpd
     let op = 20
-    if ends_with(kind, "high")
+    if slice(kind, length(kind) - 4, length(kind)) == "high"
       op = 21
     let pre = 0
     if starts_with(kind, "wide_twos")
@@ -553,7 +553,7 @@ fn is_lower_only(f: Fast, o: Op) -> bool
 # 32 bytes that pick one int of 16 bits for the lower half, and another one for the upper half.
 fn picks_in_pool(a: Code, low: int, high: int) -> int
   let key = low * 8 + high
-  for i in 0..length(a.picks) // 2
+  for i in 0..shift_right(length(a.picks), 1)
     if a.picks[i * 2] == key
       return a.picks[i * 2 + 1]
   while length(a.fixed) % 32 != 0
@@ -565,7 +565,7 @@ fn picks_in_pool(a: Code, low: int, high: int) -> int
   for i in 0..8
     push(a.fixed, high * 2)
     push(a.fixed, high * 2 + 1)
-  push_all(a.picks, [key, at])
+  add_ints(a.picks, [key, at])
   return at
 
 # vandps, vandnps, vorps, vxorps, vaddps, vmulps, vsubps, vminps, vdivps and vmaxps. `wide_not_but(a, b)` is b where a

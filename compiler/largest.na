@@ -162,7 +162,7 @@ fn largest_body(w: Whole, m: Maker, l: Largest, body: [Stmt], held: [int], puts:
         else
           let d = many_dots(w, m, l, s.args[0])
           if d.fits
-            v = max(d.v, 0)
+            v = larger_of_two(d.v, 0)
             push(l.l[0].made, s.name)
             push(l.l[0].now, d)
         if v == -1
@@ -279,7 +279,7 @@ fn many_ints(w: Whole, m: Maker, l: Largest, e: Expr) -> int
   let d = many_dots(w, m, l, e)
   if not d.fits or not has_sign(d)
     return -1
-  return max(d.v, 0)
+  return larger_of_two(d.v, 0)
 
 # Eight ints that were numbers, or what `dots.na` can work out.
 fn many_dots(w: Whole, m: Maker, l: Largest, e: Expr) -> Dot

@@ -127,6 +127,14 @@ fn add_op(m: Maker, o: Op) -> int
   push(m.parts[m.at].ops, length(m.ops) - 1)
   return length(m.ops) - 1
 
+# How many times `size` fits in `n`, which is small. The oldest compiler that has to build this has no `//`.
+fn how_often(n: int, size: int) -> int
+  let out = 0
+  while n >= size
+    n -= size
+    out += 1
+  return out
+
 fn whole_number(m: Maker, n: int) -> int
   return pure(m, Op(kind="const", n=n))
 
