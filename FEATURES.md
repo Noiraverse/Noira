@@ -634,6 +634,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.211
+
+- **Faster:** in loops that multiply several rows of bytes with one other at once, a byte can be put together from two places, as in `bit_or(bit_and(get_byte(raw, a + i), 15), shift_left(bit_and(get_byte(raw, b + i), 3), 4))`, and `+` does the same. `six_bits` in `tests/programs/six_bits.na` does about ten times as many products in a second.
+
 ### 0.3.210
 
 - **Faster:** a list that is made with `filled(count, 0.0)` right in front of a loop `for i in 0..count` isn't filled first when that loop sets all of its items, as in `out[i] = a[i] + b[i]`. Adding two lists of 65,536 numbers into a new one takes about 40% less time. Both can say `length(a)` instead of `count`.

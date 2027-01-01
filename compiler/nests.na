@@ -722,6 +722,38 @@ fn nest_four_bytes(w: Whole, m: Maker, n: Nest, what: Expr, lane: int, read: [Ne
     return out
   if is_built_in(w, e, "get_byte")
     return nest_four_read(w, m, n, e, lane, read, near)
+  if is_built_in(w, e, "bit_or") or e.kind == "+"
+    # Bits from two places, such as the low 4 and the high 2 of one value.
+    let a = nest_four_bytes(w, m, n, e.args[0], lane, read, near)
+    if not a.fits or a.low < 0
+      return Dot()
+    let b = nest_four_bytes(w, m, n, e.args[1], lane, read, near)
+    if not b.fits or b.low < 0
+      return Dot()
+    let out = Dot(fits=true, high=a.high + b.high)
+    let kind = "wide_byte_add"
+    if e.kind != "+"
+      kind = "wide_or"
+      # No more bits than the larger one has.
+      out.high = 1
+      while out.high <= larger_of_two(a.high, b.high)
+        out.high *= 2
+      out.high = smaller_of_two(out.high - 1, a.high + b.high)
+    if out.high > 255
+      return Dot()
+    if n.making
+      out.v = nest_near(m, n, kind, [a.v, b.v], 0, lane)
+    return out
+  if is_built_in(w, e, "shift_left") and e.args[1].kind == "int" and e.args[1].value >= 0 and e.args[1].value < 8
+    let a = nest_four_bytes(w, m, n, e.args[0], lane, read, near)
+    let by = e.args[1].value
+    # Then no bits get to the byte above.
+    if not a.fits or a.low < 0 or a.high * shift_left(1, by) > 255
+      return Dot()
+    let out = Dot(fits=true, v=a.v, high=a.high * shift_left(1, by))
+    if n.making and by > 0
+      out.v = nest_near(m, n, "wide_half_left", [a.v], by, lane)
+    return out
   if not is_built_in(w, e, "bit_and") and not is_built_in(w, e, "shift_right") or e.args[1].kind != "int" or e.args[1].value < 0
     return Dot()
   let a = nest_four_bytes(w, m, n, e.args[0], lane, read, near)
@@ -731,9 +763,15 @@ fn nest_four_bytes(w: Whole, m: Maker, n: Nest, what: Expr, lane: int, read: [Ne
   if is_built_in(w, e, "shift_right")
     if by > 7
       return Dot()
+    let out = Dot(fits=true, v=a.v, high=shift_right(a.high, by))
+    let from = nest_meant(n, e.args[0])
+    if is_built_in(w, from, "bit_and") and from.args[1].kind == "int" and bit_and(from.args[1].value, shift_left(1, by) - 1) == 0
+      # Nothing comes from the byte above.
+      if n.making and by > 0
+        out.v = nest_near(m, n, "wide_half_right", [a.v], by, lane)
+      return out
     # There is only an instruction for 16 bits, so what came from the byte above has to go.
     let keep = nest_whole(n, shift_right(255, by) * 257)
-    let out = Dot(fits=true, v=a.v, high=shift_right(a.high, by))
     if n.making and by > 0
       out.v = nest_near(m, n, "wide_and", [nest_near(m, n, "wide_half_right", [a.v], by, lane), keep], 0, lane)
     return out
@@ -914,6 +952,9 @@ fn nest_op(m: Maker, n: Nest, kind: text, args: [int], size: int) -> int
 fn nest_keep(m: Maker, n: Nest, o: Op) -> int
   for v in n.done
     let other = m.ops[v]
+    if starts_with(o.kind, "wide_load") and length(m.ops) - v > 48
+      # Reading it again is as fast, and until then the others can have the register.
+      continue
     if other.kind == o.kind and other.n == o.n and other.size == o.size and length(other.args) == length(o.args)
       let same = true
       for i in 0..length(o.args)
