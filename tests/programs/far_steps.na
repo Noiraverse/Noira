@@ -1,0 +1,92 @@
+# Sums in registers, where the rows that are read have a step that isn't written out, or begin at places from a list. Next to them is the same one at a
+# time.
+fn kernel(a: [number], a_at: int, b: [number], b_at: int, step: int, out: [number], to: int, wide: int, depth: int)
+  for k in 0..depth
+    for r in 0..6
+      let by = a[a_at + k * 6 + r]
+      for c in 0..2
+        for j in 0..8
+          out[to + r * wide + c * 8 + j] = multiply_add(by, b[b_at + k * step + c * 8 + j], out[to + r * wide + c * 8 + j])
+
+fn listed(a: [number], a_at: int, b: [number], places: [int], out: [number], to: int, wide: int, depth: int)
+  for k in 0..depth
+    for r in 0..6
+      let by = a[a_at + k * 6 + r]
+      for c in 0..2
+        for j in 0..8
+          out[to + r * wide + c * 8 + j] = multiply_add(by, b[places[k] + c * 8 + j], out[to + r * wide + c * 8 + j])
+
+# The place has a name, and there is a second row and something added to the place.
+fn named(a: [number], depth_of_a: int, b: [number], places: [int], from: int, more: int, out: [number], depth: int)
+  for k in 0..depth
+    let at = places[k + more]
+    let next = places[k]
+    for r in 0..3
+      for j in 0..8
+        out[r * 8 + j] += a[r * depth_of_a + k] * b[from + at + j] + b[next + 8 + j]
+
+fn slowly(way: int, a: [number], b: [number], places: [int], from: int, step: int, out: [number], to: int, wide: int, depth: int)
+  let i = 0
+  while i < depth * 96
+    let k = i // 96
+    let r = i // 16 % 6
+    let j = i % 16
+    let at = from + k * step
+    if way == 1
+      at = places[k]
+    out[to + r * wide + j] = multiply_add(a[k * 6 + r], b[at + j], out[to + r * wide + j])
+    i = i + 1 + 0 * length(text(i))
+
+fn named_slowly(a: [number], depth_of_a: int, b: [number], places: [int], from: int, more: int, out: [number], depth: int)
+  let i = 0
+  while i < depth * 24
+    let k = i // 24
+    let r = i // 8 % 3
+    out[i % 24] += a[r * depth_of_a + k] * b[from + places[k + more] + i % 8] + b[places[k] + 8 + i % 8]
+    i = i + 1 + 0 * length(text(i))
+
+fn differ(a: [number], b: [number]) -> int
+  let out = 0
+  for i in 0..length(a)
+    if a[i] != b[i]
+      out += 1
+  return out
+
+# Each round has several rows of its own.
+fn in_rows(rounds: int, many: int, wide: int) -> [int]
+  let out = filled(rounds * many * wide + 3, -1)
+  for g in 0..rounds at once
+    for q in 0..many
+      for x in 0..wide
+        out[3 + (g * many + q) * wide + x] = g * 10000 + q * 100 + x
+  return out
+
+fn main()
+  let a: [number] = []
+  let b: [number] = []
+  for i in 0..1200
+    push(a, number(i * 37 % 101) / 7.0 - 5.0)
+  for i in 0..3000
+    push(b, number(i * 7919 % 211) / 9.0 - 11.0)
+  let wrong = 0
+  for depth in [0, 1, 2, 7, 60]
+    for step in [0, 16, 23, 40]
+      let places: [int] = []
+      for k in 0..depth + 2
+        push(places, k * k * 31 % 2900)
+      let one = filled(200, 0.5)
+      let two = filled(200, 0.5)
+      kernel(a, step, b, 9, step, one, 3, 30, depth)
+      slowly(0, slice(a, step, 1200), b, places, 9, step, two, 3, 30, depth)
+      listed(a, 0, b, places, one, step, 16, depth)
+      slowly(1, a, b, places, 0, 0, two, step, 16, depth)
+      named(a, 70, b, places, 5, 2, one, depth)
+      named_slowly(a, 70, b, places, 5, 2, two, depth)
+      wrong += differ(one, two)
+  let rows = in_rows(50, 3, 7)
+  for i in 0..1050
+    if rows[i + 3] != i // 21 * 10000 + i // 7 % 3 * 100 + i % 7
+      wrong += 1
+  print(f"{wrong} wrong")
+  # Not all of the last row is there.
+  listed(a, 0, b, [5, 2984, 2985], filled(96, 1.0), 0, 16, 3)

@@ -445,7 +445,7 @@ fn main()
 The program does exactly the same as without `at once`, on every computer and each time, and it only takes less time. So a round can't change anything that another round looks at, and Noira says so where it does. There are no locks, and nothing else to take care of.
 
 - It works for ints, as in `for i in 0..n at once`, and for a list, as in `for wall in walls at once` or `for i, wall in walls at once`.
-- A round can read everything from around the loop. It can change what it made itself, and its own place in a list: `out[i]`, all that is inside of `rows[i]` or `wall`, and in a flat list `out[i * width + x]` in a loop `for x in 0..width`. What is the same in all rounds can be added to that, as in `out[start + i]`.
+- A round can read everything from around the loop. It can change what it made itself, and its own place in a list: `out[i]`, all that is inside of `rows[i]` or `wall`, and in a flat list `out[i * width + x]` in a loop `for x in 0..width`. With several rows for each round, that is `out[(i * many + q) * width + x]` with `for q in 0..many` too. What is the same in all rounds can be added to that, as in `out[start + i]`.
 - To add something up, let each round set its own place in a list, and add those up after the loop.
 - A round can call functions, and those can make texts, lists and records. It can't print, use files, run programs or call a library in C, but `put_memory` copies from an address that a library gave before the loop. `continue` ends a round, but `break`, `return`, `fail` and `try` would end the loop, so they don't work there. A dictionary from around the loop can only be read.
 - When rounds stop the program, it stops at the first of them, as it would without `at once`.
@@ -633,6 +633,11 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.213
+
+- **New:** a round of a loop with `at once` can have several rows of its own in a flat list: `out[(i * many + q) * width + x]` with `for q in 0..many` and `for x in 0..width`.
+- **Faster:** loops with sums side by side also keep them in registers when a row that is read goes on by something that stays the same, as in `b[at + k * step + j]`, or begins at a place from a list of ints, as in `b[places[k] + j]`. `kernel` in `tests/programs/far_steps.na` takes about a 30th of the time.
 
 ### 0.3.212
 

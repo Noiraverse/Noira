@@ -3,7 +3,7 @@ noira 1
 # words, on every computer, because no round can get at what another one changes. This makes sure of that.
 #
 # A round can read everything around the loop, and change what it made itself and its own place in a list: `out[i]`, all that is
-# inside of `rows[i]`, or `out[i * w + k]` with `for k in 0..w`. When a list has such a place, the round can't look at the rest of that list.
+# inside of `rows[i]`, or `out[i * w + k]` with `for k in 0..w`. That `i` can also be `i * m + q` with `for q in 0..m`. When a list has such a place, the round can't look at the rest of that list.
 # Two different names can still mean the same list, and only the running program knows that. So it asks before the loop, and then does one
 # round after the other.
 #
@@ -241,7 +241,7 @@ fn way_or_new(a: Around, e: Expr, depth: int) -> Way
   return Way(root="@new", types=[e.type])
 
 # How an index is written that no other round has, or "". It is `i`, or `i * w + k` with `for k in 0..w`, and what is the same in all rounds can be
-# added to that or taken from it.
+# added to that or taken from it. Any of these can be in the place of that `i` too, as in `(i * m + q) * w + k` with `for q in 0..m`.
 fn own_form(a: Around, index: Expr) -> text
   if not a.about
     return ""
@@ -258,8 +258,10 @@ fn own_form(a: Around, index: Expr) -> text
       if row.kind == "*" and k.kind == "name"
         for j in 0..2
           let width = shown_width(a, row.args[1 - j])
-          if is_this_round(a, row.args[j]) and width != "" and goes_up_to(a, k.name, width)
-            out = "i * " + width
+          if out == "" and width != "" and goes_up_to(a, k.name, width)
+            let before = own_form(a, row.args[j])
+            if before != "" and not contains(before, " + ") and not contains(before, " - ")
+              out = before + " * " + width
   if out == ""
     return ""
   sort(same)
