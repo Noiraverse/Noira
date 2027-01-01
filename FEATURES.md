@@ -633,6 +633,13 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.203
+
+- **Faster:** a list that is made with `filled(rows * width, ...)` right in front of a loop on all cores isn't filled first when that loop sets all of its items, as in `out[i * width + k] = ...` with `for k in 0..width`. Before, one core filled it while the others waited.
+- **Faster:** `filled` needs about 30% less time for lists with many items.
+- **Faster:** a loop that works out many sums of products at once has one more register for them, because a number that is the same for all eight is read from memory by the instruction that needs it.
+- `tests/programs/tables.na`, the fast way to multiply two tables, works on six rows at once instead of five. It needs about 11% less time for 2048 rows and columns on four cores, and 4% less for 1024.
+
 ### 0.3.202
 
 - **Faster:** a loop that multiplies one row of bytes with four others at once, where `for t in 0..4` adds up an int in a loop of 16 to 64 rounds and then adds it to `sums[t]`. `row_four_q8` and `row_four_q4` in `tests/programs/eight_rows.na` are such loops. They do 29 to 36 billion products in a second on one core with 8 bits, and 26 to 32 billion with 4 bits.

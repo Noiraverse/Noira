@@ -882,10 +882,97 @@ fn without_rounds(program: Program, f: Function, body: [Stmt], made: [Function])
     for arm in s.arms
       arm.body = without_rounds(program, f, arm.body, made)
     if s.at_once
+      if length(out) > 0
+        leave_unfilled(program, out[length(out) - 1], s)
       add_round_call(f, s, out, made)
     else
       push(out, s)
   return out
+
+# A list such as `let out = filled(rows * width, 0.0)` needs no numbers before a loop that gives all of its items a value:
+#
+#     for i in 0..rows at once
+#       ...
+#       for k in 0..width
+#         out[i * width + k] = ...
+#
+# One core would take as long to fill a large list as all of them together take for some of the work.
+fn leave_unfilled(program: Program, made: Stmt, s: Stmt)
+  if made.kind != "let" or length(made.args) != 1 or length(made.arms) > 0 or s.kind != "range" or s.args[0].kind != "int" or s.args[0].value != 0
+    return
+  let e = made.args[0]
+  if e.kind != "call" or built_in_name(e) != "filled" or number_called(program, e) >= 0 or length(e.args) != 2 or e.args[1].kind != "number" and e.args[1].kind != "int" or e.args[0].kind != "*"
+    return
+  let rows = e.args[0].args[0]
+  let width = e.args[0].args[1]
+  if not is_same_count(rows, s.args[1]) or count_names(s.body, made.name) != 1 or can_leave_round(s.body)
+    return
+  for line in s.body
+    if line.kind == "range" and length(line.arms) == 0 and line.args[0].kind == "int" and line.args[0].value == 0 and is_same_count(line.args[1], width) and length(line.body) == 1 and line.name != s.name
+      let set = line.body[0]
+      if set.kind == "set" and set.op == "=" and length(set.args) == 2 and set.args[0].kind == "index" and set.args[0].args[0].kind == "name" and set.args[0].args[0].name == made.name
+        let at = set.args[0].args[1]
+        if at.kind == "+" and at.args[0].kind == "*" and is_called(at.args[1], line.name) and is_called(at.args[0].args[0], s.name) and is_same_count(at.args[0].args[1], width)
+          e.later = true
+
+fn is_called(e: Expr, name: text) -> bool
+  return e.kind == "name" and e.name == name
+
+# Names from around the loop, which no round can change, or ints that are written there.
+fn is_same_count(a: Expr, b: Expr) -> bool
+  return a.kind == b.kind and (a.kind == "name" and a.name == b.name or a.kind == "int" and a.value == b.value)
+
+fn count_names(body: [Stmt], name: text) -> int
+  let out = 0
+  for s in body
+    if s.name == name or s.first == name
+      out += 1
+    for e in s.args
+      out += count_names_in(e, name)
+    out += count_names(s.body, name)
+    for arm in s.arms
+      if arm.condition
+        out += count_names_in(arm.condition, name)
+      if arm.name == name
+        out += 1
+      out += count_names(arm.body, name)
+  return out
+
+fn count_names_in(e: Expr, name: text) -> int
+  let out = 0
+  if e.kind == "name" and e.name == name
+    out = 1
+  for arg in e.args
+    out += count_names_in(arg, name)
+  for g in e.given
+    if g.value
+      out += count_names_in(g.value, name)
+  return out
+
+fn can_leave_round(body: [Stmt]) -> bool
+  for s in body
+    if is_in(["break", "continue", "return"], s.kind) or can_leave_round(s.body)
+      return true
+    for e in s.args
+      if has_try(e)
+        return true
+    for arm in s.arms
+      if can_leave_round(arm.body)
+        return true
+      if arm.condition and has_try(arm.condition)
+        return true
+  return false
+
+fn has_try(e: Expr) -> bool
+  if e.kind == "try"
+    return true
+  for arg in e.args
+    if has_try(arg)
+      return true
+  for g in e.given
+    if g.value and has_try(g.value)
+      return true
+  return false
 
 fn add_round_call(f: Function, s: Stmt, out: [Stmt], made: [Function])
   let at = s.args[0]

@@ -233,6 +233,8 @@ fn write_wide(f: Fast, a: Code, o: Op)
     wide_reg(a, 2, 1, 19, to, 0, 16)
   else if kind == "wide_fused"
     write_fused(f, a, o, to)
+    if f.ops[o.args[0]].inside or f.ops[o.args[1]].inside
+      return
   else if kind == "wide_byte_size"
     # vpabsb
     wide_reg(a, 2, 1, 28, to, 0, held_wide(f, a, o.args[0], 16))
@@ -380,6 +382,22 @@ fn held_wide(f: Fast, a: Code, v: int, free: int) -> int
 fn write_fused(f: Fast, a: Code, o: Op, to: int)
   let one = o.args[0]
   let two = o.args[1]
+  if f.ops[one].inside or f.ops[two].inside
+    if f.ops[two].inside
+      one = o.args[1]
+      two = o.args[0]
+    if f.aside != one
+      # vbroadcastss ymm0, [spot]. The next ones find it there.
+      wide_spot(a, 2, 1, 24, 16, 0, spot_of(f, a, f.ops[one]))
+      f.aside = one
+    let sums = to
+    if o.place >= 32 or f.ops[two].place == to
+      sums = 17
+    move_wide(f, a, sums, f.ops[o.args[2]].place)
+    wide_with(f, a, 2, 1, 184, sums, 16, two, 0)
+    if sums != to
+      move_wide(f, a, o.place, sums)
+    return
   if f.ops[two].place == to and f.ops[o.args[2]].place != to
     one = o.args[1]
     two = o.args[0]

@@ -1,20 +1,20 @@
 # Multiplies two tables of numbers on all cores. Each place of the result is what the usual three loops give, with `multiply_add`, from the first
 # product to the last one, so it is the same to the last bit on every computer.
 #
-# The work is cut into tiles with 5 rows and 16 columns, whose 80 sums stay in registers. For that, the rows of `a` are put next to each other in
-# panels of 5, and the columns of `b` in strips of 16. Both go 256 steps deep at a time, so that they stay near the processor.
+# The work is cut into tiles with 6 rows and 16 columns, whose 96 sums stay in registers. For that, the rows of `a` are put next to each other in
+# panels of 6, and the columns of `b` in strips of 16. Both go 256 steps deep at a time, so that they stay near the processor.
 
-const panel = 5
+const panel = 6
 const strip = 16
 const deep = 256
-# The fewest and the most rows that one core does before it takes more. They are multiples of 5.
-const few = 60
-const many = 260
+# The fewest and the most rows that one core does before it takes more. They are multiples of 6.
+const few = 36
+const many = 240
 
 fn kernel(a: [number], a_at: int, b: [number], b_at: int, tiles: [number], tile: int, depth: int)
   for k in 0..depth
-    for r in 0..5
-      let by = a[a_at + k * 5 + r]
+    for r in 0..6
+      let by = a[a_at + k * 6 + r]
       for c in 0..2
         for j in 0..8
           tiles[tile + r * 16 + c * 8 + j] = multiply_add(by, b[b_at + k * 16 + c * 8 + j], tiles[tile + r * 16 + c * 8 + j])
@@ -47,7 +47,7 @@ fn multiply(a: [number], b: [number], rows: int, depth: int, columns: int) -> [n
     let from = n // strips * deep
     packed[n] = strip_of(b, from, min(deep, depth - from), n % strips * strip, columns)
   # Eight groups, if they get neither too small nor too large.
-  let group = clamp((rows + 39) // 40 * panel, few, many)
+  let group = clamp((rows + 47) // 48 * panel, few, many)
   let groups = (rows + group - 1) // group
   let wide = group * columns
   let out = filled(groups * wide, 0.0)
@@ -59,6 +59,25 @@ fn multiply(a: [number], b: [number], rows: int, depth: int, columns: int) -> [n
     pop(out)
   return out
 
+# Puts the numbers of each six rows next to each other.
+fn six_rows(a: [number], rows: [number], first: int, count: int, depth: int, from: int, steps: int)
+  for p in 0..count // panel
+    let to = p * panel * deep
+    let at0 = (first + p * panel) * depth + from
+    let at1 = at0 + depth
+    let at2 = at1 + depth
+    let at3 = at2 + depth
+    let at4 = at3 + depth
+    let at5 = at4 + depth
+    for k in 0..steps
+      let t = to + k * panel
+      rows[t] = a[at0 + k]
+      rows[t + 1] = a[at1 + k]
+      rows[t + 2] = a[at2 + k]
+      rows[t + 3] = a[at3 + k]
+      rows[t + 4] = a[at4 + k]
+      rows[t + 5] = a[at5 + k]
+
 # Some rows of the result, tile after tile.
 fn tiles_of(a: [number], packed: [[number]], first: int, count: int, depth: int, strips: int, group: int) -> [number]
   let panels = (count + panel - 1) // panel
@@ -67,7 +86,8 @@ fn tiles_of(a: [number], packed: [[number]], first: int, count: int, depth: int,
   let from = 0
   while from < depth
     let steps = min(deep, depth - from)
-    for r in 0..count
+    six_rows(a, rows, first, count, depth, from, steps)
+    for r in count // panel * panel..count
       let to = r // panel * panel * deep + r % panel
       let at = (first + r) * depth + from
       for k in 0..steps

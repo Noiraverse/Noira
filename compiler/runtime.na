@@ -285,14 +285,22 @@ fn filled_list(count: int, item: int, size: int, at: int) -> int
   while ready < size and ready < end
     store_byte(items + ready, bit_and(shift_right(item, ready * 8), 255))
     ready += 1
-  # Twice as much each time.
+  # Twice as much each time, as long as the processor keeps that near.
   while ready < end
     let more = ready
+    if more > 16384
+      more = 16384
     if more > end - ready
       more = end - ready
     copy(items, items + ready, more)
     ready += more
   return out
+
+# When the next loop sets all items anyway. They would be there without that loop if there were `first` times something, and both below 0.
+fn unfilled_list(count: int, item: int, size: int, first: int, at: int) -> int
+  if first < 0 or count < 0 or count > 137438953472
+    return filled_list(count, item, size, at)
+  return new_list(count, size)
 
 fn filled_texts(count: int, item: int, size: int, at: int) -> int
   let out = filled_list(count, item, size, at)

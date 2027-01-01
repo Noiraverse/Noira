@@ -256,6 +256,7 @@ fn give_places(m: Maker, r: Registers) -> Places
   shorten_steps(m)
   if r.in_place
     read_in_place(m)
+    read_aside(m)
   let s = Seat()
   let numbers = r.numbers
   let kept = r.numbers_kept
@@ -272,6 +273,61 @@ fn give_places(m: Maker, r: Registers) -> Places
   r.numbers = numbers
   r.numbers_kept = kept
   return out
+
+# One number for all eight that only the next few `wide_fused` need doesn't take a register that others could have: `write_fused` reads it into one that
+# is free for a moment. With six rows and two registers of sums for each, a table multiplication has just enough registers this way.
+fn read_aside(m: Maker)
+  let uses: [int] = []
+  for at in m.order
+    let part = m.parts[at]
+    for i in 0..length(part.ops)
+      if m.ops[part.ops[i]].kind == "wide_one" and m.ops[part.ops[i]].used
+        if length(uses) == 0
+          uses = count_uses(m)
+        read_one_aside(m, part, i, uses)
+
+fn count_uses(m: Maker) -> [int]
+  let out = filled(length(m.ops), 0)
+  for at in m.order
+    let part = m.parts[at]
+    for v in part.ops
+      if m.ops[v].used
+        for arg in m.ops[v].args
+          out[arg] += 1
+    if part.by >= 0
+      out[part.by] += 1
+  return out
+
+fn read_one_aside(m: Maker, part: Block, at: int, uses: [int])
+  let v = part.ops[at]
+  let left = uses[v]
+  # What is read between them comes first. Nothing writes there.
+  let first: [int] = []
+  let then: [int] = []
+  let i = at + 1
+  while left > 0
+    if i == length(part.ops)
+      return
+    let o = m.ops[part.ops[i]]
+    if o.kind == "wide_fused" and (o.args[0] == v) != (o.args[1] == v) and o.args[2] != v
+      left -= 1
+      push(then, part.ops[i])
+    else if o.kind == "wide_load" and not is_among(o.args, v)
+      push(first, part.ops[i])
+    else if not is_loose(o) and o.used
+      return
+    else
+      push(first, part.ops[i])
+    i += 1
+  for other in then
+    for arg in m.ops[other].args
+      if is_among(then, arg) or arg != v and m.ops[arg].inside
+        return
+  m.ops[v].inside = true
+  push(first, v)
+  push_all(first, then)
+  for k in 0..length(first)
+    part.ops[at + k] = first[k]
 
 fn has_wide(ops: [Op]) -> bool
   for o in ops

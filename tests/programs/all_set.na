@@ -1,0 +1,82 @@
+# Lists that a loop on all cores writes completely, and some that only look like it. Those that were there before leave other numbers in memory.
+fn leave_numbers(count: int) -> int
+  let out = 0
+  for round in 0..3
+    let old = filled(count, 77777 + round)
+    out += old[count - 1]
+  return out
+
+fn all_of(rows: int, width: int) -> [int]
+  let out = filled(rows * width, 5)
+  for i in 0..rows at once
+    for k in 0..width
+      out[i * width + k] = i * 1000 + k
+  return out
+
+fn only_some(rows: int, width: int) -> [int]
+  let out = filled(rows * width, 5)
+  for i in 0..rows at once
+    if i % 3 == 1
+      continue
+    for k in 0..width
+      out[i * width + k] = i
+  return out
+
+fn when_even(rows: int, width: int) -> [int]
+  let out = filled(rows * width, 5)
+  for i in 0..rows at once
+    if i % 2 == 0
+      for k in 0..width
+        out[i * width + k] = i
+  return out
+
+fn some_columns(rows: int, width: int) -> [int]
+  let out = filled(rows * width, 5)
+  for i in 0..rows at once
+    for k in 0..width
+      if k != 2
+        out[i * width + k] = i
+  return out
+
+fn adds(rows: int, width: int) -> [int]
+  let out = filled(rows * width, 5)
+  for i in 0..rows at once
+    for k in 0..width
+      out[i * width + k] += i
+  return out
+
+fn reads(rows: int, width: int) -> [int]
+  let out = filled(rows * width, 5)
+  for i in 0..rows at once
+    for k in 0..width
+      out[i * width + k] = out[i * width + k] + 1
+  return out
+
+fn fewer(rows: int, width: int, less: int) -> [int]
+  let out = filled(rows * width, 5)
+  for i in 0..less at once
+    for k in 0..width
+      out[i * width + k] = i
+  return out
+
+fn not_from_0(rows: int, width: int) -> [int]
+  let out = filled(rows * width, 5)
+  for i in 1..rows at once
+    for k in 0..width
+      out[i * width + k] = i
+  return out
+
+fn sum_of(list: [int]) -> int
+  let out = length(list)
+  for i in 0..length(list)
+    out = (out * 31 + list[i]) % 1000003
+  return out
+
+fn main()
+  for size in [[0, 0], [1, 1], [3, 5], [40, 700], [300, 900], [-3, -4], [0, 9], [-1, 0]]
+    let rows = size[0]
+    let width = size[1]
+    print(f"{rows} {width} {leave_numbers(abs(rows * width) + 1)}")
+    print(f"{sum_of(all_of(rows, width))} {sum_of(only_some(rows, width))} {sum_of(when_even(rows, width))} {sum_of(some_columns(rows, width))}")
+    print(f"{sum_of(adds(rows, width))} {sum_of(reads(rows, width))} {sum_of(fewer(rows, width, rows - 1))} {sum_of(not_from_0(rows, width))}")
+  all_of(-3, 4)
