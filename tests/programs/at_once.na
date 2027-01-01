@@ -1,0 +1,137 @@
+# Loops whose rounds run at the same time. Everything has to be the same as with one round after the other.
+
+record Leaf name="" kids: [Leaf] v=0
+
+record Bag items: [int] total=0 label=""
+
+fn grow(name: text, deep: int) -> Leaf
+  let leaf = Leaf(name=f"{name}.{deep}", v=deep)
+  if deep > 0
+    for i in 0..3
+      push(leaf.kids, grow(leaf.name, deep - 1))
+  return leaf
+
+fn weigh(leaf: Leaf) -> int
+  let sum = length(leaf.name) + leaf.v
+  for k in leaf.kids
+    sum += weigh(k)
+  return sum
+
+fn add_up(all: [int]) -> int
+  let sum = 0
+  for x in all
+    sum = sum * 31 % 1000003 + x
+  return sum
+
+fn slow(n: int) -> int
+  let x = n
+  for k in 0..3000
+    x = (x * 1103515245 + 12345) % 2147483648
+  return x
+
+# `from` and `to` can be the same list. Then one round comes after the other.
+fn mix(to: [int], from: [int])
+  for i in 0..length(to) at once
+    to[i] = from[length(from) - 1 - i] * 2 + slow(i) % 5
+
+fn table(out: [number], w: int, h: int, by: [number])
+  for y in 0..h at once
+    for x in 0..w
+      out[y * w + x] = by[x] * number(y) + 0.5
+
+fn behind(out: [int], at: int, count: int)
+  for i in 0..count at once
+    out[at + i] = i * i
+
+fn choose_name(i: int) -> text
+  if i % 3 == 0
+    return "three"
+  return f"no {i}"
+
+fn main()
+  let out = filled(1000, 0)
+  for i in 0..1000 at once
+    if i % 7 == 0
+      continue
+    out[i] = slow(i)
+  print(add_up(out))
+
+  # Many small ones, one after the other.
+  for t in 0..2000
+    for i in 0..50 at once
+      out[i] += i * t
+  print(add_up(out))
+
+  let a = filled(500, 1)
+  let b = filled(500, 3)
+  mix(a, b)
+  print(add_up(a))
+  mix(a, a)
+  print(add_up(a))
+
+  let by: [number] = []
+  for i in 0..30
+    push(by, number(i) / 3.0)
+  let big = filled(30 * 40, 0.0)
+  table(big, 30, 40, by)
+  let sum = 0.0
+  for x in big
+    sum += x
+  print(sum)
+  behind(out, 100, 800)
+  print(add_up(out))
+
+  # Texts, records and lists that go from one thread to another.
+  let names = filled(300, "")
+  let name = f"shared {length(names)}"
+  let trees: [Leaf] = []
+  let bags: [Bag] = []
+  for i in 0..300
+    push(trees, Leaf())
+    push(bags, Bag())
+  for t in 0..8
+    for i in 0..300 at once
+      names[i] = choose_name(i) + name + names[i]
+      trees[i] = grow(name, i % 5)
+    for i, bag in bags at once
+      push(bag.items, i + t)
+      if length(bag.items) > 5
+        clear(bag.items)
+      bag.total += weigh(trees[i])
+      bag.label = names[i]
+  let all = 0
+  for bag in bags
+    all += bag.total * 3 + length(bag.items) + length(bag.label)
+  print(all)
+  print(slice(bags[4].label, 0, 40))
+
+  # One inside another, and lists that are only there for one round.
+  for i in 0..100 at once
+    let row = filled(40 + i * 50, i)
+    for j in 0..40 at once
+      row[j] += j
+    push(row, i)
+    out[i] = add_up(row)
+  print(add_up(out))
+
+  # No rounds, and one.
+  for i in 0..0 at once
+    out[i] = 1
+  for i in 5..3 at once
+    out[i] = 1
+  for i in 7..8 at once
+    out[i] = 1
+  print(add_up(out))
+
+  if length(args()) == 0
+    return
+  # Round 700 comes to its end first, but round 200 is the one that stops the program.
+  let few = [1, 2, 3]
+  print("before")
+  for i in 0..1000 at once
+    if i == 700
+      out[i] = few[i]
+    out[i] = slow(i)
+    if i == 200
+      out[i] = 5 // (i - 200)
+  print("never")

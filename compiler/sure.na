@@ -5,6 +5,8 @@ noira 1
 #
 # An index can have the place of the loop, what stays the same in all rounds, and `+`, `-` and `*` of those. Each part gets
 # the least and the most that it can be, which `Ends` has as the places of two ops.
+use dots
+use rows
 use lex
 use parse
 use check
@@ -20,6 +22,9 @@ use slow
 record Sure name="" from=0 last=0 changed:[text] lets:[text] values:[Expr] writes:[bool] found:[Expr] sure:[Expr] size=0 fits=true line=-1
 
 record Ends low=0 high=0
+
+# What `take_way` finds. `start` has one item or none, and `inner` is for `blocks.na`.
+record IndexWay start:[Expr] step=0 off=0 inner=0
 
 # How large the parts of an index can be, in bits.
 fn part_bits() -> int
@@ -64,6 +69,9 @@ fn sure_items(w: Whole, m: Maker, p: Place, l: Sure, s: Stmt, from: int, to: int
     go_on_unless(m, both(m, "lt", false, value(w, m, p, s.body[l.line].args[1]), whole_number(m, 0)), no)
   l.from = from
   l.last = both(m, "sub", false, to, whole_number(m, 1))
+  # These are below 0 when a place isn't there, so one look at the highest bit of all of them together is enough.
+  let bad = whole_number(m, 0)
+  let starts: [int] = []
   for e in l.found
     let list = fixed_value(w, m, p, e.args[0], no)
     let size = -1
@@ -72,10 +80,61 @@ fn sure_items(w: Whole, m: Maker, p: Place, l: Sure, s: Stmt, from: int, to: int
       size = both(m, "sub", false, pure(m, Op(kind="field", args=[list])), whole_number(m, bytes_read(e.name) - 1))
     else
       size = length_of(w, m, list, tag_of_list(w, e.args[0].type))
+    let way = IndexWay()
+    let start = start_of(w, l, e.args[1], way)
+    if start
+      # Neither `start` nor `last_start` may be below 0, and then taking one from the other can't get too large.
+      let v = fixed_value(w, m, p, start, no)
+      if not is_among(starts, v)
+        push(starts, v)
+        bad = both(m, "or", false, bad, v)
+      let last_start = both(m, "sub", false, size, both(m, "add", false, both(m, "mul", false, l.last, whole_number(m, way.step)), whole_number(m, way.off + 1)))
+      bad = both(m, "or", false, bad, last_start)
+      bad = both(m, "or", false, bad, both(m, "sub", false, last_start, v))
+      continue
     let ends = ends_of(w, m, p, l, e.args[1], no)
     go_on_unless(m, both(m, "lt", false, ends.low, whole_number(m, 0)), no)
     go_on_if(m, both(m, "lt", false, ends.high, size), no)
+  if length(starts) > 0
+    go_on_unless(m, both(m, "lt", false, bad, whole_number(m, 0)), no)
   return l.sure
+
+# An index is often `start + i` or `start + i * 34 + 2`. This gives back `start` then, and `way` gets the rest.
+fn start_of(w: Whole, l: Sure, e: Expr, way: IndexWay) -> Expr?
+  if not take_way(w, l, e, 1, way) or length(way.start) != 1 or way.step < 1 or way.off < 0
+    return none
+  return way.start[0]
+
+# Takes an index apart that only goes up: one thing that stays the same, the place of the loop some times, and a fixed number. When the
+# first is 0 or more and the whole of it is in a list, nothing on the way there can be too large. Gives back whether that is all of it.
+fn take_way(w: Whole, l: Sure, e: Expr, times: int, way: IndexWay) -> bool
+  if not is_plain(e) or not is_kind(e.type, "int")
+    return false
+  if e.kind == "int"
+    if e.value < 0 or e.value > 1000000
+      return false
+    way.off += e.value * times
+    return way.off <= 1000000
+  if e.kind == "name" and e.name == l.name
+    way.step += times
+    return way.step <= 1000000
+  if e.kind == "name" and is_in(l.lets, e.name)
+    return take_way(w, l, l.values[place_of_name(l, e.name)], times, way)
+  if e.kind == "+"
+    return take_way(w, l, e.args[0], times, way) and take_way(w, l, e.args[1], times, way)
+  if e.kind == "-" and e.args[1].kind == "int" and e.args[1].value >= 0 and e.args[1].value <= 1000000
+    way.off -= e.args[1].value * times
+    return way.off >= -1000000 and take_way(w, l, e.args[0], times, way)
+  if e.kind == "*"
+    for i in 0..2
+      let by = e.args[i]
+      if by.kind == "int" and by.value > 0 and by.value <= 1000000 and times * by.value <= 1000000
+        return take_way(w, l, e.args[1 - i], times * by.value, way)
+    return false
+  if times != 1 or length(way.start) > 0 or not is_fixed(w, l, e, 4)
+    return false
+  push(way.start, e)
+  return true
 
 # Whether this is a loop such as `while i < size`, in which only one line changes `i`, with `i += step`. Gives back where that line is in
 # it, or -1. The name of `i` goes to `l`.
@@ -189,6 +248,8 @@ fn look_for_items_in(w: Whole, p: Place, l: Sure, e: Expr, sometimes: bool)
 fn bytes_read(name: text) -> int
   if name == "get_byte" or name == "put_byte"
     return 1
+  if name == "get_number16" or name == "get_int16" or name == "put_int16"
+    return 2
   if is_in(["get_int32", "get_number", "put_int32", "put_number"], name)
     return 4
   if name == "get_number64" or name == "put_number64"

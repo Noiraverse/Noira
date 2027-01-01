@@ -63,6 +63,7 @@ fn test_find_task()
 - `const width = 80` stands at the left edge. No lists or records.
 - `f"{n + 1}"` has no formats such as `:.2f`.
 - `for i in 0..10` leaves out 10. `else if`, `while`, `break`, `and`, `or`, `not`, `+=` are as usual.
+- `for i in 0..n at once` runs the rounds on all cores. A round can only change what it made itself and its own `out[i]`, `rows[i]` or `out[i * w + k]`, and can't print or use files. Add up after the loop.
 - Fields, and the items of lists and dictionaries, can be `int32`: `record Edge to:int32 cost:int32=-1`, `let places: [int32] = []`. They take half the memory, so large lists get faster. You read an `int`, and storing one that needs more than 32 bits stops the program. `[int]` and `[int32]` are different types.
 - `<` only takes numbers. `==` compares what is in texts, lists and records.
 - `word[i]` is a byte, `slice(word, i, i + 1)` a letter. Reading outside stops the program.
@@ -76,14 +77,14 @@ Lists: push(l, x) push(l, x, y) push_all(l, other) pop(l) insert(l, i, x) remove
 Dictionaries: get(d, key, value) contains(d, key) remove(d, key) clear(d) length(d)
 Text: split(t) split(t, ",") lines(t) join(list, ", ") find(t, part) contains starts_with ends_with replace(t, old, new) trim lower upper
 64 letters at once, as bits: mask_of(t, at, letter) mask_between(t, at, low, high) first_one(mask) count_ones(mask) eight_bytes(t, at)
-Math: abs min max clamp(x, low, high) floor round sqrt sin cos atan2 hypot
+Math: abs min max clamp(x, low, high) floor round sqrt sin cos atan2 hypot multiply_add(a, b, c)
 Bits: bit_and(a, b) bit_or bit_xor shift_left(n, by) shift_right rotate_right(n, by) unsigned_shift_right(n, by) number64_bits(x) number64_of_bits(n)
 Hashes and random numbers: wrapping_add(a, b) wrapping_sub wrapping_mul unsigned_div unsigned_rem unsigned_less
-Files: read_file(path) write_file(path, t) exists is_folder list_folder create_folder rename_file(old, new) delete_file
-System: args() read_line() read_input() print print_error write flush() environment(name) run(program, [words]) clock() sleep(time) free_unused() exit(1)
+Files: read_file(path) file_bytes(path) write_file(path, t) exists is_folder list_folder create_folder rename_file(old, new) delete_file
+System: args() read_line() read_input() print print_error write flush() environment(name) run(program, [words]) clock() core_count() sleep(time) free_unused() exit(1)
 ```
 
-`write` prints without a new line. To a file or another program, printed lines can wait until the program ends; `flush()` sends them now. `split(t)` splits at spaces and lines, and `lines` leaves out `\r\n`. `find` gives `-1` if nothing is there. `sort` keeps equal ones in their order. `read_line` keeps its `\n`, and `""` is the end. `clock` and `sleep` use microseconds, `rotate_right` 32 bits. `run` gives the exit code. `free_unused` gives free memory back to the system, for a program that rests.
+`write` prints without a new line. To a file or another program, printed lines can wait until the program ends; `flush()` sends them now. `split(t)` splits at spaces and lines, and `lines` leaves out `\r\n`. `find` gives `-1` if nothing is there. `sort` keeps equal ones in their order. `read_line` keeps its `\n`, and `""` is the end. `clock` and `sleep` use microseconds, `rotate_right` 32 bits. `core_count` says how many cores a loop with `at once` uses. `run` gives the exit code. `free_unused` gives free memory back to the system, for a program that rests.
 
 If a program is too slow, `noira check main.na --speed` lists the loops and records that Noira couldn't make fast, with the line that is the reason.
 
@@ -101,4 +102,4 @@ pixel fn sky(d: Dot) -> vec4
   return vec4(d.at, 1.0, 1.0)
 ```
 
-There are no functions as values, classes, network or threads.
+There are no functions as values, classes or network.

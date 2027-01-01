@@ -120,7 +120,10 @@ fn show_loops(program: Program, r: Report, library: text)
           push(reasons, why_checked)
         if length(reasons) > 0
           slow += 1
-          push(lines, file_line(program, s.file, s.line) + without_mark(l.name) + ": " + join(reasons, "; "))
+          let name = without_mark(l.name)
+          if is_round_name(name)
+            name = "the loop with `at once`"
+          push(lines, file_line(program, s.file, s.line) + name + ": " + join(reasons, "; "))
         else if worst.once
           once += 1
   for line in lines

@@ -1,0 +1,263 @@
+noira 1
+# Loops that call a small function such as this one, which adds up a block of bytes with as many rounds each time:
+#
+#     fn block(a: bytes, at: int, b: bytes, from: int) -> int
+#       let sum = 0
+#       for i in 0..32
+#         sum += get_byte(a, at + i) * get_byte(b, from + i)
+#       return sum
+#
+# The sums of four rounds of the outer loop are worked out together, because adding up what is in one register takes nearly as long for
+# four of them as for one. Then come those four rounds, one after the other as always, with the sums that are there already. That changes
+# nothing that a program could notice: such a sum only reads bytes, `lower_blocks` asks before the loop whether all of them are there, and
+# nothing in the loop may change any bytes.
+use lex
+use parse
+use check
+use middle
+use lower
+use eights
+use dots
+use rows
+use sure
+use slow
+
+# One such call. `whole` is what gets another value: the call, or `number(...)` around it, as `short` says. `l` has what is in the loop, `count`
+# is how many rounds that has, and `ways` say for each of its rows where it is.
+record SumBlock whole:[Expr] short=false callee=0 args:[Expr] l:[Dots] loop:[Stmt] count=0 ways:[IndexWay]
+
+record SumBlocks found:[SumBlock] size=0
+
+# How many rounds of the outer loop go together.
+fn at_a_time() -> int
+  return 4
+
+# The calls in a loop from one number to another that this can do.
+fn blocks_in(w: Whole, m: Maker, p: Place, s: Stmt, writes: [bool]) -> SumBlocks
+  let out = SumBlocks()
+  if s.kind != "range" or w.owners[p.function] or w.raw[p.function] or not w.choose or w.arm or writes[w.own] or function_named(w, true, "plain_wide_ready") >= 0
+    return out
+  let by = Sure(name=s.name, writes=writes)
+  names_changed(s.body, by.changed)
+  if is_in(by.changed, s.name)
+    return out
+  note_steady_lets(w, by, s.body)
+  look_for_blocks(w, m, by, s.body, out)
+  if length(out.found) == 0
+    return out
+  let nothing: [bool] = []
+  for i in 0..w.tags
+    push(nothing, false)
+  # Four times all the rest shouldn't get too large.
+  if length(out.found) > 3 or look_at_body(w, p.function, s.body, nothing, []) > 100
+    return SumBlocks()
+  return out
+
+fn note_steady_lets(w: Whole, by: Sure, body: [Stmt])
+  for s in body
+    if s.kind == "let" and length(s.arms) == 0 and s.name != "" and count_name(by.changed, s.name) == 1 and index_reach(w, by, s.args[0]) >= 0
+      push(by.lets, s.name)
+      push(by.values, s.args[0])
+
+fn look_for_blocks(w: Whole, m: Maker, by: Sure, body: [Stmt], out: SumBlocks)
+  for s in body
+    if s.kind == "range" or s.kind == "each" or s.kind == "while"
+      continue
+    for e in s.args
+      look_for_block(w, m, by, e, out)
+    for arm in s.arms
+      let condition = arm.condition
+      if condition
+        look_for_block(w, m, by, condition, out)
+      look_for_blocks(w, m, by, arm.body, out)
+
+fn look_for_block(w: Whole, m: Maker, by: Sure, e: Expr, out: SumBlocks)
+  if e.kind == "call" and is_plain(e)
+    let call = e
+    let short = is_built_in(w, e, "number") and e.args[0].kind == "call" and is_plain(e.args[0])
+    if short
+      call = e.args[0]
+    let b = block_of(w, m, by, call)
+    if b
+      b.whole[0] = e
+      b.short = short
+      push(out.found, b)
+      out.size += w.sizes[b.callee]
+      return
+  for arg in e.args
+    look_for_block(w, m, by, arg, out)
+
+fn block_of(w: Whole, m: Maker, by: Sure, e: Expr) -> SumBlock?
+  let callee = callee_of(w, false, e)
+  if callee < 0 or w.owners[callee] or w.raw[callee] or w.functions[callee].outside != ""
+    return none
+  let f = w.functions[callee]
+  if length(f.body) != 3 or length(f.params) != length(e.args)
+    return none
+  let start = f.body[0]
+  let loop = f.body[1]
+  let back = f.body[2]
+  if start.kind != "let" or length(start.args) != 1 or start.args[0].kind != "int" or start.args[0].value != 0
+    return none
+  if back.kind != "return" or length(back.args) != 1 or length(back.body) > 0 or back.args[0].kind != "name" or back.args[0].name != start.name or not is_plain(back.args[0])
+    return none
+  if loop.kind != "range" or loop.args[0].kind != "int" or loop.args[0].value != 0 or loop.args[1].kind != "int"
+    return none
+  let count = loop.args[1].value
+  if count < 16 or count > 64 or count % 16 != 0
+    return none
+  let inside = Place(function=callee)
+  let inner = Sure(name=loop.name, writes=find_writes(w, inside, loop))
+  names_changed(loop.body, inner.changed)
+  look_for_items(w, inside, inner, loop.body, false)
+  if not inner.fits or is_in(inner.changed, inner.name)
+    return none
+  let l = Dots(name=loop.name, by=[inner], sure=inner.sure)
+  if not dots_of_body(w, m, l, loop.body, -1) or length(l.sums) != 1 or l.sums[0] != start.name or length(l.ones) > 0 or length(l.rows) == 0 or l.adds > 3 or not fits_pairs(w, l)
+    return none
+  let out = SumBlock(whole=[e], callee=callee, args=e.args, l=[l], loop=[loop], count=count)
+  for row in l.rows
+    let block = param_of(f, row.parts[0])
+    if row.size != 1 or row.list or block < 0 or is_in(inner.changed, f.params[block].name) or not is_fixed(w, by, e.args[block], 4)
+      return none
+    row.block = block
+    let way = IndexWay()
+    if not way_inside(w, by, inner, f, e.args, row.parts[1], way) or way.inner != 1 or way.off < 0
+      return none
+    push(out.ways, way)
+  return out
+
+fn param_of(f: Function, e: Expr) -> int
+  if e.kind == "name" and is_plain(e)
+    for i in 0..length(f.params)
+      if f.params[i].name == e.name
+        return i
+  return -1
+
+# Where an index inside of the function is, in the words of the loop that calls it.
+fn way_inside(w: Whole, by: Sure, inner: Sure, f: Function, args: [Expr], e: Expr, way: IndexWay) -> bool
+  if not is_plain(e)
+    return false
+  if e.kind == "int"
+    return take_way(w, by, e, 1, way)
+  if e.kind == "+"
+    return way_inside(w, by, inner, f, args, e.args[0], way) and way_inside(w, by, inner, f, args, e.args[1], way)
+  if e.kind != "name"
+    return false
+  if e.name == inner.name
+    way.inner += 1
+    return true
+  if is_in(inner.lets, e.name)
+    return way_inside(w, by, inner, f, args, inner.values[place_of_name(inner, e.name)], way)
+  let i = param_of(f, e)
+  return i >= 0 and not is_in(inner.changed, e.name) and take_way(w, by, args[i], 1, way)
+
+# Does four rounds at once as long as there are as many, and gives back where the usual loop goes on. `sets` are the places of what the loop
+# changes, and the last one is its own place, `outer`.
+fn lower_blocks(w: Whole, m: Maker, p: Place, s: Stmt, blocks: SumBlocks, sets: [int], writes: [bool], outer: int, to: int, out: int)
+  if m.at < 0 or m.parts[m.at].gone
+    return
+  let many = at_a_time()
+  let from = m.values[outer]
+  let end = new_join(m)
+  go_on_unless(m, both(m, "eq", false, is_wide_ready(w, m), whole_number(m, 0)), end)
+  go_on_if(m, both(m, "lt", false, from, to), end)
+  go_on_if(m, both(m, "lt", false, whole_number(m, many - 1), both(m, "sub", false, to, from)), end)
+  go_on_unless(m, both(m, "lt", false, from, whole_number(m, 0)), end)
+  go_on_if(m, both(m, "lt", false, to, whole_number(m, shift_left(1, part_bits()))), end)
+  let last = both(m, "sub", false, to, whole_number(m, 1))
+  # As in `sure.na`, one look at the highest bit of all of these is enough.
+  let bad = whole_number(m, 0)
+  for b in blocks.found
+    for i in 0..length(b.l[0].rows)
+      let row = b.l[0].rows[i]
+      let way = b.ways[i]
+      row.v = fixed_value(w, m, p, b.args[row.block], end)
+      let left = both(m, "sub", false, pure(m, Op(kind="field", args=[row.v])), whole_number(m, way.off + b.count))
+      left = both(m, "sub", false, left, both(m, "mul", false, last, whole_number(m, way.step)))
+      bad = both(m, "or", false, bad, left)
+      row.start = row.v
+      if length(way.start) > 0
+        let start = fixed_value(w, m, p, way.start[0], end)
+        bad = both(m, "or", false, bad, start)
+        bad = both(m, "or", false, bad, both(m, "sub", false, left, start))
+        row.start = both(m, "add", false, row.v, start)
+  go_on_unless(m, both(m, "lt", false, bad, whole_number(m, 0)), end)
+  if m.at >= 0 and not m.parts[m.at].gone
+    let done = new_join(m)
+    let loop = start_loop(m, sets, writes)
+    go_on_if(m, both(m, "lt", false, m.values[outer], both(m, "sub", false, to, whole_number(m, many - 1))), done)
+    let at = m.values[outer]
+    let sums: [[int]] = []
+    for b in blocks.found
+      push(sums, four_sums(w, m, b, at))
+    add_op(m, Op(kind="wide_end"))
+    # Here the processor has everything that `nests.na` needs, too.
+    let before = p.fused
+    p.fused = true
+    for i in 0..many
+      if m.at < 0
+        break
+      for b in 0..length(blocks.found)
+        push(p.known, blocks.found[b].whole[0])
+        push(p.known_as, sums[b][i])
+      write_round(w, m, p, s, both(m, "add", false, at, whole_number(m, i)), out)
+      for b in blocks.found
+        pop(p.known)
+        pop(p.known_as)
+    p.fused = before
+    if m.at >= 0
+      m.values[outer] = both(m, "add", false, at, whole_number(m, many))
+    end_loop(m, loop, sets)
+    land(m, done)
+  leave(m, end, -1)
+  land(m, end)
+
+# The sums of the block in this round and the next three.
+fn four_sums(w: Whole, m: Maker, b: SumBlock, at: int) -> [int]
+  let l = b.l[0]
+  let asked: [int] = []
+  for i in 0..length(l.rows)
+    let row = l.rows[i]
+    let way = b.ways[i]
+    row.at = both(m, "add", false, row.start, both(m, "mul", false, at, whole_number(m, way.step)))
+    if not is_among(asked, row.at)
+      push(asked, row.at)
+      # As in `ask_for_rows`. The processor always gets 64 bytes that are next to each other.
+      let far = 0
+      while far < way.step * at_a_time()
+        add_op(m, Op(kind="ask_ahead", args=[row.at, whole_number(m, 0)], n=way.off + 4104 + far, size=1))
+        far += 64
+  l.halves = true
+  l.pairs = true
+  l.at = whole_number(m, 0)
+  start_pairs(m, l)
+  let nothing = m.values[l.first_sum]
+  let sums: [int] = []
+  for round in 0..at_a_time()
+    m.values[l.first_sum] = nothing
+    for i in 0..length(l.rows)
+      l.rows[i].skip = 8 + b.ways[i].off - l.rows[i].off + round * b.ways[i].step
+    l.making = true
+    l.further = 0
+    while l.further < b.count
+      dots_of_body(w, m, l, b.loop[0].body, -1)
+      l.further += 16
+    l.making = false
+    push(sums, m.values[l.first_sum])
+  l.further = 0
+  l.halves = false
+  l.pairs = false
+  pop(m.values)
+  pop(m.names)
+  let four = wide_op(m, "wide_int_beside", [wide_op(m, "wide_int_beside", [sums[0], sums[1]]), wide_op(m, "wide_int_beside", [sums[2], sums[3]])])
+  four = wide_op(m, "wide_int_halves", [four])
+  let kind = "wide_one_int"
+  if b.short
+    # An int with 32 bits gives the same number as one with 64.
+    four = wide_op(m, "wide_int_to", [four])
+    kind = "wide_one_number"
+  let out: [int] = []
+  for i in 0..at_a_time()
+    push(out, add_op(m, Op(kind=kind, args=[four], n=i, number=b.short)))
+  return out

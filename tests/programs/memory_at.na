@@ -1,0 +1,45 @@
+# Copies from an address that a library gave, also in the rounds of a loop that run at the same time.
+
+library "ucrtbase.dll", "libc.so.6", "libSystem.B.dylib"
+  fn reserve(size: int) -> int = "malloc"
+  fn copy_to(to: int, from: bytes, size: int) -> int = "memcpy"
+  fn give_back(at: int) = "free"
+
+fn sum_of(block: bytes) -> int
+  let sum = 0
+  for i in 0..length(block)
+    sum += get_byte(block, i)
+  return sum
+
+fn main()
+  let first = bytes(100000)
+  for i in 0..length(first)
+    put_byte(first, i, i * 7 % 251)
+  let at = reserve(length(first))
+  copy_to(at, first, length(first))
+
+  let sums = filled(100, 0)
+  for i in 0..100 at once
+    let row = bytes(1000)
+    put_memory(row, 0, at + i * 1000, 1000)
+    sums[i] = sum_of(row)
+  let all = 0
+  for sum in sums
+    all += sum
+  print(f"{all} {sum_of(first)}")
+
+  let few = bytes(8)
+  put_memory(few, 2, at + 10, 3)
+  put_memory(few, 8, 0, 0)
+  for i in 0..8
+    write(f"{get_byte(few, i)} ")
+  print("")
+  give_back(at)
+  if length(args()) == 0
+    return
+  let words = args()
+  if words[0] == "far"
+    put_memory(few, 6, 4096, 3)
+  if words[0] == "less"
+    put_memory(few, 0, 4096, -1)
+  put_memory(few, 0, 0, 8)

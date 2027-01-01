@@ -1,0 +1,24 @@
+noira 1
+# `file_bytes(path)`: the bytes of a file, which the system only reads where the program looks at them. `mapped_linux.na` and `mapped_windows.na`
+# have their own `map_all`. Elsewhere this reads all of it.
+#
+# The system shows the file right behind 65536 bytes of usual memory, and the last 16 of those have what every block has in front: how many use it
+# and its size. The 0 there says that nobody frees it, so it stays until the program ends. What the program changes in there is only for itself and
+# never gets into the file.
+
+# The address of its text, or 0.
+fn map_all(path: text) -> int
+  return read_all(path)
+
+fn read_mapped(path: text, at: int) -> text
+  let out = map_all(path)
+  if out == 0
+    stop_file(at, "read", path)
+  return text_at(out)
+
+fn try_read_mapped(path: text) -> text
+  let out = map_all(path)
+  if out == 0
+    cannot_use("read", path)
+    return ""
+  return text_at(out)

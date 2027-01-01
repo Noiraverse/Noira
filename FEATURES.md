@@ -22,14 +22,15 @@ A test fails when a word or function is missing here.
 | Mistakes | `try`, `else` at the end of a line, `fail`, `or mistake`. "When something goes wrong" below says how |
 | Lines | `let`, `let a: [int] = []`, `=`, `+=`, `-=`, `*=`, `/=`, `//=`, `if`, `else`, `match`, `while`, `for` ... `in`, `break`, `continue`, `return`, `fn give(n: Node) -> int` |
 | Operators | `+ - * / // %`, `== != < <= > >=`, `and`, `or`, `not`, `list[i]`, and `+` for text. `text[i]` is a byte. `\n`, `\r`, `\t`, `\"` and `\\` work inside quotes, and `f"{name} is {age}"` puts values into a text |
+| Threads | `for i in 0..n at once` runs its rounds on all cores of the processor. "Loops on all cores" below says how |
 | Lists | `push(list, a)` or `push(list, a, b, c)`, `push_all(list, other)`, `pop`, `insert`, `remove`, `clear`, `sort`, `reverse`, `find`, `contains`, `filled`, `length`, `slice` |
 | Text | `split`, `lines`, `join`, `find`, `contains`, `starts_with`, `ends_with`, `replace`, `trim`, `lower`, `upper`, `without_accents`, `length`, `slice`, `from_bytes` |
-| Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints |
+| Math | `abs`, `atan2`, `clamp`, `cos`, `floor`, `hypot`, `lerp`, `max`, `min`, `multiply_add`, `round`, `sign`, `sin`, `sqrt`, with the same results on every system. `abs`, `clamp`, `max`, `min` and `sign` also take ints. `multiply_add(a, b, c)` is `a * b + c`, rounded once |
 | Many letters at once | `mask_of`, `mask_between`, `first_one`, `count_ones`, `eight_bytes`, for programs that read a lot of text |
 | Conversion | `int`, `number`, `number64`, `text`, `is_int`, `is_number` |
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)`. `number64_bits(x)` is the 64 bits of a `number64` as an int, and `number64_of_bits(n)` turns them back |
-| Bytes | `bytes`, `get_byte`, `get_int32`, `get_number`, `get_number64`, `get_text`, `put_byte`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)` and `fill_int32(block, at, count, n)` |
-| System | `args`, `embed`, `exists`, `read_file`, `write_file`, `append_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `sleep`, `free_unused`, `own_path` |
+| Bytes | `bytes`, `get_byte`, `get_int16`, `get_int32`, `get_number`, `get_number16`, `get_number64`, `get_text`, `put_byte`, `put_int16`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)`, `fill_int32(block, at, count, n)` and `put_memory(block, at, address, count)`, which copies from an address that a library gave |
+| System | `args`, `embed`, `exists`, `read_file`, `file_bytes`, `write_file`, `append_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `core_count`, `sleep`, `free_unused`, `own_path` |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
 | Can't be names | The words in this table that begin a line or stand between values |
@@ -182,6 +183,7 @@ fn rgb(red: int, green: int, blue: int) -> int
 | Example | What it does |
 |---|---|
 | `read_file("notes.txt")` | The text of the file |
+| `file_bytes("model.bin")` | The bytes of the file as `bytes`, for large files. The system only reads the parts that the program looks at, when it does |
 | `write_file("notes.txt", what)` | Writes the file, over what was in it |
 | `append_file("notes.txt", more)` | Writes at the end of the file, and makes it when it isn't there |
 | `rename_file("a.txt", "b.txt")` | Gives a file or folder another name or place on the same disk. A file that already has the new name is replaced |
@@ -193,13 +195,15 @@ fn rgb(red: int, green: int, blue: int) -> int
 | `platform()` | The system the program was built for, as `--for` calls it: `"windows"`, `"linux"`, `"linux-arm"`, `"android"`, `"mac"` or `"web"`. Empty in a library |
 | `uses(play_music)` | Whether something in the program can call this function. "Libraries" says what that is for |
 
-`read_file`, `write_file`, `append_file`, `rename_file`, `list_folder`, `delete_file` and `create_folder` can go wrong, as the next part explains. The message says why: `can't read `a.txt`, because it isn't there.` A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
+`read_file`, `file_bytes`, `write_file`, `append_file`, `rename_file`, `list_folder`, `delete_file` and `create_folder` can go wrong, as the next part explains. The message says why: `can't read `a.txt`, because it isn't there.` A program that is stopped while it writes a file can leave half of it behind, so save what matters under another name first:
 
 ```
 fn save(path: text, what: text) or mistake
   try write_file(path + ".new", what)
   try rename_file(path + ".new", path)
 ```
+
+What `file_bytes` gives works as any other `bytes`, and several programs that open the same file share its memory. Changes in there are only for this program and never get into the file. It stays until the program ends, so open each file once. No other program may make the file shorter meanwhile, and Windows lets nobody write to it. In a browser, and for files under 64 KB, all of the file is read.
 
 Programs for browsers can't rename files or list folders yet.
 
@@ -421,6 +425,36 @@ fn main()
 - Only the thread that runs `main` can call it. When a library calls it from another one, the program stops and says so.
 - In a program for browsers, `address_of` has to be under `if platform() == ...`, because nothing there could call the function.
 
+### Loops on all cores
+
+With `at once` behind it, a loop shares its rounds between all cores of the processor:
+
+```
+fn blend(out: [number], photo: [number], width: int, height: int)
+  for y in 0..height at once
+    for x in 0..width
+      out[y * width + x] = photo[y * width + x] * 0.5
+
+fn main()
+  let photo = filled(12, 1.0)
+  let out = filled(12, 0.0)
+  blend(out, photo, 4, 3)
+  print(out[11])
+```
+
+The program does exactly the same as without `at once`, on every computer and each time, and it only takes less time. So a round can't change anything that another round looks at, and Noira says so where it does. There are no locks, and nothing else to take care of.
+
+- It works for ints, as in `for i in 0..n at once`, and for a list, as in `for wall in walls at once` or `for i, wall in walls at once`.
+- A round can read everything from around the loop. It can change what it made itself, and its own place in a list: `out[i]`, all that is inside of `rows[i]` or `wall`, and in a flat list `out[i * width + x]` in a loop `for x in 0..width`. What is the same in all rounds can be added to that, as in `out[start + i]`.
+- To add something up, let each round set its own place in a list, and add those up after the loop.
+- A round can call functions, and those can make texts, lists and records. It can't print, use files, run programs or call a library in C, but `put_memory` copies from an address that a library gave before the loop. `continue` ends a round, but `break`, `return`, `fail` and `try` would end the loop, so they don't work there. A dictionary from around the loop can only be read.
+- When rounds stop the program, it stops at the first of them, as it would without `at once`.
+- A loop with `at once` inside another one runs on the core of its round.
+- `blend(photo, photo, ...)` hands over the same list twice. Noira can't always see that when it checks the program, so the loop looks for it when it begins, and then runs one round after the other.
+- The threads start with the first such loop and wait for the next one. Threads that wait for more join a loop at once, and after a millisecond without one they sleep, so a loop of a few microseconds runs on one core. It pays off most when each round has much to do, so put `at once` on the outer loop.
+- `core_count()` gives how many cores such a loop uses, at most 64, and 1 where it runs on one core. A program can choose by that how many parts it makes of its work.
+- It works in programs for Windows and Linux on x64 processors. Elsewhere, and in libraries for other programs, the loop runs on one core.
+
 ### Shaders
 
 A shader is a small program that runs on the graphics card, for each corner of a shape or each pixel. It is written in Noira too, and Noira turns it into SPIR-V itself, which Vulkan takes. No other compiler is needed for that.
@@ -599,6 +633,84 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.205
+
+- **Faster:** when each round of a loop that is written out, such as `for t in 0..4`, adds up ints for the same eight rows of bytes, those bytes are only read and prepared once for all of them. `four_q4` in `tests/programs/eight_rows.na` does about 40% more products in a second, and `four_q8` about 20% more.
+- **Faster:** sums side by side can be in rows that are `wide` apart, as in `out[at + r * wide + j] += ...` with `for r in 0..6`. They stay in registers for the whole loop.
+- **Faster:** the loop that only does what a faster one in front of it can't do doesn't take registers away from that one any more.
+- **Fixed:** in a function with a loop in loops that calls a lot, and another call that runs rarely, a value could get lost in the rare one.
+
+### 0.3.204
+
+- **New:** `core_count()` gives how many cores a loop with `at once` uses.
+- **Faster:** loops that look for the largest or the smallest number, as in `most = max(most, abs(x[at + i]))`, work on eight at once.
+- **Faster:** loops that make bytes of numbers, as in `put_byte(block, to + i, bit_and(int(x[at + i] * by), 255))`, work on eight at once, and can add up the ints too. For 32 numbers, looking for the largest one and making bytes takes a fourth of the time.
+- **Faster:** `out[to + i] = get_number16(block, at + i * 2)` makes eight numbers at once, and takes about a 25th of the time.
+- **Faster:** a loop that multiplies four rows of bytes with one other at once, where each row begins `wide` bytes behind the last one and `t * wide` is in the place. `four_rows_q4` in `tests/programs/four_rows.na` is such a loop, and does nearly twice as many products in a second as a loop for one row at a time.
+- **Faster:** when a loop has more sums side by side than there are registers, the sums keep theirs, and what is only read goes to memory. Loops with three rows and 32 sums for each are about 15% faster.
+- **Fixed:** an int that a loop with sums side by side worked out but never used could get too large without stopping the program.
+- **Fixed:** a loop over `[int32]` or `bytes` that ends near the smallest int there is, and so has no rounds, could crash.
+
+### 0.3.203
+
+- **Faster:** a list that is made with `filled(rows * width, ...)` right in front of a loop on all cores isn't filled first when that loop sets all of its items, as in `out[i * width + k] = ...` with `for k in 0..width`. Before, one core filled it while the others waited.
+- **Faster:** `filled` needs about 30% less time for lists with many items.
+- **Faster:** a loop that works out many sums of products at once has one more register for them, because a number that is the same for all eight is read from memory by the instruction that needs it.
+- `tests/programs/tables.na`, the fast way to multiply two tables, works on six rows at once instead of five. It needs about 11% less time for 2048 rows and columns on four cores, and 4% less for 1024.
+
+### 0.3.202
+
+- **Faster:** a loop that multiplies one row of bytes with four others at once, where `for t in 0..4` adds up an int in a loop of 16 to 64 rounds and then adds it to `sums[t]`. `row_four_q8` and `row_four_q4` in `tests/programs/eight_rows.na` are such loops. They do 29 to 36 billion products in a second on one core with 8 bits, and 26 to 32 billion with 4 bits.
+
+### 0.3.201
+
+- **New:** `get_int16(block, at)` and `put_int16(block, at, n)` read and write ints with 16 bits in `bytes`. What is read has a sign, and what is written can go from -32768 to 65535.
+- **Faster:** products of bytes that are added up side by side can also have `get_int16` on one side. When the same numbers meet many rows of bytes, they only have to be made wider once that way.
+- **Faster:** a loop that works on eight rows of bytes at once, as for the weights of a language model, with an int for each row that adds up products in a loop of its own. Four bytes of one row lie next to each other in memory, then four of the next one. `tests/programs/eight_rows.na` has such loops for 8 and 4 bits. For four tokens they do 45 to 55 billion products in a second on one core with 8 bits, and 57 billion with 4 bits, where a loop for one row at a time does 23.
+- **Faster:** `multiply_add` and `get_number16` take one or two instructions in a loop that works out the sums of four blocks of bytes at once. Such a loop over one row of weights is four times as fast.
+
+### 0.3.200
+
+- `tests/programs/tables.na`, the fast way to multiply two tables, needs 7.2 ms instead of 7.8 for 1024 rows and columns on four cores. Its strips are lists of their own, so no memory is filled and copied for them on one core while the others wait, and a core does more rows before it takes the next ones.
+
+### 0.3.199
+
+- **Faster:** in loops with sums side by side, `get_number(block, at)` and `get_number16(block, at)` can also be at a place that is the same for all eight, such as the scale of a block. Reading the scale of a block takes one instruction then, and no check in each round.
+
+### 0.3.198
+
+- **Faster:** sums that lie side by side in a list stay in registers, eight in each, on Windows and Linux with an x64 processor. That is for a loop with `for j in 0..8` inside of it, where each line is like `sums[t * 8 + j] += by * a[b * 32 + t * 8 + j]`. Around the inner loop there can be others with up to 16 rounds, such as `for t in 0..4`, so that several registers take turns. Besides items, the numbers can come from `get_number`, `get_number16`, and `number(...)` around products of bytes, always two that are next to each other. Multiplying two tables with 1024 rows and columns this way takes 8 ms on four cores, where three plain loops take 35.
+- **New:** `multiply_add(a, b, c)` is `a * b + c`, rounded only once. It gives the same on every processor, and in loops as above it is one instruction for eight numbers.
+- **New:** `get_number16(block, at)` reads a number with 16 bits from `bytes`, as files of language models have them.
+- **Fixed:** a loop with at most 8 rounds and a `break` that always happens made the compiler stop. That came with 0.3.197.
+
+### 0.3.197
+
+- **Faster:** a loop that calls a function which adds up a block of 16, 32, 48 or 64 rounds of bytes, as in 0.3.193, works out the sums of four of its rounds at once, on Windows and Linux with an x64 processor. Rows of blocks with 32 weights of 8 or 4 bits and a scale for each block, as language models have them, take about half the time. The function has to be only `let sum = 0`, the loop and `return sum`, and no line of the outer loop may change any bytes. The results are the same to the last bit.
+- **Fixed:** a loop over bytes or a list with `start + i` as the place, where `start` was nearly as large as an int can be, could read memory that isn't there and crash. Now it stops with the usual message.
+- **Faster:** places such as `start + i * 34` in a loop are asked for only once too, wherever `start` is.
+
+### 0.3.196
+
+- **Faster:** the threads of loops with `at once` stay awake for about a millisecond after a loop, and no longer for a tenth of that. Programs that do a little work on one thread between short loops had to wake them each time. A loop of 70 microseconds that comes once in a millisecond takes less than half of that now, and took longer than on one core.
+
+### 0.3.195
+
+- **New:** `file_bytes(path)` gives the bytes of a file without reading it first. The system brings the parts that the program looks at, so a file of many gigabytes opens at once, and all rounds of a loop with `at once` can read from it.
+- **Faster:** sums of products of bytes ask for memory a little ahead, on Windows and Linux with an x64 processor. Going through 285 MB in rows of 32 takes less than half the time. The checks in front of such a row take less time too, and it no longer matters if the row is behind the first gigabyte.
+
+### 0.3.194
+
+- **New:** `put_memory(block, at, address, count)` copies `count` bytes from an address into `bytes`, as `memcpy` of a C library does. The address comes from a library, such as that of a large file which `mmap` or `MapViewOfFile` shows as memory, and Noira can't check that it is right. The rounds of a loop with `at once` can use it too, where they can't call a library.
+
+### 0.3.193
+
+- **Faster:** sums of products of small whole numbers work on 16 places at once, two times in each round, on Windows and Linux with an x64 processor. That is for loops such as `for i in 0..count` with `sum += get_byte(a, i) * get_byte(b, i)`, also with several products, differences and the bit functions, as long as each side of a product fits in 16 bits with a sign. `bit_xor(get_byte(a, i), 128) - 128` is a byte with a sign, from -128 to 127, and takes no time of its own there. A row of 896 such products runs 5 times as fast as before, and a row of 32 twice as fast. The sums are exact, as before.
+
+### 0.3.192
+
+- **Loops on all cores:** `for i in 0..n at once` shares the rounds of a loop between all cores of the processor. The result is always the same as without it, because Noira checks that no round changes what another one looks at. "Loops on all cores" above says how.
 
 ### 0.3.188
 

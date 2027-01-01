@@ -166,17 +166,41 @@ fn run_group(t: Tests, group: text) or mistake
     try make_folder(t.folder + "/" + name)
     try compare(t, "tests/all/" + name + ".out", [], t.folder + "/" + name)
 
+# Which thread is faster changes from run to run, and nothing else may. The second one fills what is freed with nonsense.
+fn test_at_once(t: Tests) or mistake
+  let right: [text] = []
+  for line in lines_of(try read_file("tests/programs/at_once.out"))
+    if line == "$ stop"
+      right = []
+    else
+      push(right, line)
+  for how in ["", "--careful"]
+    let program = t.folder + "/at_once" + how + ending(t)
+    let words = ["build", "tests/programs/at_once.na", "--out", program]
+    if how != ""
+      push(words, how)
+    let said = try output_of(t, t.compiler, words, "", false)
+    let wrong = 0
+    for i in 0..20
+      if try output_of(t, program, ["stop"], "", false) != right
+        wrong += 1
+    let all = try output_of(t, program, [], "", false)
+    if all[length(all) - 1] != "exit 0"
+      wrong += 1
+    check_that(t, "loops with `at once` always do the same " + how, wrong == 0, f"{wrong} of 21 runs were different. {join(said, "\n")}")
+
 fn test_small(t: Tests) or mistake
   # Programs run in the folder, because some write files.
   for name in ["language", "stops", "bytes", "block", "division", "divides_once", "sorting", "bits", "blocks", "eights", "dots", "choose", "letters", "signs", "ints", "vectors", "math", "texts", "everywhere", "tries", "lending", "same", "compared_inside", "rounding", "choices", "kinds", "constants", "filled", "dictionaries", "text_loops", "short_texts", "added_texts", "small_fields", "near_numbers", "text_parts", "written_ints", "emptied", "pairs", "twins", "pushes", "searches", "recursion", "shaders"]
     let program = try built(t, "tests/programs/" + name + ".na", name)
     try compare(t, "tests/programs/" + name + ".out", [program], t.folder)
   try test_everywhere(t)
+  try test_at_once(t)
   try test_mac_app(t)
   try test_own_folder(t)
   # These start themselves and leave files, so each has a folder of its own. `ME` is the path of the program
   # from there, because the path that this got may count from another folder.
-  for name in ["quick_sums", "match_ends", "files", "folders", "input", "prints", "sure", "whiles", "pair_ints", "sorts", "products", "counts", "carried", "text_views", "text_keys", "many_values", "only_read", "same_item", "few_rounds", "far_records", "kept_place", "records_inside", "given_records", "empty_lists", "held_lists", "known_ranges", "private_lists", "guests", "sums_in_place", "small_steps", "split_texts", "used_memory", "free_unused", "full_texts", "adds_in_a_row", "choose_last", "chosen_bools", "small_ints", "part_pieces", "unsigned", "large_lists", "sure_bytes", "number64", "random_steps", "rows_at_once", "fours", "cheap_checks", "dictionary_places", "letter_by_letter", "new_in_place", "early_ends", "masks", "small_sums", "grown_pieces", "new_and_growing", "steady_calls", "table_loops", "quick_choices", "many_choices", "one_place", "one_change", "grown_texts", "watch", "tied", "system", "linux"]
+  for name in ["quick_sums", "match_ends", "files", "folders", "input", "prints", "sure", "whiles", "pair_ints", "sorts", "products", "counts", "carried", "text_views", "text_keys", "many_values", "only_read", "same_item", "few_rounds", "far_records", "kept_place", "records_inside", "given_records", "empty_lists", "held_lists", "known_ranges", "private_lists", "guests", "sums_in_place", "small_steps", "split_texts", "used_memory", "free_unused", "full_texts", "adds_in_a_row", "choose_last", "chosen_bools", "small_ints", "part_pieces", "unsigned", "large_lists", "sure_bytes", "number64", "random_steps", "rows_at_once", "fours", "cheap_checks", "dictionary_places", "letter_by_letter", "new_in_place", "early_ends", "masks", "small_sums", "small_products", "four_blocks", "far_start", "side_by_side", "sixteen_bits", "eight_rows", "tables", "all_set", "four_rows", "far_sums", "largest", "always_breaks", "grown_pieces", "new_and_growing", "steady_calls", "table_loops", "quick_choices", "many_choices", "one_place", "one_change", "grown_texts", "watch", "tied", "system", "at_once", "memory_at", "file_bytes", "linux"]
     if name != "linux" or exists("/proc/self/exe")
       let folder = t.folder + "/" + name
       try make_folder(folder)
@@ -529,7 +553,7 @@ fn test_web(t: Tests) or mistake
     return
   t.web = true
   try write_file(t.folder + "/web.mjs", read_file("tests/web.mjs"))
-  for place in ["programs/language", "programs/stops", "programs/bytes", "programs/block", "programs/division", "programs/rounding", "programs/same", "programs/choices", "programs/constants", "programs/filled", "programs/dictionaries", "programs/text_loops", "programs/sorting", "programs/bits", "programs/blocks", "programs/eights", "programs/dots", "programs/choose", "programs/letters", "programs/signs", "programs/ints", "programs/vectors", "all/numbers"]
+  for place in ["programs/language", "programs/stops", "programs/bytes", "programs/sixteen_bits", "programs/eight_rows", "programs/block", "programs/division", "programs/rounding", "programs/same", "programs/choices", "programs/constants", "programs/filled", "programs/dictionaries", "programs/text_loops", "programs/sorting", "programs/bits", "programs/blocks", "programs/eights", "programs/dots", "programs/choose", "programs/letters", "programs/signs", "programs/ints", "programs/vectors", "programs/at_once", "programs/small_products", "programs/four_blocks", "programs/side_by_side", "programs/always_breaks", "programs/far_start", "all/numbers"]
     let name = slice(place, last_slash(place) + 1, length(place))
     let program = try built(t, "tests/programs/" + name + ".na", name)
     try compare(t, "tests/" + place + ".out", [program], t.folder)

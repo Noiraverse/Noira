@@ -1,0 +1,434 @@
+noira 1
+# Runs the rounds of loops with `at once` on several threads. `at_once.na` made a function of each loop and is sure that no round looks at
+# what another one changes. `x64.na` adds this file to programs with such a loop, together with `run_rounds`, which calls the right function.
+# Where programs have only one thread, `no_crew.na` takes its place. The functions here with the same names as in `memory.na` and
+# `runtime.na` take the place of those.
+#
+# The first such loop starts one thread for each core of the processor but one, and they stay. The rounds are cut into parts, in order, and each
+# thread takes the next one when it is done with the last. The first thread never waits for others to come: it puts the loop where they can see
+# it and begins. A thread without work looks for the next loop for a moment, because it often comes soon, and then sleeps. Waking it takes a few
+# microseconds, so that only happens in a loop that takes longer. When no part is left, the first thread closes the loop and waits for those that
+# came. Loops inside of such a loop run on the thread that they are on.
+#
+# Nothing may depend on which thread is faster:
+#   - Texts are counted, and several threads can count the same one. Those counts are the only thing that they change together.
+#   - Each thread has a few free pieces of memory for itself, in `globals + 80`, and asks `new_piece` for more, which one at a time can do. At the end
+#     of the loop all of them go back, so what one thread frees is there for all others.
+#   - When a round stops the program, all rounds before it get done first, and one of those may stop it too. So the message is the one that
+#     comes without threads.
+#   - As many calls can be inside each other as on the first thread.
+#
+# `globals + 136` has the crew while a thread is in such a loop, and otherwise 0. What a crew has, and in brackets what changes while it works:
+#   0     (the next part)
+#   64    (how many threads are in the loop, times 2, and 1 more when the first one sleeps), with room for `wait_word`
+#   96    (which thread is the next to wake)
+#   128   (whether somebody has the memory of all)
+#   192   which loop, 200 its values, 208 the first round, 216 behind the last one, 224 how many rounds are in a part, 232 how many parts there are
+#   240   how many calls can still be inside each other
+#   248   the memory of all, as `pieces` says
+#   256   the globals of the first thread
+#   264   how many threads there are besides the first one
+#   272   the free pieces of the first thread
+#   280   how long the first thread took for its parts, and 288 how many rounds were in them
+#   296   when threads that sleep can be woken, in ticks, or 0 for always
+#   320   (the first part that stopped)
+#   384   (the number of the loop, which is odd while threads can come)
+#   512   for each loop, by its number in the program, how long 1024 of its rounds took the last time
+#   2048  for each size up to 1024 bytes, chains of free pieces: the second value of the first piece of each has the next chain
+#   2560  for each thread 64 bytes that begin with (the part that it's at), and behind all of them their globals
+# Behind the globals of a thread, 256 is 1 while it sleeps, with room for `wait_word`.
+# In its free pieces, 2048 has the address of the part that it's at.
+
+fn most_threads() -> int
+  return 64
+
+fn never() -> int
+  return 4611686018427387904
+
+fn size_for_thread() -> int
+  return 2688
+
+fn do_rounds(which: int, block: int, from: int, to: int, alone: bool)
+  if from >= to
+    return
+  let count = to - from
+  let crew = 0
+  # With so many that this is below 0, the program never ends anyway.
+  if not alone and count > 1 and load(globals() + 136) == 0
+    crew = crew_here()
+  if crew == 0 or load(crew + 264) == 0
+    run_rounds(which, block, from, to)
+    return
+  let known = crew + 512 + bit_and(which, 63) * 8
+  let cost = load(known)
+  if cost > 0 and cost < never() / count and cost * count < tiny_loop() * 1024
+    let start = ticks()
+    run_rounds(which, block, from, to)
+    store(known, cost_of(ticks() - start, count))
+    return
+  # More parts than threads, because some cores are slower or have something else to do.
+  let parts = (load(crew + 264) + 1) * 4
+  if parts > count
+    parts = count
+  let step = (count - 1) / parts + 1
+  store(crew, 0)
+  store(crew + 96, 1)
+  store(crew + 192, which)
+  store(crew + 200, block)
+  store(crew + 208, from)
+  store(crew + 216, to)
+  store(crew + 224, step)
+  store(crew + 232, (count - 1) / step + 1)
+  store(crew + 240, calls_left())
+  store(crew + 280, 0)
+  store(crew + 288, 0)
+  store(crew + 296, 0)
+  if cost > 0 and cost < never() / count and cost * count < worth_waking() * 1024
+    store(crew + 296, ticks() + worth_waking())
+  store(crew + 320, never())
+  store(globals() + 136, crew)
+  store(globals() + 80, load(crew + 272))
+  add_shared(crew + 384, 1)
+  do_parts(crew)
+  if load(crew + 288) > 0
+    store(known, cost_of(load(crew + 280), load(crew + 288)))
+  # Whoever comes from now on sees that it's too late.
+  add_shared(crew + 384, 1)
+  wait_for_crew(crew)
+  store(globals() + 80, load(crew + 248))
+  store(globals() + 136, 0)
+
+# How long a thread looks for the next loop before it sleeps: about a millisecond. A program that calculates has many loops with a little work for
+# one thread in between, and waking the others would take longer than most of those loops.
+fn awake_for() -> int
+  return 3000000
+
+# Ticks are about a third of a nanosecond long. A loop that takes less than this isn't worth telling anybody.
+fn tiny_loop() -> int
+  return 6000
+
+# A loop that takes less than this is nearly over when a thread that slept is awake.
+fn worth_waking() -> int
+  return 60000
+
+fn cost_of(time: int, count: int) -> int
+  # Another core can have another time.
+  if time < 1
+    return 1
+  return time * 1024 / count + 1
+
+fn thread_of_crew(crew: int, i: int) -> int
+  return crew + 2560 + most_threads() * 64 + i * size_for_thread()
+
+# `core_count()`: how many threads share the rounds of a loop.
+fn threads_of_crew() -> int
+  # A thread other than the first one is always in such a loop.
+  let crew = load(globals() + 136)
+  if crew == 0
+    crew = crew_here()
+  if crew == 0
+    return 1
+  return load(crew + 264) + 1
+
+# The crew of this program. It gets one the first time.
+fn crew_here() -> int
+  let all_pieces = pieces()
+  let old = load(all_pieces + 2864)
+  if old != 0
+    return old
+  let count = count_cores()
+  if count > most_threads()
+    count = most_threads()
+  let crew = bit_and(more_memory(2624 + most_threads() * 64 + count * size_for_thread()) + 63, -64)
+  store(all_pieces + 2864, crew)
+  store(crew + 248, all_pieces)
+  store(crew + 256, globals())
+  prepare_word(crew + 64)
+  let ready = 0
+  for i in 0..count
+    let own = thread_of_crew(crew, i)
+    let some = own + 512
+    let part = crew + 2560 + i * 64
+    store(part, never())
+    store(some + 2048, part)
+    if i == 0
+      store(crew + 272, some)
+    else if ready == i - 1
+      copy(globals(), own, 208)
+      # It holds back nothing that it prints, has started no programs, and gets its memory for a moment when it needs it.
+      for k in [0, 8, 48, 56, 96]
+        store(own + k, 0)
+      store(own + 80, some)
+      store(own + 120, 1)
+      store(own + 136, crew)
+      prepare_word(own + 256)
+      if begin_thread(own)
+        ready = i
+  store(crew + 264, ready)
+  return crew
+
+# The first function of a new thread, which never ends.
+fn thread_begins()
+  let word = globals() + 256
+  let crew = load(globals() + 136)
+  let seen = 0
+  while true
+    let loop = load(crew + 384)
+    let start = ticks()
+    while loop == seen or bit_and(loop, 1) == 0
+      a_moment()
+      loop = load(crew + 384)
+      if ticks() - start > awake_for() and (loop == seen or bit_and(loop, 1) == 0)
+        # It says that it sleeps before it looks once more, and the others look at this after they put a loop there.
+        add_shared(word, 1)
+        loop = load(crew + 384)
+        if loop == seen or bit_and(loop, 1) == 0
+          while load(word) == 1
+            wait_word(word, 1)
+        # Somebody can be waking it already, and then this is 0.
+        store(word, 0)
+        loop = load(crew + 384)
+        start = ticks()
+    seen = loop
+    add_shared(crew + 64, 2)
+    # The first thread closes the loop before it looks how many are in there. So either this sees that, or the first one waits for this one.
+    if load(crew + 384) == loop
+      limit_calls(load(crew + 240))
+      do_parts(crew)
+    if add_shared(crew + 64, -2) == 3
+      wake_word(crew + 64)
+
+fn wait_for_crew(crew: int)
+  let tries = 0
+  while load(crew + 64) != 0
+    tries += 1
+    a_moment()
+    if tries > 2000
+      if add_shared(crew + 64, 1) != 0
+        let left = load(crew + 64)
+        while left != 1
+          wait_word(crew + 64, left)
+          left = load(crew + 64)
+      add_shared(crew + 64, -1)
+
+# Wakes up to two threads. Those do the same when they begin, so soon all are awake.
+fn wake_some(crew: int)
+  if load(crew + 96) > load(crew + 264) or load(crew + 296) > 0 and ticks() < load(crew + 296)
+    return
+  let woken = 0
+  while woken < 2
+    let i = add_shared(crew + 96, 1)
+    if i > load(crew + 264)
+      return
+    let word = thread_of_crew(crew, i) + 256
+    # Nobody else has this number, so nobody else wakes it.
+    if load(word) == 1
+      store(word, 0)
+      wake_word(word)
+      woken += 1
+
+fn do_parts(crew: int)
+  let at = load(load(globals() + 80) + 2048)
+  let which = load(crew + 192)
+  let block = load(crew + 200)
+  let step = load(crew + 224)
+  let first = globals() == load(crew + 256)
+  # `before_stop` has to see this before a part is taken.
+  store(at, -1)
+  let part = add_shared(crew, 1)
+  while part < load(crew + 232) and part < load(crew + 320)
+    store(at, part)
+    wake_some(crew)
+    let from = load(crew + 208) + part * step
+    let to = load(crew + 216)
+    if to - from > step
+      to = from + step
+    if first
+      let start = ticks()
+      run_rounds(which, block, from, to)
+      store(crew + 280, load(crew + 280) + ticks() - start)
+      store(crew + 288, load(crew + 288) + to - from)
+    else
+      run_rounds(which, block, from, to)
+    part = add_shared(crew, 1)
+  store(at, never())
+  bring_back(crew)
+
+# `stop` in `runtime.na` calls this before it says anything.
+fn before_stop()
+  let crew = load(globals() + 136)
+  if crew == 0
+    return
+  if load(globals() + 80) == load(crew + 248)
+    # This thread was looking for memory for all of them when there was no more. No other one can go on.
+    store(globals() + 136, 0)
+    return
+  let own = load(load(load(globals() + 80) + 2048))
+  take_turn(crew)
+  if own < load(crew + 320)
+    store(crew + 320, own)
+  end_turn(crew)
+  # The parts go out in order, so once every other thread is at a later one, all rounds before this one are done.
+  let i = 0
+  while i <= load(crew + 264)
+    if load(crew + 2560 + i * 64) < own
+      i = 0
+      let_others()
+    else
+      i += 1
+  # What the program printed before the loop comes first.
+  store(globals() + 120, load(load(crew + 256) + 120))
+
+# Memory.
+
+# Only one thread at a time goes on from here, until `end_turn`.
+fn take_turn(crew: int)
+  let tries = 0
+  while add_shared(crew + 128, 1) != 0
+    while load(crew + 128) != 0
+      tries += 1
+      if tries > 100
+        let_others()
+      else
+        a_moment()
+
+fn end_turn(crew: int)
+  store(crew + 128, 0)
+
+fn new_piece(class: int) -> int
+  let crew = load(globals() + 136)
+  if crew == 0
+    crew = load(pieces() + 2864)
+    if class < 64 and crew != 0
+      let chain = next_chain(crew, class)
+      if chain != 0
+        store(pieces() + 64 + class * 8, load(chain))
+        return chain
+    return piece_from_all(class)
+  let some = load(globals() + 80)
+  take_turn(crew)
+  if class < 64
+    let chain = next_chain(crew, class)
+    if chain != 0
+      end_turn(crew)
+      store(some + 64 + class * 8, load(chain))
+      return chain
+  store(globals() + 80, load(crew + 248))
+  let out = used_or_new(class)
+  if class < 64 and not is_careful()
+    # Some more for the next times.
+    let more = 31
+    if class >= 16
+      more = 3
+    let first = some + 64 + class * 8
+    for i in 0..more
+      let at = used_or_new(class)
+      store(at, load(first))
+      store(first, at)
+  store(globals() + 80, some)
+  end_turn(crew)
+  return out
+
+fn next_chain(crew: int, class: int) -> int
+  let first = crew + 2048 + class * 8
+  let chain = load(first)
+  if chain != 0
+    store(first, load(chain + 8))
+  return chain
+
+# Before all free pieces are looked at, the chains become one again.
+fn gather_free(all_pieces: int)
+  let crew = load(all_pieces + 2864)
+  if crew == 0
+    return
+  for class in 0..64
+    let chain = next_chain(crew, class)
+    while chain != 0
+      let last = chain
+      while load(last) != 0
+        last = load(last)
+      store(last, load(all_pieces + 64 + class * 8))
+      store(all_pieces + 64 + class * 8, chain)
+      chain = next_chain(crew, class)
+
+fn used_or_new(class: int) -> int
+  let first = load(globals() + 80) + 64 + class * 8
+  let at = load(first)
+  if at == 0
+    return piece_from_all(class)
+  store(first, load(at))
+  return at
+
+fn free_large(at: int, class: int)
+  if load(globals() + 136) == 0
+    free_to_all(at, class)
+    return
+  let first = load(globals() + 80) + 64 + class * 8
+  store(at, load(first))
+  store(first, at)
+
+fn grows_in_place(at: int, class: int, wanted: int) -> bool
+  return load(globals() + 136) == 0 and grows_here(at, class, wanted)
+
+# All free pieces of this thread go to the memory of all.
+fn bring_back(crew: int)
+  let some = load(globals() + 80)
+  let all_pieces = load(crew + 248)
+  let has_turn = false
+  for class in 0..244
+    let at = load(some + 64 + class * 8)
+    if at != 0
+      if not has_turn
+        take_turn(crew)
+        has_turn = true
+      store(some + 64 + class * 8, 0)
+      if class < 64
+        store(at + 8, load(crew + 2048 + class * 8))
+        store(crew + 2048 + class * 8, at)
+      else
+        store(globals() + 80, all_pieces)
+        while at != 0
+          let next = load(at)
+          free_to_all(at, class)
+          at = next
+        store(globals() + 80, some)
+  # How many pieces are in use, for the tests.
+  if load(some + 48) != 0 or load(some + 56) != 0
+    if not has_turn
+      take_turn(crew)
+      has_turn = true
+    store(all_pieces + 48, load(all_pieces + 48) + load(some + 48))
+    store(all_pieces + 56, load(all_pieces + 56) + load(some + 56))
+    store(some + 48, 0)
+    store(some + 56, 0)
+  if has_turn
+    end_turn(crew)
+
+# Texts.
+
+fn dup_text(at: int) -> int
+  share_text(at, 1)
+  return at
+
+fn share_text(at: int, more: int)
+  let used = load(at - 8)
+  if used != 0
+    if load(globals() + 136) == 0
+      store(at - 8, used + more)
+    else
+      add_shared(at - 8, more)
+
+fn drop_text(at: int)
+  if at == 0
+    return
+  let used = load(at - 8)
+  if used == 0
+    return
+  if bit_and(used, 281474976710655) != 1
+    if load(globals() + 136) == 0
+      store(at - 8, used - 1)
+      return
+    # Others may have dropped it since then, and the last one frees it.
+    if bit_and(add_shared(at - 8, -1), 281474976710655) != 1
+      return
+  free_class(at - 8, shift_right(used, 48))

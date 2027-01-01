@@ -160,6 +160,8 @@ fn wasm(program: Program, inside: bool) -> [int]
   if is_in(program.extras, "threads.na")
     push(more, "run_work:ii:-")
     add_runtime(program, runtime, "no_threads.na", embed("no_threads.na"))
+  if is_in(program.extras, "crew.na")
+    add_crew(program, runtime, more, false)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
   if program.rules >= 2 or has_newer(program)

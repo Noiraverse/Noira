@@ -1,0 +1,139 @@
+# Multiplies two tables of numbers on all cores. Each place of the result is what the usual three loops give, with `multiply_add`, from the first
+# product to the last one, so it is the same to the last bit on every computer.
+#
+# The work is cut into tiles with 6 rows and 16 columns, whose 96 sums stay in registers. For that, the rows of `a` are put next to each other in
+# panels of 6, and the columns of `b` in strips of 16. Both go 256 steps deep at a time, so that they stay near the processor.
+
+const panel = 6
+const strip = 16
+const deep = 256
+# The fewest and the most rows that one core does before it takes more. They are multiples of 6.
+const few = 36
+const many = 240
+
+fn kernel(a: [number], a_at: int, b: [number], b_at: int, tiles: [number], tile: int, depth: int)
+  for k in 0..depth
+    for r in 0..6
+      let by = a[a_at + k * 6 + r]
+      for c in 0..2
+        for j in 0..8
+          tiles[tile + r * 16 + c * 8 + j] = multiply_add(by, b[b_at + k * 16 + c * 8 + j], tiles[tile + r * 16 + c * 8 + j])
+
+# One strip of `b`, for the steps of one block. What is behind the last column or the last step is 0.
+fn strip_of(b: [number], from: int, steps: int, first: int, columns: int) -> [number]
+  let out = filled(strip * deep, 0.0)
+  let count = min(strip, columns - first)
+  if count == 16
+    for k in 0..steps
+      let to = k * 16
+      let at = (from + k) * columns + first
+      for c in 0..2
+        for j in 0..8
+          out[to + c * 8 + j] = b[at + c * 8 + j]
+    return out
+  for k in 0..steps
+    for j in 0..count
+      out[k * strip + j] = b[(from + k) * columns + first + j]
+  return out
+
+fn multiply(a: [number], b: [number], rows: int, depth: int, columns: int) -> [number]
+  expect(length(a) == rows * depth and length(b) == depth * columns)
+  let strips = (columns + strip - 1) // strip
+  let blocks = (depth + deep - 1) // deep
+  let packed: [[number]] = []
+  for n in 0..blocks * strips
+    push(packed, [])
+  for n in 0..blocks * strips at once
+    let from = n // strips * deep
+    packed[n] = strip_of(b, from, min(deep, depth - from), n % strips * strip, columns)
+  # Eight groups, if they get neither too small nor too large.
+  let group = clamp((rows + 47) // 48 * panel, few, many)
+  let groups = (rows + group - 1) // group
+  let wide = group * columns
+  let out = filled(groups * wide, 0.0)
+  for g in 0..groups at once
+    let lines = lines_of(tiles_of(a, packed, g * group, min(group, rows - g * group), depth, strips, group), strips, columns, group)
+    for i in 0..wide
+      out[g * wide + i] = lines[i]
+  while length(out) > rows * columns
+    pop(out)
+  return out
+
+# Puts the numbers of each six rows next to each other.
+fn six_rows(a: [number], rows: [number], first: int, count: int, depth: int, from: int, steps: int)
+  for p in 0..count // panel
+    let to = p * panel * deep
+    let at0 = (first + p * panel) * depth + from
+    let at1 = at0 + depth
+    let at2 = at1 + depth
+    let at3 = at2 + depth
+    let at4 = at3 + depth
+    let at5 = at4 + depth
+    for k in 0..steps
+      let t = to + k * panel
+      rows[t] = a[at0 + k]
+      rows[t + 1] = a[at1 + k]
+      rows[t + 2] = a[at2 + k]
+      rows[t + 3] = a[at3 + k]
+      rows[t + 4] = a[at4 + k]
+      rows[t + 5] = a[at5 + k]
+
+# Some rows of the result, tile after tile.
+fn tiles_of(a: [number], packed: [[number]], first: int, count: int, depth: int, strips: int, group: int) -> [number]
+  let panels = (count + panel - 1) // panel
+  let tiles = filled(strips * (group // panel) * panel * strip, 0.0)
+  let rows = filled(group * deep, 0.0)
+  let from = 0
+  while from < depth
+    let steps = min(deep, depth - from)
+    six_rows(a, rows, first, count, depth, from, steps)
+    for r in count // panel * panel..count
+      let to = r // panel * panel * deep + r % panel
+      let at = (first + r) * depth + from
+      for k in 0..steps
+        rows[to + k * panel] = a[at + k]
+    for s in 0..strips
+      for p in 0..panels
+        kernel(rows, p * panel * deep, packed[from // deep * strips + s], 0, tiles, (s * (group // panel) + p) * panel * strip, steps)
+    from += deep
+  return tiles
+
+# The same numbers, row after row.
+fn lines_of(tiles: [number], strips: int, columns: int, group: int) -> [number]
+  let out = filled(group * columns, 0.0)
+  let panels = group // panel
+  for r in 0..group
+    for s in 0..strips
+      let at = (s * panels + r // panel) * panel * strip + r % panel * strip
+      let to = r * columns + s * strip
+      for j in 0..min(strip, columns - s * strip)
+        out[to + j] = tiles[at + j]
+  return out
+
+fn simple(a: [number], b: [number], rows: int, depth: int, columns: int) -> [number]
+  let out = filled(rows * columns, 0.0)
+  for r in 0..rows
+    for k in 0..depth
+      for c in 0..columns
+        out[r * columns + c] = multiply_add(a[r * depth + k], b[k * columns + c], out[r * columns + c])
+  return out
+
+fn some(count: int, seed: int) -> [number]
+  let out = filled(count, 0.0)
+  let r = seed
+  for i in 0..count
+    r = r * 48271 % 2147483647
+    out[i] = number(r % 2000) * 0.001 - 1.0
+  return out
+
+fn main()
+  for size in [[1, 1, 1], [5, 3, 16], [7, 9, 17], [41, 300, 33], [20, 257, 50], [3, 700, 40]]
+    let a = some(size[0] * size[1], 5)
+    let b = some(size[1] * size[2], 6)
+    let one = multiply(a, b, size[0], size[1], size[2])
+    let two = simple(a, b, size[0], size[1], size[2])
+    let wrong = 0
+    for i in 0..length(two)
+      if one[i] != two[i]
+        wrong += 1
+    print(f"{size[0]} {size[1]} {size[2]}: {wrong} of {length(two)} wrong")

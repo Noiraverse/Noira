@@ -1,0 +1,75 @@
+# Sums that stay in registers, in rows of a table that are `wide` numbers apart. `slow_tile` does the same with a count that only the running
+# program knows, so nothing there works on eight at once.
+
+fn tile(a: [number], b: [number], out: [number], at: int, wide: int, depth: int)
+  for k in 0..depth
+    for r in 0..6
+      let by = a[k * 6 + r]
+      for c in 0..2
+        for j in 0..8
+          out[at + r * wide + c * 8 + j] = multiply_add(by, b[k * 16 + c * 8 + j], out[at + r * wide + c * 8 + j])
+
+fn slow_tile(a: [number], b: [number], out: [number], at: int, wide: int, depth: int, eight: int)
+  for k in 0..depth
+    for r in 0..6
+      let by = a[k * 6 + r]
+      for c in 0..2
+        for j in 0..eight
+          out[at + r * wide + c * 8 + j] = multiply_add(by, b[k * 16 + c * 8 + j], out[at + r * wide + c * 8 + j])
+
+# The fast loop can't do this when `start` is below 0, and the usual one calls a function on processors without 16-bit numbers.
+fn same_for_all(raw: bytes, packed: bytes, x: [number], y: [number], table: [number], scale: number, start: int, so: int, first: int, count: int, sums: [number], lanes: int)
+  for b in first..count
+    let at = start + b * 1
+    let by = get_number16(raw, at + 1)
+    for t in 0..5
+      for j in 0..8
+        sums[so + t * 8 + j] = by
+
+fn some(count: int, seed: int) -> [number]
+  let out = filled(count, 0.0)
+  let r = seed
+  for i in 0..count
+    r = r * 48271 % 2147483647
+    out[i] = number(r % 2000) * 0.001 - 1.0
+  return out
+
+fn main()
+  let a = some(600, 3)
+  let b = some(1600, 4)
+  for wide in [0, 1, 7, 15, 16, 17, 40]
+    for depth in [0, 1, 2, 3, 100]
+      let wrong = 0
+      for at in [0, 1, 9]
+        let one = some(260, 5)
+        let two = some(260, 5)
+        tile(a, b, one, at, wide, depth)
+        slow_tile(a, b, two, at, wide, depth, 8)
+        for i in 0..260
+          if one[i] != two[i]
+            wrong += 1
+      if wrong > 0
+        print(f"{wide} apart, {depth} deep: {wrong} wrong")
+  # Right up to the end of the list.
+  let one = some(216, 5)
+  let two = some(216, 5)
+  tile(a, b, one, 0, 40, 100)
+  slow_tile(a, b, two, 0, 40, 100, 8)
+  print(f"{one[0] == two[0]} {one[215] == two[215]} {one[100] == two[100]}")
+  # The sums are also what is multiplied.
+  let same = some(600, 7)
+  let other = some(600, 7)
+  tile(same, b, same, 0, 20, 3)
+  slow_tile(other, b, other, 0, 20, 3, 8)
+  print(f"{same[3] == other[3]} {same[119] == other[119]}")
+  let raw = bytes(40)
+  for i in 0..20
+    put_byte(raw, i * 2, 7)
+    put_byte(raw, i * 2 + 1, 60)
+  let sums = filled(41, 0.5)
+  for start in [0, -1]
+    same_for_all(raw, raw, a, a, a, 0.7, start, 1, 0, 7, sums, 8)
+    print(f"{sums[0]} {sums[1]} {sums[40]}")
+  # One number too few.
+  pop(one)
+  tile(a, b, one, 0, 40, 100)

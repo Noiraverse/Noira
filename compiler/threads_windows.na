@@ -24,3 +24,17 @@ fn wait_for_thread(own: int)
 
 fn end_thread()
   win_ExitThread(0)
+
+# As in `threads_linux.na`. Behind the word is what Windows calls an event, which is set until one thread waited for it.
+
+fn prepare_word(at: int)
+  store(at + 8, win_CreateEventW(0, 0, 0, 0))
+
+fn wait_word(at: int, value: int)
+  win_WaitForSingleObject(load(at + 8), 4294967295)
+
+fn wake_word(at: int)
+  win_SetEvent(load(at + 8))
+
+fn let_others()
+  win_SwitchToThread()

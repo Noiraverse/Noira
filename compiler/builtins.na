@@ -3,6 +3,8 @@ noira 1
 use lex
 use parse
 use check
+use at_once
+use owner
 
 # How many bytes `globals` has room for. The last 64 are for `given_place` in `apart.na`, and what runtimes keep there comes before.
 fn globals_size() -> int
@@ -35,10 +37,10 @@ fn windows() -> [text]
     push(out, f)
   return out
 
-# Those that `threads_windows.na` needs too. They come after `windows()` as a library that the program asks for, so other programs
+# Those that `threads_windows.na` and `mapped_windows.na` need too. They come after `windows()` as a library that the program asks for, so other programs
 # don't ask for them.
-fn windows_for_threads() -> [text]
-  return ["win_CreateThread:iiiiii:i", "win_ExitThread:i:-", "win_GetActiveProcessorCount:i:i"]
+fn more_windows() -> [text]
+  return ["win_CreateThread:iiiiii:i", "win_ExitThread:i:-", "win_GetActiveProcessorCount:i:i", "win_CreateEventW:iiii:i", "win_SetEvent:i:i", "win_SwitchToThread::i", "win_CreateFileMappingW:iiiiii:i", "win_MapViewOfFileEx:iiiiii:i"]
 
 # The functions of macOS that the runtime uses.
 fn mac() -> [text]
@@ -101,6 +103,8 @@ fn add_runtime(program: Program, runtime: Program, name: text, source: text)
 fn add_extras(program: Program, runtime: Program)
   if is_in(program.extras, "math.na")
     add_runtime(program, runtime, "math.na", embed("math.na"))
+  if is_in(program.extras, "floats.na")
+    add_runtime(program, runtime, "floats.na", embed("floats.na"))
   if is_in(program.extras, "number64.na")
     add_runtime(program, runtime, "number64.na", embed("number64.na"))
   if is_in(program.extras, "texts.na")
@@ -109,6 +113,8 @@ fn add_extras(program: Program, runtime: Program)
     add_runtime(program, runtime, "lists.na", embed("lists.na"))
   if is_in(program.extras, "dictionary.na")
     add_runtime(program, runtime, "dictionary.na", embed("dictionary.na"))
+  if is_in(program.extras, "mapped.na")
+    add_runtime(program, runtime, "mapped.na", embed("mapped.na"))
   if is_in(program.extras, "input.na")
     add_runtime(program, runtime, "input.na", embed("input.na"))
   if is_in(program.extras, "choice_names.na")
@@ -117,6 +123,31 @@ fn add_extras(program: Program, runtime: Program)
     add_runtime(program, runtime, "expects.na", embed("expects.na"))
   if is_in(program.extras, "expect_lists.na")
     add_runtime(program, runtime, "expect_lists.na", embed("expect_lists.na"))
+
+# What loops with `at once` need. `run_rounds` calls the function of one of them with what `lower_rounds` put into `block`.
+fn add_crew(program: Program, runtime: Program, more: [text], threads: bool)
+  let out = ["noira 1", "fn run_rounds(which: int, block: int, from: int, to: int)"]
+  for f in program.functions
+    if is_round_name(f.name)
+      let id = slice(f.name, 7, length(f.name))
+      let line = "    rounds_" + id + "(from, to, false"
+      let takes = "iib"
+      for i in 3..length(f.params)
+        line += ", load(block + " + text(i * 8) + ")"
+        takes += "i"
+      push(out, "  if which == " + id)
+      push(out, line + ")")
+      push(more, "rounds_" + id + ":" + takes + ":-")
+  if length(out) == 2
+    push(out, "  return")
+  add_runtime(program, runtime, "run_rounds", join(out, "\n") + "\n")
+  if not threads
+    add_runtime(program, runtime, "no_crew.na", embed("no_crew.na"))
+    return
+  for name in ["calls_left::i", "limit_calls:i:-", "a_moment::-", "ticks::i"]
+    push(more, name)
+  add_runtime(program, runtime, "crew.na", embed("crew.na"))
+  use_new_memory(program, runtime)
 
 fn runtime_mistake(program: Program, m: Finding)
   print_error(program.files[m.file] + ":" + text(m.line) + ":" + text(m.col) + ": " + m.message)
@@ -190,6 +221,8 @@ fn tried_in_runtime(name: text) -> text
     return "try_folder_texts"
   if name == "read_file"
     return "try_read_text"
+  if name == "file_bytes"
+    return "try_read_mapped"
   if name == "rename_file"
     return "try_rename"
   if name == "run"
@@ -261,6 +294,8 @@ fn in_runtime(name: text, kind: text) -> text
     return "is_readable"
   if name == "changed_at"
     return "time_of_change"
+  if name == "core_count"
+    return "threads_of_crew"
   if name == "clock"
     return "microseconds"
   if name == "create_folder"
@@ -293,6 +328,8 @@ fn in_runtime(name: text, kind: text) -> text
     return "print_error_text"
   if name == "read_file"
     return "@read_text"
+  if name == "file_bytes"
+    return "@read_mapped"
   if name == "run"
     return "@run_program"
   if name == "flush"
@@ -303,6 +340,10 @@ fn in_runtime(name: text, kind: text) -> text
     return "rest_for"
   if name == "fill_int32"
     return "@fill_part"
+  if name == "multiply_add"
+    return "multiply_and_add"
+  if name == "put_memory"
+    return "@put_from_memory"
   if name == "slice" and (kind == "text" or kind == "bytes")
     return "@text_slice"
   if name == "slice"

@@ -1,0 +1,116 @@
+# Sums of products of bytes, with and without a sign, are worked out for 16 at once. Each has to be what one round after the other gives.
+
+fn fill(block: bytes, seed: int, low: int, high: int)
+  let r = seed
+  for i in 0..length(block)
+    r = r * 48271 % 2147483647
+    put_byte(block, i, low + r % (high - low + 1))
+
+fn signed(a: bytes, b: bytes, at: int, from: int, to: int) -> int
+  let sum = 0
+  for i in from..to
+    sum += (bit_xor(get_byte(a, at + i), 128) - 128) * (bit_xor(get_byte(b, i), 128) - 128)
+  return sum
+
+fn plain(a: bytes, b: bytes, at: int, from: int, to: int) -> int
+  let sum = 0
+  for i in from..to
+    sum += get_byte(a, at + i) * get_byte(b, i)
+  return sum
+
+# Two weights in each byte.
+fn halves(a: bytes, b: bytes, at: int, from: int, to: int) -> int
+  let sum = 0
+  for i in from..to
+    let two = get_byte(a, at + i)
+    sum += (bit_and(two, 15) - 8) * (bit_xor(get_byte(b, i), 128) - 128) + (shift_right(two, 4) - 8) * (bit_xor(get_byte(b, 16 + i), 128) - 128)
+  return sum
+
+# How far two rows are from each other, and two more sums.
+fn several(a: bytes, b: bytes, at: int, from: int, to: int) -> int
+  let far = 0
+  let less = 0
+  let all = 0
+  for i in from..to
+    let d = get_byte(a, at + i) - get_byte(b, i)
+    far += d * d
+    less += 5 - d * 3 - get_byte(b, i) * d
+    all += shift_right(d, 2) + bit_and(shift_right(d, 9), 15)
+  return far * 31 + less * 7 + all
+
+# These need more than 16 bits on the way.
+fn larger(a: bytes, b: bytes, at: int, from: int, to: int) -> int
+  let sum = 0
+  for i in from..to
+    sum += get_byte(a, at + i) * get_byte(b, i) * 3 - shift_left(get_byte(a, at + i), 9)
+  return sum
+
+fn block(a: bytes, b: bytes, at: int, from: int) -> int
+  let sum = 0
+  for i in 0..32
+    sum += (bit_xor(get_byte(a, at + i), 128) - 128) * (bit_xor(get_byte(b, from + i), 128) - 128)
+  return sum
+
+fn sum_of(which: int, a: bytes, b: bytes, at: int, from: int, to: int) -> int
+  if which == 0
+    return signed(a, b, at, from, to)
+  if which == 1
+    return plain(a, b, at, from, to)
+  if which == 2
+    return halves(a, b, at, from, to)
+  if which == 3
+    return several(a, b, at, from, to)
+  return larger(a, b, at, from, to)
+
+fn look(a: bytes, b: bytes)
+  let line: [text] = []
+  for which in 0..5
+    let hash = 0
+    for count in [0, 1, 7, 8, 15, 16, 17, 31, 32, 33, 48, 64, 100, 1000, 69990]
+      for at in 0..2
+        let all = sum_of(which, a, b, at, 0, count)
+        let one = 0
+        for i in 0..count
+          one += sum_of(which, a, b, at, i, i + 1)
+        if all != one
+          print(f"wrong: {which} with {count} at {at} is {all} and not {one}")
+        hash = (hash * 31 + all) % 1000000007
+    push(line, text(hash))
+  let blocks = 0
+  for i in 0..50
+    let one = block(a, b, i, i * 32)
+    if one != part(a, b, i, i * 32)
+      print(f"wrong: block {i}")
+    blocks += one
+  push(line, text(blocks))
+  print(join(line, " "))
+
+fn part(a: bytes, b: bytes, at: int, from: int) -> int
+  let sum = 0
+  for i in 0..32
+    let x = get_byte(a, at + i)
+    let y = get_byte(b, from + i)
+    if x > 127
+      x -= 256
+    if y > 127
+      y -= 256
+    sum += x * y
+  return sum
+
+fn main()
+  let a = bytes(70010)
+  let b = bytes(70010)
+  fill(a, 1, 0, 255)
+  fill(b, 2, 0, 255)
+  look(a, b)
+  # The largest of all, where a sum of 32 bits is full after 33,000 rounds, and the smallest.
+  fill(a, 1, 255, 255)
+  fill(b, 1, 255, 255)
+  look(a, b)
+  fill(a, 1, 128, 128)
+  fill(b, 1, 128, 128)
+  look(a, b)
+  fill(b, 1, 127, 127)
+  look(a, b)
+  # A row that goes too far stops where one round after the other does.
+  print(signed(a, b, 60000, 0, 11000))

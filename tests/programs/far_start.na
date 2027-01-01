@@ -1,0 +1,11 @@
+# A place so far away that adding the length of the loop to it would get too large.
+
+fn total(b: bytes, start: int, count: int) -> int
+  let sum = 0
+  for i in 0..count
+    sum += get_byte(b, start + i)
+  return sum
+
+fn main()
+  let b = bytes(8)
+  print(total(b, 9223372036854775807 - 40, 100))

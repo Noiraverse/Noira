@@ -32,7 +32,7 @@ noira 1
 #   lowest_bit               the place of the lowest bit that is 1. There has to be one
 #   f64_...                  numbers with 64 bits, which are kept as those bits in an int. `f64_add(a, b)` and the like
 #                            round as the processor does. `f64_to_int` drops the part after the dot
-#   globals                  the address of 136 bytes: where free memory starts, where it ends, the list of file
+#   globals                  the address of 144 bytes: where free memory starts, where it ends, the list of file
 #                            names, room for what the system gives back (24 and 32), on Linux where the stack began (40), the
 #                            started programs (48), on Windows what ends them (56), and
 #                            how many calls are inside each other (64), which x64 keeps in r15 instead and only
@@ -40,7 +40,8 @@ noira 1
 #                            processor has AVX2 (72), what `memory.na` keeps track of (80),
 #                            what `input.na` keeps (88), and the text of a mistake that nobody has looked at yet (96),
 #                            with its place (104) and kind (112), what `prints.na` holds back (120), and which
-#                            thread took the address of a function for a library (128)
+#                            thread took the address of a function for a library (128), and the threads of a loop with
+#                            `at once` while it runs (136)
 #
 # What depends on the system is in `windows.na` and `linux.na`, which have the same functions. Each program gets
 # one of them.
@@ -121,7 +122,12 @@ fn whole_place(at: int) -> int
   let how = bit_and(shift_right(at, 20), 15)
   return shift_left(shift_right(at, 24), 48) + shift_left(line, 24) + shift_left(how, 20) + bit_and(at, 127)
 
+# `crew.na` has something to do here.
+fn before_stop()
+  return
+
 fn stop(small: int, message: text)
+  before_stop()
   let at = whole_place(small)
   let files = load(load(globals() + 16) + 16)
   let file = text_at(load(files + shift_right(at, 48) * 8 - 8))
@@ -279,14 +285,22 @@ fn filled_list(count: int, item: int, size: int, at: int) -> int
   while ready < size and ready < end
     store_byte(items + ready, bit_and(shift_right(item, ready * 8), 255))
     ready += 1
-  # Twice as much each time.
+  # Twice as much each time, as long as the processor keeps that near.
   while ready < end
     let more = ready
+    if more > 16384
+      more = 16384
     if more > end - ready
       more = end - ready
     copy(items, items + ready, more)
     ready += more
   return out
+
+# When the next loop sets all items anyway. They would be there without that loop if there were `first` times something, and both below 0.
+fn unfilled_list(count: int, item: int, size: int, first: int, at: int) -> int
+  if first < 0 or count < 0 or count > 137438953472
+    return filled_list(count, item, size, at)
+  return new_list(count, size)
 
 fn filled_texts(count: int, item: int, size: int, at: int) -> int
   let out = filled_list(count, item, size, at)
@@ -1087,6 +1101,14 @@ fn new_bytes(size: int, at: int) -> text
 fn bad_part(block: text, from: int, count: int, at: int)
   stop(at, "there are " + many(length(block), "byte") + ", counted from 0, and " + text(count) + " at " + text(from) + " don't fit.")
 
+# What is at an address that a library gave, such as that of a file that the system shows as memory.
+fn put_from_memory(block: text, at: int, from: int, count: int, place: int)
+  if count < 0
+    stop(place, "can't put " + text(count) + " bytes anywhere.")
+  if count > 0 and from <= 0
+    stop(place, "there is no memory at the address " + text(from) + ".")
+  put_part(block, at, from, count, place)
+
 # Puts bytes into a block, which may come from the same one.
 fn put_part(block: text, at: int, from: int, count: int, place: int)
   if at < 0 or at > length(block) - count
@@ -1133,10 +1155,12 @@ fn fill_part(block: text, at: int, count: int, n: int, place: int)
     copy(to, to + done, step)
     done += step
 
-# `count` is how many bytes there are for it, 1 or 4.
+# `count` is how many bytes there are for it, 1, 2 or 4.
 fn bad_fit(n: int, count: int, at: int)
   if count == 1
     stop(at, text(n) + " isn't a byte, which goes from 0 to 255.")
+  if count == 2
+    stop(at, text(n) + " doesn't fit in 16 bits, which go from -32768 to 65535.")
   # `put_int32` takes ints with a sign or without one, but fields and items that are `int32` always have a sign.
   if n > 2147483647 and n <= 4294967295
     stop(at, text(n) + " doesn't fit in an int32, which goes from -2147483648 to 2147483647.")

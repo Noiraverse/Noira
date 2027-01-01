@@ -1,0 +1,101 @@
+# A loop that adds up a block of bytes in each round works out four such sums at once. Each has to be what the usual way gives, and a
+# block that isn't there still stops the program in the same place.
+
+fn eight_bits(raw: bytes, at: int, packed: bytes, from: int) -> int
+  let sum = 0
+  for i in 0..32
+    sum += (bit_xor(get_byte(raw, at + i), 128) - 128) * (bit_xor(get_byte(packed, from + i), 128) - 128)
+  return sum
+
+fn four_bits(raw: bytes, at: int, packed: bytes, from: int) -> int
+  let sum = 0
+  for i in 0..16
+    let two = get_byte(raw, at + i)
+    sum += (bit_and(two, 15) - 8) * (bit_xor(get_byte(packed, from + i), 128) - 128) + (shift_right(two, 4) - 8) * (bit_xor(get_byte(packed, from + 16 + i), 128) - 128)
+  return sum
+
+fn row_of_eight(raw: bytes, from: int, packed: bytes, scales: [number], blocks: int) -> number
+  let total = 0.0
+  for b in 0..blocks
+    let at = from + b * 34
+    total += number(eight_bits(raw, at + 2, packed, b * 32)) * (scales[get_byte(raw, at) % 64] * scales[b])
+  return total
+
+fn row_of_four(raw: bytes, from: int, packed: bytes, scales: [number], blocks: int) -> number
+  let total = 0.0
+  for b in 0..blocks
+    let at = from + b * 18
+    total += number(four_bits(raw, at + 2, packed, b * 32)) * (scales[get_byte(raw, at) % 64] * scales[b])
+  return total
+
+# Two sums in each round, one of them only in some, and a way out in the middle.
+fn mixed(raw: bytes, from: int, packed: bytes, blocks: int, sums: [int]) -> int
+  let out = 0
+  for b in 1..blocks
+    let one = eight_bits(raw, from + b * 5, packed, 7)
+    sums[b] = one
+    if b % 3 == 1
+      out += four_bits(raw, b * 16, packed, b) * b
+      continue
+    if one % 100 == 99
+      return out
+    out -= one
+  return out
+
+# The same, one byte after the other.
+fn slowly(raw: bytes, at: int, packed: bytes, from: int, eight: bool) -> int
+  let sum = 0
+  let i = 0
+  while i < 32
+    let b = get_byte(packed, from + i)
+    if b > 127
+      b -= 256
+    let a = get_byte(raw, at + i % 16)
+    if eight
+      a = get_byte(raw, at + i)
+      if a > 127
+        a -= 256
+    else if i < 16
+      a = a % 16 - 8
+    else
+      a = a // 16 - 8
+    sum += a * b
+    i += 1
+  return sum
+
+fn main()
+  let raw = bytes(4000)
+  let packed = bytes(2048)
+  let r = 5
+  for i in 0..length(raw)
+    r = r * 48271 % 2147483647
+    put_byte(raw, i, r % 256)
+  for i in 0..length(packed)
+    r = r * 48271 % 2147483647
+    put_byte(packed, i, r % 256)
+  # The largest that there can be.
+  for i in 0..64
+    put_byte(raw, 36 + i, 128)
+    put_byte(packed, 32 + i, 128)
+  let scales = filled(64, 0.0)
+  for i in 0..64
+    scales[i] = number(i) * 0.01 - 0.3
+  let wrong = 0
+  for blocks in 0..30
+    for from in [0, 1, 333]
+      let eight = 0.0
+      let four = 0.0
+      for b in 0..blocks
+        let at = from + b * 34
+        eight += number(slowly(raw, at + 2, packed, b * 32, true)) * (scales[get_byte(raw, at) % 64] * scales[b])
+        at = from + b * 18
+        four += number(slowly(raw, at + 2, packed, b * 32, false)) * (scales[get_byte(raw, at) % 64] * scales[b])
+      if row_of_eight(raw, from, packed, scales, blocks) != eight or row_of_four(raw, from, packed, scales, blocks) != four
+        wrong += 1
+        print(f"{blocks} blocks from {from} are wrong")
+  print(f"{wrong} wrong")
+  print(f"{row_of_eight(raw, 0, packed, scales, 28)} {row_of_four(raw, 0, packed, scales, 28)}")
+  let sums = filled(40, 0)
+  print(f"{mixed(raw, 11, packed, 40, sums)} {sums[1]} {sums[20]} {sums[39]}")
+  # The last block has one byte too few.
+  print(row_of_eight(raw, 4000 - 34 * 28 + 1, packed, scales, 28))

@@ -13,8 +13,8 @@ use sure
 use slow
 
 # Gives back where the usual loop starts. `sure` are the indexes that need no check, and `list` is the one that `for item in list`
-# goes through, or -1.
-fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: int, by: Sure, sure: [Expr]) -> int
+# goes through, or -1. When all rounds are done here, it goes on at `done`.
+fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: int, by: Sure, sure: [Expr], done: int) -> int
   if w.owners[p.function] or w.raw[p.function] or not w.choose or m.at < 0 or m.parts[m.at].gone
     return from
   if function_named(w, true, "plain_wide_ready") >= 0 and not w.arm
@@ -47,9 +47,65 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
   add_variable(m, "", from)
   let end = new_join(m)
   go_on_unless(m, both(m, "eq", false, is_wide_ready(w, m), whole_number(m, 0)), end)
+  # Otherwise `to` could be so low that there is no `to - 7`.
+  go_on_if(m, both(m, "lt", false, from, to), end)
   if list >= 0 and length(sure) == 0
     go_on_if(m, both(m, "lt", false, whole_number(m, 15), to), end)
     go_on_if(m, both(m, "lt", false, to, whole_number(m, shift_left(1, part_bits()))), end)
+  place_rows(w, m, p, l, by, list, from, end)
+  for i in 0..length(l.rows)
+    if l.writes >= 0 and i != l.writes and l.rows[i].list == l.rows[l.writes].list
+      go_on_if(m, both(m, "eq", false, both(m, "eq", false, l.rows[i].v, l.rows[l.writes].v), whole_number(m, 0)), end)
+  let ones: [int] = []
+  for e in l.ones
+    let v = steady(w, m, p, e, end)
+    push(ones, one(m, "number_at", true, v))
+    let more = both(m, "add", false, v, whole_number(m, 2147483648))
+    go_on_unless(m, both(m, "lt", false, more, whole_number(m, 0)), end)
+    go_on_if(m, both(m, "lt", false, more, whole_number(m, 4294967296)), end)
+  # All rounds together add less than 2^61 for each line that adds something, so a sum can't get too large on the way.
+  let limit = shift_left(1, 61)
+  let places: [int] = []
+  for name in l.sums
+    let place = variable(m, p, name)
+    push(places, place)
+    go_on_unless(m, both(m, "lt", false, m.values[place], whole_number(m, -limit)), end)
+    go_on_if(m, both(m, "lt", false, m.values[place], whole_number(m, limit)), end)
+  if fits_pairs(w, l)
+    write_pairs(w, m, p, s, l, to, outer, places, ones)
+    if is_const(m, m.values[outer]) and is_const(m, to) and m.ops[m.values[outer]].n == m.ops[to].n
+      leave(m, done, -1)
+  if m.at >= 0 and fits_pairs(w, l)
+    # Most often nothing is left, and no more than 15 rounds.
+    go_on_if(m, both(m, "lt", false, m.values[outer], both(m, "sub", false, to, whole_number(m, 7))), end)
+  if m.at >= 0 and not m.parts[m.at].gone
+    let sets = [outer]
+    l.first_sum = outer + 1
+    for name in l.sums
+      push(sets, length(m.values))
+      add_variable(m, "", wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, 0))]))
+    # For values up to 65535, 16 at once come first, and eight for what is left.
+    if not l.large and not fits_pairs(w, l)
+      l.halves = true
+      write_rows(w, m, p, s, l, list, to, sets, ones)
+      l.halves = false
+    write_rows(w, m, p, s, l, list, to, sets, ones)
+    for i in 0..length(places)
+      let more = add_op(m, Op(kind="wide_long_sum", args=[m.values[outer + 1 + i]]))
+      m.values[places[i]] = both(m, "add", false, m.values[places[i]], more)
+    add_op(m, Op(kind="wide_end"))
+    for name in l.sums
+      pop(m.values)
+      pop(m.names)
+  leave(m, end, -1)
+  land(m, end)
+  let start = m.values[outer]
+  pop(m.values)
+  pop(m.names)
+  return start
+
+# Where each row starts. `list` is as in `lower_rows`.
+fn place_rows(w: Whole, m: Maker, p: Place, l: Dots, by: Sure, list: int, from: int, end: int)
   for i in 0..length(l.rows)
     let row = l.rows[i]
     let index = row.parts[1]
@@ -75,49 +131,96 @@ fn lower_rows(w: Whole, m: Maker, p: Place, s: Stmt, list: int, from: int, to: i
       if row.list
         start = both(m, "mul", false, start, whole_number(m, 4))
       row.at = both(m, "add", false, items, start)
-  for i in 0..length(l.rows)
-    if l.writes >= 0 and i != l.writes and l.rows[i].list == l.rows[l.writes].list
-      go_on_if(m, both(m, "eq", false, both(m, "eq", false, l.rows[i].v, l.rows[l.writes].v), whole_number(m, 0)), end)
-  let ones: [int] = []
-  for e in l.ones
-    let v = steady(w, m, p, e, end)
-    push(ones, one(m, "number_at", true, v))
-    let more = both(m, "add", false, v, whole_number(m, 2147483648))
-    go_on_unless(m, both(m, "lt", false, more, whole_number(m, 0)), end)
-    go_on_if(m, both(m, "lt", false, more, whole_number(m, 4294967296)), end)
-  # All rounds together add less than 2^61 for each line that adds something, so a sum can't get too large on the way.
-  let limit = shift_left(1, 61)
-  let places: [int] = []
-  for name in l.sums
-    let place = variable(m, p, name)
-    push(places, place)
-    go_on_unless(m, both(m, "lt", false, m.values[place], whole_number(m, -limit)), end)
-    go_on_if(m, both(m, "lt", false, m.values[place], whole_number(m, limit)), end)
-  if m.at >= 0 and not m.parts[m.at].gone
+
+# Whether the sums can have 32 bits for a while. ARM processors have other instructions for that.
+fn fits_pairs(w: Whole, l: Dots) -> bool
+  return not w.arm and l.writes < 0 and length(l.sums) > 0 and not l.beyond and l.most > 0 and rounds_of_pairs(l) >= 4096
+
+# As many rounds as fit into 32 bits.
+fn rounds_of_pairs(l: Dots) -> int
+  return bit_and(2147483647 / l.most, -32)
+
+# 16 rounds at once, two times in each round of this loop, and after as many as fit into 32 bits the sums go to `places`.
+fn write_pairs(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, to: int, outer: int, places: [int], ones: [int])
+  if m.at < 0 or m.parts[m.at].gone
+    return
+  let most = rounds_of_pairs(l)
+  let count = both(m, "sub", false, to, m.values[outer])
+  l.halves = true
+  l.pairs = true
+  if is_const(m, count) and m.ops[count].n <= 64
+    # Few enough to write them all out.
+    start_pairs(m, l)
+    l.at = m.values[outer]
+    ask_for_rows(m, l)
+    l.making = true
+    while l.further + 16 <= m.ops[count].n
+      write_dots(w, m, l, s.body, -1)
+      l.further += 16
+    l.making = false
+    m.values[outer] = both(m, "add", false, l.at, whole_number(m, l.further))
+    l.further = 0
+    end_pairs(m, l, places)
+  else
     let sets = [outer]
-    for name in l.sums
-      push(sets, length(m.values))
-      add_variable(m, "", wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, 0))]))
-    l.first_sum = outer + 1
-    # For values up to 65535, 16 at once come first, and eight for what is left.
-    if not l.large
-      l.halves = true
-      write_rows(w, m, p, s, l, list, to, sets, ones)
-      l.halves = false
-    write_rows(w, m, p, s, l, list, to, sets, ones)
-    for i in 0..length(places)
-      let more = add_op(m, Op(kind="wide_long_sum", args=[m.values[outer + 1 + i]]))
-      m.values[places[i]] = both(m, "add", false, m.values[places[i]], more)
-    add_op(m, Op(kind="wide_end"))
-    for name in l.sums
-      pop(m.values)
-      pop(m.names)
-  leave(m, end, -1)
-  land(m, end)
-  let start = m.values[outer]
-  pop(m.values)
-  pop(m.names)
-  return start
+    push_all(sets, places)
+    let done = new_join(m)
+    let loop = start_loop(m, sets, find_writes(w, p, s))
+    go_on_if(m, both(m, "lt", false, m.values[outer], both(m, "sub", false, to, whole_number(m, 15))), done)
+    let far = both(m, "add", false, m.values[outer], whole_number(m, most))
+    let stop = pure(m, Op(kind="choose", args=[far, to, far, to], n=1))
+    start_pairs(m, l)
+    for many in [32, 16]
+      let inner = [outer]
+      for i in 0..length(places)
+        push(inner, l.first_sum + i)
+      let last = both(m, "sub", false, stop, whole_number(m, many - 1))
+      let out = new_join(m)
+      let turn = start_loop(m, inner, find_writes(w, p, s))
+      go_on_if(m, both(m, "lt", false, m.values[outer], last), out)
+      l.at = m.values[outer]
+      if many == 32
+        ask_for_rows(m, l)
+      l.making = true
+      while l.further < many
+        write_dots(w, m, l, s.body, -1)
+        l.further += 16
+      l.making = false
+      l.further = 0
+      m.values[outer] = both(m, "add", false, l.at, whole_number(m, many))
+      end_loop(m, turn, inner)
+      land(m, out)
+    end_pairs(m, l, places)
+    end_loop(m, loop, sets)
+    land(m, done)
+  l.halves = false
+  l.pairs = false
+
+# Blocks can be larger than what is near the processor, and it only sees by itself that a program goes along one until the next 4096 bytes begin.
+# So this asks for what comes a little later.
+fn ask_for_rows(m: Maker, l: Dots)
+  let asked: [int] = []
+  for row in l.rows
+    if row.size == 1 and not is_among(asked, row.at)
+      push(asked, row.at)
+      add_op(m, Op(kind="ask_ahead", args=[row.at, l.at], n=bytes_off(row) + 4096, size=1))
+
+fn start_pairs(m: Maker, l: Dots)
+  l.wide_whole = []
+  for n in l.whole
+    push(l.wide_whole, wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, bit_and(n, 65535) * 65537))]))
+  l.first_sum = length(m.values)
+  for name in l.sums
+    add_variable(m, "", wide_op(m, "wide_all", [one(m, "number_at", true, whole_number(m, 0))]))
+
+fn end_pairs(m: Maker, l: Dots, places: [int])
+  for i in 0..length(places)
+    let more = add_op(m, Op(kind="wide_int_sum", args=[m.values[l.first_sum + i]]))
+    m.values[places[i]] = both(m, "add", false, m.values[places[i]], more)
+  for name in l.sums
+    pop(m.values)
+    pop(m.names)
+  add_op(m, Op(kind="wide_end"))
 
 # The loop itself. `sets` are the place and the sums.
 fn write_rows(w: Whole, m: Maker, p: Place, s: Stmt, l: Dots, list: int, to: int, sets: [int], ones: [int])

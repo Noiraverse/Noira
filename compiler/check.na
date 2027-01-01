@@ -4,6 +4,7 @@ noira 1
 # A function here that gives back `Type?` gives `none` after a mistake. The mistake is in the list by then.
 use lex
 use loops
+use at_once
 use parse
 use tries
 use views
@@ -72,7 +73,7 @@ fn groups() -> [text]
 
 fn newer(group: text) -> [text]
   if group == "files"
-    return ["spirv:t:t", "address_of:t:i", "is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
+    return ["spirv:t:t", "address_of:t:i", "core_count::i", "file_bytes:t:B", "is_folder:t:b", "list_folder:t:T", "platform::t", "read_input::t", "read_line::t", "rename_file:tt:-", "uses:t:b", "write:t:-"]
   if group == "texts"
     return for_texts()
   if group == "lists"
@@ -80,8 +81,8 @@ fn newer(group: text) -> [text]
     return ["clear:l:-", "insert:lie:-", "remove:li:e", "reverse:l:-", "sort:O:-"]
   if group == "blocks"
     # Those that move many items or bytes at once. `block_view` in `lower.na` keeps a `slice` for them from making a list.
-    return ["fill_int32:Biii:-", "push_all:l=:-", "put_bytes:BiB:-", "put_numbers:BiM:-", "get_number64:Bi:N", "put_number64:BiN:-"]
-  let out = ["abs:c:=", "atan2:nn:n", "clamp:c==:=", "cos:n:n", "filled:iV:L", "floor:n:n", "get:DKe:e", "hypot:nn:n", "lerp:nnn:n", "max:c=:=", "min:c=:=", "number64:C:N"]
+    return ["fill_int32:Biii:-", "push_all:l=:-", "put_bytes:BiB:-", "put_memory:Biii:-", "put_numbers:BiM:-", "get_int16:Bi:i", "put_int16:Bii:-", "get_number16:Bi:n", "get_number64:Bi:N", "put_number64:BiN:-"]
+  let out = ["abs:c:=", "atan2:nn:n", "clamp:c==:=", "cos:n:n", "filled:iV:L", "floor:n:n", "get:DKe:e", "hypot:nn:n", "lerp:nnn:n", "max:c=:=", "min:c=:=", "multiply_add:nnn:n", "number64:C:N"]
   for f in ["bit_xor:ii:i", "rotate_right:ii:i", "round:n:n", "sign:c:=", "sin:n:n", "sqrt:n:n", "unsigned_div:ii:i", "unsigned_less:ii:b", "unsigned_rem:ii:i", "unsigned_shift_right:ii:i", "wrapping_add:ii:i", "wrapping_mul:ii:i", "wrapping_sub:ii:i"]
     push(out, f)
   push(out, "number64_bits:N:i")
@@ -106,8 +107,14 @@ fn extra_file(b: Builtin, kind: text) -> text
     return "texts.na"
   if b.name == "read_input" or b.name == "read_line"
     return "input.na"
+  if b.name == "core_count"
+    return "crew.na"
   if b.name == "count_cores" or b.name == "on_all_cores" or b.name == "next_number"
     return "threads.na"
+  if b.name == "file_bytes"
+    return "mapped.na"
+  if b.name == "multiply_add" or b.name == "get_number16"
+    return "floats.na"
   if b.name == "list_folder"
     return "lists.na"
   if b.name == "filled" or b.group == "" or b.group == "files"
@@ -196,12 +203,15 @@ fn check_with(program: Program, more: [text]) -> [Finding]
   check_shaders(c, program)
   if length(c.mistakes) == 0
     check_steady(c, program)
+  if length(c.mistakes) == 0
+    check_rounds(c, program)
   warn_of_unused(c, program)
   add_findings(program.warnings, c.warnings)
   sorted(program.warnings)
   if length(c.mistakes) == 0 and not program.only_types
     take_shaders_out(program)
     take_constants_out(program)
+    take_rounds_out(program)
     simplify(c, program, work)
   for name in c.extras
     add_new_name(program.extras, name)
@@ -1489,7 +1499,7 @@ fn has_mark(name: text) -> bool
 fn can_go_wrong(name: text, kind: text) -> bool
   if name == "int" or name == "number" or name == "number64"
     return kind == "text"
-  return is_in(["append_file", "create_folder", "delete_file", "list_folder", "read_file", "rename_file", "run", "write_bytes", "write_file"], name)
+  return is_in(["append_file", "create_folder", "delete_file", "file_bytes", "list_folder", "read_file", "rename_file", "run", "write_bytes", "write_file"], name)
 
 fn is_mistake(type: text) -> bool
   return kind_of(type) == "record" and name_of(type) == "mistake"
@@ -2137,7 +2147,7 @@ fn only_gives(c: Checker, name: text) -> bool
   let b = find_builtin(c, name)
   if b and b.group != "" and b.group != "files"
     return b.group == "math" or b.group == "texts"
-  for f in ["@count_entries", "@get_entry", "@has_entry", "@int32", "@same slice", "@same slices", "address_of", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
+  for f in ["@count_entries", "@get_entry", "@has_entry", "@int32", "@same slice", "@same slices", "address_of", "bit_and", "bit_or", "can_read", "changed_at", "clock", "copy", "core_count", "exists", "from_bytes", "get_byte", "get_int32", "get_number", "get_text", "int", "is_folder", "join", "length", "number", "platform", "shift_left", "shift_right", "slice", "text", "uses"]
     if f == name
       return true
   return false

@@ -1,0 +1,26 @@
+noira 1
+# `map_all` of `mapped.na` for Linux, Android and macOS.
+
+fn map_all(path: text) -> int
+  let file = open(path, 0)
+  if file < 0
+    return 0
+  let about = alloc(144)
+  let out = 0
+  # Only usual files have a size. Small ones are read, because that is as fast.
+  if ask(fstat_call(), file, about, 0, 0) == 0 and bit_and(load(about + place_of_mode()), 61440) == 32768 and load(about + 48) >= 65536
+    let size = load(about + 48)
+    # MAP_NORESERVE. The file takes the place of all but the beginning of this, and 18 is MAP_PRIVATE and MAP_FIXED.
+    let at = system(mmap_call(), 0, size + 131072, 3, 16418, -1, 0)
+    if at > 0
+      let there = system(mmap_call(), at + 65536, size, 3, 16402, file, 0)
+      if there == at + 65536
+        store(there - 16, 0)
+        store(there - 8, size)
+        out = there - 8
+      else
+        system(munmap_call(), at, size + 131072, 0, 0, 0, 0)
+  system(close_call(), file, 0, 0, 0, 0, 0)
+  if out == 0
+    return read_all(path)
+  return out

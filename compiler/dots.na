@@ -21,14 +21,18 @@ use slow
 record Dot fits=false v=-1 low=0 high=0
 
 # One place in `bytes` that goes on with the loop. `parts` are the block and where it starts there, without `more`. It goes
-# on by `size` every round. For `rows.na`, `off` is how far its place is from what `terms` add up to.
-record Row parts:[Expr] more=0 size=0 v=0 at=0 off=0 list=false terms:[Expr] signs:[int]
+# on by `size` every round. For `rows.na`, `off` is how far its place is from what `terms` add up to. `block`, `start` and `skip` are for `blocks.na`:
+# which argument the block is, where the row is in the first round of the outer loop, and how much further it is now.
+record Row parts:[Expr] more=0 size=0 v=0 at=0 off=0 list=false block=0 start=0 skip=0 terms:[Expr] signs:[int]
 
 # `writes` is the row that changes, and `held` what it has in this round. It is written at the end of the round.
 # `by` and `sure` are only there for `rows.na`, `sums` are the names that every round adds
 # something to, and `places` those that only say where to read. `large` is whether a value needs more than 16 bits. If not, `rows.na`
 # works on 16 places at once, with `halves`.
-record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] whole:[int] wide_whole:[int] rows:[Row] writes=-1 held=-1 at=0 by:[Sure] sure:[Expr] sums:[text] places:[text] first_sum=0 adds=0 large=false halves=false
+#
+# `pairs` is for sums whose parts are products of values that fit in 16 bits with a sign. `beyond` says that something doesn't, and `most` is how much
+# a round can add. `further` is how many rounds after `at` the values are for.
+record Dots name="" making=false made:[text] now:[Dot] ones:[Expr] wide:[int] whole:[int] wide_whole:[int] rows:[Row] writes=-1 held=-1 at=0 by:[Sure] sure:[Expr] sums:[text] places:[text] first_sum=0 adds=0 large=false halves=false beyond=false pairs=false most=0 further=0
 
 # Gives back where the usual loop starts.
 fn lower_dots(w: Whole, m: Maker, p: Place, s: Stmt, from: int, to: int) -> int
@@ -120,10 +124,53 @@ fn write_dots(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int)
       add_op(m, Op(kind=kind, args=[row.at, l.at, l.held], n=bytes_off(row), size=row.size))
   changed(m, w.own)
 
+# What this adds up to for the two rounds beside each other, eight times. It takes sums apart, and each product by itself.
+fn pairs_of(w: Whole, m: Maker, l: Dots, e: Expr) -> int
+  let making = l.making
+  let beyond = l.beyond
+  let is_whole = not has_product(e)
+  if is_whole
+    l.making = false
+    l.beyond = false
+    dot_of(w, m, l, e)
+    is_whole = not l.beyond
+    l.making = making
+    l.beyond = beyond
+  if is_whole
+    if not making
+      l.most += furthest(dot_of(w, m, l, e))
+      whole_dots(l, 1)
+      return -1
+    return wide_op(m, "wide_pairs", [dot_of(w, m, l, e).v, whole_dots(l, 1)])
+  if is_plain(e) and (e.kind == "+" or e.kind == "-")
+    let a = pairs_of(w, m, l, e.args[0])
+    let b = pairs_of(w, m, l, e.args[1])
+    if not making
+      return -1
+    if e.kind == "+"
+      return wide_op(m, "wide_int_add", [a, b])
+    return wide_op(m, "wide_int_sub", [a, b])
+  if is_plain(e) and e.kind == "*"
+    let a = dot_of(w, m, l, e.args[0])
+    let b = dot_of(w, m, l, e.args[1])
+    if making
+      return wide_op(m, "wide_pairs", [a.v, b.v])
+    if furthest(a) <= 32768 and furthest(b) <= 32768
+      l.most += furthest(a) * furthest(b)
+    return -1
+  l.beyond = true
+  return -1
+
+# Whether this adds up products, where nothing else is around them.
+fn has_product(e: Expr) -> bool
+  if not is_plain(e)
+    return false
+  return e.kind == "*" or (e.kind == "+" or e.kind == "-") and (has_product(e.args[0]) or has_product(e.args[1]))
+
 fn bytes_off(row: Row) -> int
   if row.list
     return row.off * 4
-  return row.off
+  return row.off + row.skip
 
 fn load_row(m: Maker, l: Dots, row: Row) -> int
   let kind = "wide_load"
@@ -131,7 +178,10 @@ fn load_row(m: Maker, l: Dots, row: Row) -> int
     kind = "wide_bytes"
   if l.halves
     kind = "wide_half_bytes"
-  return add_op(m, Op(kind=kind, args=[row.at, l.at], n=bytes_off(row), number=true, wide=true, size=row.size))
+  return load_places(m, l, row, kind)
+
+fn load_places(m: Maker, l: Dots, row: Row, kind: text) -> int
+  return add_op(m, Op(kind=kind, args=[row.at, l.at], n=bytes_off(row) + l.further * row.size, number=true, wide=true, size=row.size))
 
 fn also(m: Maker, bad: int, v: int) -> int
   if is_const(m, v) and m.ops[v].n >= 0
@@ -147,6 +197,7 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
       if not is_in(l.places, s.name)
         let ones = length(l.ones)
         let large = l.large
+        let beyond = l.beyond
         d = dot_of(w, m, l, s.args[0])
         if not d.fits
           if length(l.by) == 0 or not is_in(l.by[0].lets, s.name)
@@ -155,6 +206,7 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
           push(l.places, s.name)
           forgive(w, pass_of(l))
           l.large = large
+          l.beyond = beyond
           while length(l.ones) > ones
             pop(l.ones)
       push(l.made, s.name)
@@ -162,7 +214,22 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
     else if s.kind == "set" and length(l.by) > 0 and s.args[0].kind == "name"
       if s.op != "+=" or length(s.arms) > 0 or not is_kind(s.args[0].type, "int") or is_in(l.made, s.args[0].name)
         return blame_line(w, pass_of(l), s)
+      if l.pairs
+        let at = l.first_sum
+        while l.sums[at - l.first_sum] != s.args[0].name
+          at += 1
+        let more = pairs_of(w, m, l, s.args[1])
+        let zero = m.ops[m.values[at]]
+        if zero.kind == "wide_all" and is_const(m, zero.args[0])
+          m.values[at] = more
+        else
+          m.values[at] = wide_op(m, "wide_int_add", [m.values[at], more])
+        continue
+      let beyond = l.beyond
       let d = dot_of(w, m, l, s.args[1])
+      l.beyond = beyond
+      if d.fits and not l.making
+        pairs_of(w, m, l, s.args[1])
       if not d.fits or not has_sign(d)
         return blame(w, pass_of(l), s.line, "adds something to " + quoted(s.args[0]) + " that could need more than 32 bits")
       l.adds += 1
@@ -209,6 +276,7 @@ fn dots_of_body(w: Whole, m: Maker, l: Dots, body: [Stmt], mask: int) -> bool
         l.held = d.v
     else if s.kind == "if"
       l.large = true
+      l.beyond = true
       # The dots that no arm has taken yet.
       let left = mask
       for arm in s.arms
@@ -264,6 +332,7 @@ fn half_kind(l: Dots, kind: text) -> text
 fn shifted(m: Maker, l: Dots, kind: text, a: int, by: int) -> int
   if by > 15
     l.large = true
+    l.beyond = true
   if not l.making or by == 0
     return a
   return add_op(m, Op(kind=half_kind(l, kind), args=[a], n=by, number=true, wide=true))
@@ -352,6 +421,8 @@ fn dot_of(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
     blame_int(w, pass_of(l), e)
   if out.low < 0 or out.high > 65535
     l.large = true
+  if out.low < -32768 or out.high > 32767
+    l.beyond = true
   return out
 
 fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
@@ -436,6 +507,18 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
   if e.kind == "mod" and power_of(e.args[1]) >= 0
     let rest = Expr(kind="int", type="int", value=e.args[1].value - 1)
     return dots_and(w, m, l, e.args[0], rest)
+  let signed = byte_with_sign(w, e)
+  if signed and not w.arm and length(l.by) > 0
+    let row = row_of(w, l, signed, 1)
+    if row >= 0 and row != l.writes
+      let out = Dot(fits=true, low=-128, high=127)
+      let kind = "wide_signs"
+      if l.halves
+        kind = "wide_half_signs"
+      if l.making
+        out.v = load_places(m, l, l.rows[row], kind)
+      l.large = true
+      return out
   if e.kind != "+" and e.kind != "-" and e.kind != "*"
     return none_of_it
   let a = dot_of(w, m, l, e.args[0])
@@ -461,6 +544,17 @@ fn any_dot(w: Whole, m: Maker, l: Dots, e: Expr) -> Dot
   if a.low < 0 or b.low < 0
     out.low = -out.high
   return out
+
+# The `get_byte` in `bit_xor(get_byte(block, at), 128) - 128`, which is a byte with a sign.
+fn byte_with_sign(w: Whole, e: Expr) -> Expr?
+  if e.kind != "-" or e.args[1].kind != "int" or e.args[1].value != 128 or not is_plain(e.args[0]) or not is_built_in(w, e.args[0], "bit_xor")
+    return none
+  for i in 0..2
+    let one = e.args[0].args[i]
+    let other = e.args[0].args[1 - i]
+    if other.kind == "int" and other.value == 128 and is_plain(one) and is_built_in(w, one, "get_byte")
+      return one
+  return none
 
 fn sum_of(m: Maker, l: Dots, kind: text, a: Dot, b: Dot, low: int, one: int, two: int) -> Dot
   let far = shift_left(1, 61)
@@ -502,7 +596,11 @@ fn dots_and(w: Whole, m: Maker, l: Dots, left: Expr, right: Expr) -> Dot
     let a = dot_of(w, m, l, left.args[0])
     if not a.fits
       return a
-    return Dot(fits=true, v=dots_op(m, l, "wide_and", shifted(m, l, "wide_int_right", a.v, by), b.v), high=b.high)
+    let kind = "wide_int_right"
+    if l.pairs and a.low < 0
+      # 16 bits have fewer above those.
+      kind = "wide_int_down"
+    return Dot(fits=true, v=dots_op(m, l, "wide_and", shifted(m, l, kind, a.v, by), b.v), high=b.high)
   let a = dot_of(w, m, l, left)
   if not a.fits
     return a

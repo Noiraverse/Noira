@@ -22,3 +22,84 @@ exit 1
 $ noira check values.na
 values.na:6:19: can't compare a dictionary `{text: [Leaf]}` with a dictionary `{text: [Pin]}`.
 exit 1
+@ rounds.na
+|record P x=0 l:[int]
+|fn touch(l: [int])
+|  push(l, 1)
+|fn say(x: int)
+|  print(x)
+|fn pick(a: [int]) -> [int]
+|  return a
+|fn first(rows: [[int]]) -> int
+|  return length(rows[0])
+|fn main()
+|  let out = filled(100, 0)
+|  let b = filled(100, 0)
+|  let rows: [[int]] = [[1, 2], [3, 4]]
+|  let p = P(x=1)
+|  let sum = 0
+|  let w = 10
+|  let d = {"a": 1}
+|  for i in 0..10 at once
+|    sum += i
+|    push(out, i)
+|    touch(out)
+|    say(i)
+|    p.x = i
+|    d["a"] = i
+|    b[i + i] = 1
+|    b[5 - i - i] = 1
+|    print(i)
+|  for i in 0..10 at once
+|    if i == 3
+|      break
+|    if i == 4
+|      return
+|  for i in 0..10 at once
+|    i += 1
+|  for i in 0..10 at once
+|    let q = pick(out)
+|    q[0] = i
+|  for i in 0..10 at once
+|    out[i] = out[i + 1]
+|    b[i] = b[9 - i] + length(b)
+|  for i in 0..10 at once
+|    for k in 0..w + 1
+|      out[i * w + k] = k
+|  for i in 0..10 at once
+|    for k in 0..w
+|      out[3 + i * w + k] = out[k] + out[i * w + k + 3]
+|  for row in rows at once
+|    row[0] = length(rows[0]) + first(rows)
+|  print(sum + p.x + d["a"] + b[3] + out[3])
+$ noira check rounds.na
+rounds.na:19:5: all rounds share `sum`, so none of them can change it here. The rounds of a loop with `at once` run at the same time, so each one can only change what it made itself, and its own place in a list, such as `out[i]`. To add something up, let each round set its own place in a list, and add those up after the loop.
+rounds.na:20:10: all rounds share `out`, so none of them can change it here. The rounds of a loop with `at once` run at the same time, so each one can only change what it made itself, and its own place in a list, such as `out[i]`. The same: line 37, line 43.
+rounds.na:22:5: a loop with `at once` can't call `say`, because that calls `print`. Its rounds run at the same time, and nobody knows which one comes first. Do this before or after the loop.
+rounds.na:23:7: all rounds share `p`, so none of them can change it here. The rounds of a loop with `at once` run at the same time, so each one can only change what it made itself, and its own place in a list, such as `out[i]`.
+rounds.na:24:5: all rounds share `d`, so none of them can change it here. The rounds of a loop with `at once` run at the same time, so each one can only change what it made itself, and its own place in a list, such as `out[i]`.
+rounds.na:25:5: all rounds share `b`, so none of them can change it here. The rounds of a loop with `at once` run at the same time, so each one can only change what it made itself, and its own place in a list, such as `out[i]`.
+rounds.na:27:5: a loop with `at once` can't call `print`. Its rounds run at the same time, and nobody knows which one comes first. Do this before or after the loop.
+rounds.na:30:7: `break` can't end a loop with `at once`, because other rounds run at the same time. `continue` ends one round.
+rounds.na:32:7: `return` can't end a loop with `at once`, because other rounds run at the same time. `continue` ends one round.
+rounds.na:33:12: `i` says which round this is, so a loop with `at once` can't change it.
+rounds.na:39:14: other rounds can change this at the same time, because each one changes `out[i]`. Read from another list, such as a copy from before the loop.
+rounds.na:46:28: other rounds can change this at the same time, because each one changes `out[i * w + 3 + ...]`. Read from another list, such as a copy from before the loop.
+rounds.na:48:21: other rounds can change this at the same time, because each one changes `rows[i]`. Read from another list, such as a copy from before the loop.
+exit 1
+@ rounds.na
+|fn main()
+|  let n = 0
+|  while n < 3 at once
+|    n += 1
+|  for i in 0..3 at
+|    print(i)
+|  let once = 3
+|  let at = [once]
+|  for i in at at once
+|    at[0] = i
+$ noira check rounds.na
+rounds.na:3:15: expected the end of the line, not `at`.
+rounds.na:5:19: expected `once`, but the line ends here.
+rounds.na:10:5: all rounds share `at`, so none of them can change it here. The rounds of a loop with `at once` run at the same time, so each one can only change what it made itself, and its own place in a list, such as `out[i]`.
+exit 1

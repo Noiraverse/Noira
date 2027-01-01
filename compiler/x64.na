@@ -26,7 +26,7 @@ use pieces
 # A function on its way. `labels` has one for each part. `room` is what the function takes from the stack, and `out`
 # how much of that is for values that go to other functions. `late` are the checks that stop, which come at the end.
 # The other lists come from `middle.na` and from `registers.na`.
-record Fast ops:[Op] parts:[Block] order:[int] slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] labels:[int] room=0 out=0 late:[Late] guests:[Guest] enters:[bool] homes:[int] bare:[int] times:Seat leader:[int] time=-1 steady:[int] steady_at:[int] own=-1 inner=-1 owed=0
+record Fast ops:[Op] parts:[Block] order:[int] slots=0 kept:[int] savers:[int] saved:[int] saved_from:[int] saved_to:[int] labels:[int] room=0 out=0 late:[Late] guests:[Guest] enters:[bool] homes:[int] bare:[int] times:Seat leader:[int] time=-1 steady:[int] steady_at:[int] own=-1 inner=-1 owed=0 aside=-1
 
 # When `sum` isn't -1, that op has put its value over one of its own, which the message needs.
 record Late label=0 op=0 sum=-1 time=-1
@@ -116,19 +116,22 @@ fn compile(program: Program, system: text) -> Code
     if not a.threads
       add_runtime(program, runtime, "no_threads.na", embed("no_threads.na"))
     else
-      push(more, "add_shared:ii:i")
-      push(more, "thread_start::i")
       add_runtime(program, runtime, "threads.na", embed("threads.na"))
-      if a.windows
-        let library = Library(name="kernel32.dll")
-        for line in windows_for_threads()
-          push(more, line)
-          push(library.functions, slice(builtin(line).name, 4, length(builtin(line).name)))
-        add_first_library(program, library)
-        add_runtime(program, runtime, "threads_windows.na", embed("threads_windows.na"))
-      else
-        push(more, "clone_thread:iii:i")
-        add_runtime(program, runtime, "threads_linux.na", embed("threads_linux.na"))
+      add_thread_functions(program, runtime, more, a.windows)
+  if is_in(program.extras, "crew.na")
+    a.threads = program.rules >= 2 and not a.arm and not inside and not program.part and (system == "linux" or system == "windows")
+    add_crew(program, runtime, more, a.threads)
+    if a.threads
+      add_thread_functions(program, runtime, more, a.windows)
+  let maps = is_in(program.extras, "mapped.na") and not inside
+  if maps and a.windows
+    add_runtime(program, runtime, "mapped_windows.na", embed("mapped_windows.na"))
+    use_new_memory(program, runtime)
+  else if maps and system != "library-windows"
+    add_runtime(program, runtime, "mapped_linux.na", embed("mapped_linux.na"))
+    use_new_memory(program, runtime)
+  if a.windows and (a.threads or maps)
+    add_more_windows(program, more)
   for m in check_with(runtime, more)
     runtime_mistake(program, m)
   if program.rules >= 2 or has_newer(program)
@@ -242,6 +245,24 @@ fn compile(program: Program, system: text) -> Code
   add(a.fixed, 0, 8)
   add(a.fixed, 0, 8)
   return a
+
+# The functions of Windows that only some programs need.
+fn add_more_windows(program: Program, more: [text])
+  let library = Library(name="kernel32.dll")
+  for line in more_windows()
+    push(more, line)
+    push(library.functions, slice(builtin(line).name, 4, length(builtin(line).name)))
+  add_first_library(program, library)
+
+# What the system has for threads.
+fn add_thread_functions(program: Program, runtime: Program, more: [text], windows: bool)
+  push(more, "add_shared:ii:i")
+  push(more, "thread_start::i")
+  if windows
+    add_runtime(program, runtime, "threads_windows.na", embed("threads_windows.na"))
+  else
+    push(more, "clone_thread:iii:i")
+    add_runtime(program, runtime, "threads_linux.na", embed("threads_linux.na"))
 
 fn registers_for(a: Code) -> Registers
   if a.arm
@@ -1733,7 +1754,9 @@ fn spot_with(f: Fast, a: Code, o: Op, one: int, two: int) -> Spot
   if f.ops[o.args[0]].kind == "globals"
     return global_spot(a, o.n)
   let out = Spot(base=held(f, a, o.args[0], one), more=o.n)
-  if o.kind == "item" or o.kind == "set_item" or o.kind == "set_items" or o.kind == "byte" or o.wide or starts_with(o.kind, "wide_store")
+  if length(o.args) == 1
+    return out
+  if o.kind == "ask_ahead" or o.kind == "item" or o.kind == "set_item" or o.kind == "set_items" or o.kind == "byte" or o.wide or starts_with(o.kind, "wide_store")
     if o.kind != "byte" and o.size == 8
       out.scale = 3
     else if o.size == 4
@@ -1822,7 +1845,7 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     op_spot(a, 242, false, 3857, held_long(f, a, o.args[1], 17) - 16, spot_of(f, a, o), 0)
   else if kind == "ask_ahead"
     # prefetcht0 [at]
-    op_spot(a, 0, false, 3864, 1, Spot(base=held(f, a, o.args[0], 0)), 0)
+    op_spot(a, 0, false, 3864, 1, spot_of(f, a, o), 0)
   else if kind == "set_items"
     let low = held_long(f, a, o.args[2], 17)
     if length(o.args) == 3
@@ -1882,6 +1905,17 @@ fn write_op(f: Fast, a: Code, v: int, at: int)
     write_clone(f, a, o)
   else if kind == "add_shared"
     write_sum_for_all(f, a, o)
+  else if kind == "calls_left"
+    move(f, a, o.place, 15)
+  else if kind == "ticks"
+    # The time in small steps that processors count. rdtsc; shl rdx, 32; or rax, rdx
+    put(a, "0f 31 48 c1 e2 20 48 09 d0")
+    move(f, a, o.place, 0)
+  else if kind == "limit_calls"
+    bring(f, a, 15, o.args[0])
+  else if kind == "a_moment"
+    # pause, for a loop that waits for another thread
+    put(a, "f3 90")
   else if kind == "thread_start"
     # lea to, [begins_at]
     let to = target(f, a, o, -1)

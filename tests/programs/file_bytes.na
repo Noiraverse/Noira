@@ -1,0 +1,47 @@
+# The bytes of files that nobody has read yet.
+
+fn sum_of(block: bytes) -> int
+  let sum = 0
+  for i in 0..length(block)
+    sum += get_byte(block, i)
+  return sum
+
+fn size_of(path: text) -> int or mistake
+  return length(try file_bytes(path))
+
+fn make(path: text, size: int) or mistake
+  let numbers: [int] = []
+  for i in 0..size
+    push(numbers, i * 7 % 251)
+  try write_bytes(path, numbers)
+
+fn main()
+  for size in [0, 1, 1000, 65535, 65536, 65537, 200000, 4194304]
+    # Windows lets nobody write to a file that a program has like this.
+    let path = f"some{size}.bin"
+    try make(path, size)
+    let all = try file_bytes(path)
+    let sums = filled(10, 0)
+    for i in 0..10 at once
+      let part = length(all) // 10
+      for k in i * part..(i + 1) * part
+        sums[i] += get_byte(all, k)
+    let sum = 0
+    for one in sums
+      sum += one
+    print(f"{length(all)} {sum_of(all)} {sum}")
+    if size > 0
+      # Only this program sees what it changes.
+      put_byte(all, size - 1, 255)
+      let again = try file_bytes(path)
+      let second = copy(all)
+      put_byte(second, 0, 9)
+      print(f"{get_byte(all, size - 1)} {get_byte(again, size - 1)} {get_byte(all, 0)} {get_byte(second, 0)}")
+  let gone = file_bytes("gone.bin") else mistake
+    print(mistake.message)
+    if length(args()) > 0
+      print(try size_of("gone.bin"))
+    let last = try file_bytes("some4194304.bin")
+    print(get_byte(last, 4194304))
+    return
+  print(length(gone))
