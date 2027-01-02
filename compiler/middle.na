@@ -210,6 +210,9 @@ fn can_leave(m: Maker, o: Op, part: int) -> bool
 
 # An op with two ints or numbers.
 fn both(m: Maker, kind: text, number: bool, a: int, b: int) -> int
+  if (kind == "shl" or kind == "sar" or kind == "shr") and is_const(m, b) and (m.ops[b].n < 0 or m.ops[b].n > 63)
+    # The check in front of it always stops the program, so nothing gets here.
+    return a
   if not number and is_const(m, a) and is_const(m, b) and kind[0] != 102
     let x = m.ops[a].n
     let y = m.ops[b].n
