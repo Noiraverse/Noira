@@ -56,7 +56,24 @@ fn branches(yes: bool) -> text
     out += f" {x}"
   return out
 
+# The same with ints of both sizes, where the items are only read in another function.
+fn sizes(small: bool) -> int
+  if small
+    let list: [int32] = []
+    push(list, 1)
+  if not small
+    let list: [int] = []
+    push(list, 1)
+    push(list, 1)
+    push(list, 1)
+    return added(list)
+  return 0
+
+fn added(list: [int]) -> int
+  return list[0] + list[1] + list[2]
+
 fn main()
+  print(sizes(false))
   print(total(2))
   print(twice([1, 2]))
   print(branches(true))

@@ -697,6 +697,11 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.234
+
+- **Fixed:** the compiler stopped with "there is no item -1 in this list" when a part of a text was compared with something and then went into a field of a new record.
+- **Fixed:** the compiler stopped in the same way when a fixed value too large for an `int32`, such as 4294967295, went into a field or a list with such ints. Now it builds the program, and that stops at this line.
+
 ### 0.3.233
 
 - **Faster:** in a loop for eight rows that take turns in memory, a loop over blocks such as `for b in 0..8` stays a loop, and is no longer written out. The code for it takes a quarter of the space. A processor remembers the last code that it ran, and now it has room for the code around the loop too. A Ryzen 5700X3D took about 690 ns for 8192 weights with the long code when other code ran in between, and about 430 ns with a loop. That was measured with the same steps in C.

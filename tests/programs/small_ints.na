@@ -16,7 +16,15 @@ fn change(e: Edge, by: int)
   e.next -= 1
   e.far = e.cost * 3
 
+# A fixed value is too large too.
+fn fixed()
+  let list: [int32] = []
+  push(list, 4294967295)
+  print(list[0])
+
 fn main()
+  if length(args()) > 0
+    fixed()
   let e = Edge()
   print(f"{e.to} {e.cost} {e.far} {e.seen} {e.next}")
   change(e, 2147483647)

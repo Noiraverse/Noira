@@ -647,6 +647,9 @@ fn did_you_mean(word: text, options: [text]) -> text
   let best = ""
   let least = limit + 1
   for option in options
+    if option == "@result"
+      # What `contracts.na` calls it.
+      option = "result"
     let far = distance(word, option)
     if far <= limit and far < length(option) and (far < least or far == least and comes_before(option, best))
       best = option
@@ -984,6 +987,8 @@ fn keep_small(e: Expr)
   let inner = Expr(file=e.file, line=e.line, col=e.col, kind=e.kind, name=e.name, value=e.value, type=e.type, args=e.args, given=e.given, meaning=e.meaning, risky=e.risky)
   e.kind = "call"
   e.name = "@int32"
+  # For a call, this is the number of the function.
+  e.value = 0
   e.args = [inner]
   e.given = []
   e.risky = false

@@ -162,6 +162,8 @@ fn ask_parts_in(body: [Stmt]) -> bool
       let condition = arm.condition
       if condition
         changed = ask_parts(condition) or changed
+        if condition.kind == "call" and condition.name == "@part"
+          condition.name = "slice"
       changed = ask_parts_in(arm.body) or changed
     changed = ask_parts_in(s.body) or changed
   return changed
@@ -175,6 +177,8 @@ fn ask_parts(e: Expr) -> bool
     let value = g.value
     if value
       changed = ask_parts(value) or changed
+      if value.kind == "call" and value.name == "@part"
+        value.name = "slice"
   # Asking a part changes the arguments, and can put a second part further back.
   let i = 0
   while i < length(e.args)

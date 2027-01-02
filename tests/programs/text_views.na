@@ -87,7 +87,34 @@ fn number_after(line: text, from: int) -> int
   let out = int(slice(line, from, length(line))) else -1
   return out
 
+record Held name="" type=""
+
+# The only line that needs the text puts it into a new record.
+fn held(line: text, out: [Held])
+  let type = slice(line, 2, length(line))
+  if type == "int"
+    print("int")
+  else
+    push(out, Held(name="a", type=type))
+
+# Or after an `else`.
+fn or_rest(line: text) -> text
+  let rest = slice(line, 1, length(line))
+  if rest == "x"
+    return "only x"
+  let out = not_empty("") else rest
+  return out
+
+fn not_empty(line: text) -> text or mistake
+  if line == ""
+    fail "nothing"
+  return line
+
 fn main()
+  let out: [Held] = []
+  held("a int", out)
+  held("a text", out)
+  print(out[0].type + or_rest("abc") + or_rest("ax"))
   let line = "ab abcdefgh ab 12 abcdefghi abcdefghabcdefgh ab"
   # Letters at every place around the 16 bytes that are looked at together.
   let long = ""
