@@ -1,0 +1,25 @@
+# Values that always stop the program, where more would be done with them.
+fn none_of(a: bool) -> int
+  expect(not a)
+  return 0
+
+fn half_of(a: bool) -> number
+  expect(not a)
+  return 1.5
+
+fn main()
+  let what = ""
+  if length(args()) > 0
+    what = args()[0]
+  let l = [1]
+  let sum = 0
+  if what == "push"
+    push(l, none_of(10 != 2))
+  if what == "int"
+    sum = int(half_of(true))
+  if what == "range"
+    for i in 0..none_of(true)
+      push(l, i)
+  for x in l
+    sum += x
+  print(sum)

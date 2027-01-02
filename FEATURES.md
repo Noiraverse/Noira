@@ -732,6 +732,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.236
+
+- **Fixed:** the compiler stopped with a mistake of its own when a program adds a value to a list, or makes an int of a number, that always stops the program, such as `push(l, f(true))` when `f` begins with `expect(not a)`. With `for i in 0..f(true)`, the program crashed without saying why.
+
 ### 0.3.235
 
 - **New in programs:** contracts. `needs(n > 0)` and `gives(result >= 0)` at the start of a function say what it asks for and what it promises, and `keeps(i >= 0)` at the start of a loop is true in each round. "Contracts" above says how. `noira outline` shows them, and `noira fix` turns `requires` and `ensures` from other languages into them.

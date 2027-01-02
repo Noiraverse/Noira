@@ -752,12 +752,17 @@ fn lower_loop(w: Whole, m: Maker, p: Place, s: Stmt)
   let writes = find_writes(w, p, s)
   if s.kind != "while"
     # Where it is now has a name that no variable can have.
+    let from = value(w, m, p, s.args[0])
+    if s.kind == "range"
+      to = value(w, m, p, s.args[1])
+    if m.at < 0 or m.parts[m.at].gone
+      # That always stops the program, so there is no loop.
+      m.at = -1
+      return
     if s.kind == "each"
-      list = value(w, m, p, s.args[0])
+      list = from
       add_variable(m, "", whole_number(m, 0))
     else
-      let from = value(w, m, p, s.args[0])
-      to = value(w, m, p, s.args[1])
       start = lower_letters(w, m, p, s, lower_columns(w, m, p, s, lower_dots(w, m, p, s, lower_eights(w, m, p, s, from, to), to), to), to)
       if start == from
         start = -1
@@ -3054,6 +3059,8 @@ fn lower_int(w: Whole, m: Maker, p: Place, v: int, e: Expr, wide: bool) -> int
     call_named(w, m, p, by, [v, whole_number(m, packed_place(e))], e)
   leave(m, fine, -1)
   land(m, fine)
+  if m.at < 0
+    nowhere(m)
   return out
 
 # Most of the time, there is room for one more item.
@@ -3119,6 +3126,9 @@ fn place_behind(w: Whole, m: Maker, p: Place, list: int, more: int, e: Expr) -> 
     wrote(w, m, p, tag)
   leave(m, fine, -1)
   land(m, fine)
+  if m.at < 0
+    # The value to add always stops the program.
+    nowhere(m)
   return count
 
 # The same list after that. What it has behind its first `count` items has been written.
