@@ -732,6 +732,10 @@ Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, 
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
 
+### 0.3.238
+
+- **Fixed:** on Macs, `free_unused()` gave nothing back to the system, so a program kept the most memory that it ever needed. A small program that lets go of 200,000 short texts held 21 MB afterwards, and now holds 4.
+
 ### 0.3.237
 
 - **Fixed:** the compiler stopped with a mistake of its own when a program shifts by a fixed number above 63, such as `shift_right(n, 1000)`. Now the program stops there and says that a shift goes from 0 to 63.

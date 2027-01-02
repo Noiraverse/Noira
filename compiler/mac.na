@@ -12,6 +12,13 @@ fn mac_answer(n: int) -> int
     return -mac_int(load(mac___error()))
   return n
 
+# For whole pages, so 8 bytes at a time.
+fn empty_memory(at: int, size: int)
+  let done = 0
+  while done < size
+    store(at + done, 0)
+    done += 8
+
 # `lower.na` calls this for `system`. What `linux.na` doesn't use isn't here.
 fn plain_system(what: int, a: int, b: int, c: int, d: int, e: int, f: int) -> int
   if what == mmap_call() and e >= 0
@@ -21,7 +28,20 @@ fn plain_system(what: int, a: int, b: int, c: int, d: int, e: int, f: int) -> in
     # 4098 is memory without a file, which nobody else sees.
     return mac_answer(mac_mmap(0, b, c, 4098, -1, 0))
   if what == madvise_call()
-    # That is only advice, and macOS doesn't take this one.
+    if c != 4
+      # That is only advice, and macOS doesn't take this one.
+      return 0
+    # New memory in place of the old, as macOS has nothing that is all 0 afterwards. Its pages have 16 KB, and Linux empties smaller ones.
+    let from = bit_and(a + 16383, -16384)
+    let end = bit_and(a + b, -16384)
+    if from >= end
+      empty_memory(a, b)
+      return 0
+    empty_memory(a, from - a)
+    empty_memory(end, a + b - end)
+    # 4114 is memory without a file at just this address.
+    if mac_mmap(from, end - from, 3, 4114, -1, 0) == -1
+      empty_memory(from, end - from)
     return 0
   if what == write_call()
     return mac_answer(mac_write(a, b, c))
