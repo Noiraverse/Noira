@@ -115,6 +115,17 @@ fn outline_file(program: Program, source: [text])
   sort(places)
   for line in places
     print(text(line) + " " + trim(source[line - 1]) + with_comment(first_sentence(comment_above(source, line))))
+    print_contracts(source, line)
+
+# What a function needs and gives, in the lines below its own.
+fn print_contracts(source: [text], line: int)
+  let begins = slice(source[line - 1], 0, min(3, length(source[line - 1])))
+  while begins == "fn " and line < length(source) and is_contract_line(source[line])
+    print("  " + trim(source[line]))
+    line += 1
+
+fn is_contract_line(line: text) -> bool
+  return starts_with(line, "  needs(") or starts_with(line, "  gives(")
 
 fn with_comment(what: text) -> text
   if what == ""
@@ -181,6 +192,7 @@ fn outline_thing(g: Graph, at: int)
   if thing.kind != "field"
     about = with_comment(comment_above(source, thing.line))
   print(written_place(thing.path, thing.line) + trim(source[thing.line - 1]) + about)
+  print_contracts(source, thing.line)
   let calls = calls_of(g, at)
   if length(calls) > 0
     print("  calls " + join(calls, ", "))

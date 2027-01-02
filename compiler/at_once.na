@@ -528,7 +528,7 @@ fn look_at_call(a: Around, e: Expr)
         look_at_value(a, e.args[k], true)
     return
   let name = built_in_name(e)
-  if is_for_one(name)
+  if is_for_one(name) and not e.later
     if starts_with(name, "@expect")
       name = "expect"
     note_why(a, e, name, "")

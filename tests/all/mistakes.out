@@ -118,3 +118,54 @@ rounds.na:3:15: expected the end of the line, not `at`.
 rounds.na:5:19: expected `once`, but the line ends here.
 rounds.na:10:5: all rounds share `at`, so none of them can change it here. The rounds of a loop with `at once` run at the same time, so each one can only change what it made itself, and its own place in a list, such as `out[i]`.
 exit 1
+@ contracts.na
+|fn a(n: int) -> int
+|  let m = n
+|  needs(n > 0)
+|  return m
+|fn b(n: int) -> int
+|  gives(m > 0)
+|  let m = n
+|  return m
+|fn c(n: int) -> int
+|  gives(result == n + 1)
+|  n += 1
+|  return n
+|fn d(n: int)
+|  gives(result > 0)
+|  print(n)
+|fn e(n: int) -> int
+|  gives(reslt > 0)
+|  if n > 2
+|    return 3
+|  return n
+|fn f(l: [int]) -> int
+|  needs(length(l))
+|  keeps(true)
+|  for x in l
+|    print(x)
+|    keeps(x > 0)
+|  return 1
+|fn g(result: int) -> int
+|  gives(result > 0)
+|  return 1
+|fn h(n: int) -> int
+|  gives(result > "a")
+|  gives(old(z) > 0)
+|  if n > 2
+|    return 3
+|  return n
+|fn main()
+|  print(a(1) + b(1) + c(1) + e(1) + f([1]) + g(1) + h(1))
+|  d(1)
+$ noira check contracts.na
+contracts.na:3:3: `needs` belongs at the start of a function, before all of its other lines.
+contracts.na:6:9: `m` is only there inside of the function. `gives` can use its params and `result`.
+contracts.na:10:19: `n` gets another value in line 11. Write `old(n)` for what the function got.
+contracts.na:14:9: this function gives nothing back, so there is no `result`.
+contracts.na:17:9: there is no `reslt` here. Did you mean `result`?
+contracts.na:22:9: expected true or false, but this is an int.
+contracts.na:23:3: `keeps` belongs at the start of a loop, before all of its other lines. The same: line 26.
+contracts.na:32:18: expected an int, but this is text. The same: line 32.
+contracts.na:33:13: there is no `z` here.
+exit 1

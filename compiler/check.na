@@ -9,6 +9,7 @@ use parse
 use tries
 use views
 use choices
+use contracts
 use jobs
 use constants
 use dictionaries
@@ -310,6 +311,9 @@ fn check_function(c: Checker, f: Function, i: int)
     if p.type != ""
       add_local(c, p.file, p.line, p.col, p.name, p.type)
   c.inside = i
+  let program = c.program
+  if program
+    take_contracts(c, program, f)
   check_body(c, f.body)
   if f.outside == "" and not is_kind(f.gives, "nothing") and not never_goes_on(f.body, false)
     mistake(c, f.file, f.line, f.col, "`" + f.name + "` has to return a value, and can end without one.")
@@ -647,9 +651,6 @@ fn did_you_mean(word: text, options: [text]) -> text
   let best = ""
   let least = limit + 1
   for option in options
-    if option == "@result"
-      # What `contracts.na` calls it.
-      option = "result"
     let far = distance(word, option)
     if far <= limit and far < length(option) and (far < least or far == least and comes_before(option, best))
       best = option

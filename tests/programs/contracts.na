@@ -1,0 +1,120 @@
+# What functions need and give, and what loops keep.
+use contracted
+record Account owner="" money=0 past:[int]
+
+fn share(total: int, people: int) -> int
+  needs(total >= 0 and people > 0)
+  gives(result >= 0 and result <= total)
+  return total // people
+
+fn find_zero(l: [int]) -> int
+  gives(result == -1 or l[result] == 0)
+  let i = 0
+  while i < length(l)
+    keeps(i >= 0)
+    if l[i] == 0
+      return i
+    i += 1
+  return -1
+
+fn pay(a: Account, much: int)
+  needs(much > 0)
+  gives(a.money == old(a.money) - much)
+  gives(length(a.past) == length(old(a.past)) + 1)
+  if much > 1000
+    a.money -= 1000
+    push(a.past, much)
+    return
+  a.money -= much
+  push(a.past, much)
+
+fn half(n: int) -> int
+  gives(result * 2 <= old(n))
+  n = n // 2
+  return n
+
+fn names(n: int) -> [text]
+  gives(length(result) == n)
+  let out: [text] = []
+  for i in 0..n
+    keeps(length(out) == i)
+    push(out, text(i))
+  return out
+
+fn first(a: Account) -> text
+  gives(result != "")
+  return a.owner
+
+enum State open done
+
+fn go(s: State, ages: {text: int}) -> State
+  needs(s == State.open and contains(ages, "An"))
+  gives(result != s)
+  gives(length(ages) == length(old(ages)))
+  return State.done
+
+fn big(l: [int]) -> [int]
+  gives(length(result) > 1)
+  if length(l) > 5
+    return [1, 2]
+  return slice(l, 0, 2)
+
+fn until(n: int) -> int
+  gives(result > 3)
+  while true
+    keeps(n < 10)
+    n += 1
+    if n > 3
+      return n
+
+fn root(n: int) -> int
+  needs(n < 5000)
+  gives(result * result <= n and result < 40)
+  let out = 0
+  while (out + 1) * (out + 1) <= n
+    out += 1
+  return out
+
+fn roots(n: int) -> int
+  let out = filled(n, 0)
+  for i in 0..n at once
+    keeps(i >= 0)
+    out[i] = root(i)
+  return out[n - 1]
+
+fn main()
+  let what = ""
+  if length(args()) > 0
+    what = args()[0]
+  print(share(7, 2))
+  print(find_zero([1, 0]))
+  let a = Account(owner="An", money=50)
+  pay(a, 3)
+  print(a.money)
+  print(half(7))
+  print(join(names(3), " "))
+  print(first(a))
+  if what == "share"
+    print(share(7, 0))
+  if what == "pay"
+    pay(a, 2000)
+  if what == "first"
+    print(first(Account()))
+  print(go(State.open, {"An": 3}) == State.done)
+  print(length(big([1, 2, 3])) + length(big(filled(6, 0))))
+  print(until(0))
+  print(roots(1000))
+  let box = contracted.Box(wide=2)
+  print(contracted.widen(box, 3).wide + contracted.needs(box))
+  let grown3 = contracted.grow(3) else 0
+  print(grown3)
+  let grown4 = contracted.grow(4) else 0
+  print(grown4)
+  let grown6 = contracted.grow(6) else 0
+  print(grown6)
+  if what == "round"
+    print(roots(3000))
+  if what == "keeps"
+    print(until(20))
+  if what == "library"
+    contracted.widen(box, 9)

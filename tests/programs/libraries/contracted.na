@@ -1,0 +1,26 @@
+# For `contracts.na`. This library has a `needs` of its own, which gives something back, and can still use the other one.
+const most = 9
+
+record Box wide=0
+
+fn needs(r: Box) -> int
+  return r.wide
+
+fn widen(r: Box, by: int) -> Box
+  needs(by > 0 and by < most)
+  gives(result.wide == old(r.wide) + by and most > 2)
+  r.wide += by
+  return r
+
+fn grow(n: int) -> int or mistake
+  gives(result > n)
+  if n > 5
+    fail "large"
+  let twice = half(n) else
+    return n + 1
+  return twice
+
+fn half(n: int) -> int or mistake
+  if n % 2 == 1
+    fail "odd"
+  return n * 2

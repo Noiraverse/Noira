@@ -164,6 +164,9 @@ fn settled_name(n: Names, file: int, line: int, col: int, name: text, call: bool
           if b.group != "" and find_function(program, name)
             return "@" + name
           return name
+      if is_in(["needs", "gives", "keeps", "old"], name)
+        # `contracts.na` looks at those.
+        return name
     push(n.mistakes, Finding(file=file, line=line, col=col, message="there is no " + what + " `" + name + "` in this library." + did_you_mean(name, names_in(program, home, call, false))))
     return full
   let library = slice(name, 0, length(name) - length(short) - 1)

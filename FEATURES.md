@@ -31,6 +31,7 @@ A test fails when a word or function is missing here.
 | Bits | `wrapping_add(a, b)`, `wrapping_sub` and `wrapping_mul` for hashes and random numbers, `bit_and`, `bit_or`, `bit_xor`, `shift_left`, `shift_right`, and `rotate_right(n, by)`, which turns the lowest 32 bits of an int and gives back an int from 0 to 4294967295. For ints whose 64 bits all count, without a sign: `unsigned_shift_right(n, by)`, `unsigned_div(a, b)`, `unsigned_rem(a, b)` and `unsigned_less(a, b)`. `number64_bits(x)` is the 64 bits of a `number64` as an int, and `number64_of_bits(n)` turns them back |
 | Bytes | `bytes`, `get_byte`, `get_int16`, `get_int32`, `get_number`, `get_number16`, `get_number64`, `get_text`, `put_byte`, `put_int16`, `put_int32`, `put_number`, `put_number64`, and for many at once `put_numbers(block, at, list)`, `put_bytes(block, at, other)`, `fill_int32(block, at, count, n)` and `put_memory(block, at, address, count)`, which copies from an address that a library gave |
 | System | `args`, `embed`, `exists`, `read_file`, `file_bytes`, `write_file`, `append_file`, `write_bytes`, `create_folder`, `delete_file`, `rename_file`, `list_folder`, `is_folder`, `platform`, `uses`, `address_of`, `spirv`, `environment`, `print`, `write`, `flush`, `print_error`, `read_line`, `read_input`, `run`, `exit`, `start`, `start_alone`, `finished`, `exit_code`, `kill`, `changed_at`, `can_read`, `clock`, `core_count`, `sleep`, `free_unused`, `own_path` |
+| Contracts | `needs(n > 0)` and `gives(result >= 0)` at the start of a function, with `old(n)`, and `keeps(i >= 0)` at the start of a loop. "Contracts" below says how |
 | Tests | `expect`, in functions such as `fn test_add()`. "Tests" below says how |
 | Memory | `take`, `copy` |
 | Can't be names | The words in this table that begin a line or stand between values |
@@ -327,6 +328,40 @@ add.na:8:3: expected 5, but got 4.
 - Its exit code is 0 when all tests pass, 1 when one fails or the file has a mistake, 2 when it can't read the file or write next to it, and 3 when there are no tests to run.
 
 `expect` also works outside of tests, and stops the program there.
+
+### Contracts
+
+A contract says what a function needs and what it gives back for that:
+
+```
+fn share(total: int, people: int) -> int
+  needs(total >= 0 and people > 0)
+  gives(result >= 0 and result <= total)
+  return total // people
+
+fn add(cart: Cart, price: int)
+  needs(price > 0)
+  gives(cart.total == old(cart.total) + price)
+  cart.total += price
+  push(cart.prices, price)
+
+fn names(count: int) -> [text]
+  gives(length(result) == count)
+  let out: [text] = []
+  for i in 0..count
+    keeps(length(out) == i)
+    push(out, text(i))
+  return out
+```
+
+- `needs` is what the caller has to make sure of. It is looked at when the function starts.
+- `gives` is what the function promises. It is looked at each time the function returns, but not when it ends with a mistake, as `fail` and `try` do. `result` is what it returns. Apart from that, it can use the params, and a param that got another value in the function only as `old(n)`.
+- `old(x)` is what `x` was when the function started. Of a list or a record it makes a copy, so `old(length(l))` is quicker than `length(old(l))`. `keeps` can use it too.
+- `keeps` is true whenever a round of the loop starts.
+- `needs` and `gives` come before all other lines of a function, and `keeps` before all others of a loop.
+- A contract that is wrong stops the program at its line and says what it got, like `expect`. In a loop with `at once`, it's always the one that would come first without `at once`.
+- `noira outline` shows `needs` and `gives` below each function.
+- A program can still have functions of its own with these names. Only one named `needs`, `gives` or `keeps` that takes one value and gives nothing back takes the place of the contract.
 
 ### Libraries of Noira
 
@@ -696,6 +731,10 @@ fn finish_all(m: Manager)
 Before 0.1.0 there were two compilers: one in Rust, and the one in `compiler/`, which is written in Noira. Since 0.1.0 there is only the second.
 
 "Used by the compiler" matters because each version is built with the one before. The compiler may only use what the last version already had.
+
+### 0.3.235
+
+- **New in programs:** contracts. `needs(n > 0)` and `gives(result >= 0)` at the start of a function say what it asks for and what it promises, and `keeps(i >= 0)` at the start of a loop is true in each round. "Contracts" above says how. `noira outline` shows them, and `noira fix` turns `requires` and `ensures` from other languages into them.
 
 ### 0.3.234
 

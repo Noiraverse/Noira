@@ -104,7 +104,8 @@ record Arm condition:Expr body:[Stmt] name=""
 # The checker fills in the type. `meaning` is for the checker of another notation.
 # `own` and `after` are what `owner.na` finds out: `own` is `dup` for one more user of a text and `move` for a name that
 # hands over what it has, and `after` is the function that frees this once it was used. `risky` marks a call that can go
-# wrong when the program does something about it. `later` marks a `filled` whose items all get a value in the next loop, as `at_once.na` says.
+# wrong when the program does something about it. `later` marks a `filled` whose items all get a value in the next loop, as `at_once.na` says, and an `expect` that
+# comes from `contracts.na`. That one can be in a round of `at once`, where it stops the program as a bad index does.
 record Expr file=0 line=0 col=0 kind="" name="" value=0 type="" args:[Expr] given:[Given] meaning="" own="" after="" risky=false lent=false fresh=false later=false sign_col=0 sign_line=0
 
 record Given file=0 line=0 col=0 name="" value:Expr

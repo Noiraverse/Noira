@@ -1,0 +1,214 @@
+noira 1
+# Contracts: `needs(n > 0)` and `gives(result >= 0)` at the start of a function, and `keeps(i >= 0)` at the start of a loop.
+#
+# All of them become lines with `expect`. Those with `needs` and `keeps` stay where they are, and what `gives` says is
+# looked at before each `return`. Programs that are older than contracts can have functions with these names.
+use lex
+use parse
+use check
+use types
+
+# `names` are those that the function makes itself, and `changed` the lines that give a name another value.
+record Contract gives:[Stmt] olds:[Stmt] names:[text] changed:[Stmt]
+
+fn take_contracts(c: Checker, program: Program, f: Function)
+  let body = f.body
+  let at = 0
+  let out: [Stmt] = []
+  let k = Contract()
+  while at < length(body) and (is_contract(program, body[at], "needs") or is_contract(program, body[at], "gives"))
+    if is_contract(program, body[at], "needs")
+      push(out, expecting(body[at], body[at].args[0].args[0]))
+    else
+      push(k.gives, body[at])
+    at += 1
+  let found = at > 0
+  for i in at..length(body)
+    found = look_for_contracts(c, program, k, body[i]) or found
+  if not found
+    return
+  let good: [Stmt] = []
+  for s in k.gives
+    let fits = true
+    for name in told_names_in(s.args[0].args[0], false)
+      fits = fits and can_say(c, program, f, k, name, false)
+    for name in told_names_in(s.args[0].args[0], true)
+      fits = fits and can_say(c, program, f, k, name, true)
+    if fits
+      push(good, s)
+  k.gives = good
+  let rest: [Stmt] = []
+  for i in at..length(body)
+    push(rest, body[i])
+  let checked = with_gives(c, program, f, k, rest)
+  if is_kind(f.gives, "nothing") and not never_goes_on(body, false)
+    add_gives(c, k, "", checked)
+  for s in k.olds
+    push(out, s)
+  for s in checked
+    push(out, s)
+  f.body = out
+
+# The name of the function that a line calls with one value, or nothing.
+fn contract_name(s: Stmt) -> text
+  if s.kind != "call" or length(s.arms) > 0 or s.op != "" or s.args[0].kind != "call" or length(s.args[0].args) != 1 or length(s.args[0].given) > 0
+    return ""
+  return s.args[0].name
+
+fn is_contract(program: Program, s: Stmt, name: text) -> bool
+  let called = contract_name(s)
+  # In a library that has another function with this name, it's `library.needs`.
+  if called != name and (s.file >= length(program.homes) or called != full_name(program, s.file, name))
+    return false
+  let own = find_function(program, called)
+  if own
+    return length(own.params) != 1 or not is_kind(own.gives, "nothing")
+  return true
+
+# `op` says for `noira typed` which contract it was.
+fn expecting(s: Stmt, condition: Expr) -> Stmt
+  let call = s.args[0]
+  let new = Expr(file=call.file, line=call.line, col=call.col, kind="call", name="expect", args=[condition], later=true)
+  return Stmt(file=s.file, line=s.line, col=s.col, kind="call", op=short_name(call.name), args=[new])
+
+# Goes through the lines after the contracts of the function. Gives back whether there is a loop with one.
+fn look_for_contracts(c: Checker, program: Program, k: Contract, s: Stmt) -> bool
+  let found = false
+  for name in ["needs", "gives", "keeps"]
+    if is_contract(program, s, name)
+      let message = "`" + name + "` belongs at the start of a function, before all of its other lines."
+      if name == "keeps"
+        message = "`keeps` belongs at the start of a loop, before all of its other lines."
+      mistake(c, s.file, s.line, s.col, message)
+      found = true
+  if s.kind == "let" or s.kind == "each" or s.kind == "range"
+    push(k.names, s.name)
+    push(k.names, s.first)
+  if s.kind == "set" and s.args[0].kind == "name"
+    push(k.changed, s)
+  for arm in s.arms
+    push(k.names, arm.name)
+    for line in arm.body
+      found = look_for_contracts(c, program, k, line) or found
+  let start = true
+  let loop = s.kind == "while" or s.kind == "each" or s.kind == "range"
+  for line in s.body
+    start = start and loop and is_contract(program, line, "keeps")
+    if start
+      found = true
+    else
+      found = look_for_contracts(c, program, k, line) or found
+  return found
+
+# The names in `old(...)`, or all others.
+fn told_names_in(e: Expr, old: bool) -> [Expr]
+  let out: [Expr] = []
+  add_told_names(e, old, false, out)
+  return out
+
+fn add_told_names(e: Expr, old: bool, inside: bool, out: [Expr])
+  if e.kind == "name" and old == inside
+    push(out, e)
+  for arg in e.args
+    add_told_names(arg, old, inside or is_old(e), out)
+  for g in e.given
+    let value = g.value
+    if value
+      add_told_names(value, old, inside or is_old(e), out)
+
+fn is_old(e: Expr) -> bool
+  return e.kind == "call" and short_name(e.name) == "old" and length(e.args) == 1 and length(e.given) == 0
+
+# Whether `gives` can use this name. Who calls the function only knows its params as they were.
+fn can_say(c: Checker, program: Program, f: Function, k: Contract, e: Expr, old: bool) -> bool
+  if e.name == "result" and not old
+    if is_kind(f.gives, "nothing")
+      mistake(c, e.file, e.line, e.col, "this function gives nothing back, so there is no `result`.")
+      return false
+    return true
+  if is_in(k.names, e.name)
+    mistake(c, e.file, e.line, e.col, "`" + e.name + "` is only there inside of the function. `gives` can use its params and `result`.")
+    return false
+  let known = ["result"]
+  for p in f.params
+    push(known, p.name)
+  for u in program.uses
+    push(known, u.name)
+  if not is_in(known, e.name) and not is_capital(short_name(e.name)) and not constant_here(c, e.file, e.name)
+    mistake(c, e.file, e.line, e.col, "there is no `" + e.name + "` here." + did_you_mean(e.name, known))
+    return false
+  for s in k.changed
+    if s.args[0].name == e.name and not old
+      mistake(c, e.file, e.line, e.col, "`" + e.name + "` gets another value in line " + text(s.line) + ". Write `old(" + e.name + ")` for what the function got.")
+      return false
+  return true
+
+# These lines again, with what `gives` says before each `return` and with `keeps` turned into `expect`.
+fn with_gives(c: Checker, program: Program, f: Function, k: Contract, body: [Stmt]) -> [Stmt]
+  let out: [Stmt] = []
+  for s in body
+    if is_contract(program, s, "needs") or is_contract(program, s, "gives") or is_contract(program, s, "keeps")
+      # In the wrong place, which was a mistake.
+      continue
+    for arm in s.arms
+      arm.body = with_gives(c, program, f, k, arm.body)
+    if s.kind == "while" or s.kind == "each" or s.kind == "range"
+      let lines: [Stmt] = []
+      let start = true
+      for line in s.body
+        start = start and is_contract(program, line, "keeps")
+        if start
+          push(lines, expecting(line, told(c, k, line.args[0].args[0], "")))
+        else
+          push(lines, line)
+      s.body = with_gives(c, program, f, k, lines)
+    if s.kind != "return" or length(k.gives) == 0
+      push(out, s)
+    else if length(s.args) == 0
+      add_gives(c, k, "", out)
+      push(out, s)
+    else if s.args[0].kind == "name" and length(s.arms) == 0
+      add_gives(c, k, s.args[0].name, out)
+      push(out, s)
+    else
+      # Nobody can write a name like this.
+      push(out, Stmt(file=s.file, line=s.line, col=s.col, kind="let", name="@result", type=f.gives, args=s.args, arms=s.arms))
+      add_gives(c, k, "@result", out)
+      let value = Expr(file=s.args[0].file, line=s.args[0].line, col=s.args[0].col, kind="name", name="@result")
+      push(out, Stmt(file=s.file, line=s.line, col=s.col, kind="return", args=[value]))
+  return out
+
+fn add_gives(c: Checker, k: Contract, result: text, out: [Stmt])
+  for s in k.gives
+    push(out, expecting(s, told(c, k, s.args[0].args[0], result)))
+
+# A copy of a condition, where `old(x)` is a name for what `x` was at the start. In `gives`, `result` says what has the result.
+fn told(c: Checker, k: Contract, e: Expr, result: text) -> Expr
+  if is_old(e)
+    return old_value(c, k, e)
+  let out = Expr(file=e.file, line=e.line, col=e.col, kind=e.kind, name=e.name, value=e.value, meaning=e.meaning, sign_line=e.sign_line, sign_col=e.sign_col)
+  if result != "" and e.kind == "name" and e.name == "result"
+    out.name = result
+  for arg in e.args
+    push(out.args, told(c, k, arg, result))
+  for g in e.given
+    let value = g.value
+    if value
+      push(out.given, Given(file=g.file, line=g.line, col=g.col, name=g.name, value=told(c, k, value, result)))
+  return out
+
+fn old_value(c: Checker, k: Contract, e: Expr) -> Expr
+  let name = "@old_" + text(e.line) + ":" + text(e.col)
+  let out = Expr(file=e.file, line=e.line, col=e.col, kind="name", name=name)
+  for s in k.olds
+    if s.name == name
+      return out
+  let what = e.args[0]
+  # Only the params are there yet.
+  let type = value_of(c, told(c, k, what, ""), "")
+  if type == ""
+    return what
+  if has_owner(type) and not is_kind(type, "text")
+    what = Expr(file=e.file, line=e.line, col=e.col, kind="call", name="copy", args=[what])
+  push(k.olds, Stmt(file=e.file, line=e.line, col=e.col, kind="let", name=name, type="@nothing", args=[what]))
+  return out
